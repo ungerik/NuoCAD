@@ -3,12 +3,24 @@
 // beside the server: file.save asks the runtime for the log and writes it with the project's other files, doc.open reads a
 // file and opens it in the runtime. Every path is resolved inside one directory (`root`), symbolic links followed, so an
 // agent never reads or writes outside it. Node only: nuocad/mcp/server exports it.
+//
+// The exports with a `path` (file.save_mesh, sketch.export_dxf; src/ops/exportPath.ts) run here too, through the file
+// tool: the export read runs without the path, and its file is written there, replacing one already there in one rename
+// (upstream file.export), with an export record (src/project/evidence.ts) kept with the design and written into its file
+// at the next file.save, as the app's exports do. file.save also writes the design's Also save as files beside it
+// (src/project/alsoExport.ts; upstream also_export), their records in the design file it writes.
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
+import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
+import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
+import { exportedBytes, PATH_EXPORTS, withoutFile } from "../ops/exportPath.js";
+import { isUnmet } from "../ops/requirements.js";
+import type { State } from "../ops/cadops.js";
 import type { ToolContext } from "./context.js";
 import type { CommandHandler, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
@@ -86,7 +98,18 @@ export function readConfined(rootReal: string, given: string, max: number): { by
 
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
   const root = fs.realpathSync(options.root);
-  let current: { file: string | null; project: Project | null } = { file: options.file ? path.resolve(options.root, options.file) : null, project: options.project ?? null };
+  /** The design's own file with its directory's links followed, as `inside` resolves a path, so the two compare. */
+  const ownFile = (file: string): string => {
+    const resolved = path.resolve(options.root, file);
+    try {
+      return path.join(fs.realpathSync(path.dirname(resolved)), path.basename(resolved));
+    } catch {
+      return resolved;
+    }
+  };
+  let current: { file: string | null; project: Project | null } = { file: options.file ? ownFile(options.file) : null, project: options.project ?? null };
+  /** Counts the designs doc.open put in place: an export that returns after one must not record into it. */
+  let opened = 0;
   const refuse = (what: string, pointer: string, got: unknown): { structured: null; error: ErrorBase } => ({
     structured: null,
     error: { code: "BadParams", what, recovery: `name a file inside ${root}`, sideEffects: "none", context: { pointer, got } },
@@ -110,9 +133,11 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (!given) return refuse("the design has no file yet: give a path", "/path", undefined);
     const ext = path.extname(given).toLowerCase();
     if (ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad) or a bare log (.jsonl)`, "/path", given);
+    // The design the log is of: a doc.open that lands while this save waits puts another in place.
+    const design = opened;
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
-    // Checked after the await, right before the write, so the directory is the one written in.
+    // Resolved here for the Also save as names, and again right before the write.
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
     // The images the canvases show and the STEP files the imports read go beside the log: a bare log cannot carry them.
@@ -122,38 +147,143 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       const what = step === assets.length ? "imports STEP files" : step ? "shows images and imports STEP files" : "shows images (its canvases' assets)";
       return refuse(`${given}: the design ${what}, which a bare log cannot hold: save it as a project (.nuocad)`, "/path", given);
     }
+    const warnings: string[] = [];
+    // Also save as: the exports read the revision just fetched, before the design is written, so their records go into it.
+    const asked = params["also_export"] == null ? null : alsoExportFormats(params["also_export"]);
+    const staged: { format: AlsoExportFormat; target: string; tmp: string }[] = [];
+    let made: AlsoExportFile[] = [];
+    let at: State | null = null;
+    const failed = new Map<AlsoExportFormat, string>();
+    const rel = (name: string) => path.relative(root, path.join(path.dirname(target), name));
+    let formats: AlsoExportFormat[] = asked ?? [];
+    if (!asked) {
+      // The design's own choice, from its properties (a cheap read; the state below measures every body).
+      const md = await ctx.read("document.metadata", {});
+      formats = md.ok ? alsoExportFormatsFor(null, (md.value.value as { metadata?: Metadata }).metadata) : [];
+    }
+    const state = formats.length ? await ctx.state() : null;
+    // A state that cannot be read writes no Also save as file; it never fails the save (upstream).
+    if (state && !state.ok) warnings.push(`Also save as wrote nothing: ${state.error.what}`);
+    if (state?.ok) {
+      const s: State = state.value;
+      if (s.revision !== r.revision) warnings.push("Also save as wrote nothing: the design changed while it was saved; save again");
+      else {
+        at = s;
+        made = await makeAlsoExports(formats, path.basename(target), s, reader(ctx));
+        // Each file staged beside its target first; one that cannot be gets no record.
+        for (const f of made) {
+          if ("error" in f) continue;
+          const sibling = path.join(path.dirname(target), f.name);
+          try {
+            if (fs.existsSync(sibling) && fs.statSync(sibling).isDirectory()) throw new Error("a folder has that name");
+            staged.push({ format: f.format, target: sibling, tmp: stage(sibling, f.bytes) });
+          } catch (e) {
+            failed.set(f.format, errorText(e));
+          }
+        }
+      }
+    }
+    const unstage = () => {
+      for (const st of staged) fs.rmSync(st.tmp, { force: true });
+    };
+    // Past the last await: the design and its project are taken as they are now, so an export record added meanwhile
+    // (exportTo) is kept, and a design opened meanwhile is not written under this one's log.
+    if (design !== opened) {
+      unstage();
+      return { structured: null, error: { code: "Conflict", what: `${given}: another design was opened while this one was saved; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/path" } } };
+    }
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of assets) files.set(name, bytes);
-    const project: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
-    // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
+    let saved: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
+    const rows: { format: AlsoExportFormat; path: string; error?: string; evidence?: string }[] = [];
+    if (at) {
+      const recorded = recordAlsoExports(saved, made.filter((f) => !failed.has(f.format)), at, rel, new Date().toISOString());
+      saved = recorded.project;
+      warnings.push(...recorded.warnings);
+      for (const f of made) rows.push({ format: f.format, path: rel(f.name), ...("error" in f ? { error: f.error } : failed.has(f.format) ? { error: failed.get(f.format)! } : recorded.ids[f.format] ? { evidence: recorded.ids[f.format]! } : {}) });
+    }
+    if (ext === ".jsonl" && saved.files.has(EVIDENCE_INDEX)) warnings.push(`${given}: a bare log holds no export records (evidence.jsonl): they stay with the design until it is saved as a project (.nuocad)`);
+    // Resolved again after the awaits, right before the write, so the directory is the one written in.
+    const again = inside(given, "/path", false);
+    if (typeof again !== "string") {
+      unstage();
+      return again;
+    }
     let bytes: Uint8Array;
     try {
-      bytes = ext === ".nuocad" ? writeProject(project) : new TextEncoder().encode(r.log);
+      if (again !== target) throw new Error(`${given} resolves elsewhere than when the save began; nothing was written`);
+      bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
+      if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
+      writeAtomic(target, bytes);
     } catch (e) {
+      unstage();
+      // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
       if (e instanceof ProjectBoundsError) return refuse(`${given}: ${e.message}`, "/path", given);
       throw e;
     }
-    if (bytes.length > MAX_PART_BYTES) return refuse(`${given}: the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`, "/path", given);
-    // Written beside the target under a fresh name (created, never followed if something is there) and renamed over it,
-    // so a failed write never leaves half a design.
-    const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
-    // The directory is the one checked: one swapped for a link out of the root since is refused, nothing written.
-    let dirNow: string | null;
-    try {
-      dirNow = fs.realpathSync(path.dirname(target));
-    } catch {
-      dirNow = null;
+    // The design is written: each staged export now replaces the file at its name. One that fails is reported, never
+    // the save's failure (upstream).
+    for (const st of staged) {
+      try {
+        fs.renameSync(st.tmp, st.target);
+      } catch (e) {
+        fs.rmSync(st.tmp, { force: true });
+        const row = rows.find((x) => x.format === st.format)!;
+        row.error = `${errorText(e)}; its export record stays in the design`;
+      }
     }
-    if (dirNow !== path.dirname(target)) return refuse(`${given}: its directory changed while the design was saved`, "/path", given);
-    try {
-      fs.writeFileSync(tmp, bytes, { flag: "wx" });
-      fs.renameSync(tmp, target);
-    } catch (e) {
-      fs.rmSync(tmp, { force: true });
-      throw e;
+    current = { file: target, project: saved };
+    return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
+  };
+
+  /** An export with a `path` (PATH_EXPORTS): the read run without it, its file written there, and its record kept. */
+  const exportTo = (id: string): CommandHandler => async (params, ctx) => {
+    const kind = PATH_EXPORTS[id]!;
+    const given = params["path"];
+    if (typeof given !== "string" || !given) return refuse(`${id} through the file tool writes a file: give \`path\` (or call read for the file's bytes)`, "/path", given);
+    const ext = path.extname(given).toLowerCase();
+    if (!Object.hasOwn(kind.extensions, ext)) return refuse(`${given}: ${id} writes ${kind.what}`, "/path", given);
+    const call: Record<string, unknown> = { ...params };
+    delete call["path"];
+    // The format from the extension when none is given, and a format that disagrees with it refused (upstream: the
+    // extension decides); the solid's name from the file stem, as upstream's.
+    const byExt = kind.extensions[ext];
+    if (byExt != null) {
+      const format = typeof call["format"] === "string" ? call["format"].trim().toLowerCase() : null;
+      if (format !== null && format !== byExt) return refuse(`${given} is a .${byExt} file, but format is ${String(call["format"])}: give a matching extension or leave format out`, "/format", call["format"]);
+      call["format"] = byExt;
+      if (call["name"] == null) call["name"] = [...path.basename(given, path.extname(given))].slice(0, 200).join("").trim() || "design";
     }
-    current = { file: target, project };
-    return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision }, revision: r.revision };
+    const design = opened;
+    const r = await ctx.read(id, call);
+    if (!r.ok) return { structured: null, error: r.error };
+    const bytes = exportedBytes(id, r.value.value);
+    if (!bytes) return { structured: null, error: { code: "Internal", what: `${id} answered without a file`, recovery: "retry; if it fails again, report it", sideEffects: "none", context: { id } } };
+    // The requirements at the revision the file was made at, for the record (what a pass covered).
+    const s = await ctx.state();
+    const requirements = s.ok && s.value.revision === r.value.revision ? [...(s.value.requirement_rows ?? [])] : null;
+    // Checked after the awaits, right before the write, so the directory is the one written in.
+    const target = inside(given, "/path", false);
+    if (typeof target !== "string") return target;
+    if (current.file !== null && target === current.file) return refuse(`${given} is the design's own file: an export never takes its place`, "/path", given);
+    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return refuse(`${given}: a folder has that name`, "/path", given);
+    writeAtomic(target, bytes);
+    const rel = path.relative(root, target);
+    const file = evidenceFile(rel, bytes);
+    const out = { ...withoutFile(r.value.value), path: rel, bytes: bytes.length, sha256: file.sha256 };
+    // Every export leaves a record with the design it read, unless another one was opened meanwhile.
+    let note: Record<string, unknown>;
+    if (design !== opened) note = { evidence_warning: "another design was opened meanwhile, so no export record was added" };
+    else if (!requirements) note = { evidence_warning: "the design changed while it was exported, so no export record was added" };
+    else {
+      const unmet = requirements.filter((x) => isUnmet(x.status)).map((x) => x.step);
+      const added = addEvidence(current.project ?? newProject(""), { rev: r.value.revision, at: new Date().toISOString(), command: id, params, files: [file], ...(requirements.length ? { requirements } : {}), ...(unmet.length ? { requirements_unmet: unmet } : {}) });
+      if (added.ok) {
+        current = { ...current, project: added.project };
+        note = { evidence: added.record.id };
+      } else note = { evidence_warning: added.what };
+    }
+    return { structured: { ...out, ...note }, revision: r.value.revision };
   };
 
   const open: CommandHandler = async (params, ctx: ToolContext) => {
@@ -170,11 +300,44 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
     current = { file: target, project: read.zip ? read.project : null };
+    opened++;
     const revision = r.snapshot.state.revision;
     return { structured: { path: path.relative(root, target), revision, warnings: [...r.warnings] }, revision };
   };
 
-  return { "file.save": save, "doc.open": open };
+  return { "file.save": save, "doc.open": open, ...Object.fromEntries(Object.keys(PATH_EXPORTS).map((id) => [id, exportTo(id)])) };
+}
+
+/** Writes `bytes` beside `target` under a fresh name (created, never followed if something is there) and renames it
+ *  over the target, so a failed write never leaves half a file. */
+function writeAtomic(target: string, bytes: Uint8Array): void {
+  const tmp = stage(target, bytes);
+  try {
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** `bytes` written beside `target` under a fresh name: the staged file's path, for a rename over the target. */
+function stage(target: string, bytes: Uint8Array): string {
+  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(tmp, bytes, { flag: "wx" });
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+  return tmp;
+}
+
+/** The context's reads as Also save as takes them. */
+function reader(ctx: ToolContext): ExportReader {
+  return async (id, params) => {
+    const r = await ctx.read(id, params);
+    return r.ok ? { ok: true, value: r.value.value, revision: r.value.revision } : { ok: false, what: r.error.what };
+  };
 }
 
 /** The most bytes an image file the server reads for canvas.insert may have before its bytes are checked: a little over

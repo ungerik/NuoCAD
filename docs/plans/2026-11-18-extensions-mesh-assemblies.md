@@ -189,6 +189,22 @@ Decided 2026-12-18, each an answer to a point under "Open" below, which keeps th
 38. **A user's own library is kept in the app's storage,** as an unsigned library every design
     of that user can insert from, exported as an ordinary library zip.
 
+## Decisions (owner, 2026-12-20): exports written to files
+
+Asked with M4's open item (the MCP host writing an export's file) and upstream's `also_export` (Also save as). The
+section "Exports written to files" below says what was built from them.
+
+39. **The browser app writes Also save as files in a folder the person grants.** A page is given the design's file,
+    never its folder: the first Save that needs one asks for the design's folder (`showDirectoryPicker`, Chromium),
+    checks that the design file is in it, and keeps it for that file while the page is open. Where the browser has no
+    folder picker (Firefox, Safari), the person declines, or the design was downloaded, none are written and Save says
+    why. Upstream's browser build writes none.
+40. **An Also save as file is skipped while a requirement is not met,** with the export's refusal as the reason; the
+    design is saved and a file already beside it stays as it was. Exporting anyway takes an explicit export, with its
+    confirm (the app) or `proceed` (an agent), as `docs/design.md` decided 2026-12-18.
+41. **Also save as files leave export records in the design file the same save writes:** the exports are made before
+    the design file is written, so the design does not count as changed right after a save.
+
 ## Open, with a recommendation each
 
 - **Whose app shell a Studio user sees.** *Studio's shell with NuoCAD's viewport and tools
@@ -854,6 +870,30 @@ smooth. The kernel draws a closed interpolated curve through each list and lofts
 which is what Studio's `src/cad/build/recipes.ts` does with replicad today. It names the faces
 `start`, `end` and `skin`; finer names for a wing's skin are decided with K1.
 
+### Exports written to files (M4's MCP host, Also save as)
+
+*Built 2026-12-20 (`CHANGELOG.md`), from decisions 39 to 41.*
+
+NuoCAD's core writes no files: every export is a read that returns the file. Two places now write one.
+
+- **A host's `file` tool** writes an export to a `path`. `nodeFileHandlers` (`src/mcp/files.ts`, which `nuocad-mcp`
+  serves) holds a handler for `file.save_mesh` and `sketch.export_dxf` (and `file.export_step` once the STEP export is
+  on `main`); `nuocadTools` lets the file tool take a read-only command with such a handler, keeping the tool
+  annotations true (`read` stays read-only, `file` is destructive). The read runs without the path; its file is written
+  inside the server's root, replacing one there by one rename (upstream's `file.export`). The extension picks the format
+  when none is given and must agree with one that is; the solid's name defaults to the file stem. The design's own file
+  and a folder are refused. The export record goes into the open project and reaches the disk at the next `file.save`,
+  as the app's do. `read` with a path is refused, naming the file tool (`src/ops/exportPath.ts`).
+- **Also save as** (`also_export`, a design property and a `file.save` param) writes `part.stl`, `part.3mf` or
+  `part.step` beside `part.nuocad` at every save (`src/project/alsoExport.ts`): each made by its export read with
+  default options at the revision the save wrote, a failure reported and never the save's, none for a design without a
+  body. The MCP server stages each file beside its name and renames it over once the design is written; the app writes
+  them in the granted folder (`src/ui/alsoExport.ts`). Design Properties has upstream's three checkboxes.
+
+Left: STEP in Also save as and in the file tool until the STEP export merges; upstream's check that an Also save as
+file never replaces a file the design links (NuoCAD has no linked files until A3); an agent's own `proceed` for Also
+save as (upstream has none).
+
 ### Design properties in exports: candidates beyond upstream (for the owner's decision)
 
 *Written 2026-12-17 with the port of upstream's design properties (`CHANGELOG.md`). The table below was the proposal; the
@@ -961,7 +1001,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
-| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces`, and the MCP host writing the file. 2026-12-20: a 3MF's CreationDate and ModificationDate from the log and each object's `partnumber` (owner's decisions in "Design properties in exports") | M1 | S |
+| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. 2026-12-20: the MCP host writes the file (a `path` through the file tool, with an export record), and Also save as (`also_export`) writes STL and 3MF beside the design from the MCP server's `file.save` and the app's Save (decisions 39 to 41; "Exports written to files" above). 2026-12-20: a 3MF's CreationDate and ModificationDate from the log and each object's `partnumber` (owner's decisions in "Design properties in exports"). Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces` | M1 | S |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |

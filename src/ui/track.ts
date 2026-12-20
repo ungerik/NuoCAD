@@ -8,7 +8,7 @@
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
 import { MODEL_RANGE_MM } from "../sketch/model";
-import { DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -378,7 +378,7 @@ function dialogShapeOk(d: unknown): boolean {
 
 function appliedShapeOk(a: unknown): boolean {
   // A text property has no length limit of its own (metadata.ts): the whole metadata object's bound caps each one.
-  return obj(a) && Object.entries(a).every(([k, v]) => DESIGN_KEYS.some((r) => r.name === k) && typeof v === "string" && v.length <= MAX_TOTAL_BYTES);
+  return obj(a) && Object.entries(a).every(([k, v]) => (DESIGN_KEYS.some((r) => r.name === k) || k === ALSO_EXPORT) && typeof v === "string" && v.length <= MAX_TOTAL_BYTES);
 }
 
 /** Longest value a replay card shows of a property the window applied: its first line, cut (a licence is pages long). */
@@ -387,7 +387,7 @@ const CARD_CHARS = 80;
 /** The rows a replay card lists for what the Design Properties window applied: each changed property by its label, its
  *  text's first line cut to CARD_CHARS, or "(removed)". */
 export function appliedFields(applied: Readonly<Record<string, string>>): [string, string][] {
-  return DESIGN_KEYS.flatMap((k) => {
+  return [...DESIGN_KEYS, { name: ALSO_EXPORT, label: "Also save as" }].flatMap((k) => {
     if (!Object.hasOwn(applied, k.name)) return [];
     const text = applied[k.name]!;
     const lines = text.split(/\r?\n/);

@@ -4,6 +4,47 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: exports written to files and Also save as, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Closes step **M4**'s open item (the
+MCP host writing the file) and ports upstream's `also_export` (Also save as, #30835) in
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md` ("Exports written to files", owner's decisions 39 to 41).
+
+- **Exports to a path from the MCP server (`src/mcp/files.ts`, `src/mcp/tools.ts`, `src/ops/exportPath.ts`):**
+  - `nodeFileHandlers` (served by `nuocad-mcp`) writes `file.save_mesh` and `sketch.export_dxf` to a `path` inside its
+    root. The calls go through the `file` tool, whose annotations say it writes files. `read` keeps returning the file
+    and refuses a path, naming the file tool.
+  - The extension picks the format when none is given (`.stl`, `.3mf`), and a format that disagrees with it is refused.
+    The solid's name defaults to the file stem, as upstream's `file.export` names it.
+  - An existing file is replaced by one rename. The design's own file, a folder, another extension and a path outside
+    the root are refused.
+  - Each file leaves an export record (`evidence.jsonl`) kept with the design and written at the next `file.save`. A
+    save to a bare log (`.jsonl`) warns that the records stay unsaved.
+  - The exports' `path` param is now text in the registry (it was `null` only), described as a path for the host's
+    file tool; the core still writes no files.
+- **Also save as (`src/project/alsoExport.ts`, `src/ops/metadata.ts`, `src/ops/commands/file.ts`):**
+  - `document.metadata.set` takes `also_export` as upstream checks it: a list of `stl`, `3mf` and `step` in any case,
+    saved lower case and once each, in that order. `null` or `[]` removes it.
+  - Every save then writes `part.stl` and `part.3mf` beside `part.nuocad` (`rev 1.2.nuocad` gives `rev 1.2.stl`). Each
+    file comes from its export read with default options, at the revision the save wrote.
+  - A failed file is reported and never fails the save. A design with no body writes none (upstream).
+  - NuoCAD's adaptations (owner, 2026-12-20): a requirement that is not met skips the file and gives the export's
+    refusal as the reason. Each file's export record goes into the design file written by the same save.
+  - The MCP server's `file.save` also takes `also_export`, which wins over the property (`[]` writes none). It answers
+    `also_exported: [{format, path, error?, evidence?}]`. Each file is staged beside its name and renamed over it once
+    the design is written.
+  - The app's Save writes them into a folder the person grants once per design file (`src/ui/alsoExport.ts`,
+    `showDirectoryPicker`, which checks that the design is in it). Upstream's browser build writes none. Without a
+    folder picker (Firefox, Safari), with the folder declined, or for a downloaded design, none are written and the
+    status line says why.
+  - Save As writes the design file again through its new handle, so the records go in with it.
+  - Design Properties gets upstream's Also save as STL, 3MF and STEP checkboxes. The session track's replay card
+    names the change.
+- **Not yet:** STEP in Also save as and in the file tool, until the STEP export (`file.export_step`) is on `main`.
+  Upstream's refusal to replace a file the design links has nothing to apply to until linked designs exist (A3).
+- **Tests:** `tests/mcp-export-paths.test.ts`, `tests/ui-also-export.test.ts`, `tests/design-properties.test.ts`;
+  recorded session `tests/sessions/also-export`.
+
 ## Unreleased: NuoCAD as a plugin for Claude Code, Codex and Antigravity (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans/2026-12-20-agent-plugin.md`.

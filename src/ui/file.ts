@@ -11,9 +11,11 @@ import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
-import { addEvidence, type EvidenceFile } from "../project/evidence";
+import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
+import { prepareAlsoSave, type AlsoSave, type FolderIO } from "./alsoExport";
+import { alsoExportOf } from "../ops/metadata";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -29,8 +31,9 @@ export interface FileAccept {
   readonly extensions: readonly string[];
 }
 
-/** The browser's part, replaceable in tests. */
-export interface FileIO {
+/** The browser's part, replaceable in tests. Also save as writes beside the design through `folderOf` and `writeIn`
+ *  (src/ui/alsoExport.ts); without them it writes none. */
+export interface FileIO extends FolderIO {
   /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
   pick(accept?: FileAccept): Promise<PickedFile | null>;
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
@@ -136,24 +139,53 @@ export async function saveDesign(as = false): Promise<boolean> {
   for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
   const track = recorder.text(logIdOf(r.log).first);
   if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
-  const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  let project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  // Also save as (src/ui/alsoExport.ts): the design's formats, made at the state this Save writes.
+  const snap = useStore.getState().snapshot?.state;
+  const state = snap && snap.revision === r.revision ? snap : null;
+  const formats = alsoExportOf(state?.metadata ?? s.snapshot?.state.metadata ?? {});
+  const io = fileIO();
+  // A Save to the design's own file knows its name and folder before it writes, so the records go into that write.
+  const ownName = (doc.handle as { name?: unknown } | null)?.name;
+  let also: AlsoSave | null = null;
+  if (formats.length && !as && doc.handle && typeof ownName === "string") {
+    also = await prepareAlsoSave(io, formats, ownName, doc.handle, state, project);
+    if (also) project = also.project;
+  }
   let written: { name: string; handle: unknown } | null;
   try {
-    written = await fileIO().save(`${doc.name}${PROJECT_EXTENSION}`, await writeOff(project), as ? null : doc.handle);
+    written = await io.save(`${doc.name}${PROJECT_EXTENSION}`, await writeOff(project), as ? null : doc.handle);
   } catch (e) {
     return s.say(`Save: ${errorText(e)}`, true), false;
   }
   if (!written) return false; // cancelled
+  // Save As, or a first Save: the file is known only now. Its records go in by writing it again through its handle.
+  if (formats.length && !also && replaced === design) {
+    also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
+    if (also && also.project !== project) {
+      try {
+        await io.save(written.name, writeProject(also.project), written.handle);
+        project = also.project;
+      } catch (e) {
+        also = { project, write: async () => ({ text: `Also save as: not written, the design file could not take their export records (${errorText(e)})`, error: true }) };
+      }
+    }
+  }
+  const alsoSaid = also ? await also.write() : null;
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
   if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
   // A voice note recorded or deleted while the file was written is kept, and still counts as unsaved.
   const latest = useStore.getState().doc.project;
   const meanwhile = latest !== doc.project && latest !== null;
-  const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/"))]) } : project;
+  // Also save as's records, written into the file, stay with the design unless an export recorded one meanwhile (the
+  // index then is that export's, and the next Save writes it without them).
+  const index = latest?.files.get(EVIDENCE_INDEX) === doc.project?.files.get(EVIDENCE_INDEX) ? project.files.get(EVIDENCE_INDEX) : undefined;
+  const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/")), ...(index ? [[EVIDENCE_INDEX, index] as const] : [])]) } : project;
   useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project: kept, handle: written.handle, ...(meanwhile ? { changed: true } : {}) });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
-  s.say(track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`);
+  const said = track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`;
+  s.say(alsoSaid?.text ? `${said}; ${alsoSaid.text}` : said, alsoSaid?.error === true);
   return true;
 }
 
@@ -284,9 +316,14 @@ interface FsHandle {
   getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer> }>;
   createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }>;
 }
+interface FsFolder {
+  resolve(h: FsHandle): Promise<string[] | null>;
+  getFileHandle(name: string, o: { create: boolean }): Promise<FsHandle>;
+}
 type FsWindow = {
   showOpenFilePicker?: (o: unknown) => Promise<FsHandle[]>;
   showSaveFilePicker?: (o: unknown) => Promise<FsHandle>;
+  showDirectoryPicker?: (o: unknown) => Promise<FsFolder>;
 };
 const TYPES = [{ description: "NuoCAD project", accept: { "application/zip": [PROJECT_EXTENSION] } }];
 
@@ -344,6 +381,28 @@ function browserIO(): FileIO {
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       return { name: suggestedName, handle: null };
     },
+    // Also save as: the folder the person grants must hold the design file itself (FileSystemDirectoryHandle.resolve).
+    ...(w.showDirectoryPicker
+      ? {
+          async folderOf(design: unknown) {
+            const h = design as FsHandle;
+            try {
+              const folder = await w.showDirectoryPicker!({ id: "nuocad-design-folder", mode: "readwrite", startIn: h });
+              const at = await folder.resolve(h);
+              return at?.length === 1 ? { folder } : { error: `the folder picked does not hold ${h.name}: pick the folder it is saved in` };
+            } catch (e) {
+              if (aborted(e)) return null;
+              throw e;
+            }
+          },
+          async writeIn(folder: unknown, name: string, bytes: Uint8Array) {
+            const h = await (folder as FsFolder).getFileHandle(name, { create: true });
+            const out = await h.createWritable();
+            await out.write(bytes);
+            await out.close();
+          },
+        }
+      : {}),
     confirm(text) {
       return globalThis.confirm(text);
     },
