@@ -155,19 +155,24 @@ by later steps.
   - *One bound for `asset.add` and Save:* `AssetStore.add` checks what `writeProject` checks, through the same
     `partsRefusal` and `fileRefusal` (`src/project/container.ts`): the log and the manifest counted, and near the 256 MiB
     the project file may be, its size as Save writes it (images stored, STEP files deflated once each, the zip's
-    headers). It refused only past the 512 MiB of the assets alone, so a design near the bound took an import every
-    later save refused. Parts the runtime does not hold (session tracks, evidence, voice notes) are left out, so it
-    never refuses what a save would write.
-  - *Two clients, one file:* the asset store counts each `asset.add` until its caller names the asset or lets it go
+    headers; past the bound's neighbourhood an upper bound, fflate's own, `partZipBytesAtMost`). It refused only past
+    the 512 MiB of the assets alone, so a design near the bound took an import every later save refused. Files other
+    calls hold for steps not yet landed (a batch's earlier steps, another client's call) count too, as a save will
+    write them once they land; parts the runtime does not hold (session tracks, evidence, voice notes) are left out.
+  - *Two clients, one file:* the asset store counts each `asset.add` until its caller lets it go
     (`AssetStore.release`), so the app and an agent sharing one runtime no longer drop each other's file when one's call
-    is refused.
+    is refused. The runtime keeps each client's adds: `asset.drop` lets go of the sender's own add in the open design
+    only, and a client that disconnects mid-call has its adds let go (a file a step names stays).
+  - *Review at ship time:* Insert Canvas lets its add go when the card closes while the image is added, and a project
+    that cannot be posted to the save worker (too large to copy) is written on the page.
   - *Save off the page:* the app's Save and Save a Copy Without Sessions… write the project file in the worker Open
     reads in (`src/project/worker.ts`, was `read-worker.ts`), the same bytes, and on the page where no worker starts; a
     large STEP file no longer freezes the page while it deflates.
   - *Unused fields:* `StepText.system` and `StepText.shellNames` are gone; upstream reports the originating system only
     in the `step_import` reply header, which is not ported, and names surface bodies by entity as NuoCAD does.
   - *Tests* for the MCP `file.save` refusals (a project past the bounds, a directory moved after it was checked): the old
-    file keeps its bytes. No recorded session: none of these changes a command or shows in a design's steps.
+    file keeps its bytes; and for an XCAF assembly's names, a STEP file that does not compress, a refused batch's adds,
+    and the worker's paths. No recorded session: none of these changes a command or shows in a design's steps.
 - **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
   `tests/ui-step-import.test.ts`, sessions
   `tests/sessions/step-import`, `tests/sessions/step-import-changed-file` and `tests/sessions/step-import-swapped-names`; the session checks and `scripts/project.ts` now replay a recording with its project's

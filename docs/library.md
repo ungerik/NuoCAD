@@ -91,7 +91,8 @@ await app.ready; // the runtime answered its first snapshot, or the app shows wh
 
 Vite: set `worker.format: "es"` and add `nuocad`, `replicad-opencascadejs` and `@salusoft89/planegcs` to
 `optimizeDeps.exclude`; pre-bundling moves the files their `new URL(…, import.meta.url)` points at. (The app's
-project-reading worker reads on the page when its file is not found, so Open still works, only on the main thread.)
+project worker, which reads the file Open picks and writes the file Save writes, does that work on the page when its
+file is not found, so Open and Save still work, only on the main thread.)
 
 Today the app fills the page: its stylesheet sizes `html`, `body` and `#root`, and one NuoCAD is mounted per page (its
 state is one store; `mountNuoCAD` throws while another is mounted). It mounts again only on the runtime it was first
