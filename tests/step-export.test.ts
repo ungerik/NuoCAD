@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { joinWrappedStrings } from "../src/kernel/replicad.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { headerLine, placeholderName, readStepString, readStepText, stepBodyNames, stepPartProperties, stepString, withProductData, withStepHeader } from "../src/ops/step.js";
+import { headerLine, MAX_IMPORTED_TEXT_BYTES, placeholderName, readStepString, readStepText, stepBodyNames, stepPartProperties, stepString, withProductData, withStepHeader } from "../src/ops/step.js";
 import { importName, stepExportBodies } from "../src/ui/stepFile.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -275,6 +275,15 @@ describe("STEP product data (owner, 2026-12-20)", () => {
     expect(stepPartProperties({ id: "Shaft", name: "Shaft", description: "Shaft", revision: "ANY" })).toEqual({});
     expect(stepPartProperties({ id: "N/A", name: "x", description: "None", revision: "" })).toEqual({});
     expect(stepPartProperties(null)).toEqual({});
+    // A file's value past MAX_IMPORTED_TEXT_BYTES is left out: a file is untrusted.
+    expect(stepPartProperties({ id: "P".repeat(MAX_IMPORTED_TEXT_BYTES + 1), name: "x", description: "ok", revision: "" })).toEqual({ description: "ok" });
+    // A quote inside a comment opens no string, and a run of open comments reads in linear time: the top product and its
+    // formation are still found.
+    const tricky = `ISO-10303-21;\nDATA;\n#1=PRODUCT('P-1','Part','',(#9)) /* it's */;\n#2=PRODUCT_DEFINITION_FORMATION('R',/* #7 ' */'',#1);\n#3=PRODUCT_DEFINITION('d','',#2,#4);\n#5=PRODUCT(/* ' */'${"/* ".repeat(20000)}','x','',(#9));\nENDSEC;\n`;
+    const started = performance.now();
+    expect(readStepText(bytes(tricky)).products).toHaveLength(2);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(readStepText(bytes(tricky.replace(/#5=.*\n/u, ""))).root).toEqual({ id: "P-1", name: "Part", description: "", revision: "R" });
     // Only the named product is rewritten, and only its own formation.
     const out = withProductData(asm, { name: "Shaft", partNumber: "SH-1", description: null, revision: "2" });
     expect(out).toContain("#4=PRODUCT('SH-1','Shaft','',(#9));");

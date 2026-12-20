@@ -329,8 +329,9 @@ export class Replayer {
   /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
    *  (a small cache: each entry holds every body of the file). */
   private readonly stepReads = new Map<string, StepFileRead | { readonly error: string }>();
-  /** Each STEP asset's top product (step.ts StepText.root), read from its text alone: a few strings a file, kept apart
-   *  from stepReads so an import's part properties never make the kernel read a file again. */
+  /** Each STEP asset's top product (step.ts StepText.root): a few strings a file, kept apart from stepReads (taken from
+   *  it when the file was read there, else read from the text alone) so an import's part properties never make the
+   *  kernel read a file again. */
   private readonly stepRoots = new Map<string, StepProduct | null>();
 
   constructor(
@@ -340,7 +341,7 @@ export class Replayer {
 
   /** A STEP import's component takes the part number, description and revision of the file's top product (owner,
    *  2026-12-20; step.ts stepPartProperties), as the import's step lands, so a component.metadata.set after it changes
-   *  them and an amend to another file reads them again. A value part properties refuse (too long) is left out. */
+   *  them and an amend to another file reads them again. A value too long (MAX_IMPORTED_TEXT_BYTES) is left out. */
   private importPartProperties(step: FoldedStep, ctx: Ctx): void {
     const own = step.decided?.["component"];
     const c = typeof own === "string" ? ctx.components.get(own) : undefined;
@@ -352,9 +353,15 @@ export class Replayer {
   /** The top product of the STEP asset `name` (stepRoots), or null when the design holds no such asset. */
   private stepRoot(name: string): StepProduct | null {
     if (this.stepRoots.has(name)) return this.stepRoots.get(name)!;
-    const bytes = this.assetBytes(name);
-    if (!bytes) return null;
-    const root = readStepText(bytes).root;
+    // The import's file.import_body steps have most often read the file's text already.
+    const read = this.stepReads.get(`${name}\u0000z`) ?? this.stepReads.get(`${name}\u0000y`);
+    let root: StepProduct | null;
+    if (read && "text" in read) root = read.text.root;
+    else {
+      const bytes = this.assetBytes(name);
+      if (!bytes) return null;
+      root = readStepText(bytes).root;
+    }
     this.stepRoots.set(name, root);
     while (this.stepRoots.size > STEP_ROOTS_LIMIT) this.stepRoots.delete(this.stepRoots.keys().next().value!);
     return root;

@@ -270,6 +270,17 @@ describe("component.metadata and component.metadata.set", () => {
     box(ops, "Body", 20);
     must(ops.component.activate({ component: "root" }, meta(ops, "root")));
     expect(why(ops.component.metadataSet({ component: part, virtual: true }, meta(ops, "v")))).toContain("can't hold bodies");
+    // Nor can one holding only a canvas (upstream virtual_holding counts every step it owns): a sketch framed on the
+    // canvas would land in it.
+    const board = must(ops.component.create({ name: "Board", activate: true }, meta(ops, "board"))).component!;
+    const picture = must(ops.addAsset(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0, 0, 0, 0, 0]))).asset;
+    must(ops.execute("canvas.insert", { path: picture, plane: "XY", width: 40 }, meta(ops, "a picture")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "root again")));
+    expect(why(ops.component.metadataSet({ component: board, virtual: true }, meta(ops, "v")))).toContain("can't hold bodies");
+    // Its own property steps don't count.
+    const label = must(ops.component.create({ name: "Tag", activate: false }, meta(ops, "tag"))).component!;
+    must(ops.component.metadataSet({ component: label, part_number: "T-1" }, meta(ops, "tag number")));
+    must(ops.component.metadataSet({ component: label, virtual: true }, meta(ops, "tag virtual")));
   });
 
   // Value: protects=a virtual component never stays the active one, however it became virtual; fails_when=a redo that

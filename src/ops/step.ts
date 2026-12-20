@@ -99,7 +99,7 @@ export interface StepProductFields {
 export function withProductData(text: string, d: StepProductFields): string {
   const edits: { start: number; end: number; text: string }[] = [];
   const products = new Set<number>();
-  const heads = [...instancesOf(text, /#(\d+)\s*=\s*PRODUCT\s*\(/gu)].filter((x) => x.args.length >= 4);
+  const heads = [...instancesOf(text, /^#(\d+)\s*=\s*PRODUCT\s*\(/gmu)].filter((x) => x.args.length >= 4);
   const named = heads.some((x) => unquote(x.args[1]!) === d.name) ? d.name : readStepText(new TextEncoder().encode(text)).root?.name;
   for (const x of heads) {
     if (named === undefined || unquote(x.args[1]!) !== named) continue;
@@ -107,7 +107,7 @@ export function withProductData(text: string, d: StepProductFields): string {
     const args = [stepString(d.partNumber ?? d.name), x.args[1]!, stepString(d.description ?? ""), ...x.args.slice(3)];
     edits.push({ start: x.open + 1, end: x.close, text: args.join(",") });
   }
-  for (const x of instancesOf(text, /#(\d+)\s*=\s*PRODUCT_DEFINITION_FORMATION(?:_WITH_SPECIFIED_SOURCE)?\s*\(/gu)) {
+  for (const x of instancesOf(text, /^#(\d+)\s*=\s*PRODUCT_DEFINITION_FORMATION(?:_WITH_SPECIFIED_SOURCE)?\s*\(/gmu)) {
     const of = /^\s*#(\d+)\s*$/u.exec(x.args[2] ?? "");
     if (!of || !products.has(Number(of[1]))) continue;
     edits.push({ start: x.open + 1, end: x.close, text: [stepString(d.revision ?? ""), ...x.args.slice(1)].join(",") });
@@ -152,14 +152,18 @@ function* instancesOf(text: string, head: RegExp): Generator<{ id: number; open:
   }
 }
 
+/** The longest part number, description or revision a STEP import takes from a file (upstream's former text limit). */
+export const MAX_IMPORTED_TEXT_BYTES = 4096;
+
 /** The part properties an import gives its component from the file's top product (owner, 2026-12-20): the part number
  *  from PRODUCT.id unless it is empty or the product's name (OCCT and many writers repeat the name there), the
  *  description unless empty or the name, the revision from the formation's id unless empty; a value that only says there
- *  is none (`None`, `N/A`, `-`, `Unknown`, and `ANY` for a revision) is left out. */
+ *  is none (`None`, `N/A`, `-`, `Unknown`, and `ANY` for a revision) is left out, and so is one too long. */
 export function stepPartProperties(root: StepProduct | null): { part_number?: string; description?: string; revision?: string } {
   if (!root) return {};
   const name = headerLine(root.name);
-  const none = (t: string) => !t || /^(none|n\/a|-+|unknown|unnamed|undefined|null)$/iu.test(t);
+  // NuoCAD: a file is untrusted, so a value longer than MAX_IMPORTED_TEXT_BYTES is left out with the rest that says nothing.
+  const none = (t: string) => !t || new TextEncoder().encode(t).length > MAX_IMPORTED_TEXT_BYTES || /^(none|n\/a|-+|unknown|unnamed|undefined|null)$/iu.test(t);
   const out: { part_number?: string; description?: string; revision?: string } = {};
   const pn = headerLine(root.id);
   if (!none(pn) && pn !== name) out.part_number = pn;
@@ -270,8 +274,18 @@ export function readStepText(bytes: Uint8Array): StepText {
   // `start` past it), kept as the text is read so a run of comments stays linear.
   let begun = false;
   let strings: string[] = [];
+  // The `#n` references outside strings and comments, the instance's own number first when it has one.
+  let refs: number[] = [];
   while (i < n) {
     const c = text.charCodeAt(i);
+    if (c === 0x23) {
+      begun = true;
+      let j = i + 1;
+      while (j < n && text.charCodeAt(j) >= 0x30 && text.charCodeAt(j) <= 0x39) j++;
+      if (j > i + 1 && refs.length < 32) refs.push(Number(text.slice(i + 1, j)));
+      i = j;
+      continue;
+    }
     if (c === 0x27) {
       begun = true;
       // A string: up to the quote that is not doubled.
@@ -299,14 +313,14 @@ export function readStepText(bytes: Uint8Array): StepText {
         const type = head[2]!.toUpperCase();
         const id = head[1] === undefined ? -1 : Number(head[1]);
         if (STRUCTURE.has(type) && id >= 0) {
-          const refs = instanceRefs(text.slice(start + head[0].length, i));
+          const params = head[1] === undefined ? refs : refs.slice(1);
           const s = (k: number) => (strings[k] === undefined ? "" : readStepString(strings[k]!));
           if (type === "PRODUCT") productData.set(id, { id: s(0), name: s(1), description: s(2) });
           else if (type === "PRODUCT_DEFINITION" || type === "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS") {
-            if (refs[0] !== undefined) definitions.set(id, refs[0]);
+            if (params[0] !== undefined) definitions.set(id, params[0]);
           } else if (type === "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
-            if (refs[1] !== undefined) placed.add(refs[1]);
-          } else if (refs[0] !== undefined) formations.set(id, { id: s(0), product: refs[0] });
+            if (params[1] !== undefined) placed.add(params[1]);
+          } else if (params[0] !== undefined) formations.set(id, { id: s(0), product: params[0] });
         }
         const first = strings[0];
         if (first !== undefined) {
@@ -322,6 +336,7 @@ export function readStepText(bytes: Uint8Array): StepText {
         }
       }
       strings = [];
+      refs = [];
       start = i + 1;
       begun = false;
     } else if (c > 0x20) begun = true;
@@ -334,12 +349,6 @@ export function readStepText(bytes: Uint8Array): StepText {
 
 /** The entities whose references readStepText follows to find the top product. */
 const STRUCTURE = new Set(["PRODUCT", "PRODUCT_DEFINITION_FORMATION", "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE", "PRODUCT_DEFINITION", "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS", "NEXT_ASSEMBLY_USAGE_OCCURRENCE"]);
-
-/** The `#n` references of an instance's parameters, in order; its strings and comments hold none. */
-function instanceRefs(params: string): number[] {
-  const bare = params.replace(/'(?:[^']|'')*'/gu, "''").replace(/\/\*[\s\S]*?\*\//gu, " ");
-  return [...bare.matchAll(/#(\d+)/gu)].map((m) => Number(m[1]));
-}
 
 /** The one product no assembly places (StepText.root), with its formation's id (the first, by entity number) as its
  *  revision. */
