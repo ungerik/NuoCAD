@@ -1664,13 +1664,15 @@ function stepEntities(reader: Occ, solids: readonly Occ[], shells: readonly Occ[
 function partnerHash(shape: Occ): number {
   const o = occ();
   const origin = new o.TopLoc_Location();
-  const placed = shape.Located(origin, false);
-  const bare = placed.Oriented(o.TopAbs_Orientation.TopAbs_FORWARD);
+  let placed: Occ | null = null;
+  let bare: Occ | null = null;
   try {
+    placed = shape.Located(origin, false) as Occ;
+    bare = placed.Oriented(o.TopAbs_Orientation.TopAbs_FORWARD) as Occ;
     return Number(o.ReplicadShapeHasher.HashCode(bare, HASH_CODE_MAX));
   } finally {
-    bare.delete();
-    placed.delete();
+    bare?.delete();
+    placed?.delete();
     origin.delete();
   }
 }
