@@ -3,9 +3,14 @@
 // design instead of answering Unavailable; when a tab links, a session that changed nothing there moves to the tab, and
 // one that did stays headless and its reply says so. End to end as bridge-mcp.test.ts.
 
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { defaultSettings } from "../src/bridge/config.js";
+import { createRelay } from "../src/bridge/relay.js";
 import { toolContext } from "../src/mcp/context.js";
-import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
+import { agent, bridge, cad, cleanUp, closers, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
 
@@ -50,13 +55,112 @@ describe("a session before any tab links", () => {
     expect(t.ctx.revision).toBe(1);
   });
 
+  // Value: protects=a session that reached the tab never falls back to the bridge's own design when the tab goes (a
+  // reload): it answers Unavailable as before V10; fails_when=the relay sends any session headless while no tab is
+  // linked (the agent reads an empty design, and a change there pins it away from the user's); why_new=found by the ship
+  // review and its QA probe; seam=none; no_claim=none beyond protects
+  it("answers Unavailable, not the bridge's design, for a session that reached the tab once the tab goes", async () => {
+    const { url, token } = await bridge();
+    const c = await agent(url);
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    expect((await c.callTool(sketch("in the tab"))).isError).toBeFalsy();
+    await t.link.stop();
+    const after = await c.callTool({ name: "get_state", arguments: {} });
+    expect(after.isError).toBe(true);
+    expect(text(after)).toContain("Unavailable");
+    expect(text(after)).not.toContain("bridge's own design");
+  });
+
+  // Value: protects=a refused change (nothing landed) leaves a headless session free to move, and the no-tab note is said
+  // once; fails_when=the relay pins on any design-changing tool name, ignoring isError, or repeats the note on every reply;
+  // why_new=only nuocad-mcp's front tested a refused change (mcp-auto.test.ts); seam=none; no_claim=none beyond protects
+  it("moves to the tab after a refused change, which is no design work, and says it works headless once", async () => {
+    const { url, token } = await bridge();
+    const c = await agent(url);
+    const refused = await c.callTool(sketch("a stale revision", 7));
+    expect(refused.isError).toBe(true);
+    expect(text(await c.callTool({ name: "get_state", arguments: {} }))).not.toContain("No NuoCAD tab is linked");
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    expect((await c.callTool(sketch("in the tab"))).isError).toBeFalsy();
+    expect(t.calls).toContainEqual({ tool: "execute", intent: "in the tab" });
+    expect(t.ctx.revision).toBe(1);
+  });
+
+  // Value: protects=a web page (even the app's own allowed origin) cannot probe /mcp/status with the client
+  // credential; fails_when=the route's Origin check is dropped or moved after the allowed-origins pass; why_new=the test
+  // only checked a wrong credential, and an allowed origin passes the bridge's general Origin check; seam=none;
+  // no_claim=the 501 answer when the MCP SDK is missing.
   it("answers whether a tab is linked at /mcp/status, behind the client credential", async () => {
     const { url, token } = await bridge();
     const { CREDENTIAL } = await import("./bridge-support.js");
     const status = async (auth: string) => fetch(`${url}/mcp/status`, { headers: { Authorization: `Bearer ${auth}` } });
     expect((await status("wrong")).status).toBe(401);
+    // A page of an allowed origin, with the credential, is refused all the same: the route is for local agents.
+    const fromPage = await fetch(`${url}/mcp/status`, { headers: { Authorization: `Bearer ${CREDENTIAL}`, Origin: defaultSettings().allowedOrigins[0]! } });
+    expect(fromPage.status).toBe(403);
+    expect(await fromPage.text()).toContain("for local agents");
     expect(await (await status(CREDENTIAL)).json()).toMatchObject({ name: "nuocad-bridge", linked: false });
     await tab(url, token, toolContext(await cad())).reach("linked");
     expect(await (await status(CREDENTIAL)).json()).toMatchObject({ linked: true });
+  });
+
+  // Value: protects=a headless session's resources/read answers from the bridge's own design (before and, once pinned,
+  // after a tab links) and an unknown resource keeps its InvalidParams code; fails_when=the read handler stops routing
+  // headless sessions (reads forwarded to a missing or wrong tab), or asMcpError loses the McpRequestError branch and
+  // turns the refusal into InternalError; why_new=the headless tests only make tool calls; seam=none;
+  // no_claim=resources/list, which still answers the package's list.
+  it("reads resources from its own design, also once pinned there, and refuses an unknown one InvalidParams", async () => {
+    const { url, token } = await bridge();
+    const c = await agent(url);
+    const revision = async () => {
+      const content = (await c.readResource({ uri: "nuocad://design/state" })).contents[0] as { text: string };
+      return (JSON.parse(content.text) as { revision: number }).revision;
+    };
+    expect(await revision()).toBe(0);
+    expect((await c.callTool(sketch("headless work"))).isError).toBeFalsy();
+    expect(await revision()).toBe(1);
+    await expect(c.readResource({ uri: "nuocad://no-such-resource" })).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    // Pinned by its change: a tab that links now (revision 0) is not where its reads go.
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    expect(await revision()).toBe(1);
+    expect(t.calls).toEqual([]);
+  });
+
+  // Value: protects=a headless runtime that fails to start answers Unavailable naming why (nothing ran), and the next
+  // call starts it again instead of keeping the failure; fails_when=the rejected start is cached (every later call
+  // fails), or the failure escapes as an MCP InternalError instead of the Unavailable refusal; why_new=the bridge
+  // harness always loads the real runtime, which starts; seam=none (createRelay's own `headless` option, on a plain
+  // HTTP server); no_claim=the bridge's routing and credentials in front of the relay.
+  it("answers Unavailable when its own runtime does not start, and tries again on the next call", async () => {
+    let starts = 0;
+    const relay = createRelay({
+      version: "test",
+      log: () => undefined,
+      maxAnswerBytes: 1 << 20,
+      toolsFile: null,
+      headless: async () => {
+        if (++starts === 1) throw new Error("no wasm here");
+        return (await import("../src/bridge/headless.js")).headlessSurface();
+      },
+    });
+    const server = http.createServer((req, res) => void relay.mcp(req, res));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    closers.push(async () => {
+      await relay.close();
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    });
+    const c = await agent(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    const failed = await c.callTool({ name: "get_state", arguments: {} });
+    expect(failed.isError).toBe(true);
+    expect(structured(failed)["error"]).toMatchObject({ code: "Unavailable", sideEffects: "none" });
+    expect(text(failed)).toContain("the bridge's own CAD runtime did not start either (no wasm here)");
+    const again = await c.callTool({ name: "get_state", arguments: {} });
+    expect(again.isError).toBeFalsy();
+    expect(structured(again)["revision"]).toBe(0);
+    expect(starts).toBe(2);
   });
 });

@@ -31,7 +31,9 @@
 // needs it): a session that calls while no tab is linked works on that runtime's design instead of answering
 // Unavailable, and moves to the tab once one links, as long as it changed nothing there (no change landed, no file
 // opened), upstream's rule. A session that did design work headless stays there for the rest of the session, and its
-// next reply after a tab links says so.
+// next reply after a tab links says so. A session that has reached the tab never goes back to the headless design: when
+// the tab goes (a reload), its calls answer Unavailable as before V10, so it never reads or changes a design the user
+// does not see in place of theirs.
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -164,9 +166,12 @@ interface Session {
   readonly subscribed: Set<string>;
   /** Its calls that answered Running, oldest first, until `pending` hands each reply over (or `cancel` removes it). */
   readonly pending: PendingCall[];
-  /** Where its calls go (V10): the tab ("tab"), the relay's headless runtime while no tab is linked and it changed
-   *  nothing there ("headless"), or that runtime for good, since it did ("pinned"). */
-  where: "tab" | "headless" | "pinned";
+  /** Where its calls go (V10): nowhere yet ("new"), the tab ("tab", for good once reached), the relay's headless
+   *  runtime while no tab is linked and it changed nothing there ("headless"), or that runtime for good, since it did
+   *  ("pinned"). */
+  where: "new" | "tab" | "headless" | "pinned";
+  /** Its design-changing calls running on the headless runtime: it does not move to the tab while one may land. */
+  changing: number;
   /** Its replies said it works headless, and (pinned) that a tab linked since. */
   toldHeadless: boolean;
   toldPinned: boolean;
@@ -536,8 +541,10 @@ export function createRelay(options: RelayOptions): Relay {
   // The headless runtime (V10), made once on first need; a start that failed is tried again on the next call.
   let headlessSurface: Promise<McpSurface> | null = null;
   const headlessNow = (): Promise<McpSurface> => (headlessSurface ??= options.headless!().catch((e: unknown) => ((headlessSurface = null), Promise.reject(e))));
-  /** Whether a session's requests go to the headless runtime now: it did design work there, or no tab is linked. */
-  const headlessFor = (s: Session | undefined): boolean => options.headless !== undefined && s !== undefined && (s.where === "pinned" || !tab);
+  /** Whether a session's requests go to the headless runtime now: it did design work there (or may be doing it), or no
+   *  tab is linked and it never reached one. */
+  const headlessFor = (s: Session | undefined): boolean =>
+    options.headless !== undefined && s !== undefined && (s.where === "pinned" || s.changing > 0 || (!tab && (s.where === "new" || s.where === "headless")));
   /** A reply with a line added after its text. */
   const noted = (result: unknown, note: string): unknown => {
     if (!isRecord(result) || !Array.isArray(result["content"])) return result;
@@ -551,13 +558,24 @@ export function createRelay(options: RelayOptions): Relay {
     } catch (e) {
       return unavailable(name, new TabUnavailable(`${NO_TAB}; the bridge's own CAD runtime did not start either (${errorText(e)})`, "none"));
     }
-    const result = (await answerMcp(surface, "tools/call", { name, arguments: args }, session)) as { isError?: boolean };
-    const first = s.where === "tab";
-    if (s.where !== "pinned") s.where = changes(name) && result.isError !== true ? "pinned" : "headless";
+    const change = changes(name);
+    const first = s.where === "new";
+    if (change) s.changing++;
+    let result: { isError?: boolean };
+    try {
+      result = (await answerMcp(surface, "tools/call", { name, arguments: args }, session)) as { isError?: boolean };
+    } catch (e) {
+      // Whether a change landed is unknown: the session stays with the design it may have changed.
+      if (change) s.where = "pinned";
+      throw e;
+    } finally {
+      if (change) s.changing--;
+    }
+    if (s.where !== "pinned") s.where = change && result.isError !== true ? "pinned" : "headless";
     let reply: unknown = result;
     if (s.where === "pinned" && tab && !s.toldPinned) {
       s.toldPinned = true;
-      reply = noted(reply, "A NuoCAD tab is linked now, but this session stays on the bridge's own design: it changed that design, which the tab does not have. Save it (file.save) or start a new session to work in the tab.");
+      reply = noted(reply, "A NuoCAD tab is linked now, but this session stays on the bridge's own design: it changed that design, which the tab does not have (and which ends when the bridge stops). Start a new session to work in the tab.");
     } else if (first && !s.toldHeadless) {
       s.toldHeadless = true;
       reply = noted(reply, "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.");
@@ -579,8 +597,8 @@ export function createRelay(options: RelayOptions): Relay {
         if (isLongCallTool(name)) return longCall(name, args, session);
         const s = session !== undefined ? sessions.get(session) : undefined;
         if (headlessFor(s)) return headlessCall(name, args, s!, session!);
-        // A tab linked since: a session that changed nothing headless moves to it.
-        if (s && s.where === "headless") s.where = "tab";
+        // A tab linked since: a session that changed nothing headless moves to it, and stays with the tab from now on.
+        if (s && (s.where === "new" || s.where === "headless")) s.where = "tab";
         // Nothing lands unseen behind a call still running for this session: its design changes wait for it.
         const busy = session !== undefined ? sessions.get(session)?.pending.find((p) => !p.reply) : undefined;
         if (busy && changes(name)) return Promise.resolve({ result: callToolResult(busyRefusal(name, busy.id, busy.tool)), revision: null });
@@ -748,7 +766,7 @@ export function createRelay(options: RelayOptions): Relay {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { transport, server, no: ++sessionsOpened, lastUsed: Date.now(), subscribed: new Set(), pending: [], where: "tab", toldHeadless: false, toldPinned: false });
+          sessions.set(id, { transport, server, no: ++sessionsOpened, lastUsed: Date.now(), subscribed: new Set(), pending: [], where: "new", changing: 0, toldHeadless: false, toldPinned: false });
           // The client's name comes with the initialize this session answers next: recorded once it is known.
           tap?.sessionOpened(id, null);
           server.oninitialized = () => {

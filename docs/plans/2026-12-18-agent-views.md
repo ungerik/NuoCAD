@@ -686,7 +686,9 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   tab's tool names (the view tools drawn in software, `ui` answering `Unavailable`). Its first reply says the session
   works on the bridge's own design. When a tab links, a session that changed nothing there moves to it; one whose
   design change landed there is pinned to the headless design for the rest of the session, and its first reply after
-  the tab linked says so. A new session goes to the tab. `createBridge({headlessRuntime: false})` keeps the old
+  the tab linked says so. A new session goes to the tab. A session that has reached the tab never falls back to the
+  headless design: when the tab goes (a reload), its calls answer `Unavailable` as before V10. A design change still
+  running headless holds the move. `createBridge({headlessRuntime: false})` keeps the old
   `Unavailable` (two relay tests use it).
 - **`GET /mcp/status`** answers `{name, linked, sessions}` behind the MCP client credential (no `Origin`): how a local
   program learns whether a tab is linked without starting an MCP session.
@@ -695,7 +697,10 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   state file (the bridge's config's `stateFile`), asks `/mcp/status`, and relays stdio to the bridge's `/mcp` when a
   tab is linked; otherwise it serves a headless runtime of its own and, before a later request (at most every 2 s),
   looks again and moves while no design change landed. The move closes the headless upstream, subscribes the same
-  resources again, sends `tools/list_changed`, and its next reply says where it went. The headless list carries `ui`
+  resources again, sends `tools/list_changed`, and its next reply says where it went. In the tab, a lost bridge session
+  (a restart, an eviction) is opened again when the bridge has a tab linked: the call that found it gone answers
+  `Unavailable` (side effects unknown), the next works, and `tools/list` answers the last list meanwhile; it never falls
+  back to a design of its own. The headless list carries `ui`
   (`Unavailable`) and `pending`, `cancel`, `running` (answering that nothing is pending) so the names match the tab's.
 - Tested in `tests/bridge-headless.test.ts` (the bridge's sessions and `/mcp/status`) and `tests/mcp-auto.test.ts`
   (`bridgeAddress`, `tabLinked`, the front's start, move and stay, and the built-in `nuocad-mcp` over stdio with a

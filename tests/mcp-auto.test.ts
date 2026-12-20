@@ -9,18 +9,20 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ResourceUpdatedNotificationSchema, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { bridgeAddress, createAutoServer, headlessUpstream, tabLinked, tabUpstream, type BridgeAddress } from "../src/mcp/auto.js";
+import { bridgeStateFile } from "../src/mcp/cli.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { localLongCallTools } from "../src/mcp/longCalls.js";
+import { nuocadResources } from "../src/mcp/resources.js";
 import type { ToolAnnotations } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { uiTools } from "../src/mcp/ui.js";
 import { viewTools } from "../src/mcp/view.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
-import { bridge, cad, cleanUp, closers, CREDENTIAL, structured, tab, text } from "./bridge-support.js";
+import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
 
@@ -45,8 +47,9 @@ async function appTab(url: string, token: string) {
 }
 
 /** The front of auto mode as nuocad-mcp builds it, with the client an agent would be, over the bridge at `url`. Its
- *  runtime is its own (cad() shares one between tabs). */
-async function front(url: string | null) {
+ *  runtime is its own (cad() shares one between tabs). `resources`: its headless server serves NuoCAD's resources too,
+ *  as nuocad-mcp's does. */
+async function front(url: string | null, opts: { resources?: boolean } = {}) {
   const runtime = await loadCadRuntime();
   const context = toolContext(runtime);
   const views = viewsOf(context);
@@ -56,7 +59,7 @@ async function front(url: string | null) {
     version: "test",
     annotations,
     lookEveryMs: 0,
-    headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...views, ...uiTools(null), ...localLongCallTools()] }),
+    headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...views, ...uiTools(null), ...localLongCallTools()], ...(opts.resources ? { resources: nuocadResources() } : {}) }),
     tab: async () => (address && (await tabLinked(address)) ? tabUpstream(address) : null),
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -85,6 +88,32 @@ describe("bridgeAddress and tabLinked", () => {
     expect(bridgeAddress(state)).toEqual({ url: "http://127.0.0.1:19787", token: CREDENTIAL });
     fs.writeFileSync(path.join(dir, "bridge-current.port"), "not a port");
     expect(bridgeAddress(state)).toBeNull();
+  });
+
+  // Value: protects=nuocad-mcp looks for the bridge's port and credential where the bridge's config puts its state
+  // file, and falls back to the default when there is no config or one the bridge would refuse; fails_when=the config's
+  // stateFile is ignored (auto mode never finds a bridge run with a custom stateFile), a null stateFile is turned into
+  // the default, or a broken config throws; why_new=the stdio test only covers the default path with no config;
+  // seam=none (the function takes the environment); no_claim=reading the port and credential themselves (bridgeAddress).
+  it("finds the bridge's state file through its config, else the default", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-auto-config-"));
+    closers.push(() => fs.rmSync(home, { recursive: true, force: true }));
+    const env = { XDG_CONFIG_HOME: home };
+    const fallback = path.join(home, "nuocad", "bridge-tokens.json");
+    expect(bridgeStateFile(env)).toBe(fallback);
+    fs.mkdirSync(path.join(home, "nuocad"));
+    const config = path.join(home, "nuocad", "bridge.json");
+    const elsewhere = path.join(home, "elsewhere", "state.json");
+    fs.writeFileSync(config, JSON.stringify({ stateFile: elsewhere }));
+    expect(bridgeStateFile(env)).toBe(elsewhere);
+    // Pairings kept in memory only: the bridge writes no port file, so there is nothing to find.
+    fs.writeFileSync(config, JSON.stringify({ stateFile: null }));
+    expect(bridgeStateFile(env)).toBeNull();
+    // A config the bridge itself would refuse, or no JSON at all: the default.
+    fs.writeFileSync(config, JSON.stringify({ stateFile: elsewhere, notAKey: 1 }));
+    expect(bridgeStateFile(env)).toBe(fallback);
+    fs.writeFileSync(config, "{ not json");
+    expect(bridgeStateFile(env)).toBe(fallback);
   });
 
   it("asks the bridge whether a tab is linked, false when it does not answer", async () => {
@@ -158,6 +187,68 @@ describe("nuocad-mcp's auto mode", () => {
     expect((await f.client.callTool(sketch("in the tab"))).isError).toBeFalsy();
     expect(f.upstream().kind).toBe("tab");
     expect(t.ctx.revision).toBe(1);
+  });
+
+  // Value: protects=after the move the agent still hears what it subscribed to while headless (the front subscribes
+  // again in the tab) and the relay's tools/list_changed reaches it through the new upstream; fails_when=the
+  // re-subscribe loop is dropped (no resources/updated for the user's edits in the tab) or the new upstream is not wired
+  // (its notifications go nowhere); why_new=the move test sees only the front's own list_changed, sent at the move;
+  // seam=none; no_claim=unsubscribe, and notices of a session that stays headless.
+  it("carries its subscriptions and the tab's notices across the move", async () => {
+    const { url, token } = await bridge();
+    const f = await front(url, { resources: true });
+    const updated: string[] = [];
+    f.client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => void updated.push(n.params.uri));
+    await f.client.subscribeResource({ uri: "nuocad://design/state" });
+    const rt = await cad();
+    const ctx = toolContext(rt);
+    const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...viewsOf(ctx), ...uiTools(null)] });
+    await t.reach("linked");
+    await f.client.callTool({ name: "get_state", arguments: {} });
+    expect(f.upstream().kind).toBe("tab");
+    await expect.poll(() => f.listChanged.length).toBeGreaterThan(0);
+    // The user changes the design in the tab, again until the notice arrives: the upstream's notification stream opens
+    // a moment after the move, and a change before it is told to no one.
+    const user = toolContext(rt);
+    closers.push(() => user.dispose());
+    let edits = 0;
+    await expect
+      .poll(async () => {
+        if (!updated.includes("nuocad://design/state")) {
+          const open = edits++ % 2 === 0;
+          await user.execute(open ? "sketch.create" : "sketch.finish", open ? { plane: "XY" } : {}, user.meta("the user's edit"));
+        }
+        return updated;
+      })
+      .toContain("nuocad://design/state");
+    // The tab goes: the relay tells its sessions the list changed, and the front passes that on.
+    const before = f.listChanged.length;
+    t.link.stop();
+    await expect.poll(() => f.listChanged.length).toBeGreaterThan(before);
+  });
+
+  // Value: protects=auto mode in the tab recovers when the bridge drops its session (restart, eviction): the call that
+  // finds it gone answers Unavailable, and the next one works in the tab again; fails_when=a lost tab upstream is kept
+  // (every later call fails until the client restarts nuocad-mcp) or the front falls back to its own empty design;
+  // why_new=no test lost the bridge session after the move; seam=none; no_claim=a bridge process restart (eviction
+  // stands in: the same 404 for an unknown session).
+  it("reconnects to the tab when the bridge drops its session, never to a design of its own", async () => {
+    const { url, token } = await bridge({ maxMcpSessions: 1 });
+    const t = await appTab(url, token);
+    await t.reach("linked");
+    const f = await front(url);
+    expect(f.upstream().kind).toBe("tab");
+    // Another agent's session pushes this one's out.
+    const other = await agent(url);
+    expect((await other.callTool({ name: "get_state", arguments: {} })).isError).toBeFalsy();
+    const lost = await f.client.callTool({ name: "get_state", arguments: {} });
+    expect(lost.isError).toBe(true);
+    expect(all(lost)).toContain("connected to the NuoCAD tab");
+    expect(f.upstream().kind).toBe("tab");
+    expect((await f.client.callTool(sketch("after the reconnect"))).isError).toBeFalsy();
+    expect(t.ctx.revision).toBe(1);
+    // The list holds while it reconnects.
+    expect((await f.client.listTools()).tools.length).toBeGreaterThan(0);
   });
 
   it("never moves without a bridge to look at (--headless)", async () => {
