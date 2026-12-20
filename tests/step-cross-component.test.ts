@@ -125,4 +125,25 @@ describe("a part built on an imported STEP body from another component (A2)", ()
     expect(new Set(cold.getState().steps.filter((s) => s.status !== "ok").map((s) => [s.stepId, s.status].join(" ")))).toEqual(new Set([r.feature, r.component, ...Object.values(r.generated!)].map((id) => `${id} retracted`)));
     expect(cold.getState().bodies).toEqual([]);
   });
+
+  // Value: protects=a later delete of a component that has nothing to do with the import keeps nothing and warns of
+  // nothing, while the import an earlier delete kept stays (its file.insert_step lies in the root, outside that tree),
+  // through a cold replay; fails_when=a later delete counts the earlier delete's kept owner step as its own again;
+  // why_new=the tests above delete once; seam=none; no_claim=a later delete that releases the import.
+  it("does not report a kept import again on a later, unrelated delete", () => {
+    const { ops, r } = motorWithBracket();
+    const other = must(ops.component.create({ name: "Other", parent: "root" }, meta(ops, "other"))).component!;
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    expect(must(ops.execute("component.delete", { component: r.component }, meta(ops, "delete the motor"))).kept).toContain(r.feature);
+    const second = must(ops.execute("component.delete", { component: other }, meta(ops, "delete other")));
+    expect(second.kept).toBeUndefined();
+    expect(second.users).toBeUndefined();
+    expect(second.warnings.filter((w) => /in the history/.test(w))).toEqual([]);
+    const check = (o: PilotCadOps) => {
+      expect(o.getState().steps.find((s) => s.stepId === r.feature)?.status).toBe("ok");
+      expect(o.getState().bodies.map((b) => b.name)).toEqual(["Bracket"]);
+    };
+    check(ops);
+    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets }));
+  });
 });

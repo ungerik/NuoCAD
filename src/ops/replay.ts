@@ -279,6 +279,9 @@ interface Ctx {
   /** The components component.delete steps removed on this pass, so a later delete releases the steps an earlier one kept
    *  once nothing outside uses them any more (decision 41). */
   deletedComponents: Set<string>;
+  /** The steps component.delete steps kept on this pass (decision 41): a later delete counts them again but names only
+   *  what it keeps itself. */
+  keptByDeletes: Set<string>;
   /** ReplayState.makerOf. */
   makerOf: Map<string, string>;
   /** Per maker step, the name its body has on this pass (its extrude's `name` as amended). */
@@ -513,7 +516,7 @@ export class Replayer {
   replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -1093,7 +1096,8 @@ export class Replayer {
         const earlier = new Set(ctx.deletedComponents);
         const gone = new Set([...tree, ...earlier]);
         const stepComp = (s: FoldedStep) => ctx.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
-        const keptBefore = (s: FoldedStep) => earlier.has(s.stepId) || earlier.has(stepComp(s));
+        // What an earlier delete kept, an import's owner step in another component included.
+        const keptBefore = (s: FoldedStep) => ctx.keptByDeletes.has(s.stepId) || earlier.has(s.stepId) || earlier.has(stepComp(s));
         const owners = ownersWithin(folded, (s) => ctx.deletedSteps.has(s.stepId) || gone.has(s.stepId) || gone.has(stepComp(s)), step);
         const use = usedFromOutside(step, folded, ctx, gone, owners);
         const componentName = (c: string) => (c === ROOT_COMPONENT ? ctx.rootName : (ctx.components.get(c)?.name ?? c));
@@ -1139,6 +1143,7 @@ export class Replayer {
           if (!placesGone && use.kept.has(s.stepId)) {
             // The warning names what this delete keeps; what an earlier one kept stays as it was.
             if (!keptBefore(s)) keptSteps.push(s.stepId);
+            ctx.keptByDeletes.add(s.stepId);
             continue;
           }
           ctx.deletedSteps.add(s.stepId);
@@ -1157,7 +1162,8 @@ export class Replayer {
             return k.command === "component.create" ? `component \`${name ?? id}\`` : name !== null ? `${k.command} \`${name}\`` : k.command;
           };
           const kept = keptSteps.map((id) => names.get(id) ?? label(id));
-          warning = `${keptSteps.length === 1 ? "1 step" : `${keptSteps.length} steps`} of the deleted component stay in the history because ${users} still ${use.users.size === 1 ? "uses" : "use"} them: ${kept.slice(0, 20).join(", ")}${kept.length > 20 ? ", …" : ""}`;
+          const one = keptSteps.length === 1;
+          warning = `${one ? "1 step" : `${keptSteps.length} steps`} of the deleted component ${one ? "stays" : "stay"} in the history because ${users} still ${use.users.size === 1 ? "uses" : "use"} ${one ? "it" : "them"}: ${kept.slice(0, 20).join(", ")}${kept.length > 20 ? ", …" : ""}`;
         }
         return {
           result: { ...base, status: "ok", componentResult: { kind: "delete", deleted: deletedComps, features: deletedFeatures, kept: keptSteps, users: keptSteps.length ? [...use.users] : [] }, ...(warning ? { warning } : {}), memoHit: false },
