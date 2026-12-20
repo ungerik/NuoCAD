@@ -28,7 +28,8 @@ ids in `docs/generated/` and `docs/mcp.md`.
    clicks don't. Done when every still and clip has a `note` saying what it shows.
 4. **Run.** `scripts/solidcraft-capture.py shot scripts/solidcraft-shots/<feature>.json`. The app's window
    must stay visible and uncovered until it exits: macOS draws no frame for a hidden window, and a still of
-   one fails. A failing step writes `failed-step-<n>.png` beside `capture.json` and exits 1. `--out` replaces
+   one fails. A failing step writes `failed-step-<n>.png` beside `capture.json` and exits 1 (3 when the app
+   is gone or a tool such as ffmpeg is missing; `capture.json` names the step either way). `--out` replaces
    only an earlier capture: a folder holding other files, or a live demo still open, is refused with exit 2.
    Done when it exits 0. For a **live demo** (the user watches the feature being used, then tries it), add `--live
    [PAUSE]`: upstream's agent cursor glides to each toolbar button and pick before its command runs, each step
