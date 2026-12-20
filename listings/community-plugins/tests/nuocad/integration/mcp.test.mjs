@@ -18,9 +18,12 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-e2e-")
 const cache = path.join(tmp, "cache");
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-/** The environment a harness gives the launcher, with the runtime cache and the project folder of this test. */
+/**
+ * The environment a harness gives the launcher, with the runtime cache and the project folder of this test. XDG_CONFIG_HOME
+ * names an empty folder, so the server finds no NuoCAD bridge of this machine and never moves into a tab it links.
+ */
 function harnessEnv(workspace, extra = {}) {
-  return { ...process.env, NUOCAD_CACHE: cache, NUOCAD_WORKSPACE: workspace, NUOCAD_MCP: "", ...extra };
+  return { ...process.env, NUOCAD_CACHE: cache, NUOCAD_WORKSPACE: workspace, NUOCAD_MCP: "", XDG_CONFIG_HOME: path.join(tmp, "config"), ...extra };
 }
 
 /** Runs one skill's example on a new server; answers each call's structured reply and its picture count. */

@@ -170,8 +170,15 @@ export class Tap {
     return c;
   }
 
-  end(c: TapCall, how: { result: unknown; revision?: TapCall["revision"] } | { error: { code: number | null; message: string } }): void {
+  /** How a call ended. `open`: the agent got this reply (the refusal Running) while the call goes on, so it stays
+   *  running until its own reply ends it. */
+  end(c: TapCall, how: { result: unknown; revision?: TapCall["revision"]; open?: boolean } | { error: { code: number | null; message: string } }): void {
     if (c.status !== "running") return;
+    if ("result" in how && how.open) {
+      c.result = how.result;
+      this.emit({ kind: "call", call: this.summary(c) });
+      return;
+    }
     c.ms = this.now() - c.at;
     if ("error" in how) {
       c.status = "failed";

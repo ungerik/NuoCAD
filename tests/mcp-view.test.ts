@@ -153,8 +153,9 @@ describe("the view tools", () => {
 });
 
 describe("pictures through the bridge", () => {
-  it("lists the view tools before a tab links, and answers Unavailable", async () => {
-    const { url } = await bridge();
+  // With its headless runtime (the default) the bridge draws the picture itself: bridge-headless.test.ts.
+  it("lists the view tools before a tab links, and answers Unavailable without a headless runtime", async () => {
+    const { url } = await bridge({ headlessRuntime: false });
     const a = await agent(url);
     const names = (await a.listTools()).tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(["screenshot", "view"]));

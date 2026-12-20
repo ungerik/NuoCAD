@@ -14,12 +14,27 @@
 //     tab sent (kept in the bridge's state directory), or the package's own before any tab linked; a call then answers
 //     Unavailable. A mutation is never queued for a tab that comes back.
 //   - One tab holds the link; another is refused unless it asks to take over.
-//   - A request the tab does not answer in time, or a tab that goes mid-request, answers Unavailable with its side
-//     effects unknown: the agent reads the state before calling again.
+//   - A tab that goes mid-request answers Unavailable with its side effects unknown: the agent reads the state before
+//     calling again. So does a resource read the tab does not answer in time; a tool call answers Running (V7, below).
 //   - Claude Code never ends its session, so the relay keeps at most `maxSessions` and closes the least recently used.
 //
 // Step V1 adds the tap (tap.ts): each tool call and resource read, as the agent got it, with the revision the tab
 // reports around it, for the MCP debug window (debug.ts), which also reads here what an agent sees now (agentView).
+//
+// Step V7 adds long calls (mcp/longCalls.ts), after upstream's control channel: a tool call the tab has not answered
+// within its wait (60 s, an hour for `batch`) answers the refusal Running and keeps running; the relay keeps its reply
+// for the session's `pending`, refuses the session's further design changes Busy until it lands, forwards `cancel`
+// (and MCP's notifications/cancelled) to the tab, and lists every outstanding call in `running`. The relay answers
+// these three tools itself.
+//
+// Step V10 (owner's decision 7) gives the relay a headless runtime of its own (`headless`, loaded on the first call that
+// needs it): a session that calls while no tab is linked works on that runtime's design instead of answering
+// Unavailable, and moves to the tab once one links, as long as it changed nothing there (no change landed, no file
+// opened), upstream's rule. A session that did design work headless stays there for the rest of the session, and its
+// next reply after a tab links says so. A session that has reached the tab (a call or a read the tab answered) never goes
+// back to the headless design: when the tab goes (a reload), its calls answer Unavailable as before V10, so it never
+// reads or changes a design the user does not see in place of theirs. A client that sends `X-NuoCAD-Headless: no` with
+// its initialize (nuocad-mcp, which has a headless design of its own) is the tab's from the start.
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -38,12 +53,15 @@ import {
   SubscribeRequestSchema,
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { ErrorBase } from "../ops/errors.js";
+import { HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
+import { clip, preview, type ErrorBase } from "../ops/errors.js";
 import type { ToolContext } from "../mcp/context.js";
-import { callToolResult, resourceList, resourceTemplateList } from "../mcp/dispatch.js";
+import { answerMcp, callToolResult, McpRequestError, resourceList, resourceTemplateList, type McpSurface } from "../mcp/dispatch.js";
 import { matchTemplate, nuocadResources, type Resource } from "../mcp/resources.js";
-import { listTools, refusal } from "../mcp/tool.js";
+import { appendNote, BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, changesDesign, formatWait, isLongCallTool, LONG_CALL_INSTRUCTIONS, LONG_CALL_TOOLS, mayHaveLanded, pendingAnswer, relayAnswer, relayRefusal, relayResult, runningRefusal, type CancelOutcome, type PendingCall } from "../mcp/longCalls.js";
+import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
+import { uiTools } from "../mcp/ui.js";
 import { VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
@@ -54,8 +72,11 @@ const HEARTBEAT_MS = 15_000;
 export interface RelayOptions {
   readonly version: string;
   readonly log: (line: string) => void;
-  /** How long a forwarded request waits for the tab. Default 60 s. */
+  /** How long a tool call waits for the tab before it answers Running (and keeps running), and other requests before
+   *  they answer Unavailable. Default 60 s. */
   readonly timeoutMs?: number;
+  /** How long a `batch` waits before it answers Running. Default an hour, as upstream waits for `engine.batch`. */
+  readonly batchTimeoutMs?: number;
   /** How long a list (tools, resources, templates) waits for the tab before the kept list answers: shorter than an MCP
    *  client's own request and startup timeouts, which drop the server for the session when they pass. Default 5 s. */
   readonly listTimeoutMs?: number;
@@ -71,6 +92,9 @@ export interface RelayOptions {
   readonly maxSessions?: number;
   /** Where each call is recorded for the debug window; none records nothing. */
   readonly tap?: Tap;
+  /** A headless runtime's tools (V10), made on the first call with no tab linked; absent: such a call answers
+   *  Unavailable. */
+  readonly headless?: () => Promise<McpSurface>;
 }
 
 export interface RelayStatus {
@@ -112,10 +136,12 @@ export interface Relay {
 /** What a tab tells the relay changed in its runtime. */
 export type TabEvent = "revision" | "commands" | "selection";
 
-/** A tab's answer: the result, and the revision around a tool call when the tab says. */
+/** A tab's answer: the result, and the revision around a tool call when the tab says. A call that answered Running
+ *  carries the answer it still gets (`later`), for the tap. */
 interface Answer {
   readonly result: unknown;
   readonly revision: TapCall["revision"];
+  readonly later?: Promise<Answer>;
 }
 
 interface Tab {
@@ -131,14 +157,39 @@ interface Waiting {
   readonly method: string;
   resolve(v: Answer): void;
   reject(e: Error): void;
-  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 interface Session {
   readonly transport: StreamableHTTPServerTransport;
   readonly server: Server;
+  /** The session's number in `running`, counted from 1 since the bridge started: no session id is shown. */
+  readonly no: number;
   lastUsed: number;
   readonly subscribed: Set<string>;
+  /** Its calls that answered Running, oldest first, until `pending` hands each reply over (or `cancel` removes it). */
+  readonly pending: PendingCall[];
+  /** Where its calls go (V10): nowhere yet ("new"), the tab ("tab", for good once reached), the relay's headless
+   *  runtime while no tab is linked and it changed nothing there ("headless"), or that runtime for good, since it did
+   *  ("pinned"). */
+  where: "new" | "tab" | "headless" | "pinned";
+  /** Its design-changing calls running on the headless runtime: it does not move to the tab while one may land. */
+  changing: number;
+  /** Its replies said it works headless, and (pinned) that a tab linked since. */
+  toldHeadless: boolean;
+  toldPinned: boolean;
+}
+
+/** A tool call sent to the tab and not answered yet, for `running`. */
+interface Outstanding {
+  readonly id: string;
+  readonly session: string | null;
+  readonly sessionNo: number | null;
+  readonly tool: string;
+  /** The command an `execute`, `read` or `file` call runs (a known id only); a batch's step count. */
+  readonly command: string | null;
+  readonly steps: number | null;
+  readonly startedAt: number;
+  waitedOut: boolean;
 }
 
 /** The tab did not answer: the request may or may not have run there. */
@@ -163,11 +214,71 @@ class TabRefused extends Error {
 
 const NO_TAB = "no NuoCAD tab is linked to the bridge: ask the user to open NuoCAD and turn on Agent access (Preferences › Compute)";
 
+/** The server instructions the relay sends on initialize (shared with debug.ts's transcript export). */
+export const RELAY_INSTRUCTIONS = `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}\n${LONG_CALL_INSTRUCTIONS}`;
+
+/** The package's fallback tool set (default tools, views and ui), before any tab has linked. */
+const fallbackTabTools = () => [...nuocadTools(), ...viewTools(null), ...uiTools(null)];
+
 /** The list an agent gets before any tab linked: NuoCAD's tools as the tab serves them (the view tools too), their
  *  command lists empty. */
 async function packageTools(): Promise<unknown[]> {
   const noCommands = { commands: async () => [] } as unknown as ToolContext;
-  return listTools([...nuocadTools(), ...viewTools(null)], noCommands);
+  return listTools(fallbackTabTools(), noCommands);
+}
+
+/** Sends a JSON response without caching. */
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": Buffer.byteLength(text) });
+  res.end(text);
+}
+
+/** Reads a JSON request body capped at `cap` bytes. */
+function readJsonBody(req: http.IncomingMessage, cap: number): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const parts: Buffer[] = [];
+    let n = 0, done = false;
+    req.on("data", (c: Buffer) => {
+      if (done) return;
+      n += c.length;
+      if (n > cap) {
+        done = true;
+        req.resume();
+        reject(new Error(`the body is over ${cap} bytes`));
+      } else parts.push(c);
+    });
+    req.on("end", () => {
+      if (done) return;
+      done = true;
+      try {
+        resolve(JSON.parse(Buffer.concat(parts).toString("utf8") || "null"));
+      } catch {
+        reject(new Error("the body is not JSON"));
+      }
+    });
+    req.on("error", (e) => !done && ((done = true), reject(e)));
+  });
+}
+
+/** The note appended to a headless session's reply based on where the session is and whether a tab is linked now. */
+function headlessReplyNote(s: Session, first: boolean, tabLinkedNow: boolean): string | null {
+  if (s.where === "pinned" && tabLinkedNow && !s.toldPinned) {
+    s.toldPinned = true;
+    return "A NuoCAD tab is linked now, but this session stays on the bridge's own design: it changed that design, which the tab does not have (and which ends when the bridge stops). Start a new session to work in the tab.";
+  }
+  if (s.where === "tab") {
+    return "This answer comes from the bridge's own design: the session moved to the NuoCAD tab while it ran. Read again for the tab's design.";
+  }
+  if (first && !s.toldHeadless && !s.toldPinned) {
+    s.toldHeadless = true;
+    return tabLinkedNow
+      ? "This answer comes from the bridge's own design: no NuoCAD tab was linked when the call came. One is now, and this session's next call goes there."
+      : s.where === "pinned"
+        ? "No NuoCAD tab is linked: this session works on the bridge's own design, which no tab shows, which other agents without a tab share, and which ends when the bridge stops. It changed that design, so it stays there; start a new session to work in a tab."
+        : "No NuoCAD tab is linked: this session works on the bridge's own design, which no tab shows and which other agents without a tab share. When a tab links, the session moves there as long as it has changed nothing here.";
+  }
+  return null;
 }
 
 /** The session the debug window's own looks are answered for: its camera is its own, apart from every agent's. */
@@ -197,16 +308,27 @@ function writeToolsFile(file: string | null, tools: unknown[], log: (l: string) 
 
 export function createRelay(options: RelayOptions): Relay {
   const { log } = options;
-  const timeoutMs = options.timeoutMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? CALL_WAIT_MS;
+  const batchTimeoutMs = options.batchTimeoutMs ?? BATCH_WAIT_MS;
   const listTimeoutMs = Math.min(options.listTimeoutMs ?? 5000, timeoutMs);
   const maxSessions = options.maxSessions ?? 64;
   // The resources' URIs and what changes them are the package's own, the same in every tab: subscriptions are kept here.
   const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null)];
-  const instructions = `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}`;
+  const instructions = RELAY_INSTRUCTIONS;
   let lastTools: unknown[] | null = readToolsFile(options.toolsFile);
   let tab: Tab | null = null;
   const waiting = new Map<string, Waiting>();
   const sessions = new Map<string, Session>();
+  let sessionsOpened = 0;
+  const outstanding = new Map<string, Outstanding>();
+  // The package's own tools, by name: whether a call changes the design, when the tab's kept list does not say.
+  const packageAnnotations = new Map<string, ToolAnnotations>(fallbackTabTools().map((t) => [t.name, t.annotations]));
+  const changes = (name: string): boolean => {
+    const kept = lastTools?.find((t): t is { name: string; annotations?: ToolAnnotations } => isRecord(t) && t["name"] === name);
+    const annotations = kept ? kept.annotations : packageAnnotations.get(name);
+    // A tool neither list names is taken to change the design: Busy errs on the side of nothing landing unseen.
+    return annotations === undefined && !kept ? true : changesDesign({ name, ...(annotations ? { annotations } : {}) });
+  };
   const tap = options.tap;
   const listeners = new Set<(e: RelayEvent) => void>();
   const emit = (e: RelayEvent) => {
@@ -234,7 +356,6 @@ export function createRelay(options: RelayOptions): Relay {
     log(`agent access: the NuoCAD tab unlinked (${why})`);
     for (const [id, w] of waiting) {
       if (w.tabId !== t.id) continue;
-      clearTimeout(w.timer);
       waiting.delete(id);
       w.reject(new TabUnavailable(`the NuoCAD tab went away before it answered (${why})`, "unknown"));
     }
@@ -242,25 +363,39 @@ export function createRelay(options: RelayOptions): Relay {
     statusChanged();
   };
 
-  /** Sends a request down the linked tab's stream, naming the MCP session it came from; answers what the tab answered. */
-  const forwardAnswer = (method: string, params: unknown, session?: string, waitMs = timeoutMs): Promise<Answer> => {
+  /** Sends a request down the linked tab's stream, naming the MCP session it came from: its id, and what the tab
+   *  answers, however long it takes (it rejects only when the tab goes). Throws TabUnavailable with no tab. */
+  const send = (method: string, params: unknown, session?: string): { id: string; landed: Promise<Answer> } => {
     const t = tab;
-    if (!t) return Promise.reject(new TabUnavailable(NO_TAB, "none"));
+    if (!t) throw new TabUnavailable(NO_TAB, "none");
     if (options.stillPaired && !options.stillPaired(t.token)) {
       // Unpaired while linked: the link ends here, and the tab, connecting again, is told to pair.
       unlink(t, "its pairing was removed");
       t.end();
-      return Promise.reject(new TabUnavailable(NO_TAB, "none"));
+      throw new TabUnavailable(NO_TAB, "none");
     }
     const id = randomUUID();
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        waiting.delete(id);
-        reject(new TabUnavailable(`the NuoCAD tab did not answer within ${waitMs >= 1000 ? `${Math.round(waitMs / 1000)} s` : `${waitMs} ms`}`, "unknown"));
-      }, waitMs);
-      waiting.set(id, { tabId: t.id, method, resolve, reject, timer });
+    const landed = new Promise<Answer>((resolve, reject) => {
+      waiting.set(id, { tabId: t.id, method, resolve, reject });
       t.send("request", { id, method, params, ...(session !== undefined ? { session } : {}) });
     });
+    return { id, landed };
+  };
+  /** A request's answer within `waitMs`; past it the request is dropped and answers Unavailable, side effects unknown. */
+  const forwardAnswer = async (method: string, params: unknown, session?: string, waitMs = timeoutMs): Promise<Answer> => {
+    const { id, landed } = send(method, params, session);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        waiting.delete(id);
+        reject(new TabUnavailable(`the NuoCAD tab did not answer within ${formatWait(waitMs)}`, "unknown"));
+      }, waitMs);
+    });
+    try {
+      return await Promise.race([landed, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
   /** A list's answer from the tab, waiting listTimeoutMs at most. */
   const forwardList = async (method: string): Promise<unknown> => (await forwardAnswer(method, {}, undefined, listTimeoutMs)).result;
@@ -270,7 +405,14 @@ export function createRelay(options: RelayOptions): Relay {
     const c = tap?.begin(session ?? null, method, target, params);
     try {
       const a = await answer();
-      if (c) tap!.end(c, { result: a.result, revision: a.revision });
+      if (c && a.later) {
+        // Answered Running: the row stays running until the reply lands, and then shows it.
+        tap!.end(c, { result: a.result, revision: null, open: true });
+        a.later.then(
+          (l) => tap!.end(c, { result: l.result, revision: l.revision }),
+          (e: unknown) => tap!.end(c, { error: { code: null, message: errorText(e) } }),
+        );
+      } else if (c) tap!.end(c, { result: a.result, revision: a.revision });
       return a.result;
     } catch (e) {
       if (c) {
@@ -299,31 +441,204 @@ export function createRelay(options: RelayOptions): Relay {
     }
     return lastTools ? { from: "kept", list: lastTools } : { from: "package", list: await packageTools() };
   };
+  /** The tool list an agent gets: the tab's (or the kept one), and the relay's own long-call tools. */
+  const agentTools = async (): Promise<{ from: ToolsFrom; list: unknown[] }> => {
+    const l = await toolList();
+    return { from: l.from, list: [...l.list, ...LONG_CALL_TOOLS] };
+  };
 
-  /** A tool call's answer, the Unavailable refusal when the tab cannot answer it. */
-  const callAnswer = async (name: string, args: unknown, session?: string): Promise<Answer> => {
+  /** The Unavailable refusal of a call the tab cannot answer. */
+  const unavailable = (name: string, e: TabUnavailable): Answer => ({
+    result: callToolResult(
+      refusal({
+        code: "Unavailable",
+        what: e.message,
+        recovery: e.sideEffects === "none" ? "ask the user to open NuoCAD and turn on Agent access, then call again" : "read the state (get_state, or get_operation with the operationId) before calling again: the change may have landed",
+        sideEffects: e.sideEffects,
+        context: { tool: name },
+      }),
+    ),
+    revision: null,
+  });
+
+  /** Asks the tab to cancel a request it was sent: what it did, or null when it could not say. */
+  const cancelInTab = async (id: string, session?: string): Promise<CancelOutcome | null> => {
     try {
-      return await forwardAnswer("tools/call", { name, arguments: args }, session);
+      const r = (await forwardAnswer(CANCEL_METHOD, { id }, session, listTimeoutMs)).result;
+      const o = isRecord(r) ? r["outcome"] : null;
+      return o === "removed" || o === "stopped" || o === "running" || o === "unknown" ? o : null;
     } catch (e) {
-      if (!(e instanceof TabUnavailable)) throw e;
-      const result = callToolResult(
-        refusal({
-          code: "Unavailable",
-          what: e.message,
-          recovery: e.sideEffects === "none" ? "ask the user to open NuoCAD and turn on Agent access, then call again" : "read the state (get_state, or get_operation with the operationId) before calling again: the change may have landed",
-          sideEffects: e.sideEffects,
-          context: { tool: name },
-        }),
-      );
-      return { result, revision: null };
+      if (e instanceof TabUnavailable || e instanceof TabRefused) return null;
+      throw e;
     }
+  };
+
+  /** A tool call's answer: the tab's, the Unavailable refusal when the tab cannot answer it, or, past its wait, the
+   *  refusal Running while the call goes on (its reply is kept for the session's `pending`). A client's
+   *  notifications/cancelled (`signal`) is passed on to the tab. */
+  const callAnswer = async (name: string, args: unknown, session?: string, signal?: AbortSignal): Promise<Answer> => {
+    let sent: ReturnType<typeof send>;
+    try {
+      sent = send("tools/call", { name, arguments: args }, session);
+    } catch (e) {
+      if (e instanceof TabUnavailable) return unavailable(name, e);
+      throw e;
+    }
+    const { id } = sent;
+    const s = session !== undefined ? sessions.get(session) : undefined;
+    const a = isRecord(args) ? args : {};
+    const o: Outstanding = {
+      id,
+      session: session ?? null,
+      sessionNo: s?.no ?? null,
+      tool: name,
+      command: typeof a["id"] === "string" ? a["id"] : null,
+      steps: Array.isArray(a["steps"]) ? a["steps"].length : null,
+      startedAt: Date.now(),
+      waitedOut: false,
+    };
+    outstanding.set(id, o);
+    // What the tab answered, however late: a TabUnavailable (the tab went) as the Unavailable refusal.
+    const landed = sent.landed.then(
+      (r) => r,
+      (e: unknown) => {
+        if (e instanceof TabUnavailable) return unavailable(name, e);
+        throw e;
+      },
+    );
+    const onAbort = () => void cancelInTab(id);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    void landed.then(
+      () => undefined,
+      () => undefined,
+    ).finally(() => {
+      outstanding.delete(id);
+      signal?.removeEventListener("abort", onAbort);
+    });
+    const waitMs = name === "batch" ? batchTimeoutMs : timeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<null>((r) => (timer = setTimeout(() => r(null), waitMs)));
+    const first = await Promise.race([landed, waited]).finally(() => clearTimeout(timer));
+    if (first) return first;
+    o.waitedOut = true;
+    const p: PendingCall = { id, tool: name, startedAt: o.startedAt, reply: null };
+    s?.pending.push(p);
+    const later = landed.then(
+      (r) => r,
+      // An error the tab answered in place of a result (a cancelled call's): the reply is a refusal naming it.
+      (e: unknown): Answer => ({ result: relayRefusal({ code: "Internal", what: `${name}: ${errorText(e)}`, recovery: "read the state (get_state) before calling again", sideEffects: "unknown", context: { tool: name } }), revision: null }),
+    );
+    void later.then((r) => (p.reply = { result: r.result }));
+    return { result: callToolResult(runningRefusal(id, name, waitMs, changes(name))), revision: null, later };
+  };
+
+  /** The relay's own tools (`pending`, `cancel`, `running`), for the session that asks. */
+  const longCall = async (name: string, args: Record<string, unknown>, session?: string): Promise<Answer> => {
+    const s = session !== undefined ? sessions.get(session) : undefined;
+    const done = (result: unknown): Answer => ({ result, revision: null });
+    if (name === "running") {
+      const now = Date.now();
+      const list = [...outstanding.values()]
+        .sort((x, y) => x.startedAt - y.startedAt)
+        .map((o) => ({
+          session: o.sessionNo,
+          id: o.id,
+          tool: o.tool,
+          ...(o.command !== null ? { command: o.command } : {}),
+          ...(o.steps !== null ? { steps: o.steps } : {}),
+          running_s: Math.round((now - o.startedAt) / 100) / 10,
+          waited_out: o.waitedOut,
+          ...(session !== undefined && o.session === session ? { self: true } : {}),
+        }));
+      return done(relayAnswer({ running: list }));
+    }
+    const id = args["id"];
+    if (id !== undefined && (typeof id !== "string" || !id)) {
+      return done(relayRefusal({ code: "BadParams", what: `${name}: /id must be a call id a Running refusal named`, fix: "leave id out for this session's oldest", recovery: "call again with a fixed id", sideEffects: "none", context: { pointer: "/id", expected: "a call id a Running refusal named", got: preview(id) } }));
+    }
+    const list = s?.pending ?? [];
+    const p = id === undefined ? list[0] : list.find((x) => x.id === id);
+    const take = (x: PendingCall) => list.splice(list.indexOf(x), 1);
+    if (!p && id !== undefined) {
+      const shown = clip(id);
+      const what = name === "cancel" ? `nothing to cancel: request ${shown} is not pending in this session` : `no call ${shown} is pending in this session`;
+      return done(relayRefusal({ code: "BadParams", what, recovery: "call pending without an id for this session's oldest; a session sees only its own calls", sideEffects: "none", context: { pointer: "/id", expected: "a pending call id of this session", got: preview(id) } }));
+    }
+    const finished = (x: PendingCall | undefined, extra: Record<string, unknown> = {}) => {
+      if (x?.reply) take(x);
+      const a = pendingAnswer(x ?? null, Date.now());
+      return done(relayResult({ ...extra, ...a.structured }, a.text, a.reply));
+    };
+    if (name === "pending") return finished(p);
+    // cancel
+    if (!p) return done(relayAnswer({ cancelled: null, note: "nothing to cancel: this session has no call pending" }));
+    if (p.reply) return finished(p, { cancelled: null });
+    const outcome = await cancelInTab(p.id, session);
+    if (outcome === "removed" || outcome === "stopped") {
+      if (list.includes(p)) take(p);
+      const note = outcome === "removed" ? "cancelled: it waited its turn and never ran; nothing was applied" : "stopped: nothing of it was applied";
+      return done(relayAnswer({ cancelled: p.id, tool: p.tool, outcome, note }));
+    }
+    if (p.reply) return finished(p, { cancelled: null });
+    if (outcome === null) return done(relayRefusal({ code: "Unavailable", what: `the NuoCAD tab did not answer the cancel of ${p.tool} (id ${p.id})`, recovery: "call pending: the call may still finish", sideEffects: "unknown", context: { pending: p.id, tool: p.tool } }));
+    return done(
+      relayRefusal({
+        code: "Running",
+        what: `${p.tool} (id ${p.id}) is already running in the NuoCAD tab and cannot be cancelled: it will finish`,
+        recovery: "call pending for its reply",
+        sideEffects: "unknown",
+        context: { pending: p.id, tool: p.tool, cancellable: false },
+      }),
+    );
   };
 
   /** A refusal for an agent: the tab's own JSON-RPC error, or an internal one naming why it failed. */
   const asMcpError = (e: unknown): McpError => {
     if (e instanceof McpError) return e;
     if (e instanceof TabRefused) return new McpError(e.code ?? ErrorCode.InternalError, e.message);
+    if (e instanceof McpRequestError) return new McpError(e.code, e.message, e.data);
     return new McpError(ErrorCode.InternalError, e instanceof TabUnavailable ? `Unavailable: ${e.message}` : errorText(e));
+  };
+
+  // The headless runtime (V10), made once on first need; a start that failed is tried again on the next call.
+  let headlessSurface: Promise<McpSurface> | null = null;
+  const headlessNow = (): Promise<McpSurface> => (headlessSurface ??= options.headless!().catch((e: unknown) => ((headlessSurface = null), Promise.reject(e))));
+  /** Whether a session's requests go to the headless runtime now: it did design work there (or may be doing it), or no
+   *  tab is linked and it never reached one. */
+  const headlessFor = (s: Session | undefined): boolean =>
+    options.headless !== undefined && s !== undefined && (s.where === "pinned" || s.changing > 0 || (!tab && (s.where === "new" || s.where === "headless")));
+  /** A session that changed nothing headless and is answered by the tab now (a tab linked since) stays with the tab from
+   *  now on: a call or a read of it there shows it the tab's design, which it must not lose sight of. */
+  const reachedTab = (s: Session | undefined): void => {
+    if (s && (s.where === "new" || s.where === "headless")) s.where = "tab";
+  };
+  /** A tool call on the headless runtime, for session `s`: a change that lands there pins the session to it. */
+  const headlessCall = async (name: string, args: unknown, s: Session, session: string): Promise<Answer> => {
+    // Counted from the start, the runtime's first load (seconds) included: the session's other calls stay here too.
+    const change = changes(name);
+    const first = s.where === "new";
+    if (change) s.changing++;
+    let result: { isError?: boolean };
+    try {
+      let surface: McpSurface;
+      try {
+        surface = await headlessNow();
+      } catch (e) {
+        return unavailable(name, new TabUnavailable(`${NO_TAB}; the bridge's own CAD runtime did not start either (${errorText(e)})`, "none"));
+      }
+      result = (await answerMcp(surface, "tools/call", { name, arguments: args }, session)) as { isError?: boolean };
+    } catch (e) {
+      // Whether a change landed is unknown: the session stays with the design it may have changed.
+      if (change) s.where = "pinned";
+      throw e;
+    } finally {
+      if (change) s.changing--;
+    }
+    // A read that ran while the session reached the tab leaves it there: it never goes back to the headless design.
+    // (A change keeps every call of its session here while it runs, so the session cannot have reached the tab.)
+    if (s.where === "new" || s.where === "headless") s.where = change && mayHaveLanded(result) ? "pinned" : "headless";
+    const note = headlessReplyNote(s, first, tab !== null);
+    return { result: note ? appendNote(result, note) : result, revision: null };
   };
 
   const mcpServer = (): Server => {
@@ -331,11 +646,26 @@ export function createRelay(options: RelayOptions): Relay {
       { name: "nuocad", version: options.version },
       { capabilities: { tools: { listChanged: true }, resources: { subscribe: true, listChanged: false } }, instructions },
     );
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: (await toolList()).list as [] }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: (await agentTools()).list as [] }));
     server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+      const name = req.params.name;
       const args = req.params.arguments ?? {};
+      const session = extra.sessionId;
+      const answer = (): Promise<Answer> => {
+        if (isLongCallTool(name)) return longCall(name, args, session);
+        const s = session !== undefined ? sessions.get(session) : undefined;
+        if (headlessFor(s)) return headlessCall(name, args, s!, session!);
+        // A session that worked headless and moves now hears so once, with the tab's first answer.
+        const moved = s?.where === "headless";
+        reachedTab(s);
+        // Nothing lands unseen behind a call still running for this session: its design changes wait for it.
+        const busy = session !== undefined ? sessions.get(session)?.pending.find((p) => !p.reply) : undefined;
+        if (busy && changes(name)) return Promise.resolve({ result: callToolResult(busyRefusal(name, busy.id, busy.tool)), revision: null });
+        if (!moved) return callAnswer(name, args, session, extra.signal);
+        return callAnswer(name, args, session, extra.signal).then((a) => ({ ...a, result: appendNote(a.result, "This session moved to the NuoCAD tab, which linked since: it works on the design open there now, which the user sees.") }));
+      };
       try {
-        return (await tapped(extra.sessionId, "tools/call", req.params.name, args, () => callAnswer(req.params.name, args, extra.sessionId))) as { content: [] };
+        return (await tapped(session, "tools/call", name, args, answer)) as { content: [] };
       } catch (e) {
         throw asMcpError(e);
       }
@@ -353,7 +683,13 @@ export function createRelay(options: RelayOptions): Relay {
     server.setRequestHandler(ListResourceTemplatesRequestSchema, listOr("resources/templates/list", () => resourceTemplateList(resources)) as () => Promise<{ resourceTemplates: [] }>);
     server.setRequestHandler(ReadResourceRequestSchema, async (req, extra) => {
       try {
-        return (await tapped(extra.sessionId, "resources/read", req.params.uri, req.params, () => forwardAnswer("resources/read", req.params))) as { contents: [] };
+        const s = extra.sessionId !== undefined ? sessions.get(extra.sessionId) : undefined;
+        const read = async (): Promise<Answer> => {
+          if (headlessFor(s)) return { result: await answerMcp(await headlessNow(), "resources/read", req.params, extra.sessionId), revision: null };
+          reachedTab(s);
+          return forwardAnswer("resources/read", req.params);
+        };
+        return (await tapped(extra.sessionId, "resources/read", req.params.uri, req.params, read)) as { contents: [] };
       } catch (e) {
         throw asMcpError(e);
       }
@@ -382,36 +718,6 @@ export function createRelay(options: RelayOptions): Relay {
       }
     });
   };
-
-  const json = (res: http.ServerResponse, status: number, body: unknown) => {
-    const text = JSON.stringify(body);
-    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": Buffer.byteLength(text) });
-    res.end(text);
-  };
-  const readBody = (req: http.IncomingMessage, cap: number): Promise<unknown> =>
-    new Promise((resolve, reject) => {
-      const parts: Buffer[] = [];
-      let n = 0, done = false;
-      req.on("data", (c: Buffer) => {
-        if (done) return;
-        n += c.length;
-        if (n > cap) {
-          done = true;
-          req.resume();
-          reject(new Error(`the body is over ${cap} bytes`));
-        } else parts.push(c);
-      });
-      req.on("end", () => {
-        if (done) return;
-        done = true;
-        try {
-          resolve(JSON.parse(Buffer.concat(parts).toString("utf8") || "null"));
-        } catch {
-          reject(new Error("the body is not JSON"));
-        }
-      });
-      req.on("error", (e) => !done && ((done = true), reject(e)));
-    });
 
   return {
     async tab(req, res, url) {
@@ -447,15 +753,14 @@ export function createRelay(options: RelayOptions): Relay {
       if (route === "POST /v1/tab/answers") {
         let body: unknown;
         try {
-          body = await readBody(req, options.maxAnswerBytes);
+          body = await readJsonBody(req, options.maxAnswerBytes);
         } catch (e) {
-          return json(res, 413, { error: { code: "too_large", message: errorText(e) } });
+          return sendJson(res, 413, { error: { code: "too_large", message: errorText(e) } });
         }
         const b = isRecord(body) ? body : {};
         const w = typeof b["id"] === "string" ? waiting.get(b["id"]) : undefined;
-        if (!w || w.tabId !== b["tabId"]) return json(res, 409, { error: { code: "malformed", message: "no request with that id waits for this tab (it timed out, or another tab took over)" } });
+        if (!w || w.tabId !== b["tabId"]) return sendJson(res, 409, { error: { code: "malformed", message: "no request with that id waits for this tab (it timed out, or another tab took over)" } });
         waiting.delete(b["id"] as string);
-        clearTimeout(w.timer);
         const err = isRecord(b["error"]) ? b["error"] : null;
         if (err) w.reject(new TabRefused(typeof err["message"] === "string" ? err["message"] : "the tab answered an error", typeof err["code"] === "number" ? err["code"] : null));
         else {
@@ -463,22 +768,22 @@ export function createRelay(options: RelayOptions): Relay {
           const revision = r && Number.isInteger(r["before"]) && Number.isInteger(r["after"]) ? { before: r["before"] as number, after: r["after"] as number } : null;
           w.resolve({ result: b["result"], revision });
         }
-        return json(res, 200, { ok: true });
+        return sendJson(res, 200, { ok: true });
       }
       if (route === "POST /v1/tab/events") {
         let body: unknown;
         try {
-          body = await readBody(req, 4096);
+          body = await readJsonBody(req, 4096);
         } catch (e) {
-          return json(res, 400, { error: { code: "malformed", message: errorText(e) } });
+          return sendJson(res, 400, { error: { code: "malformed", message: errorText(e) } });
         }
         const b = isRecord(body) ? body : {};
-        if (!tab || b["tabId"] !== tab.id) return json(res, 409, { error: { code: "malformed", message: "this tab does not hold the agent link" } });
-        if (b["changed"] !== "revision" && b["changed"] !== "commands" && b["changed"] !== "selection") return json(res, 400, { error: { code: "malformed", message: 'send {"tabId", "changed": "revision" | "commands" | "selection"}' } });
+        if (!tab || b["tabId"] !== tab.id) return sendJson(res, 409, { error: { code: "malformed", message: "this tab does not hold the agent link" } });
+        if (b["changed"] !== "revision" && b["changed"] !== "commands" && b["changed"] !== "selection") return sendJson(res, 400, { error: { code: "malformed", message: 'send {"tabId", "changed": "revision" | "commands" | "selection"}' } });
         changed(b["changed"]);
-        return json(res, 200, { ok: true });
+        return sendJson(res, 200, { ok: true });
       }
-      return json(res, 404, { error: { code: "server", message: `nothing at ${route}` } });
+      return sendJson(res, 404, { error: { code: "server", message: `nothing at ${route}` } });
     },
 
     async mcp(req, res) {
@@ -486,7 +791,7 @@ export function createRelay(options: RelayOptions): Relay {
       const sid = Array.isArray(header) ? header[0] : header;
       if (sid !== undefined) {
         const s = sessions.get(sid);
-        if (!s) return json(res, 404, { jsonrpc: "2.0", error: { code: -32000, message: `no session ${sid}: initialize a new one` }, id: null });
+        if (!s) return sendJson(res, 404, { jsonrpc: "2.0", error: { code: -32000, message: `no session ${sid}: initialize a new one` }, id: null });
         s.lastUsed = Date.now();
         return s.transport.handleRequest(req, res);
       }
@@ -495,7 +800,10 @@ export function createRelay(options: RelayOptions): Relay {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { transport, server, lastUsed: Date.now(), subscribed: new Set() });
+          // A client that keeps its session off the headless runtime (nuocad-mcp, which has a design of its own) is the
+          // tab's from the start.
+          const where = String(req.headers[HEADLESS_HEADER.toLowerCase()] ?? "").toLowerCase() === "no" ? "tab" : "new";
+          sessions.set(id, { transport, server, no: ++sessionsOpened, lastUsed: Date.now(), subscribed: new Set(), pending: [], where, changing: 0, toldHeadless: false, toldPinned: false });
           // The client's name comes with the initialize this session answers next: recorded once it is known.
           tap?.sessionOpened(id, null);
           server.oninitialized = () => {
@@ -516,7 +824,7 @@ export function createRelay(options: RelayOptions): Relay {
     status,
 
     async agentView() {
-      const tools = await toolList();
+      const tools = await agentTools();
       const read = async (name: string, args: Record<string, unknown>): Promise<ReadNow> => {
         if (!tab) return { unavailable: NO_TAB };
         try {
@@ -544,6 +852,9 @@ export function createRelay(options: RelayOptions): Relay {
         unlink(t, "the bridge stopped");
         t.end();
       }
+      const hs = headlessSurface;
+      headlessSurface = null;
+      if (hs) await hs.then((s) => s.context.dispose(), () => undefined);
       const all = [...sessions.values()];
       for (const id of sessions.keys()) tap?.sessionClosed(id);
       sessions.clear();

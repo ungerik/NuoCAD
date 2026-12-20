@@ -1,0 +1,126 @@
+{
+  "description": "A rectangle's corner dragged by a person's mouse: drawn with two clicks, then its far corner pressed and moved, one pointer move a frame. Pins that a drag on sketch geometry moves it as a person's does (V8 of the agent-views plan).",
+  "calls": [
+    {
+      "intent": "a sketch on XY",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY"
+        }
+      }
+    },
+    {
+      "intent": "start the Rectangle tool",
+      "input": "ui.intent",
+      "params": {
+        "command": "sketch.rectangle.two_point"
+      }
+    },
+    {
+      "intent": "first corner",
+      "input": "ui.click",
+      "params": {
+        "at": {
+          "sketch": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "opposite corner",
+      "input": "ui.click",
+      "params": {
+        "at": {
+          "sketch": [
+            30,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "intent": "end the tool",
+      "input": "ui.key",
+      "params": {
+        "key": "Escape"
+      }
+    },
+    {
+      "intent": "drag the far corner out",
+      "input": "ui.drag",
+      "params": {
+        "from": {
+          "sketch": [
+            30,
+            20
+          ]
+        },
+        "to": {
+          "sketch": [
+            40,
+            30
+          ]
+        }
+      }
+    },
+    {
+      "intent": "where the corner went",
+      "read": "sketch.inspect",
+      "params": {
+        "sketch": "$0"
+      },
+      "expect": {
+        "curves": [
+          {
+            "id": "l1",
+            "start_at": [
+              0,
+              0
+            ],
+            "end_at": [
+              40,
+              0
+            ]
+          },
+          {
+            "id": "l2",
+            "start_at": [
+              40,
+              0
+            ],
+            "end_at": [
+              40,
+              30
+            ]
+          },
+          {
+            "id": "l3",
+            "start_at": [
+              40,
+              30
+            ],
+            "end_at": [
+              0,
+              30
+            ]
+          },
+          {
+            "id": "l4",
+            "start_at": [
+              0,
+              30
+            ],
+            "end_at": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "tolerance": 1e-09
+    }
+  ]
+}

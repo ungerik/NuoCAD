@@ -1,0 +1,16 @@
+{
+  "description": "A rectangle drawn by a person's clicks: the Rectangle tool started as its toolbar button starts it, two clicks at sketch points, Escape to end the tool. Pins that a click in an open sketch lands where it points (V8 of the agent-views plan).",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "start the Rectangle tool", "input": "ui.intent", "params": { "command": "sketch.rectangle.two_point" } },
+    { "intent": "first corner", "input": "ui.click", "params": { "at": { "sketch": [0, 0] } } },
+    { "intent": "opposite corner", "input": "ui.click", "params": { "at": { "sketch": [30, 20] } } },
+    { "intent": "end the tool", "input": "ui.key", "params": { "key": "Escape" } },
+    { "intent": "the rectangle's lines", "read": "sketch.inspect", "params": { "sketch": "$0" }, "expect": { "curves": [
+      { "id": "l1", "type": "line", "start_at": [0, 0], "end_at": [30, 0] },
+      { "id": "l2", "type": "line", "start_at": [30, 0], "end_at": [30, 20] },
+      { "id": "l3", "type": "line", "start_at": [30, 20], "end_at": [0, 20] },
+      { "id": "l4", "type": "line", "start_at": [0, 20], "end_at": [0, 0] }
+    ] } }
+  ]
+}

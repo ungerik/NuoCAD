@@ -4,8 +4,11 @@ Written 2026-12-18 from the code at `41425aec`, line references checked again at
 V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointing: moving a camera, the selection,
 `view.pick`, `view.highlight`, labels for faces, edges and sketches, the `userView` counts) on 2026-12-20, V3 without
 the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
-renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day. V5 (the
-sketch-plane picture and the renderer parity test) is next.
+renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
+sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
+`running`, `Busy`), V8 (UI input: the `ui` tool, input steps in calls files), V9 (the port file and the port range) and V10 (headless to tab: the bridge's own headless runtime, `nuocad-mcp`'s
+auto mode) the same day, as the owner asked on 2026-12-20 (all planned steps not waiting for other work). V6
+(Electron) waits for an Electron edition.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -559,6 +562,163 @@ Choices of the build, departing from the text above:
   selection, the user's view), file and external commands, calls with no reply, and a batch whose steps name each
   other (`"$0"` in a calls file is its own call 0); the description lists them. A picture taken from the session's
   starting camera (the user's, in the tab) is given the camera its reply names.
+
+**V5 built 2026-12-20:**
+- **`inspect.silhouette` and `inspect.compare_picture`**, upstream's commands ported as registry reads
+  (`src/ops/silhouette.ts`, `src/ops/comparePicture.ts`, `src/ops/commands/`; ledger rows ported at the pin), their
+  upstream tests ported in `tests/compare-picture.test.ts`. They answer from the runtime's design: the same in the
+  tab and headless, and never behind it.
+- **`sketch.picture`**, NuoCAD's own read (`src/ops/sketchPicture.ts`): one sketch plane square to it at a fixed mm per
+  pixel; layers `image` (the canvases on the plane, at full opacity), `grid` (mm, major values written on the edges),
+  `sketch` and `ids`; a `region` in mm and `mm_per_px` or `size`; the reply says how a pixel converts to sketch
+  coordinates and which canvases were left out and why. Tested in `tests/sketch-picture.test.ts`.
+- **`read` sends pictures as images:** a read whose value carries `images` (PNGs in base64) answers them as MCP image
+  blocks, the JSON keeping their type and size; `nuocad-mcp`'s `read` reads a file named in `inspect.compare_picture`'s
+  `reference` into the assets first. `tests/sessions/pictures` records all three reads.
+- **The renderer parity test** (`tests/browser-parity.test.ts`): the real app served by Vite in a headless Chrome
+  driven over the DevTools protocol with Node's own WebSocket (`tests/browser/chrome.ts`, no new dependency), the
+  design opened in it, the picture taken through `tabViewEndpoint().render`, against `headlessViewEndpoint`: bodies,
+  faces and edges from iso, faces from the front and sketch entities from the top give the same tags on the same
+  entities within 2 px. It runs where a Chrome is installed (CI's Ubuntu runners have one; `NUOCAD_CHROME` names
+  another) and is skipped elsewhere. About 8 s.
+- **What it found, and fixed:** the tab sized its label pills by the system font and the software renderer by its
+  bitmap font, so crowded labels collided differently; the tab's pills now take the bitmap font's width. Faces and
+  edges were numbered by visible pixels, which the renderers count a few apart, so two edges of one length swapped
+  numbers; and a ring's label went to its pixel nearest the middle, where top and bottom tie. Tags are now numbered
+  by body name and index, size deciding only who gets room first, and a ring's label goes to its topmost pixel in
+  the middle's column (`src/view/labels.ts`).
+- **A picture, pick or fit right after a change waits for it** (the V0–V4 ship review's staleness item): each
+  request carries the revision the agent's context has seen, and the tab answers once its store shows it, up to 3 s,
+  a picture saying so in its `warning` when it does not.
+
+Choices of the build, departing from the text above:
+- **No `compare_picture` tool:** upstream's tool is `read` of `inspect.compare_picture` here, one tool fewer in every
+  client's list; the picture reaches the agent as an image all the same.
+- **The sketch-plane picture is a registry read,** not a `view` command: it draws from the design, not from a camera
+  of the app's, so it answers alike in the tab, headless and in calls files.
+- **F and E numbers changed meaning:** a picture's F1 is no longer its largest face, and a number is skipped when its
+  entity had no room. `tests/sessions/agent-views` was recorded again for it (its reads' tags; the design unchanged).
+- **Left:** the sketch form of the compare (how far drawn curves lie from the image's edges, `TODOS.md`), upstream's
+  two JPEG-only compare tests (no JPEG encoder to draw them), and the label write order, which may still differ
+  between renderers for entities of about one size (the tags do not).
+
+**V7 built 2026-12-20:**
+- **The waits and `Running`:** a tool call the tab has not answered in 60 s (an hour for `batch`) answers the refusal
+  `Running`, naming the request id and what the call still does when it finishes (a read changes nothing, a change
+  still applies), and the relay keeps waiting for the tab: the call's reply is kept for its session. Other requests
+  (lists, resource reads) still answer as before: the kept list, or `Unavailable` past the wait.
+- **`pending`, `cancel` and `running`**, answered by the relay itself and listed after the tab's tools
+  (`src/mcp/longCalls.ts`): `pending {id?}` gives the session's oldest call (or the one named) as `done: false` with
+  `running_s`, then once with its reply (the reply's content follows, pictures too), then `{pending: null}`;
+  `cancel {id?}` asks the tab, and answers `removed`, a `Running` refusal with `cancellable: false`, or the reply of a
+  call that finished first, with `cancelled: null`; `running` lists every outstanding call of every session, oldest
+  first, with a session number (not its id), the command or step count, `running_s`, `waited_out`, `self`, never the
+  parameters. The relay's instructions say what `Running` means.
+- **`Busy`:** while a session has a call that answered `Running` and has not landed, its design changes (any tool
+  not read-only and not a view tool) are refused `Busy` and not sent; reads, view moves and other sessions go on.
+- **The tab's turn** (`src/ui/agent/link.ts`): the agent's design changes run one at a time in the tab, each waiting
+  for the one before (the worker ran them in order anyway), so one still waiting can be removed. A client's
+  `notifications/cancelled` takes the same path.
+- **The debug window** shows a call that answered `Running` as running until its own reply lands, and then that reply.
+- Tested end to end in `tests/bridge-long-calls.test.ts`: the reply through `pending`, `Busy` and a read meanwhile,
+  another session's change removed, a running one not cancellable, the batch's longer wait, a client's cancel.
+
+Choices of the build, departing from the text above:
+- **`stopped` is never answered:** no runtime takes a cancel yet (the worker computes a change to its end), so a
+  change already running answers `cancellable: false`. `stopped` waits for a cancel in the worker.
+- **No `queued` in `running`:** the relay does not see the tab's line; a call waiting its turn shows as running.
+- **No recorded session:** the three tools are the relay's, not registry commands, and calls files run without a
+  relay; the end-to-end test stands in for one.
+
+**V8 built 2026-12-20:**
+- **The `ui` tool** (`src/mcp/ui.ts`), NuoCAD's own like `view`, `{id, params}`: `ui.click {at, button?, double?,
+  modifiers}`, `ui.drag {from, to, via?, steps?, button?, modifiers}`, `ui.key {key, modifiers}`, `ui.text {text}`,
+  `ui.intent {command}`. A point is `{x, y}` (CSS pixels of the window), `{world: [x, y, z]}` (through the user's
+  camera) or `{sketch: [x, y]}` (on the open sketch). The reply gives the window points, the element the input went
+  to and the app's state after (tool, dialog, selection count, revision). Listed by the bridge (and by `nuocad-mcp` in
+  auto mode, V10); without a tab it answers `Unavailable`.
+- **The tab's endpoint** (`src/ui/agent/input.ts`): `PointerEvent`s and their mouse twins at the element under the
+  point, one an animation frame; a drag's moves and release go to the pressed element, as pointer capture sends them
+  (a synthetic pointer's capture fails in a headless browser, so the endpoint lets that failure pass); keys to what
+  has focus; typed text through the field's native value setter so React sees it; `ui.intent` calls the toolbar's
+  `start`. A point behind the camera, outside the user's view or on no open sketch is refused `BadParams`.
+- **The switch, as decided:** off unless development mode or Preferences › Compute › Agent access › "Let the agent use
+  the mouse and keyboard" (`agentInput`, off by default); otherwise `Disabled` with that path as the fix. The debug
+  window's token reaches only its own screenshots (`relay.look`), never the `ui` tool.
+- **Input steps in calls files** (`RecordedInput` in `src/runtime/record.ts`): they replay in the app, in the browser
+  lane (`tests/browser-input.test.ts`, the files in `tests/sessions/browser/`), through `src/ui/agent/replayInput.ts`,
+  which sends calls through the store, input through the endpoint and checks reads' `expect`. The headless recorder
+  refuses such a file, naming the lane. A read's `tolerance` compares its numbers within it. The debug window's Export
+  writes `ui` calls as input steps and says where the file goes.
+- Tested: `tests/mcp-ui.test.ts` (params, refusals, Export, the recorder's refusal, tolerance) and the browser lane's
+  two sessions: a rectangle drawn with the Rectangle tool's two clicks and ended with Escape, and its corner dragged.
+
+Choices of the build, departing from the text above:
+- **Dialogs and keys replay in the browser lane too, not under happy-dom:** one replayer in the real app serves both,
+  and happy-dom draws no viewport for a click to land on.
+- **`ui.intent` starts a command** as its toolbar button does; upstream's `ui.intent` addresses its described-UI nodes,
+  which NuoCAD has no counterpart of yet.
+- **`nuocad-mcp --headless` (or with a design file) does not list `ui`:** it has no window and never moves to a tab; the bridge and `nuocad-mcp` in auto mode (V10) list it with or without a tab so tool names stay fixed across a move.
+- **No box selection to drag:** NuoCAD's left drag moves sketch geometry (a box selection is not ported), so the drag
+  session drags a corner.
+
+**V9 built 2026-12-20:**
+- **The range:** without `--port`, the bridge takes its config's port or the next free one of ten
+  (`BRIDGE_PORT_RANGE` in `src/compute/bridgeProtocol.ts`, `listenInRange` in `src/bridge/portFile.ts`), and says
+  which it took; `--port N` takes exactly N, and a failure names the range it tried.
+- **The file:** `bridge-current.port` beside the state file, the port and a newline, written in one step for the
+  owner alone (0600, its folder 0700), removed at exit only while it still names this bridge's port.
+- **`--mcp-setup`** prints `--port`'s port, else the file's, else the config's, and says when the running bridge took
+  another than its config's.
+- **The tab's look** (`findBridge` in `src/compute/bridgeClient.ts`): when the agent link finds the bridge
+  unreachable, the tab asks the other nine ports of the range (from the address set) for `/v1/health`, once while it
+  stays unreachable, and Preferences › Compute offers the first that names `nuocad-bridge` (Use It sets the address;
+  the pairing holds, the bridge being the same one).
+- Tested in `tests/bridge-port.test.ts`, a real bridge process among them (the file written with the port it took
+  past a held one, and gone after SIGTERM).
+
+Choices of the build, departing from the text above: the file holds the port only, no process id (the port alone tells
+two bridges apart); the tab looks only from the agent link, not from a compute job's failure.
+
+**V10 built 2026-12-20:**
+- **The bridge's headless runtime** (`src/bridge/headless.ts`, the relay's sessions in `src/bridge/relay.ts`): a call
+  or resource read while no tab is linked runs on a CAD runtime in the bridge, loaded on the first such call, with the
+  tab's tool names (the view tools drawn in software, `ui` answering `Unavailable`). Its first reply says the session
+  works on the bridge's own design. When a tab links, a session that changed nothing there moves to it; one whose
+  design change landed there is pinned to the headless design for the rest of the session, and its first reply after
+  the tab linked says so. A new session goes to the tab. A session that has reached the tab (a call or a read the tab
+  answered) never falls back to the headless design: when the tab goes (a reload), its calls answer `Unavailable` as
+  before V10. A design change still running headless holds the move, and a read that ran headless while the session
+  reached the tab leaves it there. A client sending `X-NuoCAD-Headless: no` with its initialize (`nuocad-mcp`) is the
+  tab's from the start. `createBridge({headlessRuntime: false})` keeps the old
+  `Unavailable` (two relay tests use it).
+- **`GET /mcp/status`** answers `{name, linked, sessions}` behind the MCP client credential (no `Origin`): how a local
+  program learns whether a tab is linked without starting an MCP session.
+- **`nuocad-mcp`'s auto mode** (`src/mcp/auto.ts`, wired in `src/mcp/cli.ts`): with no design file and no
+  `--commands`, `--tools` or `--headless`, it reads `bridge-current.port` and `bridge-mcp-token` beside the bridge's
+  state file (the bridge's config's `stateFile`), asks `/mcp/status`, and relays stdio to the bridge's `/mcp` when a
+  tab is linked; otherwise it serves a headless runtime of its own and, before a later request (at most every 2 s),
+  looks again and moves while no design change landed. The move closes the headless upstream, subscribes the same
+  resources again, sends `tools/list_changed`, and its next reply says where it went. In the tab, a lost bridge session
+  (a restart, an eviction) is opened again when the bridge has a tab linked: the call that found it gone answers
+  `Unavailable` (side effects unknown), the next works, and `tools/list` answers the last list meanwhile; it never falls
+  back to a design of its own. Requests that lose the session together share one reconnect (one new bridge session),
+  and a closed connection, a failed fetch, or an HTTP answer that means the session or the bridge is gone (404, 401,
+  403, 405, no MCP answer) counts as lost; any other status, a 500 included, is passed on. A move waits for every request still
+  running on the headless upstream. A bridge session let go is ended (DELETE), and a session told it stays on its own
+  design stops looking for the tab. The headless list in auto mode carries `ui`
+  (`Unavailable`), `pending`, `cancel`, `running` (answering that nothing is pending) and `nuocad://selection` (empty)
+  so the names match the tab's.
+- Tested in `tests/bridge-headless.test.ts` (the bridge's sessions and `/mcp/status`) and `tests/mcp-auto.test.ts`
+  (`bridgeAddress`, `tabLinked`, the front's start, move and stay, and the built-in `nuocad-mcp` over stdio with a
+  state folder under a temporary `XDG_CONFIG_HOME`).
+
+Choices of the build, departing from the text above: "design work" is a call that landed and that the tool's
+annotations call a change (`readOnlyHint` not true, the view tools aside), so a refused change or a read never pins a
+session; a `file` call counts (it is not read-only), as `doc.open` should. The bridge's headless runtime has no file
+handlers (it has no design folder), so `file` answers `Unavailable` there. `nuocad-mcp` looks for a tab at most every
+2 s, not before every call. With `--commands` or `--tools`, `nuocad-mcp` stays headless: the tab's list is not
+filtered, and the names would change on the move.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

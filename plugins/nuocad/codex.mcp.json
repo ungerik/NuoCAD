@@ -12,6 +12,7 @@
         "NUOCAD_CACHE",
         "PWD",
         "XDG_CACHE_HOME",
+        "XDG_CONFIG_HOME",
         "LOCALAPPDATA",
         "HTTPS_PROXY",
         "HTTP_PROXY",

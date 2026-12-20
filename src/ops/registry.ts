@@ -16,11 +16,12 @@ import type { StepPlan } from "./stepAssembly.js";
 import type { StepText } from "./step.js";
 import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js";
 import type { MeshKind } from "../mesh/trimesh.js";
+import type { AssetStore } from "./assets.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
 
 /** What a read may see, and no more: the replay state, the folded path (each step's params, intent and name), the log's
- *  revision and head, and the replayer's caches. */
+ *  revision and head, the design's assets, and the replayer's caches. */
 export interface ReadContext {
   readonly state: ReplayState;
   readonly folded: Folded;
@@ -33,6 +34,8 @@ export interface ReadContext {
   readonly activePath?: readonly string[];
   /** When the design was made and last changed, from the log (metadata.ts LogDates): an export's dates. */
   readonly dates: LogDates;
+  /** The design's assets (the images its canvases name), by asset name. */
+  readonly assets: Pick<AssetStore, "get">;
   readonly replayer: Pick<
     Replayer,
     | "profiles"
@@ -40,6 +43,7 @@ export interface ReadContext {
     | "freedoms"
     | "measure"
     | "printMesh"
+    | "outlineMesh"
     | "stepText"
     | "meshFile"
     | "meshSolid"

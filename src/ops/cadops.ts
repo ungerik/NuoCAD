@@ -22,6 +22,9 @@ import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type Exp
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
+import type { SketchPictureParams, SketchPictureResult } from "./commands/sketch.picture.js";
+import type { SilhouetteParams, SilhouetteResult } from "./commands/inspect.silhouette.js";
+import type { ComparePictureParams, ComparedPicture } from "./commands/inspect.compare_picture.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
 import type { StlToStep, StlToStepParams } from "./commands/file.stl_to_step.js";
@@ -698,6 +701,8 @@ export interface CadOps {
     solve(params: { sketch?: string }): Result<SketchSolved>;
     /** NuoCAD's own sketch.sweep, a read (src/ops/commands/sketch.sweep.ts): drives one driving dimension through a range on a copy to find where a planar linkage solves or locks. */
     sweep(params: SketchSweepParams): Result<SketchSwept>;
+    /** NuoCAD's own sketch.picture, a read (src/ops/commands/sketch.picture.ts): one sketch plane drawn at a known mm per pixel. */
+    picture(params?: SketchPictureParams): Result<SketchPictureResult>;
   };
   readonly solid: {
     extrude(params: ExtrudeParams, meta: Meta): Result<OpResult>;
@@ -716,6 +721,10 @@ export interface CadOps {
     gap(params: GapParams): Result<GapResult>;
     /** inspect.interference, a read (src/ops/commands/inspect.interference.ts): the pairs of bodies that share volume. */
     interference(params?: InterferenceParams): Result<InterferenceResult>;
+    /** inspect.silhouette, a read (src/ops/commands/inspect.silhouette.ts): the bodies' outline from a view, run-length rows. */
+    silhouette(params?: SilhouetteParams): Result<SilhouetteResult>;
+    /** inspect.compare_picture, a read (src/ops/commands/inspect.compare_picture.ts): the outline against a reference picture. */
+    comparePicture(params: ComparePictureParams): Result<ComparedPicture>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -1296,6 +1305,7 @@ export class PilotCadOps implements CadOps {
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
     solve: (params: { sketch?: string }): Result<SketchSolved> => this.read("sketch.solve", params) as Result<SketchSolved>,
     sweep: (params: SketchSweepParams): Result<SketchSwept> => this.read("sketch.sweep", params) as Result<SketchSwept>,
+    picture: (params: SketchPictureParams = {}): Result<SketchPictureResult> => this.read("sketch.picture", params) as Result<SketchPictureResult>,
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);
@@ -1732,6 +1742,8 @@ export class PilotCadOps implements CadOps {
     clearance: (params: ClearanceParams = {}): Result<ClearanceResult> => this.read("inspect.clearance", params) as Result<ClearanceResult>,
     gap: (params: GapParams): Result<GapResult> => this.read("inspect.gap", params) as Result<GapResult>,
     interference: (params: InterferenceParams = {}): Result<InterferenceResult> => this.read("inspect.interference", params) as Result<InterferenceResult>,
+    silhouette: (params: SilhouetteParams = {}): Result<SilhouetteResult> => this.read("inspect.silhouette", params) as Result<SilhouetteResult>,
+    comparePicture: (params: ComparePictureParams): Result<ComparedPicture> => this.read("inspect.compare_picture", params) as Result<ComparedPicture>,
   };
 
   readonly file = {
@@ -3840,7 +3852,7 @@ export class PilotCadOps implements CadOps {
     }
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
-    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
+    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, assets: this.assets, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
     if (!resolved.ok) return resolved;
     const r = def.read!(resolved.value, doc);

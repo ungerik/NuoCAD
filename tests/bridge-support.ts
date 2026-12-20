@@ -8,6 +8,7 @@ import { defaultSettings } from "../src/bridge/config.js";
 import { createBridge, type Bridge } from "../src/bridge/server.js";
 import { pairBridge } from "../src/compute/bridgeClient.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
+import type { McpSurface } from "../src/mcp/dispatch.js";
 import { nuocadResources } from "../src/mcp/resources.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { loadCadRuntime } from "../src/runtime/load.js";
@@ -29,7 +30,7 @@ export async function cad(): Promise<CadRuntime> {
   return runtime;
 }
 
-export async function bridge(over: { relayTimeoutMs?: number; relayListTimeoutMs?: number; maxMcpSessions?: number } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
+export async function bridge(over: { relayTimeoutMs?: number; relayBatchTimeoutMs?: number; relayListTimeoutMs?: number; maxMcpSessions?: number; headlessRuntime?: boolean | (() => Promise<McpSurface>) } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
   const lines: string[] = [], codes: string[] = [];
   const b = createBridge(
     { ...defaultSettings(), stateFile: null },
@@ -88,9 +89,9 @@ export function tab(url: string, token: string, ctx: ToolContext, opts: { takeov
   };
 }
 
-export async function agent(url: string, credential = CREDENTIAL): Promise<Client> {
+export async function agent(url: string, credential = CREDENTIAL, headers: Record<string, string> = {}): Promise<Client> {
   const c = new Client({ name: "agent-test", version: "0" });
-  await c.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${credential}` } } }));
+  await c.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${credential}`, ...headers } } }));
   closers.push(() => c.close());
   return c;
 }

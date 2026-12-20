@@ -55,8 +55,8 @@ stage 2.
 `component.mirror` makes per body of an opposite-hand mirror, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`sketch.sweep`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`sketch.sweep` and `sketch.picture`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
 sketch's constraints only and does not detect bodies colliding or 3D motion.
@@ -92,7 +92,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
@@ -154,7 +154,8 @@ never thrown across the interface or the MCP boundary:
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
-| `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it (2026-12-20) | none | recovery: call again in a moment |
+| `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, or the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20) | none | recovery: call again in a moment; `pending` for the call still running |
+| `Running` | the call outlasted its wait (60 s, an hour for `batch`) in `nuocad-bridge`'s relay and still runs in the tab: not a failure (2026-12-20); also `cancel`'s answer for a call that cannot be cancelled | none for a read, else unknown | `pending` (the call's id), `tool`; `cancellable: false` from `cancel` |
 | `Unavailable` | a command is registered but this server runs nothing for it (an external or file-io command its host passed no handler for; NuoCAD's own, not upstream's) | none | `id`, `effects` |
 
 The four failure outcomes and their next safe actions are in the guide, §7.
@@ -307,7 +308,8 @@ upstream at `b01cd951`):
   2048 pixels at most on the long side. Differs: angles in degrees; `source` is `"model"` (the agent's own canvas and
   camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
   the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. In `src/mcp/view.ts`,
-  answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp`, drawn in software (`src/view/headless.ts`).
+  answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp` on a design of its own and in `nuocad-bridge`
+  while no tab is linked, drawn in software (`src/view/headless.ts`).
 - `selection.get` (built 2026-12-20, V3; upstream's command in `crates/engine/src/cmd/selection.rs`, a ledger row now
   ported): a command of the `view` tool, which `read` also answers: the user's selection as upstream's items, 64 at most; also the
   `nuocad://selection` resource with change events, and a "Selected in NuoCAD right now" block on replies (upstream's
@@ -317,7 +319,28 @@ upstream at `b01cd951`):
   rows ported; a move turns the agent's own camera, with `target: "user"` the user's view), and `selection.get`. They
   are not registry commands, so `list_commands` does not list them; the tool is not read-only, since a move with
   `target: "user"` changes the user's view.
-- `compare_picture` and `agent_cursor`: not built (V5 and a later round of the plan).
+- `compare_picture` (built 2026-12-20, V5; upstream's tool in `crates/mcp/src/tools.rs`): not a tool of its own but
+  `read` of `inspect.compare_picture`, a registry command (ledger row ported) beside `inspect.silhouette`. `reference`
+  names a canvas or an image asset; `nuocad-mcp`'s `read` on a design of its own takes a file path there and puts the file in the assets
+  first, as `execute` does for `canvas.insert`. With `overlay: true` the overlay comes back as image content: `read`
+  sends a read's `images` (PNGs in base64) as images, keeping their type and size in the JSON. Differs: no tool of its
+  own (one tool fewer in every client's list); angles in degrees; `bodies` defaults to every body.
+- `sketch.picture` (built 2026-12-20, V5; NuoCAD's own registry read, no upstream id): one sketch plane drawn square
+  to it at a known mm per pixel, with the canvases on the plane, a mm grid, the curves and points and their ids; the
+  picture through `read` as above.
+- `agent_cursor`: not built (a later round of the plan).
+- `ui` (built 2026-12-20, V8; NuoCAD's own tool after upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and
+  `ui.intent` in `docs/control-protocol.md` "UI"): a person's input in the open tab as DOM events, one pointer event a
+  frame, at `{x, y}`, `{world}` or `{sketch}` points; `ui.intent {command}` starts a command as its toolbar button does.
+  Off unless development mode or the user's "Let the agent use the mouse and keyboard" (`Disabled` otherwise);
+  `Unavailable` without a tab. Differs: no `ui.move`, `ui.scroll`, hold or chord yet; `ui.intent` takes a command, not
+  a described-UI node.
+- `pending`, `cancel`, `running` (built 2026-12-20, V7; upstream's tools in `docs/mcp.md`, its `control.pending`,
+  `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
+  s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never
+  `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
+  and `src/bridge/relay.ts`. `nuocad-mcp` has no waits: it lists them only in auto mode, where a move to the tab
+  must not change the names, and there they answer that nothing is pending (`localLongCallTools`).
 
 ## 7. Seams
 

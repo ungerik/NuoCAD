@@ -18,6 +18,7 @@ import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, withViewDir } from "./scene";
 import { cameraFor, view } from "./view";
 import type { DisplayTessellation } from "../../kernel/types";
 import { entityPixels, type EntityPixels, type IdKind } from "../../view/labels";
+import { textWidth } from "../../view/font";
 
 interface Host {
   readonly gl: THREE.WebGLRenderer;
@@ -225,10 +226,11 @@ function idPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, 
 }
 
 /** Writes `text` at `at` on a dark pill, and adds its box to `taken`; false, writing nothing, when it would overlap a
- *  label already written. */
+ *  label already written. The pill is as wide as the software renderer's (src/view/font.ts textWidth, 12 px a glyph),
+ *  not the system font's text, so both renderers' pills collide alike and label the same entities (V5's parity test). */
 export function writeLabel(ctx: CanvasRenderingContext2D, text: string, at: readonly [number, number], taken: { x: number; y: number; w: number; h: number }[]): boolean {
   ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-  const tw = Math.ceil(ctx.measureText(text).width);
+  const tw = textWidth(text);
   const box = { x: Math.round(at[0] - tw / 2 - 5), y: Math.round(at[1] - 9), w: tw + 10, h: 18 };
   box.x = Math.max(0, Math.min(ctx.canvas.width - box.w, box.x));
   box.y = Math.max(0, Math.min(ctx.canvas.height - box.h, box.y));

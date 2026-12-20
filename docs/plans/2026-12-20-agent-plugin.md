@@ -33,9 +33,10 @@ are prepared but not submitted (decision 3).
     `references/fit.md`).
 - **design.md**, "Open-source CAD skills" (2026-10-14): ship the format, re-author the content; skills as routers;
   self-contained files, since Codex's `plugin add` drops symlinks; pin the runtime version.
-- **The agent-views plan** (`2026-12-18-agent-views.md`): V0 to V4 built. V10 (`nuocad-mcp` with no design file
-  relaying to the open tab when one is linked, else headless) is what makes the plugin's server reach the user's tab
-  without a change to the plugin.
+- **The agent-views plan** (`2026-12-18-agent-views.md`): V0 to V5 and V7 to V10 built (V6, Electron, waits for an
+  Electron edition). V10 (`nuocad-mcp` with no design file relaying to the open tab when one is linked, else headless)
+  is what makes the plugin's server reach the user's tab without a change to the plugin, from the release after
+  `v0.1.0`.
 
 ## What each harness reads
 
@@ -89,7 +90,7 @@ three manifests carry the same name, version, description and licence; the test 
 | G1 Packaging and skills | the three manifests, two marketplace files, three MCP configurations, the launcher, `design-part` and `verify-design` with worked examples run by `tests/agent-plugin.test.ts`, the icon (the example plate, drawn by `nuocad-mcp`'s software renderer) | agent views V4 | built 2026-12-20 |
 | G2 First release | tag `v0.1.0` so the launcher's npx route (replaced by the lockfile in G6) works without a checkout; check that `npx` installs the peers `nuocad-mcp` needs (replicad, OCCT, planegcs) from the tarball on a clean machine | decision 1 (taken) | tagged 2026-12-20 on `3ee6a2a4`; the npx command checked against the tarball with an empty npm cache |
 | G3 Files on disk | `nuocad-mcp`'s file tool writes exports to a path (`file.save_mesh`, `sketch.export_dxf`), as the app's Save As does, instead of answering the bytes; MCP roots (the client's folders) as the file root where the client sends them, before the launcher's `PWD` guess | G1 | planned |
-| G4 The open tab | nothing in the plugin: V10 makes `nuocad-mcp` relay to a linked tab. The skills then say how to tell which one the agent is in, and `screenshot`'s `source: "viewport"` | agent views V9, V10 | planned |
+| G4 The open tab | nothing in the plugin: V10 makes `nuocad-mcp` relay to a linked tab. The skills then say how to tell which one the agent is in, and `screenshot`'s `source: "viewport"` | agent views V9, V10 (both built 2026-12-20) | planned |
 | G5 Exchange and hand-off | a `hand-off` skill: properties (`document.metadata.set`), requirements met, exports; STEP, which is what the other CAD plugins exchange | the next release: STEP export and import landed in #66 (2026-12-20), after `v0.1.0`, the version the plugin pins | planned |
 | G6 Eval and listings | the eval of the agent-interface plan (stage 4: fixed modelling tasks scored against oracle values) run with the plugin installed; then every listing beyond NuoCAD's own marketplace made ready to submit: a lockfile for what the launcher installs (Anthropic's directory), a skills-only, desktop-only variant (OpenAI's directory), the plugin folder's licence and a test suite for `openai/community-plugins`. Nothing is submitted until the owner says so | G2; decision 3 | listings prepared 2026-12-20 (`listings/README.md`): the lockfile, the community-plugins suite and rehearsal script, the OpenAI ZIP; licence of the plugin folder, CLA, allowlisting and identity are the owner's; the eval is planned |
 | G7 Knowledge skills | design.md's router skills, one per knowledge domain, once `knowledge/` exists | the knowledge library | planned |

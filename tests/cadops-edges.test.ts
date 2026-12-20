@@ -334,6 +334,9 @@ describe("execute as the generic entry", () => {
       "appearance.pick_up",
       "appearance.paint",
       "appearance.favorite",
+      "inspect.silhouette",
+      "inspect.compare_picture",
+      "sketch.picture",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

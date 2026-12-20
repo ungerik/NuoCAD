@@ -16,7 +16,15 @@ requirement.list # NuoCAD's own read (no upstream id): src/ops/commands/requirem
 file.import_body # NuoCAD's own command (no upstream id): src/ops/own-commands.ts, the step file.insert_step makes per body
 file.import_mesh # NuoCAD's own command (no upstream id): src/ops/own-commands.ts, the step file.insert_mesh makes per mesh
 sketch.sweep # NuoCAD's own read command (no upstream id): src/ops/commands/sketch.sweep.ts, guide §4
+sketch.picture # NuoCAD's own read (no upstream id): src/ops/commands/sketch.picture.ts, docs/plans/2026-12-18-agent-views.md (V5)
 view.state # NuoCAD's own view command (no upstream id), in the view tool, not the registry: src/mcp/view.ts, docs/plans/2026-12-18-agent-views.md
 view.render # NuoCAD's own view command (no upstream id), the screenshot tool's read: src/mcp/view.ts
 view.highlight # NuoCAD's own view command (no upstream id): src/mcp/view.ts
 component.mirror.body # NuoCAD's own step (no upstream id): what component.mirror as opposite_hand logs per body, src/ops/own-commands.ts, docs/plans/2026-11-18-extensions-mesh-assemblies.md
+ui.click # upstream control-channel method; NuoCAD's ui tool input of the same name: src/mcp/ui.ts (V8)
+ui.drag # upstream control-channel method; NuoCAD's ui tool input of the same name: src/mcp/ui.ts (V8)
+ui.key # upstream control-channel method; NuoCAD's ui tool input of the same name: src/mcp/ui.ts (V8)
+ui.text # upstream control-channel method; NuoCAD's ui tool input of the same name: src/mcp/ui.ts (V8)
+ui.intent # upstream control-channel method; NuoCAD's ui tool input (a command, not a described-UI node): src/mcp/ui.ts (V8)
+ui.move # upstream control-channel method, not built (V8 left it)
+ui.scroll # upstream control-channel method, not built (V8 left it)
