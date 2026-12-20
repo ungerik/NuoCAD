@@ -94,7 +94,9 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties` through `read(id, params)` or
+`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`, and the
+appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`, `appearance.pick_up`,
+`appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
@@ -259,9 +261,11 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 119 params schemas, 446 of 565 fell
-back to a draft from the params doc (751 params were opaque and carry only a description; every draft
-validates as JSON Schema), 656,633 bytes of serialised tool definitions (647,225 on 2026-12-20 before the
++ 6 non-catalogue), 128 params schemas, 437 of 565 fell
+back to a draft from the params doc (724 params were opaque and carry only a description; every draft
+validates as JSON Schema), 665,393 bytes of serialised tool definitions (659,025 on 2026-12-20 before the occurrence
+schemas (A1); 657,678 earlier that day before the mesh
+import's schemas (`file.insert_mesh`, `file.stl_to_step`); 647,225 earlier that day before the
 `appearance.*` commands came into scope; 643,460 on 2026-12-19, before the bill of
 materials (`assembly.bom`, `component.metadata`, `component.metadata.set`), STEP export and import and the registry
 schemas since; 641,844 on 2026-12-18 before `solid.hole`'s

@@ -228,7 +228,7 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
     must(ops.appearance.assign({ bodies: [odd], color: "#ff0000", name: "Brake Red" }, meta(ops, "red")));
     const text = must(ops.file.exportStep({})).data;
     expect(text).toContain("'x COLOUR_RGB('''',1.,0.,0.) y'");
-    // Read as NuoCAD reads it (OCCT's reader takes no body named with quotes, export or not: a STEP limit of main's).
+    // Read as NuoCAD reads it (OCCT's reader takes no body whose name holds two quotes in a row: a STEP limit of main's).
     const t = readStepText(new TextEncoder().encode(text));
     const [solid, name] = [...t.named][0]!;
     expect(name).toBe(odd);
