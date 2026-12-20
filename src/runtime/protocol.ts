@@ -137,12 +137,16 @@ export type Request =
    *  by name; a bare log has none); the document stays as it was when the file is refused. An asset the log names that is
    *  not given opens with a warning (E_ASSET_MISSING): its canvas shows no image. */
   | { readonly kind: "open"; readonly log: string; readonly assets?: Readonly<Record<string, Uint8Array>> }
-  /** An image's bytes into the open document's assets (src/ops/assets.ts), checked as a canvas image (PNG or JPEG; the
-   *  app draws an SVG into a PNG first, src/ui/canvasSvg.ts): its asset name, for canvas.insert's `path`. Held once per
-   *  hash; saved only once a step names it. Not a mutation: the revision does not move. */
+  /** An image's or a STEP file's bytes into the open document's assets (src/ops/assets.ts), an image checked as a canvas
+   *  image (PNG or JPEG; the app draws an SVG into a PNG first, src/ui/canvasSvg.ts): its asset name, for canvas.insert's
+   *  or file.insert_step's `path`. Refused when a save of the design with it, and with the files other adds hold, would
+   *  be. Held once per hash and counted per add until this client lets it go (asset.drop); saved only once a step names
+   *  it. Not a mutation: the revision does not move. */
   | { readonly kind: "asset.add"; readonly bytes: Uint8Array }
-  /** Lets an asset go that no log entry names (undone entries included): what a client sends after the call it added
-   *  the asset for was refused, so refused files do not pile up in memory. Not a mutation. */
+  /** Lets go of this client's own add of an asset in the open design: what a client sends after the call it added the
+   *  asset for was refused, so refused files do not pile up in memory. The bytes go once no log entry names the asset
+   *  (undone entries included) and no other add of it (another client's, or this client's own) is outstanding; a client
+   *  that disconnects has its adds let go. Not a mutation. */
   | { readonly kind: "asset.drop"; readonly name: string }
   /** An asset's bytes by name, for the viewport to draw a canvas's image. */
   | { readonly kind: "asset"; readonly name: string }
@@ -228,7 +232,8 @@ export type Response =
   | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> }
   | { readonly kind: "asset.added"; readonly ok: true; readonly asset: Asset }
   | { readonly kind: "asset.added"; readonly ok: false; readonly error: ErrorBase }
-  /** `dropped`: false when an entry names the asset or the design does not hold it. */
+  /** `dropped`: false when this client holds no add of the asset in the open design, an entry names it, another add
+   *  of it (another client's, or this client's own) is outstanding, or the design does not hold it. */
   | { readonly kind: "asset.dropped"; readonly dropped: boolean }
   | { readonly kind: "asset"; readonly ok: true; readonly name: string; readonly bytes: Uint8Array }
   | { readonly kind: "asset"; readonly ok: false; readonly error: ErrorBase }

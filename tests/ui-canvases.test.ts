@@ -371,6 +371,36 @@ describe("Insert Canvas", () => {
     expect(useCanvasPlacement.getState().target).toBeNull();
   });
 
+  // Value: protects=a click whose card closes while its image is added lets that add go, so the image does not count
+  // toward what later adds may take; fails_when=placeCanvas returns on the changed card without dropAsset; why_new=the
+  // ship review of this branch: adds are now counted until named or let go; seam=the store's addAsset and dropAsset;
+  // no_claim=the runtime's count itself (step-import.test.ts).
+  it("lets the image's add go when the card closes while the image is added", async () => {
+    await connected();
+    standInPicker("plan.png", png(300, 200));
+    await start("canvas.insert");
+    await until(() => dialog<InsertCanvasState>()?.kind === "insertCanvas", "the card");
+    render();
+    await until(() => useInsertCanvasSource.getState().image?.state === "ready", "the image");
+    const { addAsset, dropAsset } = store();
+    const dropped: string[] = [];
+    useStore.setState({
+      addAsset: async (bytes) => {
+        const r = await addAsset(bytes);
+        store().openDialog(null); // Escape while the image was on its way
+        return r;
+      },
+      dropAsset: async (name) => (dropped.push(name), dropAsset(name)),
+    });
+    try {
+      await act(() => placeCanvas(placeOnPlane("XY", [0, 0, 0], [0, 0, -1])));
+      expect(dropped).toEqual([expect.stringMatching(/^assets\/[0-9a-f]{64}\.png$/)]);
+      expect(canvases()).toHaveLength(0);
+    } finally {
+      useStore.setState({ addAsset, dropAsset });
+    }
+  });
+
   it("places on a body's top face by its role, and the canvas follows the face when the body changes", async () => {
     await sketchOnXY();
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");

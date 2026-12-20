@@ -37,10 +37,10 @@ describe("STEP strings", () => {
     expect(headerLine("  two\n lines\t here ")).toBe("two lines here");
   });
 
-  // Value: protects=an import reads the names a file gives (solids, surface models, products, the originating system),
-  // a `;` or `(` inside a string or a comment being no structure, in entity-number order; fails_when=a name with a `;`
-  // ends its instance, a run of comments before a name hides it, or the order follows the text rather than the
-  // numbers; why_new=the STEP port is new;
+  // Value: protects=an import reads the names a file gives (solids, surface models, products), a `;` or `(` inside a
+  // string or a comment being no structure, in entity-number order, and the header's strings naming nothing;
+  // fails_when=a name with a `;` ends its instance, a run of comments before a name hides it, the order follows the
+  // text rather than the numbers, or FILE_NAME's strings are read as a name; why_new=the STEP port is new;
   // seam=readStepText; no_claim=names in STEP files that split an instance over a 200-character head.
   it("reads the names a STEP file gives its solids and products", () => {
     const text = [
@@ -59,8 +59,8 @@ describe("STEP strings", () => {
       "ENDSEC;",
       "END-ISO-10303-21;",
     ].join("\n");
-    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin", "After comments"], named: new Map([[12, "Second; (one)"], [5, "First"], [7, "Skin"], [20, "After comments"]]), products: ["Widget"], system: "Some CAD 2.1", root: { id: "W-1", name: "Widget", description: "", revision: "" } });
-    expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], shellNames: [], named: new Map(), products: [], system: null, root: null });
+    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], named: new Map([[12, "Second; (one)"], [5, "First"], [7, "Skin"], [20, "After comments"]]), products: ["Widget"], root: { id: "W-1", name: "Widget", description: "", revision: "" } });
+    expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], named: new Map(), products: [], root: null });
   });
 
   // Value: protects=upstream's `names: auto`: a solid's own name where it says something, else the one product's, else
@@ -70,7 +70,7 @@ describe("STEP strings", () => {
   it("names imported bodies as upstream's names: auto does", () => {
     for (const p of ["", "12", "Open CASCADE STEP translator 7.8 1", "Solid1", "body", "Part 3"]) expect(placeholderName(p), p).toBe(true);
     for (const p of ["Bracket", "Pin 6 mm", "Gehäuse"]) expect(placeholderName(p), p).toBe(false);
-    const text = { solidNames: ["Bracket", "Solid2"], shellNames: [], named: new Map([[5, "Bracket"], [9, "Solid2"]]), products: ["Widget"], system: null, root: null };
+    const text = { solidNames: ["Bracket", "Solid2"], named: new Map([[5, "Bracket"], [9, "Solid2"]]), products: ["Widget"], root: null };
     // Paired by entity, in the kernel's order whatever the numbers are.
     expect(stepBodyNames(text, [9, 5], "Import", new Set(["Bracket"]))).toEqual(["Widget", "Bracket 2"]);
     // A body the reader names no entity for: the product names it.
@@ -79,7 +79,7 @@ describe("STEP strings", () => {
     expect(stepBodyNames({ ...text, named: new Map(), products: ["A", "B"] }, [null], "Import", new Set())).toEqual(["Import"]);
     // A name longer than a body's may be is cut to 190 units, room for " 2".
     const long = "x".repeat(300);
-    const [cut, again] = stepBodyNames({ solidNames: [long, long], shellNames: [], named: new Map([[1, long], [2, long]]), products: [], system: null, root: null }, [1, 2], "Import", new Set());
+    const [cut, again] = stepBodyNames({ solidNames: [long, long], named: new Map([[1, long], [2, long]]), products: [], root: null }, [1, 2], "Import", new Set());
     expect([cut!.length, again]).toEqual([190, `${"x".repeat(190)} 2`]);
   });
 });

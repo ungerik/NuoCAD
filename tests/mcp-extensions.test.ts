@@ -410,6 +410,49 @@ describe("the file tool", () => {
     expect(((await callTool(tools, "get_state", {}, ctx)).structured as { steps: unknown[] }).steps).toHaveLength(2);
   });
 
+  // Value: protects=file.save refuses, and writes nothing, a project past the bounds a reader keeps and a save whose
+  // directory moved after it was checked: each comes back as a BadParams refusal at /path and the design's existing file
+  // keeps its bytes; fails_when=writeProject's ProjectBoundsError escapes as an internal error, or a save writes (or
+  // half-writes) the old file or into the directory swapped in; why_new=the final read-only review of PR #66 (the
+  // file.save bound refusal had no test); seam=nodeFileHandlers' file.save with a stubbed runtime answer; no_claim=a
+  // swap between the directory check and the rename itself (the window the check narrows, not one a test can time).
+  it("refuses a save past the bounds or into a moved directory and keeps the old file", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-bounds-")));
+    const away = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-away-")));
+    cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }), () => fs.rmSync(away, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, "work"));
+    const ctx = toolContext(await loadCadRuntime());
+    const save = nodeFileHandlers({ root })["file.save"]!;
+    await callTool(nuocadTools(), "execute", { id: "sketch.create", params: { plane: "XY" }, intent: "a sketch", expected_revision: 0 }, ctx);
+    expect(await save({ path: "work/design.nuocad" }, ctx)).toMatchObject({ structured: { path: path.join("work", "design.nuocad"), revision: 1 } });
+    const target = path.join(root, "work", "design.nuocad");
+    const before = fs.readFileSync(target);
+    // The runtime's log with the assets `assets` gives: a stub of the one request file.save makes.
+    const answering = (assets: Record<string, Uint8Array>): ToolContext => ({ ...ctx, request: async (req) => ({ ...(await ctx.request(req)), ...(req.kind === "log" ? { assets } : {}) }) }) as ToolContext;
+    // More parts than a project may hold (MAX_ENTRIES, 10,000): writeProject's ProjectBoundsError, refused.
+    const many: Record<string, Uint8Array> = {};
+    for (let i = 0; i <= 10_000; i++) many[`assets/${i.toString(16).padStart(64, "0")}.png`] = new Uint8Array([i & 255]);
+    const bounded = await save({ path: "work/design.nuocad" }, answering(many));
+    expect(bounded).toMatchObject({ structured: null, error: { code: "BadParams", what: expect.stringContaining("more than the 10000 a project may hold"), context: { pointer: "/path" } } });
+    expect(fs.readFileSync(target).equals(before)).toBe(true);
+    // The directory swapped for a link out of the root after it was checked (as the save reads the runtime's assets):
+    // refused, nothing written in either place.
+    const swapping: Record<string, Uint8Array> = {};
+    Object.defineProperty(swapping, "assets/" + "0".repeat(64) + ".png", {
+      enumerable: true,
+      get: () => {
+        fs.renameSync(path.join(root, "work"), path.join(root, "moved"));
+        fs.symlinkSync(away, path.join(root, "work"));
+        return new Uint8Array([1]);
+      },
+    });
+    const moved = await save({ path: "work/design.nuocad" }, answering(swapping));
+    expect(moved).toMatchObject({ structured: null, error: { code: "BadParams", what: expect.stringContaining("its directory changed while the design was saved"), context: { pointer: "/path" } } });
+    expect(fs.readFileSync(path.join(root, "moved", "design.nuocad")).equals(before)).toBe(true);
+    expect(fs.readdirSync(path.join(root, "moved"))).toEqual(["design.nuocad"]);
+    expect(fs.readdirSync(away)).toEqual([]);
+  });
+
   // Value: protects=nuocad-mcp serves the file tool over stdio: an agent saves the plate it changed back to the file it
   // was started with, named relative to the working directory with a directory in it (as a person types it);
   // fails_when=the command passes no file handlers, the wrong root, or resolves the file's directory twice (the save
