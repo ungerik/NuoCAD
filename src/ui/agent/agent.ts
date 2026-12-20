@@ -103,8 +103,14 @@ function start(s: ComputeSettings, takeover: boolean): void {
  *  links anew. */
 function follow(s: ComputeSettings): void {
   const wanted = s.agentAccess && s.bridgeToken !== "" && runtime !== null;
-  if (running && (!wanted || running.url !== s.bridgeUrl || running.token !== s.bridgeToken)) stop();
-  if (wanted && !running) start(s, false);
+  // A link this tab held and restarts at once is taken back: the bridge may not have seen the old stream close yet, and
+  // would refuse the new one as another tab's.
+  let held = false;
+  if (running && (!wanted || running.url !== s.bridgeUrl || running.token !== s.bridgeToken)) {
+    held = running.url === s.bridgeUrl && useAgent.getState().link.state === "linked";
+    stop();
+  }
+  if (wanted && !running) start(s, held);
   if (!wanted) useAgent.setState({ link: s.agentAccess && !s.bridgeToken ? { state: "unpaired", detail: "Pair NuoCAD with the bridge first (below)." } : { state: "off" } });
 }
 

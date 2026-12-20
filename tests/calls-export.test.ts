@@ -88,10 +88,13 @@ describe("a session exported as a calls file", () => {
     const broken = tap.begin("s1", "tools/call", "execute", { id: "sketch.create", params: {}, intent: "lost" });
     tap.end(broken, { error: { code: -32001, message: "the tab went away" } });
     tap.end(tap.begin("s1", "resources/read", "nuocad://selection", {}), { result: {} });
+    // The tab answers read's selection.get from its own store (mcp/view.ts withSelection): a recording's runtime has no
+    // such read, so the selection is left out whichever tool asked for it.
+    tap.end(tap.begin("s1", "tools/call", "read", { id: "selection.get" }), { result: { structuredContent: { count: 0, items: [], dialog: null } } });
     tap.end(tap.begin("s2", "tools/call", "read", { id: "inspect.measure" }), { result: { structuredContent: { value: { bodies: [] }, revision: 0 } } });
     const file = callsFileOf(tap.list(), "s1", "now");
     expect(file.calls).toEqual([]);
-    expect(file.description).toContain("Left out: view.render of the user's view, view.fit of the user's view, batch naming its own steps, execute (no reply), nuocad://selection.");
+    expect(file.description).toContain("Left out: view.render of the user's view, view.fit of the user's view, batch naming its own steps, execute (no reply), nuocad://selection, selection.get.");
     // Every session: the other session's read is in.
     expect(callsFileOf(tap.list(), null, "now").calls).toEqual([{ intent: "inspect.measure", read: "inspect.measure", params: {}, expect: { bodies: [] } }]);
   });

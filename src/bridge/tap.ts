@@ -183,8 +183,11 @@ export class Tap {
       c.pictures = pictures;
       c.revision = how.revision ?? null;
       c.replyBytes = Buffer.byteLength(JSON.stringify(result) ?? "");
-      this.pictureBytes += pictures.reduce((n, p) => n + p.bytes, 0);
-      this.dropPictures();
+      // A call that left the list while it ran (maxCalls newer ones began) keeps no pictures: nothing would count them off.
+      if (this.calls.includes(c)) {
+        this.pictureBytes += pictures.reduce((n, p) => n + p.bytes, 0);
+        this.dropPictures();
+      } else for (const p of pictures) p.data = null;
     }
     this.emit({ kind: "call", call: this.summary(c) });
   }

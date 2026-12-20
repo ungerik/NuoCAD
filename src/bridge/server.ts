@@ -18,7 +18,7 @@
 //     preflight.
 
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { ComputeError } from "../compute/errors.js";
 import { BRIDGE_NAME, type AdapterHealth, type HealthReply, type JobEvent, type JobReply, type JobStatus, type WireError } from "../compute/bridgeProtocol.js";
@@ -197,7 +197,22 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
     now,
     print: (code, minutes) => log(`Pairing code: ${code} (enter it in NuoCAD's Preferences › Compute within ${minutes} minute${minutes === 1 ? "" : "s"})`),
   });
-  const mcpToken = options.mcpToken ?? mcpClientToken(mcpTokenFile(settings.stateFile));
+  // A state directory the credential cannot be kept in costs agents a stable credential, not the bridge its compute role.
+  let mcpToken = options.mcpToken ?? "";
+  if (!mcpToken) {
+    try {
+      mcpToken = mcpClientToken(mcpTokenFile(settings.stateFile));
+    } catch (e) {
+      log(`cannot keep the MCP client credential in ${mcpTokenFile(settings.stateFile)}: ${errorText(e)}; this one lasts until the bridge stops`);
+      mcpToken = mcpClientToken(null);
+    }
+  }
+  const mcpTokenBytes = Buffer.from(mcpToken);
+  /** Whether `auth` is the MCP client credential, compared in constant time as the pairing token is. */
+  const isMcpToken = (auth: string | null) => {
+    const b = Buffer.from(auth ?? "");
+    return b.length === mcpTokenBytes.length && timingSafeEqual(b, mcpTokenBytes);
+  };
   let relay: Relay | null = null;
   let relayProblem: string | null = null;
   const tap = new Tap({ now });
@@ -380,7 +395,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       }
       if (url.pathname === "/mcp") {
         if (origin !== undefined) return refuse(res, 403, "auth", "the MCP endpoint is for local agents, not web pages");
-        if (auth !== mcpToken) return refuse(res, 401, "auth", "the MCP endpoint needs the bridge's client credential: run nuocad-bridge --mcp-setup for the commands that add it to Claude Code and Codex");
+        if (!isMcpToken(auth)) return refuse(res, 401, "auth", "the MCP endpoint needs the bridge's client credential: run nuocad-bridge --mcp-setup for the commands that add it to Claude Code and Codex");
         if (!relay) return refuse(res, 501, "unsupported", relayProblem ?? "the MCP relay is not running");
         return await relay.mcp(req, res);
       }

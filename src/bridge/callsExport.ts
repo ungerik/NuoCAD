@@ -132,8 +132,10 @@ export function callsFileOf(calls: readonly TapCall[], session: string | null, e
       leave(`${id} of the user's view`);
       continue;
     }
-    if (id === "view.state") {
-      leave("view.state");
+    // The app's, not the design's: the runtime a recording runs on knows no view.state, and no selection (read answers
+    // selection.get from the tab, which a recording has none of).
+    if (id === "view.state" || id === "selection.get") {
+      leave(id);
       continue;
     }
     // A picture from the session's camera as it stood: the recording starts at Home, so it is given the reply's camera.

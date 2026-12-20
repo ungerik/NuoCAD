@@ -352,6 +352,7 @@ export function debugPage(): void {
       list.insertBefore(li, after === undefined ? list.firstChild : rows.get(after)!.nextSibling);
       while (rows.size > MAX_ROWS) {
         const oldest = Math.min(...rows.keys());
+        revokePictures(rows.get(oldest));
         rows.get(oldest)!.remove();
         rows.delete(oldest);
         calls.delete(oldest);
@@ -363,7 +364,9 @@ export function debugPage(): void {
         if (open.has(seq)) {
           open.delete(seq);
           li!.classList.remove("open");
-          li!.querySelector(".detail")?.remove();
+          const detail = li!.querySelector(".detail");
+          revokePictures(detail);
+          detail?.remove();
         } else {
           open.add(seq);
           li!.classList.add("open");
@@ -376,6 +379,10 @@ export function debugPage(): void {
     li.hidden = !passes(c);
     byId("calls-empty").hidden = true;
     if (open.has(c.seq) && c.status !== "running") background(showDetail(c.seq));
+  };
+  /** Frees the object URLs of the pictures in `el`, which is leaving the page. */
+  const revokePictures = (el: Element | null | undefined) => {
+    for (const img of el?.querySelectorAll("img") ?? []) if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
   };
   const section = (title: string, body: Node) => {
     const s = make("div");
@@ -418,7 +425,9 @@ export function debugPage(): void {
       if (result) box.append(section("Reply as the agent got it", tree(result, 0)));
     }
     if (!open.has(seq)) return;
-    li.querySelector(".detail")?.remove();
+    const old = li.querySelector(".detail");
+    revokePictures(old);
+    old?.remove();
     li.append(box);
   };
 
@@ -527,7 +536,12 @@ export function debugPage(): void {
   const showCanvases = async () => {
     const list = [...latest].sort((a, b) => b[1] - a[1]);
     const figures = await Promise.all(list.map(([k, seq]) => canvasOf(seq, k === "" ? null : k)));
-    for (const seq of [...shown.keys()]) if (!list.some(([, s]) => s === seq)) shown.delete(seq);
+    for (const [seq, p] of [...shown]) {
+      if (list.some(([, s]) => s === seq)) continue;
+      shown.delete(seq);
+      // The picture's object URL goes with its figure.
+      background(p.then(revokePictures));
+    }
     byId("canvases").replaceChildren(...figures);
     byId("canvases-empty").hidden = figures.length > 0 || !byId("look-out").hidden;
   };
