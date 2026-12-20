@@ -174,7 +174,16 @@ describe("read(id, params)", () => {
       // file.save_mesh and file.export_step need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap /
       // file.stl_to_step, component.metadata (its component, required upstream) and occurrence.properties have required
       // params: each refuses {} as absent.
-      if (!["sketch.drawing_bounds", "file.save_mesh", "file.export_step", "inspect.gap", "sketch.sweep", "file.stl_to_step", "component.metadata", "occurrence.properties"].includes(d.id)) must(empty);
+      if (![
+        "sketch.drawing_bounds",
+        "file.save_mesh",
+        "file.export_step",
+        "inspect.gap",
+        "sketch.sweep",
+        "file.stl_to_step",
+        "component.metadata",
+        "occurrence.properties",
+      ].includes(d.id)) must(empty);
     }
   });
 });

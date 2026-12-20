@@ -233,8 +233,7 @@ Decided 2026-12-20 for M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in S
 
 ## Decisions (owner, 2026-12-20): occurrences (A1)
 
-Numbered after the mesh decisions 42 to 45 above. Step P1's decisions (parameters and expressions), taken the
-same day on the P1 branch, use 39 to 44 there, so their numbers overlap these until one side is renumbered.
+Numbered after the mesh decisions 42 to 45 above.
 
 46. **Mirroring is upstream's `component.mirror`, not a reflected placement** (revises decision 23).
     `as: instance` places the same part again, rigidly, where its mirror image stands; it takes a
@@ -247,6 +246,22 @@ same day on the P1 branch, use 39 to 44 there, so their numbers overlap these un
     `transform` together (the world position kept). Undo takes a move back as it takes back any
     amend. The placement keys are not what an extension's builder owns, so an imported or
     generated component is moved like any other; its rebuild leaves them alone.
+
+## Decision numbers reserved for open branches (2026-12-20)
+
+Decisions are numbered across this whole file, and branches built in parallel kept taking the same next free
+number. Each open branch that adds decisions numbers them in its own block, whatever order the branches merge in:
+
+| Branch (step) | PR | Decisions | Numbers |
+|---|---|---|---|
+| `ungerik/parameters-expressions` (P1: parameters and expressions) | not yet open | 6 | 48 to 53 |
+| `ungerik/linked-designs-step` (A3: linked designs, STEP update links) | #74 | 4 | 54 to 57 |
+| `ungerik/body-appearances` (body colours and appearances, STEP colours) | #77 | 3 | 58 to 60 |
+| `ungerik/cross-component-references` (A2: cross-component references, STEP faces) | #78 | 3 | 61 to 63 |
+
+A branch that needs more takes the next number past 63 that is free on `main` when it merges, and so does every
+new branch. A block a branch leaves unused stays a gap. When the last of these branches has merged, this section
+can go.
 
 ## Open, with a recommendation each
 

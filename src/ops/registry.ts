@@ -32,7 +32,29 @@ export interface ReadContext {
   readonly activePath?: readonly string[];
   /** When the design was made and last changed, from the log (metadata.ts LogDates): an export's dates. */
   readonly dates: LogDates;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "stepText" | "meshFile" | "meshSolid" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal" | "measurePlaced" | "stepAssemblyText" | "placedBody">;
+  readonly replayer: Pick<
+    Replayer,
+    | "profiles"
+    | "determined"
+    | "freedoms"
+    | "measure"
+    | "printMesh"
+    | "stepText"
+    | "meshFile"
+    | "meshSolid"
+    | "solveSketch"
+    | "distanceBetween"
+    | "overlapOf"
+    | "overlapMesh"
+    | "pairKnown"
+    | "facesNamedAt"
+    | "gapAlong"
+    | "faceIndexOn"
+    | "faceNormal"
+    | "measurePlaced"
+    | "stepAssemblyText"
+    | "placedBody"
+  >;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {
