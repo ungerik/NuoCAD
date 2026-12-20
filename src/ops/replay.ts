@@ -329,10 +329,10 @@ export class Replayer {
   /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
    *  (a small cache: each entry holds every body of the file). */
   private readonly stepReads = new Map<string, StepFileRead | { readonly error: string }>();
-  /** Each STEP asset's top product (step.ts StepText.root): a few strings a file, kept apart from stepReads (taken from
-   *  it when the file was read there, else read from the text alone) so an import's part properties never make the
-   *  kernel read a file again. */
-  private readonly stepRoots = new Map<string, StepProduct | null>();
+  /** The part properties each STEP asset's top product gives (step.ts stepPartProperties of StepText.root, its values
+   *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
+   *  read from the text alone) so an import's part properties never make the kernel read a file again. */
+  private readonly stepRoots = new Map<string, ReturnType<typeof stepPartProperties>>();
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -347,24 +347,27 @@ export class Replayer {
     const c = typeof own === "string" ? ctx.components.get(own) : undefined;
     const path = step.params["path"];
     if (!c || typeof path !== "string") return;
-    for (const [key, value] of Object.entries(stepPartProperties(this.stepRoot(path)))) applyComponentMetadataStep({ component: own, [key]: value }, c);
+    for (const [key, value] of Object.entries(this.stepProperties(path))) applyComponentMetadataStep({ component: own, [key]: value }, c);
   }
 
-  /** The top product of the STEP asset `name` (stepRoots), or null when the design holds no such asset. */
-  private stepRoot(name: string): StepProduct | null {
-    if (this.stepRoots.has(name)) return this.stepRoots.get(name)!;
+  /** The part properties the STEP asset `name` gives its import (stepPartProperties of its top product, cached in
+   *  stepRoots), or none when the design holds no such asset. */
+  private stepProperties(name: string): ReturnType<typeof stepPartProperties> {
+    const known = this.stepRoots.get(name);
+    if (known) return known;
     // The import's file.import_body steps have most often read the file's text already.
     const read = this.stepReads.get(`${name}\u0000z`) ?? this.stepReads.get(`${name}\u0000y`);
     let root: StepProduct | null;
     if (read && "text" in read) root = read.text.root;
     else {
       const bytes = this.assetBytes(name);
-      if (!bytes) return null;
+      if (!bytes) return {};
       root = readStepText(bytes).root;
     }
-    this.stepRoots.set(name, root);
+    const properties = stepPartProperties(root);
+    this.stepRoots.set(name, properties);
     while (this.stepRoots.size > STEP_ROOTS_LIMIT) this.stepRoots.delete(this.stepRoots.keys().next().value!);
-    return root;
+    return properties;
   }
 
   /** Where file.import_body steps read their STEP files: the design's assets (cadops passes its AssetStore). */

@@ -99,7 +99,7 @@ export interface StepProductFields {
 export function withProductData(text: string, d: StepProductFields): string {
   const edits: { start: number; end: number; text: string }[] = [];
   const products = new Set<number>();
-  const heads = [...instancesOf(text, /^#(\d+)\s*=\s*PRODUCT\s*\(/gmu)].filter((x) => x.args.length >= 4);
+  const heads = [...instancesOf(text, /#(\d+)\s*=\s*PRODUCT\s*\(/uy)].filter((x) => x.args.length >= 4);
   const named = heads.some((x) => unquote(x.args[1]!) === d.name) ? d.name : readStepText(new TextEncoder().encode(text)).root?.name;
   for (const x of heads) {
     if (named === undefined || unquote(x.args[1]!) !== named) continue;
@@ -107,7 +107,7 @@ export function withProductData(text: string, d: StepProductFields): string {
     const args = [stepString(d.partNumber ?? d.name), x.args[1]!, stepString(d.description ?? ""), ...x.args.slice(3)];
     edits.push({ start: x.open + 1, end: x.close, text: args.join(",") });
   }
-  for (const x of instancesOf(text, /^#(\d+)\s*=\s*PRODUCT_DEFINITION_FORMATION(?:_WITH_SPECIFIED_SOURCE)?\s*\(/gmu)) {
+  for (const x of instancesOf(text, /#(\d+)\s*=\s*PRODUCT_DEFINITION_FORMATION(?:_WITH_SPECIFIED_SOURCE)?\s*\(/uy)) {
     const of = /^\s*#(\d+)\s*$/u.exec(x.args[2] ?? "");
     if (!of || !products.has(Number(of[1]))) continue;
     edits.push({ start: x.open + 1, end: x.close, text: [stepString(d.revision ?? ""), ...x.args.slice(1)].join(",") });
@@ -123,11 +123,37 @@ function unquote(param: string): string {
   return t.length >= 2 && t.startsWith("'") && t.endsWith("'") ? readStepString(t.slice(1, -1)) : t;
 }
 
-/** Each instance whose head `head` matches (a global pattern ending at its open parenthesis, capturing its number): where
- *  its parameter list opens and closes, and its top-level parameters as written, strings and nested lists kept whole. */
+/** Where each instance starts: the first character after the file's start or a `;`, white space and comments skipped,
+ *  outside strings (so a name holding `;#7=PRODUCT(` starts none). */
+function* instanceStarts(text: string): Generator<number> {
+  let atStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+      continue;
+    }
+    if (atStart) {
+      if (c <= " ") continue;
+      atStart = false;
+      yield i;
+    }
+    if (c === "'") {
+      for (i++; i < text.length; i++) if (text[i] === "'") { if (text[i + 1] === "'") i++; else break; }
+    } else if (c === ";") atStart = true;
+  }
+}
+
+/** Each instance whose head `head` matches where it starts (a sticky pattern ending at its open parenthesis, capturing
+ *  its number): where its parameter list opens and closes, and its top-level parameters as written, strings and nested
+ *  lists kept whole. */
 function* instancesOf(text: string, head: RegExp): Generator<{ id: number; open: number; close: number; args: string[] }> {
-  for (const m of text.matchAll(head)) {
-    const open = m.index! + m[0].length - 1;
+  for (const at of instanceStarts(text)) {
+    head.lastIndex = at;
+    const m = head.exec(text);
+    if (!m) continue;
+    const open = at + m[0].length - 1;
     const args: string[] = [];
     let depth = 0;
     let from = open + 1;
@@ -163,7 +189,7 @@ export function stepPartProperties(root: StepProduct | null): { part_number?: st
   if (!root) return {};
   const name = headerLine(root.name);
   // NuoCAD: a file is untrusted, so a value longer than MAX_IMPORTED_TEXT_BYTES is left out with the rest that says nothing.
-  const none = (t: string) => !t || new TextEncoder().encode(t).length > MAX_IMPORTED_TEXT_BYTES || /^(none|n\/a|-+|unknown|unnamed|undefined|null)$/iu.test(t);
+  const none = (t: string) => !t || t.length > MAX_IMPORTED_TEXT_BYTES || new TextEncoder().encode(t).length > MAX_IMPORTED_TEXT_BYTES || /^(none|n\/a|-+|unknown|unnamed|undefined|null)$/iu.test(t);
   const out: { part_number?: string; description?: string; revision?: string } = {};
   const pn = headerLine(root.id);
   if (!none(pn) && pn !== name) out.part_number = pn;

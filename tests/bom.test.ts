@@ -277,8 +277,13 @@ describe("component.metadata and component.metadata.set", () => {
     must(ops.execute("canvas.insert", { path: picture, plane: "XY", width: 40 }, meta(ops, "a picture")));
     must(ops.component.activate({ component: "root" }, meta(ops, "root again")));
     expect(why(ops.component.metadataSet({ component: board, virtual: true }, meta(ops, "v")))).toContain("can't hold bodies");
-    // Its own property steps don't count.
+    // What it once held doesn't count, nor do its own rename and property steps: a deleted canvas, a deleted child.
+    must(ops.execute("canvas.delete", { canvas: ops.getState().canvases.find((c) => c.component === board)!.id }, meta(ops, "no picture")));
+    must(ops.component.metadataSet({ component: board, virtual: true }, meta(ops, "board virtual")));
     const label = must(ops.component.create({ name: "Tag", activate: false }, meta(ops, "tag"))).component!;
+    must(ops.component.create({ name: "Inner", parent: label, activate: false }, meta(ops, "inner")));
+    must(ops.component.delete({ component: "Inner" }, meta(ops, "no inner")));
+    must(ops.component.rename({ component: label, name: "Tag 2" }, meta(ops, "rename tag")));
     must(ops.component.metadataSet({ component: label, part_number: "T-1" }, meta(ops, "tag number")));
     must(ops.component.metadataSet({ component: label, virtual: true }, meta(ops, "tag virtual")));
   });

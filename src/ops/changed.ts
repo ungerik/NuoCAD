@@ -174,7 +174,8 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
 
   const steps = stepChanges(before, after, entry);
   const metadata = changedKeys(before.metadata, after.metadata);
-  const part_properties: Record<string, string[]> = {};
+  // A component's id is a step id the log may hold as `__proto__`: a record without a prototype keeps every one.
+  const part_properties: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
   let partPropertiesChanged = 0;
   for (const [id, a] of after.components) {
     const b = before.components.get(id);

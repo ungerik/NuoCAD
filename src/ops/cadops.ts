@@ -67,7 +67,7 @@ import { STEP_ASSET } from "./assets.js";
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
-import { COMPONENT_METADATA_SET, componentMetadataCall, isVirtual } from "./partprops.js";
+import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
 import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, requirementsGate, unmetRequirements, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
@@ -1680,15 +1680,15 @@ export class PilotCadOps implements CadOps {
     const call = componentMetadataCall(resolved.id, { metadata: c.metadata, properties: c.properties }, params);
     if (!("next" in call)) return fail(call);
     if (isVirtual(call.next.metadata) && !isVirtual(c.metadata)) {
-      // Upstream: the active component can't be virtual, nor can one that holds bodies, sketches or components; any step
-      // of it but its own create and property steps counts (upstream virtual_holding: canvases, planes, failed steps too).
+      // Upstream: the active component can't be virtual, nor can one that holds bodies, sketches or components; what it
+      // holds is what is live now (upstream virtual_holding: canvases too, and a feature step that failed).
       if (this._activeComponent === resolved.id) return fail(componentRefused(id, "/virtual", "the active component can't be virtual: activate another one first", true));
-      const ownStep = (x: { readonly stepId: string; readonly command: string }) => x.stepId === resolved.id || x.command === COMPONENT_METADATA_SET;
       const holds =
         [...this.state.bodies.values()].some((b) => b.component === resolved.id) ||
         [...this.state.sketches.values()].some((k) => k.component === resolved.id) ||
         [...this.state.components.values()].some((x) => x.parent === resolved.id) ||
-        this.state.steps.some((x) => !ownStep(x) && !this.state.deletedSteps.has(x.stepId) && this.state.stepComponent.get(x.stepId) === resolved.id);
+        [...this.state.canvases.values()].some((x) => x.component === resolved.id) ||
+        this.state.steps.some((x) => x.status === "failed" && FEATURE_COMMANDS.has(x.command) && !this.state.deletedSteps.has(x.stepId) && this.state.stepComponent.get(x.stepId) === resolved.id);
       if (holds) return fail(componentRefused(id, "/virtual", `\`${c.name}\` is a virtual component: it can't hold bodies, sketches or components`, true));
     }
     const reply = (state: ReplayState) => {

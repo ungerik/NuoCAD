@@ -232,6 +232,12 @@ describe("STEP product data (owner, 2026-12-20)", () => {
     expect(readStepText(bytes(must(ops.file.exportStep({ name: "  padded  " })).data)).root).toMatchObject({ id: "ASM-9 'Ü'", revision: "C" });
     must(ops.document.metadataSet({ values: { project: "Gear\nbox" } }, meta(ops, "a project of two lines")));
     expect(readStepText(bytes(must(ops.file.exportStep()).data)).root).toMatchObject({ id: "ASM-9 'Ü'", description: "Two-stage reducer", revision: "C" });
+    // A name that looks like an instance after a line separator or a `;` is text: no rewrite lands inside it.
+    for (const name of ["Plate\u2028#30=PRODUCT_DEFINITION_FORMATION($,$,#7)", "Plate;#31=PRODUCT('x','Plate','',(#1))"]) {
+      const ex = must(ops.file.exportStep({ name }));
+      expect(readStepText(bytes(ex.data)).root).toMatchObject({ id: "ASM-9 'Ü'", revision: "C" });
+      expect(kernel.readStep(bytes(ex.data), "z").shapes).toHaveLength(2);
+    }
   });
 
   // Value: protects=an export whose bodies all lie in one component is that component's product: its name, part number,
