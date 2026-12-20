@@ -238,6 +238,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   interference: "Interference",
   moveOccurrence: "Move",
   appearance: "Appearance",
+  updateLinks: "Update Links",
 };
 
 /** An event without its revision and time (what the recorder fills in). */
@@ -450,6 +451,8 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["look"] === null || (str(d["look"]) && (d["look"] as string).length <= 200))
         && ["color", "opacity"].every((k) => str(d[k]) && (d[k] as string).length <= 200);
     }
+    case "updateLinks":
+      return d["ticked"] === null || (list(d["ticked"]) && (d["ticked"] as unknown[]).every((t) => str(t) && (t as string).length <= 200));
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:

@@ -8,18 +8,17 @@
 // same design saves it at once.
 //
 // Insert STEP asks for a .step or .stp file, puts its bytes in the design's assets (asset.add) and lands file.insert_step
-// named after the file: its bodies in a component of their own, one Import step per body.
+// named after the file: its bodies in a component of their own, one Import step per body. The import is linked (step
+// A3a, src/ui/links.ts): the file's name and the id its handle is kept under, so File › Update Links… reads it again.
 
 import { evidenceFile } from "../project/evidence";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
 import type { ExportedStep } from "../ops/commands/file.export_step";
-import { confirmUnmet, pickFile, recordExport, saveExport, type FileAccept } from "./file";
+import { confirmUnmet, pickFile, recordExport, saveExport, STEP_FILES } from "./file";
 import { fileStem } from "./meshExport";
 import { useStore, type Sel } from "./store";
+import { linkRecordFor } from "./links";
 import { errorText } from "../util/error";
-
-/** What the pickers offer and save (ISO 10303-21's media type). */
-export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/step", extensions: [".step", ".stp"] };
 
 /** The bodies Export STEP writes: those selected (a body, or one of its faces or edges), else every body. */
 export function stepExportBodies(selection: readonly Sel[], all: readonly { readonly name: string }[]): string[] {
@@ -88,11 +87,12 @@ export async function insertStep(): Promise<void> {
     return s.say(`Insert STEP: ${picked.name} is not a STEP file (ISO 10303-21 text)`, true);
   }
   const name = importName(picked.name);
-  const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name } }, `insert ${picked.name}`);
+  const link = await linkRecordFor(picked);
+  const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name, link } }, `insert ${picked.name}`);
   if (!r.ok) {
     await s.dropAsset(added.value.asset);
     return s.say(`Insert STEP: ${r.error.what.replace(/^file\.insert_step: /, "")}`, true);
   }
   const bodies = r.result.created_bodies;
-  s.say(`Inserted ${picked.name}: ${bodies.length === 1 ? bodies[0] : `${bodies.length} bodies`} in the component ${name}${r.result.warnings.length ? `; ${r.result.warnings[0]}` : ""}`);
+  s.say(`Inserted ${picked.name}: ${bodies.length === 1 ? bodies[0] : `${bodies.length} bodies`} in the component ${name}, linked to the file (File › Update Links… brings its changes in)${r.result.warnings.length ? `; ${r.result.warnings[0]}` : ""}`);
 }

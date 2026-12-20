@@ -157,6 +157,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **The report's asset warning:** "when the project's assets near the project file's limits, the report says so"
     (decision 56). Today an update over the limits is refused whole, naming the size (`refusalWith`,
     `src/ops/assets.ts`); one that lands close to them says nothing. S.
+  - **The app's Update Links** leaves out, as smaller than the plan: a picker for a link with no handle inside Update
+    (one picker per click; Relink… does it), the "when it was read" column (`component.links` keeps no time), the
+    notice after Take over and New Design (it follows File › Open only), a conflict picked from the report (the app
+    has no conflict-picking flow; a double click opens the step's editor), and pruning kept handles from IndexedDB
+    (undoing a Relink needs the old one). S each.
+  - **Agent parity in the app:** an agent on the app's Agent access cannot run `component.update_links` or
+    `component.relink`, nor sees `component.links`' host fields (found, changed, state): the app registers no file-io
+    handlers, as reading a linked file needs the person's permission click. The MCP server runs them. Answer: the app
+    answers them from the handles it may read without asking and names the rest as needing permission. S to M.
+  - **`apply_link_update`'s `failed`** names the component but not the step; `component.links` falls back to the root
+    component for an import whose own component is gone. S.
   - **References that do not follow:** a reference by index, an edge with a `#2` sibling and a bare face role with two
     changed imports behind it stay conflicts ("A3a as built"). A face split in two or two merged are not found, by
     design. S to M each, if a fixture asks for it.

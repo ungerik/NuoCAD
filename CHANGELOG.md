@@ -36,6 +36,14 @@ the build settled in "A3a as built"). Upstream: `crates/engine/src/cmd/component
   an update that matched all its faces. A look on an imported face follows its face as any reference does.
 - **References a step no longer holds:** a resolution of a reference the step had stopped holding is no longer checked
   against a changed file, and drops out of the fold when the step is amended, so it cannot come back to life.
+- **The app (`src/ui/links.ts`, `src/ui/dialogs/UpdateLinksDialog.tsx`, `src/ui/viewport/LinksNotice.tsx`):** Insert STEP
+  keeps a link, the file's handle kept in IndexedDB under the link's `handle` id (a browser without file handles links
+  by name only, Unchecked until Relink…); the browser tree badges each linked component Linked, Changed, Missing or
+  Unchecked, checked on open, when the links change and when the window regains focus, without ever asking for
+  permission; a notice on open names the changed and missing files with an Update Links… button; File › Update Links…
+  lists every link with its state, the Changed ones ticked, Relink… and Break Link on each row, and after Update shows
+  the report, a conflict or a moved reference selecting its step; the component's context menu has Update Links…,
+  Relink… and Break Link.
 - **Sessions:** `step-link-update`, `step-link-clearance`; `step-import-changed-file`, `step-import-swapped-names` and
   `step-product-data` recorded again, as a changed file now keeps the references the matching finds.
 ## Unreleased: an agent starts without the app and moves into it (2026-12-20)

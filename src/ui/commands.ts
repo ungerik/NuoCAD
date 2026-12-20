@@ -160,6 +160,12 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "occurrence.properties",
   "component.paste_new",
   "component.mirror",
+  // Linked STEP files (step A3a): File › Update Links…, the browser's context menu and the S box open the Update Links
+  // dialog (src/ui/links.ts), which lists the links (component.links) with Relink… and Break Link on each row.
+  "component.links",
+  "component.update_links",
+  "component.relink",
+  "component.break_link",
 ]);
 
 export function label(id: string): string {

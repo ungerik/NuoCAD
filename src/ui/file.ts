@@ -16,6 +16,7 @@ import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
 import { grantFolder, inTurn, prepareAlsoSave, type AlsoSaid, type FolderIO } from "./alsoExport";
 import { alsoExportOf } from "../ops/metadata";
+import { noticeLinksOnOpen } from "./links";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -51,6 +52,9 @@ export interface FileIO extends FolderIO {
    *  ProjectBoundsError; without it, Save writes on the page itself. */
   write?(project: Project): Promise<Uint8Array>;
 }
+
+/** The STEP files Insert STEP, Relink… and Export STEP pick and save (ISO 10303-21's media type). */
+export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/step", extensions: [".step", ".stp"] };
 
 let io: FileIO | null = null;
 
@@ -287,6 +291,8 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   recorder.start();
   s.say(`Opened ${file.name}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
   useStore.getState().requestFit();
+  // Its linked files looked at (src/ui/links.ts): a notice names those changed, gone or not checked; nothing is read in.
+  void noticeLinksOnOpen();
   return true;
 }
 
