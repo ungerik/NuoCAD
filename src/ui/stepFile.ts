@@ -85,7 +85,10 @@ export async function insertStep(): Promise<void> {
   if (added.value.format !== "step") return s.say(`Insert STEP: ${picked.name} is not a STEP file (ISO 10303-21 text)`, true);
   const name = importName(picked.name);
   const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name } }, `insert ${picked.name}`);
-  if (!r.ok) return s.say(`Insert STEP: ${r.error.what.replace(/^file\.insert_step: /, "")}`, true);
+  if (!r.ok) {
+    await s.dropAsset(added.value.asset);
+    return s.say(`Insert STEP: ${r.error.what.replace(/^file\.insert_step: /, "")}`, true);
+  }
   const bodies = r.result.created_bodies;
   s.say(`Inserted ${picked.name}: ${bodies.length === 1 ? bodies[0] : `${bodies.length} bodies`} in the component ${name}${r.result.warnings.length ? `; ${r.result.warnings[0]}` : ""}`);
 }

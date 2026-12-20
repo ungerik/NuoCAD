@@ -33,7 +33,7 @@ by later steps.
   `names` other than auto, `split_to_files`, `matrix`, `tolerance`, `link`, `history`, `reader`, PMI.
 - **App (`src/ui/stepFile.ts`):** File › Export STEP… saves the selected bodies (every body when none is selected)
   named after the design and keeps an evidence record; SOLID › INSERT › Insert STEP picks a `.step`/`.stp` file and
-  imports it. Imported bodies show in the timeline as Import features with pickable faces and edges.
+  imports it. An import shows in the timeline as one Import feature; its bodies' faces and edges are pickable.
 - **MCP server (`src/mcp/tools.ts`, `src/mcp/files.ts`):** `file.insert_step`'s `path` may name a STEP file inside
   the server's root (`nodeStepReader`, up to 256 MiB); the server puts it in the design's assets and names the import
   after the file. OCCT's standard output is dropped, so its STEP statistics no longer reach a stdio server's protocol
@@ -46,9 +46,35 @@ by later steps.
   not wrap (a filleted body went out unnamed; a long name, or a wide one, came back with a line break or U+FFFD);
   an import kept a view of a Node Buffer's bytes; the app's kept export could be saved for a design opened since;
   amending a `file.import_body` could take another body's name. A solid OCCT cannot read is now warned of rather than
-  dropped without a word. What stays open is in `TODOS.md` ("STEP: open findings of the 2026-12-20 pre-landing
-  reviews").
-- **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`, session
+  dropped without a word.
+- **Found in the outside review (Codex) and the adversarial pass, 2026-12-20:**
+  - *A reference records the file it was picked on* (`src/ops/sources.ts`): a step that names a face, edge or corner of
+    an imported body keeps `sources` in its decided values, the file's sha256 and the solid's number. An amend of the
+    import to another file turns each such reference into a conflict ("picked on solid 1 of STEP file 3f2a…, and the
+    import now reads …: pick the face again"), answered by a rebind or a retract as any orphan; before, a pocket on the
+    old file's top face moved to whatever face the new file listed at that number, every step `ok`.
+  - *Names by entity:* each body takes the name of its own solid's entity in the file (OCCT's transfer of that entity,
+    matched by `IsPartner`), not the names in entity-number order paired with OCCT's solids by position.
+  - *A closed shell outside a solid is numbered with the solids*, before the open shells, whatever order the file lists
+    them in; a failed read frees every OCCT handle it made.
+  - *Read once:* the replayer reads a STEP file behind the body memo and keeps its text with the read, so a design of
+    many imports reads each file once (it read ten files 67 times).
+  - *Bounds on save:* `writeProject` refuses (`ProjectBoundsError`) a project its own reader would refuse (entries, a
+    part, the total, the archive), before the old file is replaced; the MCP server's save refuses it in words.
+  - *Confined reads* (`readConfined`, `src/mcp/files.ts`): the MCP server opens a file once (no symlink followed, no
+    blocking on a FIFO), then checks that handle's file is the one inside the root and reads at most the cap through
+    it.
+  - *Refused imports drop their assets:* the runtime's `asset.drop` request removes an asset no step names; the MCP tools
+    and the app send it when an import is refused.
+  - *Builder steps declare their reply* (`BUILDER_RESULT`, `openObject`, exported by the library): an `OpResult` with
+    `generated` and `component`, not an empty closed object.
+  - *Delete an import in the app:* the timeline shows the import as one Import feature (its `file.insert_step`, the
+    bodies' steps folded into it), and Delete on it, or on the component it made, retracts it; snapshot steps carry their
+    `owner`.
+  - *The MCP log resource* asks the runtime for the log alone (`{kind: "log", assets: false}`), without copying every
+    asset at each revision.
+- **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
+  `tests/ui-step-import.test.ts`, session
   `tests/sessions/step-import`; the session checks and `scripts/project.ts` now replay a recording with its project's
   assets.
 

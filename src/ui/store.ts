@@ -431,6 +431,9 @@ export interface AppState {
   /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
    *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it. */
   addAsset(bytes: Uint8Array): Promise<Result<Asset>>;
+  /** Lets an asset go that no step names (the call it was added for was refused), so a refused file does not stay in
+   *  memory; the runtime keeps one a log entry names. Queued as addAsset is. */
+  dropAsset(name: string): Promise<void>;
   /** A read-only registry command (sketch.drawing_bounds for the Insert SVG dialog) answered by the runtime, not queued
    *  behind the mutations: what it reads does not depend on the design. */
   /** A read-only command by id; on success, the revision of the design it read. */
@@ -886,6 +889,14 @@ export const useStore = create<AppState>()((set, get) => {
         const r = await c.request({ kind: "asset.add", bytes });
         if (r.kind === "asset.added") return r.ok ? { ok: true as const, value: r.asset } : { ok: false as const, error: r.error };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+      });
+    },
+
+    dropAsset(name) {
+      const c = client;
+      if (!c) return Promise.resolve();
+      return enqueue(async () => {
+        await c.request({ kind: "asset.drop", name });
       });
     },
 

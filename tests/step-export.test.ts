@@ -56,26 +56,27 @@ describe("STEP strings", () => {
       "ENDSEC;",
       "END-ISO-10303-21;",
     ].join("\n");
-    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin", "After comments"], products: ["Widget"], system: "Some CAD 2.1" });
-    expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], shellNames: [], products: [], system: null });
+    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin", "After comments"], named: new Map([[12, "Second; (one)"], [5, "First"], [7, "Skin"], [20, "After comments"]]), products: ["Widget"], system: "Some CAD 2.1" });
+    expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], shellNames: [], named: new Map(), products: [], system: null });
   });
 
   // Value: protects=upstream's `names: auto`: a solid's own name where it says something, else the one product's, else
   // the import's name, each unique among the design's bodies with " 2", " 3"; fails_when=a placeholder ("Open CASCADE
   // STEP translator", "Solid1", "") names a body, or two bodies get one name; why_new=the STEP port is new;
-  // seam=stepBodyNames, placeholderName; no_claim=names the kernel's order would pair with other solids.
+  // seam=stepBodyNames, placeholderName; no_claim=which entity the kernel made each body of (tests/step-import.test.ts).
   it("names imported bodies as upstream's names: auto does", () => {
     for (const p of ["", "12", "Open CASCADE STEP translator 7.8 1", "Solid1", "body", "Part 3"]) expect(placeholderName(p), p).toBe(true);
     for (const p of ["Bracket", "Pin 6 mm", "Gehäuse"]) expect(placeholderName(p), p).toBe(false);
-    const text = { solidNames: ["Bracket", "Solid2"], shellNames: [], products: ["Widget"], system: null };
-    expect(stepBodyNames(text, 2, 0, "Import", new Set(["Bracket"]))).toEqual(["Bracket 2", "Widget"]);
-    // The counts do not match the kernel's bodies: the product names them all.
-    expect(stepBodyNames(text, 3, 1, "Import", new Set())).toEqual(["Widget", "Widget 2", "Widget 3", "Widget 4"]);
+    const text = { solidNames: ["Bracket", "Solid2"], shellNames: [], named: new Map([[5, "Bracket"], [9, "Solid2"]]), products: ["Widget"], system: null };
+    // Paired by entity, in the kernel's order whatever the numbers are.
+    expect(stepBodyNames(text, [9, 5], "Import", new Set(["Bracket"]))).toEqual(["Widget", "Bracket 2"]);
+    // A body the reader names no entity for: the product names it.
+    expect(stepBodyNames(text, [null, null, 5], "Import", new Set())).toEqual(["Widget", "Widget 2", "Bracket"]);
     // Two products: neither names the import; the import's name does.
-    expect(stepBodyNames({ ...text, solidNames: [], products: ["A", "B"] }, 1, 0, "Import", new Set())).toEqual(["Import"]);
+    expect(stepBodyNames({ ...text, named: new Map(), products: ["A", "B"] }, [null], "Import", new Set())).toEqual(["Import"]);
     // A name longer than a body's may be is cut to 190 units, room for " 2".
     const long = "x".repeat(300);
-    const [cut, again] = stepBodyNames({ solidNames: [long, long], shellNames: [], products: [], system: null }, 2, 0, "Import", new Set());
+    const [cut, again] = stepBodyNames({ solidNames: [long, long], shellNames: [], named: new Map([[1, long], [2, long]]), products: [], system: null }, [1, 2], "Import", new Set());
     expect([cut!.length, again]).toEqual([190, `${"x".repeat(190)} 2`]);
   });
 });

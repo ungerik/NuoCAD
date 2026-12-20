@@ -11,8 +11,8 @@
 //
 // The names an import gives its bodies follow upstream's `names: auto` (crates/engine/src/cmd/file.rs insert_step at the
 // same commit): a solid's own name where it is meaningful, else its product's, a placeholder (empty, a bare number, an
-// exporter's "translator" or "Open CASCADE" name) giving way. OCCT's reader keeps no names, so they are read from the text:
-// the named solids in the file's order when the file has as many as the reader made bodies, else the one product's name.
+// exporter's "translator" or "Open CASCADE" name) giving way. OCCT's reader keeps no names, so they are read from the text
+// by entity number, and the kernel says which entity each body came from (ReplicadKernel.readStep).
 
 /** The most bodies one file.insert_step brings: the most steps a builder may generate (cadops.ts MAX_GENERATED_STEPS,
  *  held equal by tests/step-import.test.ts), so a larger file is refused with its count rather than the builder's limit. */
@@ -135,6 +135,8 @@ export interface StepText {
    *  list in the file's order of entity numbers. */
   readonly solidNames: readonly string[];
   readonly shellNames: readonly string[];
+  /** Each solid's and surface model's name by its entity number (`#n`). */
+  readonly named: ReadonlyMap<number, string>;
   /** Each PRODUCT's name, in the file's order. */
   readonly products: readonly string[];
   /** FILE_NAME's originating system, when the header names one. */
@@ -204,7 +206,8 @@ export function readStepText(bytes: Uint8Array): StepText {
     i++;
   }
   const byId = (a: [number, string], b: [number, string]) => a[0] - b[0];
-  return { solidNames: solids.sort(byId).map((x) => x[1]), shellNames: shells.sort(byId).map((x) => x[1]), products: products.sort(byId).map((x) => x[1]), system };
+  const named = new Map([...solids, ...shells].filter(([id]) => id >= 0));
+  return { solidNames: solids.sort(byId).map((x) => x[1]), shellNames: shells.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), system };
 }
 
 /** The longest name an import gives a body before its ` 2`, ` 3`…, in UTF-16 units (a body's name is at most
@@ -225,14 +228,16 @@ export function placeholderName(name: string): boolean {
   return !t || /^\d+$/.test(t) || /translator|open cascade|^(solid|body|shell|part|product|none|unnamed|default)\s*\d*$/iu.test(t);
 }
 
-/** The names an import's bodies get (upstream names: auto): each solid's own name where it is meaningful, else the file's
- *  one meaningful product name, else `fallback` (the import's name); each made unique among `taken` and each other with
- *  ` 2`, ` 3`… Solids first, then surface bodies, as the kernel lists them (StepRead). */
-export function stepBodyNames(text: StepText, solids: number, shells: number, fallback: string, taken: ReadonlySet<string>): string[] {
+/** The names an import gives its bodies, one per body the kernel read (`entities`: the STEP entity each came from, null
+ *  where the reader did not tell): the entity's own name where it says something, else the file's one product's, else
+ *  `fallback`; each made unique against `taken` and the others with " 2", " 3". Paired by entity, never by position. */
+export function stepBodyNames(text: StepText, entities: readonly (number | null)[], fallback: string, taken: ReadonlySet<string>): string[] {
   const products = [...new Set(text.products.map(headerLine).filter((p) => !placeholderName(p)))];
   const base = products.length === 1 ? products[0]! : fallback;
-  const own = (names: readonly string[], count: number) => Array.from({ length: count }, (_, k) => clip(names.length === count && !placeholderName(names[k]!) ? headerLine(names[k]!) : base));
-  const wanted = [...own(text.solidNames, solids), ...own(text.shellNames, shells)];
+  const wanted = entities.map((id) => {
+    const own = id === null ? undefined : text.named.get(id);
+    return clip(own !== undefined && !placeholderName(own) ? headerLine(own) : base);
+  });
   const used = new Set(taken);
   return wanted.map((w) => {
     let name = w;

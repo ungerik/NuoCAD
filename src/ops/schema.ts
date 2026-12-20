@@ -240,6 +240,36 @@ export function object<const P extends Shape>(properties: P, description?: strin
   return { ...s, kind: "object", properties };
 }
 
+/** An object whose listed keys are checked and which may hold others (`additionalProperties: true`): a reply that
+ *  states the keys a caller relies on and may grow, as a mutation's OpResult does. */
+export function openObject<const P extends Shape>(properties: P, description?: string): ObjectSchema<InferObject<P> & Record<string, unknown>> {
+  const keys = Object.keys(properties);
+  const s = make<InferObject<P> & Record<string, unknown>>(
+    "object",
+    (v, at) => {
+      if (!isRecord(v)) return fail(at || "/", "an object", v);
+      for (const k of keys) {
+        const p = properties[k]!;
+        if (!Object.hasOwn(v, k) || v[k] === undefined) {
+          if (p.optional) continue;
+          const missing = p.check(undefined, `${at}/${k}`);
+          if (missing) return missing;
+          continue;
+        }
+        const f = p.check(v[k], `${at}/${k}`);
+        if (f) return f;
+      }
+      return null;
+    },
+    () => {
+      const required = keys.filter((k) => !properties[k]!.optional);
+      return { type: "object", additionalProperties: true, properties: Object.fromEntries(keys.map((k) => [k, properties[k]!.json()])), ...(required.length ? { required } : {}) };
+    },
+    description,
+  );
+  return { ...s, kind: "object", properties };
+}
+
 /** The first failure of `value` as a BadParams refusal of command `id`, or null. An unknown key names the keys the
  *  command takes, as cadops.ts's shapeError words it. */
 export function validate(id: string, schema: Schema<unknown>, value: unknown): ErrorBase | null {

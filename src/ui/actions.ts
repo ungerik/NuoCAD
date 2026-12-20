@@ -18,6 +18,7 @@ import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
 import { reloadOnHotUpdate } from "./hot";
+import { ownerOfComponent } from "./shell/features";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
@@ -60,6 +61,16 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"])));
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? ROOT_COMPONENT) === active);
   return free.at(-1)?.stepId ?? null;
+}
+
+/** Deletes a child component: component.delete, or, for a component an import generated (a STEP file's), a retract of
+ *  the file.insert_step that made it, which takes its bodies along as one unit (a generated step refuses a change of its
+ *  own). */
+export async function deleteComponent(id: string, label: string): Promise<void> {
+  const s = useStore.getState();
+  const owner = s.snapshot ? ownerOfComponent(s.snapshot, id) : null;
+  if (owner) await s.mutate({ op: "retract", stepId: owner }, `delete ${label}`);
+  else await s.mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
 }
 
 /** Reads component.properties and announces the summary in the status bar. */
@@ -520,7 +531,7 @@ export async function start(id: string): Promise<void> {
       const selComp = s.selection.find((x) => x.kind === "component" && x.id !== ROOT_COMPONENT);
       const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
       if (!target || target === ROOT_COMPONENT) return s.say("Delete Component: select a child component first", true);
-      await s.mutate({ op: "execute", id: "component.delete", params: { component: target } }, "delete component");
+      await deleteComponent(target, "component");
       return;
     }
     case "component.from_bodies": {

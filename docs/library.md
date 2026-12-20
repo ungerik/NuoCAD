@@ -223,12 +223,12 @@ version and its commands, each `<extension id>/<name>`, defined with `defineComm
 
 ```ts
 // cad.worker.ts
-import { defineCommand, length, object, text, number } from "nuocad/sdk";
+import { BUILDER_RESULT, defineCommand, length, object, text, number } from "nuocad/sdk";
 import { registerExtension, serveRuntime } from "nuocad/worker";
 
 const plate = defineCommand({
   id: "my.parts/plate", effects: "mutating", summary: "A plate from its width, depth and thickness.",
-  params: object({ width: length(), depth: length(), thickness: length() }), result: object({}),
+  params: object({ width: length(), depth: length(), thickness: length() }), result: BUILDER_RESULT, // the mutation's reply
   build: (v) => [ // NuoCAD steps under stable local names; the same values give the same list
     { local: "sketch", command: "sketch.create", params: { plane: "XY" } },
     { local: "outline", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [v.width, v.depth] } },

@@ -4475,9 +4475,85 @@
       },
       "resultSchema": {
         "type": "object",
-        "additionalProperties": false,
-        "properties": {},
-        "x-kind": "object"
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the step"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies the step and the steps it landed made"
+          },
+          "changed_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies they changed"
+          },
+          "removed_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies they removed"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the steps warned of, and open conflicts elsewhere"
+          },
+          "generated": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "each local name of the builder: the step id it got"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the step's own component (component: own)"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created_bodies",
+          "changed_bodies",
+          "removed_bodies",
+          "warnings"
+        ],
+        "x-kind": "object",
+        "description": "the mutation's reply (OpResult); other keys may be present"
       },
       "authored": false,
       "note": "The asset is recorded by content hash and travels with the log (guide §3); E_ASSET_MISSING when absent.",

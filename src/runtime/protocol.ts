@@ -75,6 +75,9 @@ export interface StepParams {
   readonly retracted: boolean;
   /** Owning component id; absent for root. */
   readonly component?: string;
+  /** The extension step that generated this one (a file.insert_step's bodies and component): the timeline lists that
+   *  step, and Delete retracts it, as only its owner's rebuild or retract changes a generated step. */
+  readonly owner?: string;
   /** What an extrude's or fillet's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
    *  default recorded; for a fillet, per pick, the edge a rebind answering it names, else the edge it recorded, else the pick. */
   readonly picks?: readonly unknown[];
@@ -127,8 +130,9 @@ export type Request =
    *  sketch.export_dxf) by id; during the client's own replay it answers for the prefix shown. */
   | { readonly kind: "read"; readonly id: string; readonly params: unknown }
   /** The document's log as a file (src/log/file.ts), for Save, with the assets its entries name (a project file keeps
-   *  them beside the log). */
-  | { readonly kind: "log" }
+   *  them beside the log); `assets: false` leaves them out (a reader of the log alone, which need not copy a STEP file
+   *  at each revision). */
+  | { readonly kind: "log"; readonly assets?: boolean }
   /** Replaces the document with the one a log file holds (Open), with the project file's assets (`assets/<sha256>.<ext>`
    *  by name; a bare log has none); the document stays as it was when the file is refused. An asset the log names that is
    *  not given opens with a warning (E_ASSET_MISSING): its canvas shows no image. */
@@ -137,6 +141,9 @@ export type Request =
    *  app draws an SVG into a PNG first, src/ui/canvasSvg.ts): its asset name, for canvas.insert's `path`. Held once per
    *  hash; saved only once a step names it. Not a mutation: the revision does not move. */
   | { readonly kind: "asset.add"; readonly bytes: Uint8Array }
+  /** Lets an asset go that no log entry names (undone entries included): what a client sends after the call it added
+   *  the asset for was refused, so refused files do not pile up in memory. Not a mutation. */
+  | { readonly kind: "asset.drop"; readonly name: string }
   /** An asset's bytes by name, for the viewport to draw a canvas's image. */
   | { readonly kind: "asset"; readonly name: string }
   /** Replaces the document with an empty one (New Design). */
@@ -221,6 +228,8 @@ export type Response =
   | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> }
   | { readonly kind: "asset.added"; readonly ok: true; readonly asset: Asset }
   | { readonly kind: "asset.added"; readonly ok: false; readonly error: ErrorBase }
+  /** `dropped`: false when an entry names the asset or the design does not hold it. */
+  | { readonly kind: "asset.dropped"; readonly dropped: boolean }
   | { readonly kind: "asset"; readonly ok: true; readonly name: string; readonly bytes: Uint8Array }
   | { readonly kind: "asset"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }

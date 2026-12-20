@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
-import { assetsOf, newProject, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
 import type { ToolContext } from "./context.js";
 import type { CommandHandler, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
@@ -29,6 +29,59 @@ export interface FileHandlersOptions {
  *  it (`..`, `../x`), not another drive. A name that only starts with two dots (`..scan.png`) is inside. */
 export function isBelow(rel: string): boolean {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * A file's bytes read through one open descriptor, confined to `root` and to `max` bytes. A path checked and then
+ * opened by name again can be swapped in between (a link to a file outside the root, a larger file), so the file is
+ * opened once without following a link in its last part, the open file is checked to be the one at the confined path
+ * now (its device and inode), and at most `max + 1` bytes are read from it: a file that grew past `max` is refused,
+ * never held. Answers the bytes, or why not.
+ */
+export function readConfined(rootReal: string, given: string, max: number): { bytes: Uint8Array } | { refused: string; size?: number } {
+  let real: string;
+  try {
+    real = fs.realpathSync(path.resolve(rootReal, given));
+  } catch {
+    return { refused: "no such file" };
+  }
+  if (!isBelow(path.relative(rootReal, real))) return { refused: `it is outside ${rootReal}, the directory this server reads` };
+  let fd: number;
+  try {
+    // O_NONBLOCK: a FIFO put in its place answers at once rather than hold the server.
+    fd = fs.openSync(real, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  } catch (e) {
+    return { refused: `it cannot be read: ${errorText(e)}` };
+  }
+  try {
+    const held = fs.fstatSync(fd);
+    if (!held.isFile()) return { refused: "it is not a file" };
+    // The file held is the one the confined path names now: a swap after the check above is refused.
+    let now: fs.Stats;
+    try {
+      const again = fs.realpathSync(path.resolve(rootReal, given));
+      if (!isBelow(path.relative(rootReal, again))) return { refused: "it changed while it was read" };
+      now = fs.statSync(again);
+    } catch {
+      return { refused: "it changed while it was read" };
+    }
+    if (now.dev !== held.dev || now.ino !== held.ino) return { refused: "it changed while it was read" };
+    if (held.size > max) return { refused: "too large", size: held.size };
+    const buf = new Uint8Array(Math.min(held.size, max) + 1);
+    let n = 0;
+    for (;;) {
+      const got = fs.readSync(fd, buf, n, buf.length - n, n);
+      if (got === 0) break;
+      n += got;
+      if (n === buf.length) break;
+    }
+    if (n > max) return { refused: "too large", size: n };
+    return { bytes: buf.slice(0, n) };
+  } catch (e) {
+    return { refused: `it cannot be read: ${errorText(e)}` };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
@@ -68,10 +121,26 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of assets) files.set(name, bytes);
     const project: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
-    const bytes = ext === ".nuocad" ? writeProject(project) : new TextEncoder().encode(r.log);
+    // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
+    let bytes: Uint8Array;
+    try {
+      bytes = ext === ".nuocad" ? writeProject(project) : new TextEncoder().encode(r.log);
+    } catch (e) {
+      if (e instanceof ProjectBoundsError) return refuse(`${given}: ${e.message}`, "/path", given);
+      throw e;
+    }
+    if (bytes.length > MAX_PART_BYTES) return refuse(`${given}: the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`, "/path", given);
     // Written beside the target under a fresh name (created, never followed if something is there) and renamed over it,
     // so a failed write never leaves half a design.
     const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
+    // The directory is the one checked: one swapped for a link out of the root since is refused, nothing written.
+    let dirNow: string | null;
+    try {
+      dirNow = fs.realpathSync(path.dirname(target));
+    } catch {
+      dirNow = null;
+    }
+    if (dirNow !== path.dirname(target)) return refuse(`${given}: its directory changed while the design was saved`, "/path", given);
     try {
       fs.writeFileSync(tmp, bytes, { flag: "wx" });
       fs.renameSync(tmp, target);
@@ -87,7 +156,11 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const given = params["path"] as string;
     const target = inside(given, "/path", true);
     if (typeof target !== "string") return target;
-    const read = readDesignFile(new Uint8Array(fs.readFileSync(target)));
+    // Read through one descriptor, at most the bytes a design file may have (readDesignFile's bound): a file swapped or
+    // grown after the check above is refused.
+    const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
+    if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
+    const read = readDesignFile(file.bytes);
     if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
     const r = await ctx.request({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
@@ -121,22 +194,13 @@ export function nodeStepReader(options: { readonly root: string }): ImageReader 
 function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (size: number) => string, smaller: string): ImageReader {
   const root = fs.realpathSync(rootDir);
   return async (given: string) => {
-    let real: string;
-    try {
-      real = fs.realpathSync(path.resolve(root, given));
-    } catch {
-      return { error: { code: "BadParams", what: `${given}: no such file`, recovery: `name ${what} inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
-    }
-    const rel = path.relative(root, real);
-    if (!isBelow(rel)) return { error: { code: "BadParams", what: `${given} is outside ${root}, the directory this server reads`, recovery: `name ${what} inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
-    const refuse = (what: string, recovery: string) => ({ error: { code: "BadParams" as const, what, recovery, sideEffects: "none" as const, context: { pointer: "/path", got: given } } });
-    try {
-      const stat = fs.statSync(real);
-      if (!stat.isFile()) return refuse(`${given} is not a file`, `name ${what} inside ${root}`);
-      if (stat.size > max) return refuse(`${given}: ${tooBig(stat.size)}`, smaller);
-      return { bytes: new Uint8Array(fs.readFileSync(real)) };
-    } catch (e) {
-      return refuse(`${given} cannot be read: ${errorText(e)}`, `name ${what} inside ${root} this server may read`);
-    }
+    const refuse = (why: string, recovery: string) => ({ error: { code: "BadParams" as const, what: why, recovery, sideEffects: "none" as const, context: { pointer: "/path", got: given } } });
+    const r = readConfined(root, given, max);
+    if ("bytes" in r) return { bytes: r.bytes };
+    if (r.refused === "too large") return refuse(`${given}: ${tooBig(r.size ?? max + 1)}`, smaller);
+    if (r.refused.startsWith("it is outside")) return refuse(`${given} is outside ${root}, the directory this server reads`, `name ${what} inside ${root}`);
+    if (r.refused === "no such file") return refuse(`${given}: no such file`, `name ${what} inside ${root}`);
+    if (r.refused === "it is not a file") return refuse(`${given} is not a file`, `name ${what} inside ${root}`);
+    return refuse(`${given}: ${r.refused}`, `name ${what} inside ${root} this server may read`);
   };
 }

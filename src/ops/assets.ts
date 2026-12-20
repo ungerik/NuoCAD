@@ -118,6 +118,12 @@ export class AssetStore {
     return this.held.has(name);
   }
 
+  /** Lets an asset go (PilotCadOps.dropAsset decides whether it may): whether it was held. */
+  drop(name: string): boolean {
+    this.images.delete(name);
+    return this.held.delete(name);
+  }
+
   /** An asset's bytes (a copy), or undefined. */
   get(name: string): Uint8Array | undefined {
     return this.held.get(name)?.slice();

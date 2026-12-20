@@ -8,13 +8,19 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMMAND_IDS, loadableCommands, loadCadRuntime, parseLog } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeStepReader } from "../src/lib/mcp-server.js";
+import { readConfined } from "../src/mcp/files.js";
+import { execFileSync } from "node:child_process";
 import { MAX_GENERATED_STEPS, PilotCadOps } from "../src/ops/cadops.js";
 import { MAX_GENERATED_STEPS_IMPORT } from "../src/ops/step.js";
+import { entityRefsIn, importSource, sourcesFor, staleSource } from "../src/ops/sources.js";
 import { STEP_PATH_COMMANDS } from "../src/mcp/tools.js";
+import { BUILDER_RESULT, defineCommand } from "../src/ops/registry.js";
+import { REGISTRY } from "../src/ops/commands/index.js";
+import { object, validate } from "../src/ops/schema.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { assetsOf, newProject, readDesignFile, writeProject } from "../src/project/container.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
@@ -181,6 +187,47 @@ describe("file.insert_step", () => {
     expect(r.warnings.filter((w) => w.includes("loose faces and edges"))).toEqual(["the STEP file also holds 1 loose faces and edges in no solid or shell; they were left out"]);
   });
 
+  // Value: protects=an imported body takes the name of the solid it was made of: the file's entity numbers and OCCT's
+  // order are unrelated, so names pair by entity, never by position; fails_when=renumbering the two solids swaps their
+  // names (Codex: Pin on the 12000 mm³ body); why_new=the 2026-12-20 outside review (finding 3);
+  // seam=ReplicadKernel.readStep's stepEntities, stepBodyNames; no_claim=names of solids repeated in an assembly.
+  it("names each body after the solid it was made of, whatever the entity numbers", () => {
+    const step = twoBoxesStep();
+    const [box, peg] = [/#(\d+) = MANIFOLD_SOLID_BREP\('Box'/u, /#(\d+) = MANIFOLD_SOLID_BREP\('Peg'/u].map((re) => re.exec(step)![1]!);
+    const swapped = step.replace(new RegExp(`#(${box}|${peg})(?!\\d)`, "gu"), (_, n: string) => `#${n === box ? peg : box}`);
+    expect(swapped).not.toBe(step);
+    const { ops, asset } = withAsset(swapped);
+    must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the renumbered file")));
+    expect(bodies(ops).sort()).toEqual([["Box", 24000], ["Peg", 2000]]);
+  });
+
+  // Value: protects=a design of more STEP files than the read cache holds (8) reads each file once: a replay that finds
+  // a body built reads no file, so a later import or an edit elsewhere reads none again; fails_when=the replayer reads
+  // the file before it looks at its memo and every replay reads all imports again (Codex: 37 reads for the ninth
+  // import, 9 for an author edit); why_new=the 2026-12-20 outside review (finding 15); seam=the file.import_body
+  // build behind Replayer.buildBodies' memo; no_claim=the cost of the first read.
+  it("reads each STEP file once, however many a design imports", () => {
+    const files = Array.from({ length: 10 }, (_, k) => {
+      const src = new PilotCadOps(kernel, solver);
+      box(src, { p0: [0, 0], p1: [10 + k, 10], name: `Part ${k + 1}` });
+      return must(src.file.exportStep({ name: `part-${k + 1}` })).data;
+    });
+    const ops = new PilotCadOps(kernel, solver);
+    const reads = vi.spyOn(kernel, "readStep");
+    try {
+      for (const [k, data] of files.entries()) {
+        const asset = must(ops.addAsset(new TextEncoder().encode(data))).asset;
+        must(ops.execute("file.insert_step", { path: asset }, meta(ops, `part ${k + 1}`)));
+      }
+      expect(reads).toHaveBeenCalledTimes(10);
+      must(ops.execute("document.metadata.set", { values: { author: "A" } }, meta(ops, "an edit elsewhere")));
+      expect(reads).toHaveBeenCalledTimes(10);
+      expect(ops.getState().bodies).toHaveLength(10);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
   // Value: protects=a solid OCCT cannot read (here its shell names an entity the file lacks) is said to be left out:
   // OCCT drops it without a word, so the solids the text names are counted against those read; fails_when=the import
   // lands one body of two with no warning; why_new=the 2026-12-20 outside review; seam=Replayer.stepFile's missing
@@ -224,6 +271,45 @@ describe("file.insert_step", () => {
     expect(ops.getState().bodies).toEqual([]);
     must(ops.undo(meta(ops, "bring it back")));
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box", "Peg"]);
+  });
+
+  // Value: protects=a reference to an imported face names the file it was picked on (owner, 2026-12-20: a hash for the
+  // referenced file): an amend of the import to another file whose faces come in another order makes the sketch on the
+  // old top face a conflict, rather than moving the pocket to whatever face now has that number, and a rebind to the
+  // face meant brings it back; fails_when=the sketch follows role f-number into the new file and the pocket is cut into a
+  // side, every step ok; why_new=the 2026-12-20 outside review (finding 1); seam=src/ops/sources.ts, cadops
+  // withSources, Replayer.staleReference; no_claim=matching faces by their shape (the person picks again).
+  it("asks again for a face picked on another file the import now reads", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    // The same solids, the box's faces listed the other way round.
+    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
+    expect(other).not.toBe(asset);
+    const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
+    const block = r.generated!["body-1"]!;
+    const topOf = () => ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
+    const top = topOf();
+    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
+    const sketch = must(ops.sketch.create({ plane: { face: { step: block, role: top } } } as never, meta(ops, "on the box's top")));
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 } as never, meta(ops, "a pocket")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 5, direction: "negative", operation: "cut", targets: ["Box"] } as never, meta(ops, "cut it")));
+    const cut = Math.round(24000 - Math.PI * 25 * 5);
+    expect(bodies(ops)).toEqual([["Box", cut], ["Peg", 2000]]);
+
+    const moved = must(ops.amend(r.feature, { path: other }, meta(ops, "the supplier's new file")));
+    expect(moved.warnings.join("\n")).toContain("open conflict");
+    expect(ops.getState().steps.find((s) => s.stepId === sketch.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining(`face ${top} of step ${block} was picked on solid 1 of STEP file`) });
+    const newTop = topOf();
+    expect(newTop).not.toBe(top);
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === sketch.feature)!;
+    expect(conflict).toMatchObject({ ref: { step: block, role: top }, reason: "orphan" });
+    expect(conflict.candidates).toContain(newTop);
+    expect(bodies(ops)).toEqual([["Box", 24000], ["Peg", 2000]]);
+
+    must(ops.resolve(conflict.conflictKey, { rebind: { step: block, role: newTop } }, meta(ops, "the top face, in the new file")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(bodies(ops)).toEqual([["Box", cut], ["Peg", 2000]]);
   });
 
   // Value: protects=an amend to body_index retracts the body it leaves out and keeps the other's step (by difference),
@@ -279,6 +365,33 @@ describe("file.insert_step", () => {
     expect([sheet.measures.closed, sheet.measures.volume_mm3, Math.round(sheet.measures.area_mm2)]).toEqual([false, null, 50]);
   });
 
+  // Value: protects=a closed shell the file did not call a solid is numbered with the solids, before the open shells,
+  // whatever the order the file lists them in, so body_index and the names keep solids first; fails_when=readStep adds
+  // the shells in the file's order and the open sheet listed first becomes body 1; why_new=the 2026-12-20 adversarial
+  // review; seam=readStep's shell order; no_claim=how OCCT orders the solids themselves.
+  it("numbers a closed shell with the solids, before an open one listed first", () => {
+    const src = new PilotCadOps(kernel, solver);
+    must(src.sketch.create({ plane: "XY" }, meta(src, "a sketch")));
+    must(src.sketch.line({ points: [[0, 40], [10, 40]] }, meta(src, "a line")));
+    must(src.sketch.finish({}, meta(src, "done")));
+    must(src.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet" }, meta(src, "a wall")));
+    box(src);
+    const data = must(src.file.exportStep({ name: "Shells" })).data;
+    // Box written as a shell (some writers leave the solid out), and the sheet listed before it.
+    const brep = /#(\d+) = MANIFOLD_SOLID_BREP\('Box',(#\d+)\)/u.exec(data)!;
+    const sheet = /#(\d+) = SHELL_BASED_SURFACE_MODEL\('Sheet'/u.exec(data)!;
+    const shells = data
+      .replace(brep[0], `#${brep[1]} = SHELL_BASED_SURFACE_MODEL('Box',(${brep[2]}))`)
+      .replace(new RegExp(`#${brep[1]},#${sheet[1]}\\)`, "u"), `#${sheet[1]},#${brep[1]})`);
+    expect(shells).toContain(`#${sheet[1]},#${brep[1]})`);
+    const read = kernel.readStep(new TextEncoder().encode(shells), "z");
+    expect(read.shapes.map((x) => [x.solid, x.entity])).toEqual([[true, Number(brep[1])], [false, Number(sheet[1])]]);
+    const { ops, asset } = withAsset(shells);
+    const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring both in")));
+    expect(r.created_bodies).toEqual(["Box", "Sheet"]);
+    expect(Math.round(ops.getState().bodies.find((b) => b.name === "Box")!.measures.volume_mm3!)).toBe(24000);
+  });
+
   // Value: protects=an import while a sketch is being edited is refused, file.import_body as Disabled and file.insert_step
   // as a whole unit, landing nothing and leaving the sketch open (the app disables Insert STEP then; an agent may still
   // call it); fails_when=the import lands its component or a body in the middle of the sketch session, or closes the
@@ -318,6 +431,9 @@ describe("file.insert_step", () => {
     const saved = rt.handle({ kind: "log" });
     if (saved.kind !== "log") throw new Error(saved.kind);
     expect(Object.keys(saved.assets)).toEqual([name]);
+    // A reader of the log alone (the MCP server's log resource, at each revision) copies no asset.
+    const bare0 = rt.handle({ kind: "log", assets: false });
+    expect(bare0.kind === "log" && [bare0.log.includes("file.insert_step"), Object.keys(bare0.assets)]).toEqual([true, []]);
     // A library user parses the saved log with the commands the library names: the import's own command is a builder
     // step, which loadableCommands() holds and COMMAND_IDS does not.
     expect(parseLog(saved.log, loadableCommands()).ok).toBe(true);
@@ -338,6 +454,34 @@ describe("file.insert_step", () => {
   // The builder refuses a file of more bodies than a builder may generate with its own count; the two limits agree.
   it("keeps its body limit at the builders' limit", () => {
     expect(MAX_GENERATED_STEPS_IMPORT).toBe(MAX_GENERATED_STEPS);
+  });
+});
+
+describe("the files references were picked on", () => {
+  // Value: protects=the rules of src/ops/sources.ts: references are found at any depth (a sketch's plane, a fillet's
+  // edges, a projection's links) but an {all} fillet and sketch entities are none; a reference an amend keeps keeps the
+  // file it was picked on, a new one takes the current file; a resolution answers a stale one; fails_when=an amend of
+  // the referencing step (a radius, a name) silently accepts the new file, or an index pick is missed; why_new=finding 1
+  // of the 2026-12-20 outside review; seam=entityRefsIn, sourcesFor, staleSource; no_claim=none beyond protects.
+  it("records the file per reference and keeps it through an amend", () => {
+    const a = "a".repeat(64), b = "b".repeat(64);
+    const imp = (sha: string, solid = 1) => ({ stepId: "imp", command: "file.import_body", params: { path: `assets/${sha}.step`, solid }, intent: "" });
+    expect(importSource(imp(a, 2))).toBe(`${a}#2`);
+    expect(importSource({ command: "solid.extrude", params: {} })).toBeNull();
+    const params = { plane: { face: { step: "imp", role: "f6" } }, edges: [{ step: "imp", index: 3 }, { step: "imp", role: "f6" }], links: [{ edge: { step: "x", role: "top" } }, { sketch: "s", curve: "c1" }], all: { all: "imp" } };
+    expect(entityRefsIn(params)).toEqual([{ step: "imp", role: "f6" }, { step: "imp", index: 3 }, { step: "x", role: "top" }]);
+    const now = new Map([["imp", imp(a)]]);
+    const first = sourcesFor(params, (id) => now.get(id) as never, []);
+    expect(first).toEqual([{ step: "imp", role: "f6", file: `${a}#1` }, { step: "imp", index: 3, file: `${a}#1` }]);
+    // The import now reads another file: the kept reference keeps its file and is stale; a new one takes the new file.
+    now.set("imp", imp(b));
+    const amended = sourcesFor({ ...params, edges: [{ step: "imp", role: "f1|f2" }] }, (id) => now.get(id) as never, first);
+    expect(amended).toEqual([{ step: "imp", role: "f6", file: `${a}#1` }, { step: "imp", role: "f1|f2", file: `${b}#1` }]);
+    expect(staleSource(amended, (id) => now.get(id) as never, () => false)).toEqual({ ref: { step: "imp", role: "f6" }, was: `${a}#1`, now: `${b}#1` });
+    expect(staleSource(amended, (id) => now.get(id) as never, (r) => r.role === "f6")).toBeNull();
+    // Another solid of the same file is another source.
+    now.set("imp", imp(a, 2));
+    expect(staleSource(first, (id) => now.get(id) as never, () => false)?.now).toBe(`${a}#2`);
   });
 });
 
@@ -404,5 +548,78 @@ describe("the MCP server's STEP files", () => {
     expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "../outside.step" }, intent: "outside", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { code: "BadParams", context: { pointer: "/params/path" } } });
     expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "note.step" }, intent: "not STEP", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { context: { pointer: "/params/path" } } });
     expect([...STEP_PATH_COMMANDS]).toEqual(["file.insert_step"]);
+    // Value: protects=a refused import lets go of the file it put in the design's assets (up to 256 MiB each), while a
+    // file a step names stays; fails_when=refused files pile up in the runtime's memory until the design closes;
+    // why_new=the 2026-12-20 outside review (finding 16); seam=the MCP tools' dropAssets over the runtime's asset.drop;
+    // no_claim=the app's Insert STEP (the same request, src/ui/stepFile.ts).
+    const other = twoBoxesStep("Other");
+    fs.writeFileSync(path.join(dir, "Other.step"), other);
+    const otherAsset = `assets/${createHash("sha256").update(other).digest("hex")}.step`;
+    expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "Other.step", body_index: 9 }, intent: "past the file's bodies", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { code: "BadParams" } });
+    expect(await ctx.request({ kind: "asset", name: otherAsset })).toMatchObject({ kind: "asset", ok: false });
+    expect(await ctx.request({ kind: "asset", name: asset })).toMatchObject({ kind: "asset", ok: true });
+  });
+});
+
+describe("the MCP server's confined reads", () => {
+  // Value: protects=a file the server reads is read through one descriptor, inside its root, at most the cap: a link
+  // out of the root, a directory, a FIFO (which must not hold the server) and a file past the cap are refused, a file
+  // inside comes back whole; fails_when=the server stats a path and opens it by name again, follows a link swapped in,
+  // blocks on a FIFO, or reads a file past the cap into memory; why_new=the 2026-12-20 outside review (finding 7);
+  // seam=readConfined; no_claim=the swap between the check and the open itself (a race no test can time; the device and
+  // inode check covers it).
+  it("reads a file inside the root through one descriptor, at most the cap", () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-read-")));
+    const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-out-")));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }), () => fs.rmSync(out, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(dir, "a.step"), "ISO-10303-21;");
+    fs.writeFileSync(path.join(out, "secret.step"), "outside");
+    fs.symlinkSync(path.join(out, "secret.step"), path.join(dir, "link.step"));
+    fs.mkdirSync(path.join(dir, "folder"));
+    execFileSync("mkfifo", [path.join(dir, "pipe.step")]);
+    const read = readConfined(dir, "a.step", 100);
+    expect("bytes" in read && new TextDecoder().decode(read.bytes)).toBe("ISO-10303-21;");
+    expect(readConfined(dir, "link.step", 100)).toMatchObject({ refused: expect.stringContaining("outside") });
+    expect(readConfined(dir, "folder", 100)).toEqual({ refused: "it is not a file" });
+    expect(readConfined(dir, "pipe.step", 100)).toEqual({ refused: "it is not a file" });
+    expect(readConfined(dir, "a.step", 5)).toEqual({ refused: "too large", size: 13 });
+    expect(readConfined(dir, "missing.step", 5)).toEqual({ refused: "no such file" });
+  });
+});
+
+describe("a builder step's declared reply", () => {
+  // Value: protects=describe_command states what file.insert_step (and any step that lands others) answers: the
+  // OpResult keys an agent relies on, others allowed, and a real reply passes it; an extension that declares the empty
+  // object({}) gets the same; fails_when=the declared result is a closed empty object a schema-checking client refuses
+  // every reply against; why_new=the 2026-12-20 outside review (finding 17); seam=BUILDER_RESULT, defineCommand,
+  // openObject; no_claim=the shape of keys left open.
+  it("declares the reply a builder step gives", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    const reply = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the file")));
+    const declared = REGISTRY.get("file.insert_step")!.result;
+    expect(validate("file.insert_step", declared, JSON.parse(JSON.stringify(reply)))).toBeNull();
+    expect(declared.json()).toMatchObject({ additionalProperties: true, required: expect.arrayContaining(["feature", "created_bodies"]) });
+    expect(validate("file.insert_step", declared, { feature: 1 })).toMatchObject({ code: "BadParams" });
+    const ext = defineCommand({ id: "test.builder/empty", effects: "mutating", summary: "a builder", params: object({}), result: object({}), build: () => [] });
+    expect(ext.result).toBe(BUILDER_RESULT);
+    const read = defineCommand({ id: "test.read/empty", effects: "read", summary: "a read", params: object({}), result: object({}), run: () => ({ ok: true, value: {} }) } as never);
+    expect((read as { result: unknown }).result).not.toBe(BUILDER_RESULT);
+  });
+});
+
+describe("asset.drop", () => {
+  // Value: protects=an asset goes only when no log entry names it: one an undone import names stays, so redo finds it;
+  // fails_when=a drop after an undo loses the file and redo builds nothing; why_new=asset.drop is new (finding 16);
+  // seam=PilotCadOps.dropAsset; no_claim=none beyond protects.
+  it("keeps an asset an undone step names", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring it in")));
+    must(ops.undo(meta(ops, "take it back")));
+    expect(ops.dropAsset(asset)).toBe(false);
+    must(ops.redo(meta(ops, "and again")));
+    expect(bodies(ops)).toEqual([["Box", 24000], ["Peg", 2000]]);
+    const spare = must(ops.addAsset(new TextEncoder().encode(twoBoxesStep("Spare")))).asset;
+    expect(ops.dropAsset(spare)).toBe(true);
+    expect(ops.dropAsset(spare)).toBe(false);
   });
 });

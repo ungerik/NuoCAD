@@ -11,8 +11,9 @@
 // sketches, fillets and holes may use them (owner decision 2026-12-20): the file is fixed by its hash, so the numbering
 // moves only when the step is amended to another file.
 //
-// Its bodies are named as upstream's `names: auto` names them (src/ops/step.ts stepBodyNames): a solid's own name, else
-// the file's one product's, else the import's name, each made unique with ` 2`, ` 3`…; the solids first, then the shells
+// Its bodies are named as upstream's `names: auto` names them (src/ops/step.ts stepBodyNames): a solid's own name (the
+// entity the reader made it of, never its position), else the file's one product's, else the import's name, each made
+// unique with ` 2`, ` 3`…; the solids first, then the shells
 // that lie in no solid (surface bodies), in the kernel's order; a closed shell outside any solid comes in as a solid.
 //
 // Where NuoCAD differs:
@@ -28,7 +29,7 @@
 
 import { MAX_GENERATED_STEPS_IMPORT, stepBodyNames } from "../step.js";
 import { badParams } from "../errors.js";
-import { BuildRefused, defineCommand, type GeneratedStep } from "../registry.js";
+import { BuildRefused, BUILDER_RESULT, defineCommand, type GeneratedStep } from "../registry.js";
 import { integer, object, oneOf, optional, text, type Infer } from "../schema.js";
 
 const ID = "file.insert_step";
@@ -47,7 +48,7 @@ export const fileInsertStep = defineCommand({
   effects: "mutating",
   summary: "Brings a STEP file's bodies into the design, in a new component named after the file, one Import step per body.",
   params,
-  result: object({}),
+  result: BUILDER_RESULT,
   component: "own",
   componentName: "Import",
   supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)"],
@@ -66,7 +67,7 @@ export const fileInsertStep = defineCommand({
     if ("error" in file) throw new BuildRefused(file.error);
     const count = file.solids + file.shells;
     if (v.body_index !== undefined && v.body_index < 0) throw new BuildRefused(badParams(ID, "/body_index", `a body of the file: 0 to ${count - 1}`, v.body_index));
-    const names = stepBodyNames(file.text, file.solids, file.shells, v.name?.trim() || "Import", file.taken);
+    const names = stepBodyNames(file.text, file.entities, v.name?.trim() || "Import", file.taken);
     const picked = v.body_index === undefined ? names.map((_, k) => k) : [v.body_index];
     if (v.body_index !== undefined && v.body_index >= count) throw new BuildRefused(badParams(ID, "/body_index", `a body of the file: 0 to ${count - 1}`, v.body_index));
     if (picked.length > MAX_GENERATED_STEPS_IMPORT) throw new BuildRefused(badParams(ID, "/path", `a file of at most ${MAX_GENERATED_STEPS_IMPORT} bodies (this one holds ${count}); pick one with body_index`, v.path));

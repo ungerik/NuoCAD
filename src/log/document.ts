@@ -265,7 +265,10 @@ export class DocumentLog {
             const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
             for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
             const was = decided ?? prior;
-            steps[i] = { ...s, params, amended: true, ...(e.decided ? { decided: copy(e.decided) } : was ? { prior: was } : {}) };
+            // An amend that records only the files its references were picked on (src/ops/sources.ts) decides nothing
+            // else: the step decides again, as after an amend without `decided`.
+            const decides = e.decided !== undefined && Object.keys(e.decided).some((k) => k !== "sources");
+            steps[i] = { ...s, params, amended: true, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
           }
           break;
         }

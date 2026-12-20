@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
 import { Menu, type MenuItem } from "./Menu";
-import { createSketchOn, defaultRegions, finishSketch, showComponentProperties, start } from "../actions";
+import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, start } from "../actions";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
@@ -180,7 +180,7 @@ export function Browser() {
     items.push({ label: "Rename", icon: "rename", run: () => setRenamingComp(compId) });
     items.push({ label: "Properties", icon: "measure", run: () => void showComponentProperties(compId) });
     if (compId !== ROOT_COMPONENT) {
-      items.push({ label: "Delete", icon: "delete", run: () => void s.mutate({ op: "execute", id: "component.delete", params: { component: compId } }, `delete ${compLabel}`) });
+      items.push({ label: "Delete", icon: "delete", run: () => void deleteComponent(compId, compLabel) });
     }
     return items;
   };
@@ -667,6 +667,6 @@ export async function editFeature(step: string): Promise<void> {
     return;
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
-  if (params.command === "file.import_body") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);
+  if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);
   void start(params.command);
 }

@@ -49,7 +49,8 @@ import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
-import { readStepText } from "./step.js";
+import { readStepText, type StepText } from "./step.js";
+import { recordedSources, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -292,9 +293,9 @@ interface Ctx {
   threads: ThreadInfo[];
 }
 
-/** What the replayer read of a STEP file: the kernel's read, and how many solids the file's text names that the kernel
- *  did not bring (OCCT drops a solid it cannot read without a word). */
-export type StepFileRead = StepRead & { readonly missing: number };
+/** What the replayer read of a STEP file: the kernel's read, the names its text holds (read once with it), and how many
+ *  solids the text names that the kernel did not bring (OCCT drops a solid it cannot read without a word). */
+export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText };
 
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
@@ -354,8 +355,8 @@ export class Replayer {
       const shapes = this.kernel.readStep(bytes, up);
       // OCCT leaves out a solid it cannot read (a shell it cannot find, an entity it does not know) and says nothing: the
       // solids the text names and the reader did not bring are counted, so the import says so.
-      const named = readStepText(bytes).solidNames.length;
-      read = { ...shapes, missing: Math.max(0, named - shapes.shapes.filter((x) => x.solid).length) };
+      const text = readStepText(bytes);
+      read = { ...shapes, text, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       read = { error: `the STEP file cannot be read: ${e.detail}` };
@@ -363,6 +364,11 @@ export class Replayer {
     this.stepReads.set(key, read);
     while (this.stepReads.size > STEP_READS_LIMIT) this.stepReads.delete(this.stepReads.keys().next().value!);
     return read;
+  }
+
+  /** Forgets what was read of the STEP asset `name` (dropped from the design's assets). */
+  forgetStepFile(name: string): void {
+    for (const key of [...this.stepReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.stepReads.delete(key);
   }
 
   /** The kernel with its body reads cached, made on first use (a test may construct the ops before its kernel loads). */
@@ -718,6 +724,26 @@ export class Replayer {
     return out;
   }
 
+  /**
+   * A reference to an imported body picked on another file than the import reads now (src/ops/sources.ts): a conflict
+   * on that reference, as an orphaned one is, with the roles of the body the import makes now as candidates; answered by
+   * a rebind (the face meant, in the new file) or a retract. Null when every reference names the file it was picked on.
+   */
+  private staleReference(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } | null {
+    const recorded = recordedSources(step);
+    if (!recorded.length) return null;
+    const stale = staleSource(recorded, (id) => folded.steps[ctx.order.get(id) ?? -1], (ref) => folded.resolutions.has(conflictKey(step.stepId, ref)));
+    if (!stale) return null;
+    const { ref } = stale;
+    const topology = ctx.bodyOfStep.get(ref.step)?.topology;
+    // A corner is named by three faces or more, an edge by two, a face by none.
+    const bars = (ref.role ?? "").split("|").length - 1;
+    const kind = bars === 0 ? "face" : bars === 1 ? "edge" : "corner";
+    const candidates = topology ? (kind === "face" ? topology.faces : kind === "edge" ? topology.edges : (topology.vertices ?? [])).map((x) => x.role) : [];
+    const error = `${kind} ${ref.role ?? ref.index} of step ${ref.step} was picked on ${sourceText(stale.was)}, and the import now reads ${sourceText(stale.now)}: pick the ${kind} again`;
+    return { result: { stepId: step.stepId, command: step.command, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false } };
+  }
+
   /** Runs a logged component tree step (`component.create`, `.rename`, `.delete`, `.move_features`, `.move_bodies`). */
   private runComponentStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
     const p = step.params;
@@ -924,6 +950,8 @@ export class Replayer {
     }
     ctx.stepComponent.set(step.stepId, ownComp);
     if (isLoggedComponentCommand(step.command)) return this.runComponentStep(step, folded, ctx);
+    const stale = this.staleReference(step, folded, ctx);
+    if (stale) return stale;
     /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. A step of
      *  the sketch itself (an edit, its finish) whose sketch.create was retracted (Delete, Cancel Sketch) is gone with it,
      *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. A sketch.create a
@@ -1151,19 +1179,23 @@ export class Replayer {
         const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
         const holder = ctx.bodies.get(name);
         if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
-        const read = this.stepFile(path, up);
-        if ("error" in read) return stepFailed(base, read.error);
-        const shape = read.shapes[k - 1];
-        if (!shape) return stepFailed(base, `the STEP file holds ${read.shapes.length} bodies, not ${k}`);
-        // Loose faces and edges (construction geometry, reference surfaces) belong to no body: every Import step of the file
-        // says so, and file.insert_step's reply says it once.
-        const warnings = [
-          ...(shape.valid ? [] : [`OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`]),
-          ...(read.leftOut > 0 ? [`the STEP file also holds ${read.leftOut} loose faces and edges in no solid or shell; they were left out`] : []),
-          ...(read.missing > 0 ? [`the STEP file names ${read.missing} more solids than OCCT could read; they were left out`] : []),
-        ];
-        const warning = warnings.length ? warnings.join("; ") : undefined;
-        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up]), [name], () => ({ changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) }));
+        // The file is read inside the build, behind the memo: a replay that finds the body built reads no file (a design
+        // of more imports than the read cache holds would read them all again on every change otherwise).
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up]), [name], () => {
+          const read = this.stepFile(path, up);
+          if ("error" in read) throw new Error(read.error);
+          const shape = read.shapes[k - 1];
+          if (!shape) throw new Error(`the STEP file holds ${read.shapes.length} bodies, not ${k}`);
+          // Loose faces and edges (construction geometry, reference surfaces) belong to no body: every Import step of
+          // the file says so, and file.insert_step's reply says it once.
+          const warnings = [
+            ...(shape.valid ? [] : [`OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`]),
+            ...(read.leftOut > 0 ? [`the STEP file also holds ${read.leftOut} loose faces and edges in no solid or shell; they were left out`] : []),
+            ...(read.missing > 0 ? [`the STEP file names ${read.missing} more solids than OCCT could read; they were left out`] : []),
+          ];
+          const warning = warnings.length ? warnings.join("; ") : undefined;
+          return { changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) };
+        });
       }
       case "surface.extrude": {
         const target = ctx.sketches.get(String(p["sketch"]));

@@ -258,6 +258,9 @@ export interface StepShape {
   readonly topology: Topology;
   readonly solid: boolean;
   readonly valid: boolean;
+  /** The number (`#n`) of the STEP entity it came from (a solid's, a surface model's), when the reader tells; its name
+   *  in the file's text is the body's own name. */
+  readonly entity: number | null;
 }
 
 /** What a STEP file holds: its bodies in the reader's order (the solids, then the shells that lie in no solid), and how

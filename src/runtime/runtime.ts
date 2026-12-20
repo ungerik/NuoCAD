@@ -205,11 +205,13 @@ export class CadRuntime {
         return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
-        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: req.assets === false ? {} : Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
       case "asset.add": {
         const r = this._ops.addAsset(req.bytes);
         return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
       }
+      case "asset.drop":
+        return { kind: "asset.dropped", dropped: typeof req.name === "string" && this._ops.dropAsset(req.name) };
       case "asset": {
         // The design the session is shown: a replay's canvases show the replayed file's images.
         const bytes = typeof req.name === "string" ? this.viewFor(session).assets.get(req.name) : undefined;
@@ -285,7 +287,7 @@ export class CadRuntime {
         this.disconnect(session);
         return { kind: "disconnected" };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset.drop, asset, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
     }
   }
 
