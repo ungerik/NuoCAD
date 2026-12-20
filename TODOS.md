@@ -501,8 +501,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   owner's call; headless CAD work runs on the bridge's event loop, so a long rebuild delays the tab's answers to other
   sessions (a worker thread); a session counts as having reached the tab when its call is sent, so a tab that lost its
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
-  server's instructions. V6
-  (Electron) waits for an Electron edition, which no one is building yet.
+  server's instructions.
+- **Left: V6 (Electron).** design.md's ELECTRON-MCP: a local MCP server in Electron's main process (the bridge's
+  forwarder, `/mcp` and `/debug` on loopback) and the link to the renderer over preload IPC carrying MCP's requests, so
+  the tab and Electron keep one tool implementation (`src/mcp/dispatch.ts`) and V7 to V10 work in both (the plan's
+  "V6 and the control channel"). It waits for the Electron edition, which a separate thread started building on
+  2026-12-20 (its own plan and PR); PR #69 lands without it, and V6 goes in on that thread once #69 is in `main`. Its
+  forwarder needs a timer for a tab answer that never comes (the first item below).
 - **Left from the V5–V10 final review (2026-12-20, PR #69), none blocking:**
   - A tab answer the relay never gets leaves its call pending for good. V7 dropped the relay's 60 s timer for tool
     calls, and the tab drops an answer the relay refuses: `answer()` in `src/ui/agent/link.ts` ignores the POST's
