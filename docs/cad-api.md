@@ -49,7 +49,7 @@ are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`
 stage 2.
 
 **NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
-`requirement.rationale`, 2026-12-18): ids upstream does not have are not in the overlay. Mutating own commands not yet
+`requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
@@ -62,7 +62,7 @@ The overlay also records, per command, `effects` (`read-only | mutating | file-i
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
 `view.*`, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
 it refuses, stated so a client never discovers it by trial: `file.export` without URDF,
-`file.insert_step` without FCStd or 3dm, `solid.fillet` without point picks, `sketch.trim.path` without
+`file.insert_step` without IGES, FreeCAD or Rhino files, `solid.fillet` without point picks, `sketch.trim.path` without
 `dry_run`), `dependencies`, and
 the schemas.
 
@@ -88,7 +88,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `document.metadata`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.properties` through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
@@ -190,6 +190,9 @@ A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` w
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
+An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
+faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
+fixed by its hash, so the numbering moves only when the import is amended to another file.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -302,7 +305,8 @@ upstream at `b01cd951`):
   point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
-for a surface body). Degrees and mm on
+for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
+solids of one product, by OCCT's STEP reader and writer; 2026-12-20). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,

@@ -23,7 +23,7 @@ to a person, so it holds no refusals, reads or dead ends. Behaviour to pin down 
 ## How
 
 **From a script** (an agent's usual way). Write `<name>.calls.json`: a `description` and a list of calls, each the
-`OpCall` the UI sends (`src/runtime/protocol.ts`) with its `intent`. Images a canvas shows go in `assets` (base64 PNG or JPEG bytes): they enter the design's asset store
+`OpCall` the UI sends (`src/runtime/protocol.ts`) with its `intent`. Images a canvas shows and STEP files an import reads go in `assets` (base64: PNG or JPEG bytes, STEP text): they enter the design's asset store
 before the first call, a call names one as `assets/<sha256>.<ext>`, and recording saves them in the project file. A string `$<n>` stands for the step id call `n`
 made, `$<n>.<path>` for a value of its result (`$1.created.points.0`). A call with `"refused": "<ErrorCode>"` must be
 refused with that code. A read (an export or a query, which lands nothing) sits between the calls as

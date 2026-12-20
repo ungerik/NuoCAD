@@ -59,7 +59,8 @@ digits and fail the re-record check.
 
 Every command a log can hold must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
 that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
-shows yet (the plan scans' import, canvas, emboss and engrave commands; `TODOS.md`, "Feature demos") and may only shrink.
+shows yet (the plan scans' import, canvas, emboss and engrave commands, and STEP import, `file.insert_step` and
+`file.import_body`; `TODOS.md`, "Feature demos") and may only shrink.
 
 Watch it in the app (`bun run dev`, Help › Demos…) before committing: a demo is read by people. When a change
 moves what a demo builds, the test names the first entry that moved; fix the code, or record the demo again when the

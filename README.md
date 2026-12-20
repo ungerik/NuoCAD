@@ -99,8 +99,11 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, cosmetic tapped
   threads, and sketch-point placement), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
-  semantic face/edge/corner role naming, exact measurements, display/print tessellation, and mesh
-  export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body).
+  semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
+  export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
+  STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product) and STEP import
+  (`file.insert_step`: each solid of the file a body in a component of its own, the file kept as a design asset, its
+  faces and edges usable by later steps).
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
