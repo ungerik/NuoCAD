@@ -6,6 +6,14 @@ under Node, without bun or TypeScript 7. This is step E1 of
 [the extensions plan](plans/2026-11-18-extensions-mesh-assemblies.md) (the packaging step); the step registry and the
 extension SDK (E2, E3) widen the surface below.
 
+## Licence
+
+`nuocad` is licensed under the [Business Source License 1.1](../LICENSE) (`BUSL-1.1`). Embedding it in an internal
+tool, or using it for evaluation, testing or development, is free. Embedding it in any product, software, hardware or
+service made available to third parties outside your organization — free or paid — requires a commercial licence
+(`erik@erikunger.com`, [unger.software](https://unger.software/)). Hosts that bundle the LGPL peer packages (`replicad-opencascadejs`, `@salusoft89/planegcs`)
+must ship their notices and corresponding source (`NOTICE`, `licenses/`).
+
 ## Install
 
 No version is tagged until the repository is public (owner, 2026-11-22). From then on each release tag `vX.Y.Z`

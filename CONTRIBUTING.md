@@ -12,17 +12,18 @@ on it:
 > I have read the NuoCAD Contributor License Agreement (CLA.md, version 1.1) and agree to it for
 > this and all my future contributions to NuoCAD.
 
-Each contributor, including each co-author, posts their own acceptance once. Before merging,
+Each human contributor, including each human co-author, posts their own acceptance once. Before merging,
 the maintainer checks the record for each contributor and saves new acceptances as described in
 [section 7](CLA.md#7-how-to-agree). For material first submitted elsewhere, identify that earlier
 submission in your acceptance. Reporting a bug alone requires no CLA.
 
 ### Why there is a CLA
 
-The [Business Source License 1.1](LICENSE) allows internal use and making designs for free.
-Running NuoCAD as a feature of a paid product or service requires commercial coverage.
-Each version converts to Apache License 2.0 four years after its first public distribution
-under the BSL.
+The [Business Source License 1.1](LICENSE) allows personal use, internal use (including internal
+tools and making designs) and non-production use (evaluation, testing and development) for free.
+Offering NuoCAD to third parties outside your organization as part of a product or service — free
+or paid — requires a commercial licence. Each version converts to Apache License 2.0 four years
+after its first public distribution under the BSL.
 
 The CLA lets the maintainer include your work in both the public and commercial versions of
 NuoCAD. Third-party material remains subject to its own terms.
@@ -37,7 +38,7 @@ NuoCAD. Third-party material remains subject to its own terms.
 - **You must have authority to grant these rights.** Identify third-party sources, licences and notices.
   The maintainer checks compatibility before merging. Review AI-assisted work and verify your rights.
   If your employer has rights in the work, get permission. Ask at
-  [erik@erikunger.com](mailto:erik@erikunger.com) for a corporate agreement.
+  [erik@erikunger.com](mailto:erik@erikunger.com) or [unger.software](https://unger.software/) for a corporate agreement.
 - **You agree once.** The sentence covers all your future pull requests.
 
 ## Working on the code

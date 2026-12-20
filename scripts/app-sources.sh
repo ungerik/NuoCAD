@@ -9,11 +9,37 @@ bun -e '
     if (actual !== version) throw new Error(`Update NOTICE and licenses/sources.txt for ${name} ${actual}`);
   }
 '
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
 out=dist/app/sources
 mkdir -p "$out"
-while read -r name url; do
+cleanup() { rm -f "$out"/*.tar.gz.part; }
+trap cleanup EXIT
+count=0
+while read -r name expected_sha url extra || [ -n "${name:-}" ]; do
+  [ -z "${name:-}" ] && continue
+  if [ -z "${expected_sha:-}" ] || [ -z "${url:-}" ] || [ -n "${extra:-}" ]; then
+    echo "Malformed line in licenses/sources.txt: $name" >&2
+    exit 1
+  fi
+  part="$out/$name.tar.gz.part"
   echo "Fetching $name source" >&2
-  curl -fsSL --retry 3 "$url" -o "$out/$name.tar.gz.part"
-  tar -tzf "$out/$name.tar.gz.part" >/dev/null
-  mv "$out/$name.tar.gz.part" "$out/$name.tar.gz"
+  curl -fsSL --retry 3 "$url" -o "$part"
+  actual_sha=$(sha256_file "$part")
+  if [ "$actual_sha" != "$expected_sha" ]; then
+    echo "SHA-256 mismatch for $name: expected $expected_sha, got $actual_sha" >&2
+    exit 1
+  fi
+  tar -tzf "$part" >/dev/null
+  mv "$part" "$out/$name.tar.gz"
+  count=$((count + 1))
 done < licenses/sources.txt
+if [ "$count" -eq 0 ]; then
+  echo "licenses/sources.txt is empty" >&2
+  exit 1
+fi

@@ -50,7 +50,7 @@ You confirm that:
    material, its source, licence and applicable notices in the pull request or submission.
 2. If your employer or anyone else has rights in what you create, they have allowed you to make
    the Contribution under this agreement, or they have signed a corporate agreement with the
-   Maintainer (write to erik@erikunger.com for one).
+   Maintainer (write to erik@erikunger.com or visit https://unger.software/ for one).
 3. If you used an AI tool to write a Contribution, you reviewed the output, and you have the right
    to submit it under the tool's terms.
 4. You will tell the Maintainer if any of this stops being true.

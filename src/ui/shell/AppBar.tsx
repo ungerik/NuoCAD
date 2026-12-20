@@ -75,7 +75,7 @@ export function AppBar() {
     ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
       ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
       : []),
-    { label: "About NuoCAD", run: () => useStore.getState().say("NuoCAD: a browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT)") },
+    { label: "About NuoCAD", run: () => useStore.getState().say("NuoCAD (BSL 1.1): a browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT)") },
   ];
   // A second click on the button that opened a menu closes it.
   const open = (e: React.MouseEvent, items: MenuItem[]) => {

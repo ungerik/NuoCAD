@@ -2,9 +2,11 @@ NuoCAD
 Copyright (c) 2026 Erik Unger
 
 Licensed under the Business Source License 1.1 (see LICENSE): free for
-internal use and for making designs. A commercial licence covers running
-NuoCAD as a feature of a paid offering (erik@erikunger.com). The third-party
-material below keeps its own licence.
+personal use, internal use (including internal tools and making designs) and
+non-production use (evaluation, testing, development). A commercial licence is
+required for any external offering, free or paid, made available to third
+parties outside your organization (erik@erikunger.com, https://unger.software/).
+The third-party material below keeps its own licence.
 
 This repository ports vocabulary, semantics, test data and selected code from
 SolidCraft (https://github.com/bherbruck/solidcraft), which is licensed under

@@ -195,9 +195,10 @@ reference captures of upstream's app, generators, test and packaging checks), `t
 
 ## Licence & Attribution
 
-NuoCAD is licensed under the [Business Source License 1.1](LICENSE) (SPDX: `BUSL-1.1`). Companies of any size
-can use it internally for free. A paid product or service needs commercial coverage to run NuoCAD
-as a feature for customers.
+NuoCAD is licensed under the [Business Source License 1.1](LICENSE) (SPDX: `BUSL-1.1`). Individuals and
+companies of any size can use it internally for free (including internal tools, evaluation, testing and
+development). Any product, software, hardware or service made available to third parties outside your
+organization — free or paid — requires a commercial licence.
 
 ### Can I use NuoCAD for free?
 
@@ -210,14 +211,16 @@ as a feature for customers.
 | Evaluate, test, develop against it, or share a fork with the BSL attached | Yes |
 | Use it for personal projects, teaching or research | Yes |
 | Use it at a consultancy to deliver designs to your clients | Yes |
-| Run it as a customer-facing configurator included in a paid subscription | No: needs a commercial licence |
-| Offer it to customers as a paid hosted service or a paid SaaS feature | No: needs a commercial licence |
-| Run it as a feature of paid software or hardware on a customer’s device | No: needs a commercial licence |
+| Offer it to third parties as a hosted service, SaaS feature or web configurator (free or paid) | No: needs a commercial licence |
+| Build it into software, a product or a companion app distributed to third parties (free or paid) | No: needs a commercial licence |
+| Run it as a feature of software or hardware on a customer's or user's device (free or paid) | No: needs a commercial licence |
 
-The [Additional Use Grant](LICENSE) covers production use. You can redistribute copies under the
-BSL, including modified copies, with the licence conspicuously displayed. Redistribution alone does
-not give recipients permission to run NuoCAD as a feature of a paid offering. If you sell such a
-product, arrange coverage for your customers before deployment.
+The [Additional Use Grant](LICENSE) covers production use for personal and internal purposes only.
+You can redistribute copies under the BSL, including modified copies, with the licence conspicuously
+displayed, and make non-production use (evaluation, testing and development). Redistribution alone does
+not give recipients permission to run NuoCAD as part of an external offering. If you offer such a
+product or service — whether free of charge or for payment — arrange a commercial licence before
+deployment.
 
 Each version becomes available under the Apache License 2.0 four years after its first public
 distribution under the BSL.
@@ -225,7 +228,7 @@ distribution under the BSL.
 ### Commercial licence
 
 Commercial licences are quoted per product. Write to [erik@erikunger.com](mailto:erik@erikunger.com)
-with what the product does and how it uses NuoCAD.
+or visit [unger.software](https://unger.software/) with what the product does and how it uses NuoCAD.
 
 Contributions are welcome under the [Contributor License Agreement](CLA.md), which lets the commercial
 licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains it).
