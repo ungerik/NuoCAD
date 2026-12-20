@@ -1004,11 +1004,39 @@ and answers most of those conflicts itself:
   (every X2 import) builds as today, `body-<k>` from place `k`, and gets its map on its first update. An update that
   changes `path` alone amends `body_index` to the matched body's new place; one that sends `body_index` with `path`
   takes it as given, a place in the new file.
+- **Parts and placements, for an assembly (since A1).** An assembly import generates a `component.create` per part,
+  local `part-<n>`, and an `occurrence.copy` per further placement, local `use-<n>`, where `n` is the STEP entity number
+  of the part's product definition or of the placement's NEXT_ASSEMBLY_USAGE_OCCURRENCE; its bodies are `body-<k>` by
+  their place in the kernel's read, each in its part's own frame (`assemblySteps`,
+  `src/ops/commands/file.insert_step.ts`, "STEP assemblies (after A1)"). A file written again usually renumbers its
+  entities and may reorder its solids. Without matching, every part, placement and body of a revised file would be a
+  new step: every reference into it would be orphaned, and every placement the user moved would be back where the file
+  puts it. The rebuild keeps a moved placement as the user left it ("a placement the user changed since stays theirs",
+  `rebuildExtension`, `src/ops/cadops.ts`), but only while the placement keeps its local. So the map covers every local
+  the import generates. `parts` maps a part's local to its product definition in the current file, `uses` maps a
+  placement's local to its usage, and each `bodies` entry also names its part's local. The builder takes the locals
+  from these maps, so a matched part, placement and body keep their step ids.
+  - A part matches by its product's name, else by its part number (PRODUCT.id), when exactly one old and one new part
+    carry it. Otherwise it matches by its bodies: the new part holding the matches of most of the old part's bodies,
+    clearly ahead of the second.
+  - A matched part's placements match by the usage's name where it is unique within the part. Otherwise each old
+    placement takes the new one nearest to where it stood in the old file, within tolerance, one to one.
+  - A matched placement nobody moved takes the file's new place; one the user moved stays where it was moved, and the
+    report says so. An old placement not found again goes, and its moves go with it; a new one comes in where the file
+    puts it.
+  - Bodies are then matched within each matched part, in the part's own frame, so a moved placement does not disturb
+    the geometry match. A body that moved to another part is a new body there: a step that lands in another component
+    is made again (`rebuildExtension`).
+  - A change of structure is matched by the same rules: an assembly read flat (the tree no longer followed, or
+    `flatten` changed) has no parts, so every old part is gone and the bodies are matched across the whole import.
 - **Bodies first.** A new body matches an old one by the file's solid name when exactly one old and one new body carry
   it; otherwise by geometry, each pair one to one and the best candidate clearly ahead of the second:
   - a solid: volume, area, centre of mass and bounding box within tolerance;
   - a surface body: area, face count and bounding box within tolerance (the kernel measures no volume or centre of mass
-    for an open shell: `Measures`, `src/kernel/types.ts`).
+    for an open shell: `Measures`, `src/kernel/types.ts`);
+  - a mesh body or mesh surface (a file's tessellated solids and shells, step M5): triangle count, area and bounding
+    box within tolerance. Its faces are not matched: a sketch, a fillet and a distance refuse a mesh body, so only the
+    body as a whole can be referenced, and a matched mesh body keeps its step and those references.
   A matched body keeps its local, so its step id, and keeps the name it had (a rename in the new file is not followed).
   A new body gets `body-<next>`; an old body not found again leaves `bodies`, its step goes, and references into it are
   orphans. An import whose one `body_index` body is not found again keeps its copy and is listed in `failed`.
@@ -1062,6 +1090,11 @@ and answers most of those conflicts itself:
 - **A canvas on an imported face** is rebound like a sketch. Today a canvas's conflict is taken for an edge
   (`referenceKind`, `src/ops/links.ts`, falls back to `edge` for `canvas.insert`), so a face rebind of it is refused;
   A3a names it a face.
+- **Part properties follow the file unless the user set them.** The import's component takes the part number,
+  description and revision of the file's top product when the step lands, and an amend to another file reads them
+  again (`importPartProperties`, `src/ops/replay.ts`; "Design properties in exports"). So an update brings the
+  revision's values in, while a `component.metadata.set` the user made after the import still comes later in the log
+  and still wins. The report lists each property the new file changed, and whether the user's value hid it.
 - **The kernel** gives each face of a read its descriptor beside the topology: surface type (plane, cylinder, cone,
   sphere, torus, B-spline, other), area, centroid, normal, and the axis and radius of a surface of revolution.
 - **Cost.** Candidates are pruned by surface type and a spatial grid; a body of a few thousand faces should match in
@@ -1080,12 +1113,14 @@ and answers most of those conflicts itself:
 - **The Update Links dialog** (File › Update Links…, and the context menu of a Changed or Missing component) lists
   every link with its file, its state and when it was read; the Changed ones are ticked; each row has Relink… and
   Break Link.
-- **After the update, a report per file:** bodies kept, new and gone; faces kept, moved, new and gone; the steps that
+- **After the update, a report per file:** parts and placements kept, new and gone, and the placements kept where the
+  user moved them; bodies kept, new and gone; faces kept, moved, new and gone; part properties the file changed; the steps that
   now conflict, each opening its conflict to pick; and each reference rebound to a moved face, selecting its step. One
   undo restores every import as it was. When the project's assets near the project file's limits ("Risks", "Every
   revision of a linked file stays in the project"), the report says so.
 - **For an agent,** `component.update_links` answers the report as data beside upstream's fields:
-  `report: [{component, file, bodies: {kept, new, gone}, faces: {kept, moved, new, gone}, conflicts, moved_refs}]`;
+  `report: [{component, file, parts: {kept, new, gone}, placements: {kept, new, gone, user_moved}, bodies: {kept, new,
+  gone}, faces: {kept, moved, new, gone}, properties, conflicts, moved_refs}]`;
   `conflicts` as step ids, `moved_refs` one entry per rebound reference, `{step, from, to}` (the roles before and
   after).
 
@@ -1116,8 +1151,8 @@ Outlined, not planned in full: the open points below are A3b's own planning.
 - `component.insert_design` of a `.nuocad` file (upstream's `.sc`) makes a component holding the other design's
   bodies, replayed from that design's log and assets with the link's parameter values (P1) and written to nothing
   ("Assemblies"). As with a STEP link, the core reads no file: the copy is the linked project file as an asset
-  (`assets/<sha256>.nuocad`) and the link its `file`. Its placement is A1's (`translate`, `axis` and `angle`,
-  `matrix`). Assets take STEP files and images today (`AssetStore.add`, `src/ops/assets.ts`), and the save's list of
+  (`assets/<sha256>.nuocad`) and the link its `file`. It is placed as A1 places a component: its first placement is
+  the placing entry's `transform`, a further one an `occurrence.copy` ("Occurrences (A1)"). Assets take STEP files and images today (`AssetStore.add`, `src/ops/assets.ts`), and the save's list of
   assets a design uses and the missing-asset check on open know only canvases and STEP imports
   (`src/ops/cadops.ts`, `src/runtime/runtime.ts`): A3b adds project files to all three.
 - References into a linked design name its step ids behind the link's placement path (A2). A step id it minted stays,
@@ -1524,7 +1559,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree. **Done** 2026-12-20 ("Occurrences (A1)", `CHANGELOG.md`): `occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`, `component.paste_new` and `component.mirror` ported at `b01cd9515700`, mirroring as upstream's `component.mirror` (decision 46), moves as amends (decision 47), placements drawn and exported in the world, a Placements folder and Move dialog in the browser | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
-| **A3a** | Linked STEP files ("Linked files (A3)"): `file.insert_step` `link` (the record the MCP server and the app write), `component.links`, `component.update_links`, `component.relink` for a STEP link, `component.break_link`; bodies and faces matched by geometry whenever an import's file changes, the stale references rebound by `resolution` entries and requirements amended in one unit by `component.apply_link_update` (decision 55; `TODOS.md` "STEP: carry references across a changed file"); the badges, the notice on open, the Update Links dialog and its report (decision 56); the copy kept when the file is gone (decision 57); file handles in the browser. Planned 2026-12-20, built after A1 and P1 are merged (decision 54) | X2; A1 and P1 by decision 54 | M |
+| **A3a** | Linked STEP files ("Linked files (A3)"): `file.insert_step` `link` (the record the MCP server and the app write), `component.links`, `component.update_links`, `component.relink` for a STEP link, `component.break_link`; parts, placements, bodies (mesh bodies too) and faces matched whenever an import's file changes, a placement the user moved kept where it is, the stale references rebound by `resolution` entries and requirements amended in one unit by `component.apply_link_update` (decision 55; `TODOS.md` "STEP: carry references across a changed file"); the badges, the notice on open, the Update Links dialog and its report (decision 56); the copy kept when the file is gone (decision 57); part properties read again from the new file; file handles in the browser. Planned 2026-12-20, built after A1 and P1 are merged (decision 54); A1 merged 2026-12-20 (#80), so assemblies are planned for | X2, A1; P1 by decision 54 | M |
 | **A3b** | Linked designs with parameter values: `component.insert_design` of a `.nuocad`, replayed from its copy with the link's values and written to nothing, placed as an occurrence; `component.set_link_parameters`; Update Links, Relink and Break Link for a design. Planned in outline 2026-12-20 | A1, P1, A2, A3a | M |
 | **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, materials (colours: AP3), the provenance stamp (waits for `file.verify_export`) | nothing | S |
 | **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
@@ -1590,6 +1625,10 @@ external commands in the one registry, and the change report of its steps.
   third face removed. Update Links keeps the first sketch on its face, the fillet on its edge and the requirement on
   its face, and reports the moved face; the second sketch is a conflict resolved by a pick, its pocket skipped until
   then; one undo takes it all back. A second revision updates the same references again (A3a).
+- A STEP assembly with a part placed twice is inserted linked, and one placement is moved. The file is written again
+  with its entities renumbered, its solids in another order and a part added: Update Links keeps every part,
+  placement and body as the same steps, the moved placement where the user put it and the other where the file now
+  puts it, brings the new part in, and reports each (A3a).
 - The linked file is moved to another folder: the design opens and builds from its copy, the link shows Missing, and
   Relink to the file's new place reads it in again (A3a).
 - One landing-gear design is linked into two aircraft with different leg lengths, and a change to the gear design
@@ -1656,7 +1695,8 @@ external commands in the one registry, and the change report of its steps.
   resembles the old one: one of two side walls of a pocket that was resized, one of a mirrored pair. The guards are a best candidate
   clearly ahead of the second, neighbours that must agree, ambiguous faces left as conflicts, and a report that lists
   every reference on a moved face. A3a's fixtures cover a reordered file, a moved hole, a mirrored pair of faces, two
-  faces with the same descriptor, a face split in two and a surface body.
+  faces with the same descriptor, a face split in two, a surface body, a mesh body, and an assembly written again with
+  its entities renumbered.
 - **Every revision of a linked file stays in the project** (A3a). Each update adds an asset, and the old one stays
   while the log names it, which undo needs. A large STEP file updated often grows the project toward its limits
   (`src/project/container.ts`): 256 MiB for one part and for the zipped project file, 512 MiB for its parts
