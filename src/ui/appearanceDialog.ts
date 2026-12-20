@@ -30,6 +30,11 @@ export interface AppearanceState {
   readonly color: string;
   /** 0 to 1, as typed. */
   readonly opacity: string;
+  /** The look the dialog opened on, when it is a named one outside the library (a copied or an imported look): OK keeps
+   *  its name while the colour and opacity are its own. */
+  readonly named?: Look | null;
+  /** What the dialog opened on (dialogKey): OK with nothing changed lands no step. */
+  readonly opened?: string;
 }
 
 /** The look the dialog starts with when nothing selected has one: the library's first, satin aluminium (upstream starts
@@ -85,7 +90,21 @@ export function newAppearanceDialog(selection: readonly Sel[], bodies: readonly 
   // A library name shows only while the colour and opacity are that look's: a look renamed or retinted is Custom.
   const lib = libraryLook(look.name);
   const same = lib !== null && lib.color === look.color && lib.opacity === look.opacity;
-  return { kind: "appearance", faces, bodies: named, picks, look: same ? look.name : null, color: look.color, opacity: String(look.opacity) };
+  const own = !same && shown && shown.name !== "Custom" ? shown : null;
+  const d: AppearanceState = { kind: "appearance", faces, bodies: named, picks, look: same ? look.name : null, color: look.color, opacity: String(look.opacity), named: own };
+  // Opened on nothing, OK always assigns: what is picked next is new.
+  return shown ? { ...d, opened: dialogKey(d) } : d;
+}
+
+/** The look and the objects the dialog shows, as one key. */
+function dialogKey(d: AppearanceState): string {
+  return JSON.stringify([d.faces, d.bodies, d.picks.map((p) => [p.body, p.index]), d.look, d.color.toLowerCase(), d.opacity.trim()]);
+}
+
+/** Whether the dialog shows what it opened on: OK then closes it without a step (a look shown, maybe from its component
+ *  or the file the body came from, is not assigned to the body by accepting it). */
+export function unchanged(d: AppearanceState): boolean {
+  return d.opened !== undefined && dialogKey(d) === d.opened;
 }
 
 /** The dialog with library look `name` chosen; unchanged when there is no such look. */
@@ -128,7 +147,10 @@ export function appearanceCall(d: AppearanceState): OpCall | string {
   if (opacity === null) return "Opacity must be a number from 0 to 1";
   if (!/^#[0-9a-f]{6}$/i.test(d.color)) return "Color must be #rrggbb";
   const lib = d.look ? libraryLook(d.look) : null;
-  const look = lib && lib.color === d.color.toLowerCase() && lib.opacity === opacity ? { appearance: lib.name } : { color: d.color.toLowerCase(), opacity };
+  const color = d.color.toLowerCase();
+  // A named look of its own colour keeps its name (appearance with color: that colour, called that).
+  const kept = d.named && d.named.color === color && d.named.opacity === opacity ? d.named.name : null;
+  const look = lib && lib.color === color && lib.opacity === opacity ? { appearance: lib.name } : kept ? { appearance: kept, color, opacity } : { color, opacity };
   return { op: "execute", id: "appearance.assign", params: { ...on, ...look } };
 }
 
@@ -148,8 +170,21 @@ export function libraryByCategory(): readonly (readonly [string, readonly Look[]
   return [...out];
 }
 
+/** The objects an intent names: the bodies by name while that stays short, else how many (an intent is at most
+ *  MAX_INTENT_CHARS, 1000). */
+function targetsText(d: AppearanceState): string {
+  if (d.faces) return `${d.picks.length} face${d.picks.length === 1 ? "" : "s"}`;
+  const names = d.bodies.join(", ");
+  return [...names].length <= 200 ? names : `${d.bodies.length} bodies`;
+}
+
 /** The intent an OK records. */
 export function appearanceIntent(d: AppearanceState): string {
-  const what = d.faces ? `${d.picks.length} face${d.picks.length === 1 ? "" : "s"}` : d.bodies.join(", ");
-  return `appearance ${d.look ?? d.color} on ${what}`;
+  const look = d.look ?? (d.named && d.named.color === d.color.toLowerCase() ? d.named.name : d.color);
+  return `appearance ${[...look].slice(0, 128).join("")} on ${targetsText(d)}`;
+}
+
+/** The intent Remove Override records. */
+export function removeOverrideIntent(d: AppearanceState): string {
+  return `remove the appearance override on ${targetsText(d)}`;
 }

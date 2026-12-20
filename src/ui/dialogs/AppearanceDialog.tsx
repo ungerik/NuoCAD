@@ -4,7 +4,7 @@
 
 import { useEffect } from "react";
 import { useStore } from "../store";
-import { appearanceCall, appearanceIntent, chooseLook, libraryByCategory, parseOpacity, removeOverrideCall, type AppearanceState } from "../appearanceDialog";
+import { appearanceCall, appearanceIntent, chooseLook, libraryByCategory, parseOpacity, removeOverrideCall, removeOverrideIntent, unchanged, type AppearanceState } from "../appearanceDialog";
 import { Chip, Frame, useApply } from "./Dialogs";
 
 const CUSTOM = "";
@@ -24,7 +24,8 @@ export function AppearanceDialog({ d }: { d: AppearanceState }) {
     const r = await s.mutate(c, intent);
     if (r.ok && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
-  const ok = useApply(call, () => void run(call, appearanceIntent(d)));
+  // OK on what the dialog opened on closes it: accepting a look shown is no assignment.
+  const ok = useApply(call, () => (unchanged(d) ? s.openDialog(null) : void run(call, appearanceIntent(d))));
   const clear = removeOverrideCall(d);
   const opacity = parseOpacity(d.opacity);
   return (
@@ -58,7 +59,7 @@ export function AppearanceDialog({ d }: { d: AppearanceState }) {
       <span className="lbl">Opacity</span>
       <input aria-label="Opacity" value={d.opacity} aria-invalid={opacity === null} onChange={(e) => s.patchDialog({ opacity: e.target.value, look: null })} title="1 is opaque; under 1 the faces are see-through" />
       <span className="lbl" />
-      <button className="btn" disabled={typeof clear === "string"} title="give the objects picked back the look under theirs: their body's, their component's, or the default" onClick={() => void run(clear, `remove the appearance override on ${d.faces ? "faces" : d.bodies.join(", ")}`)} style={{ justifySelf: "start" }}>
+      <button className="btn" disabled={typeof clear === "string"} title="give the objects picked back the look under theirs: their body's, their component's, or the default" onClick={() => void run(clear, removeOverrideIntent(d))} style={{ justifySelf: "start" }}>
         Remove Override
       </button>
     </Frame>

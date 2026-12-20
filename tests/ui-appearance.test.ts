@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
-import { appearanceCall, chooseLook, facePick, newAppearanceDialog, parseOpacity, pointOnFace, removeOverrideCall, toggleBody, toggleFace, type AppearanceState } from "../src/ui/appearanceDialog.js";
+import { appearanceCall, appearanceIntent, chooseLook, facePick, newAppearanceDialog, parseOpacity, pointOnFace, removeOverrideCall, removeOverrideIntent, toggleBody, toggleFace, unchanged, type AppearanceState } from "../src/ui/appearanceDialog.js";
 import { AppearanceDialog } from "../src/ui/dialogs/AppearanceDialog.js";
 import { pickBody } from "../src/ui/dialogs/bodyPicks.js";
 import { useStore } from "../src/ui/store.js";
@@ -139,6 +139,31 @@ describe("Appearance dialog", () => {
     // colour or opacity the fields do not show.
     const glass = { name: "A", step: "s", meshId: "m", faces: [], edges: [], vertices: [], looks: { body: { name: "Glass - Clear", color: "#bedce4", opacity: 0.5 }, faces: [] } };
     expect(newAppearanceDialog([{ kind: "body", body: "A" }], [glass], () => undefined)).toMatchObject({ look: null, color: "#bedce4", opacity: "0.5" });
+  });
+
+  // Value: protects=a named look outside the library (a copied or an imported one) keeps its name when the dialog is
+  // accepted on another body with its colour untouched, accepting what the dialog opened on lands no step, and a long
+  // selection's intents stay within MAX_INTENT_CHARS; fails_when=OK sends only the colour (the look becomes Custom), an
+  // unchanged OK assigns the shown look to the body (hiding what its file gave its faces), or the body names are joined
+  // whole and the mutation is refused at /intent; why_new=the 2026-12-20 Codex review, findings 11 and 12;
+  // seam=newAppearanceDialog's named and opened, appearanceCall, unchanged, appearanceIntent; no_claim=none.
+  it("keeps a named look's name, lands nothing unchanged, and keeps intents short", async () => {
+    await two();
+    await mutated({ op: "execute", id: "appearance.assign", params: { bodies: ["Base"], color: "#123456", name: "Customer blue" } } as never, "a named blue");
+    useStore.getState().select({ kind: "body", body: "Base" });
+    await start("appearance.assign");
+    expect(unchanged(dialog())).toBe(true);
+    pickBody("Lid");
+    expect(unchanged(dialog())).toBe(false);
+    expect(appearanceCall(dialog())).toEqual({ op: "execute", id: "appearance.assign", params: { bodies: ["Base", "Lid"], appearance: "Customer blue", color: "#123456", opacity: 1 } });
+    expect(appearanceIntent(dialog())).toBe("appearance Customer blue on Base, Lid");
+    // Retinted, it is Custom again.
+    useStore.getState().patchDialog({ color: "#654321", look: null });
+    expect(appearanceCall(dialog())).toMatchObject({ params: { color: "#654321", opacity: 1 } });
+    expect((appearanceCall(dialog()) as { params: Record<string, unknown> }).params["appearance"]).toBeUndefined();
+    const many = { ...dialog(), bodies: Array.from({ length: 6 }, (_, i) => `${"b".repeat(185)}${i}`) };
+    expect(appearanceIntent(many)).toBe("appearance #654321 on 6 bodies");
+    expect(removeOverrideIntent(many)).toBe("remove the appearance override on 6 bodies");
   });
 });
 
