@@ -5,6 +5,7 @@
 // Operations panel names the running command; docs/plans/2026-12-18-agent-views.md).
 
 import { useRef, useState } from "react";
+import logo from "../assets/brand/logo.svg";
 import { version } from "../../../package.json";
 import { disabledReason, start } from "../actions";
 import { BY_ID } from "../commands";
@@ -13,7 +14,6 @@ import { Icon } from "../icons/Icon";
 import { newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
-import { FIXED } from "../theme";
 import { Menu, NOT_YET, type MenuItem } from "./Menu";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
@@ -22,16 +22,9 @@ import { useCompute } from "../compute";
 import { openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 
-/** The SolidCraft-style brand mark drawn in code (assets/icons/ui/source/glyphs.rs:105-112): an isometric cube. */
+/** NuoCAD's logo (src/ui/assets/brand/logo.svg, the favicon too): an extruded N on the accent tile. */
 function Brand() {
-  const [light, mid, dark, edge] = FIXED.logo;
-  return (
-    <svg className="brand" viewBox="0 0 20 20">
-      <path d="M10 1.5 L18 6 L10 10.5 L2 6 Z" fill={light} stroke={edge} strokeWidth="0.8" strokeLinejoin="round" />
-      <path d="M2 6 L10 10.5 L10 19 L2 14.5 Z" fill={mid} stroke={edge} strokeWidth="0.8" strokeLinejoin="round" />
-      <path d="M18 6 L10 10.5 L10 19 L18 14.5 Z" fill={dark} stroke={edge} strokeWidth="0.8" strokeLinejoin="round" />
-    </svg>
-  );
+  return <img className="brand" src={logo} alt="" />;
 }
 
 /** The Undo or Redo button's tooltip (toolbar.rs model_history_tip, upstream a9de4af40e): `base`, then on a line of its

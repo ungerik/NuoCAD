@@ -8,6 +8,10 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
 
+- **NuoCAD's own logo**: an extruded N on the accent-blue tile (`src/ui/assets/brand/logo.svg`), original artwork.
+  It is the favicon, with an Apple touch icon beside it and `favicon.ico` at the site's root (`src/ui/public/`), and it
+  replaces upstream's isometric cube as the mark in the app bar. `scripts/gen-brand-icons.sh` renders the PNG and ICO
+  from the SVG master.
 - **The release of nuocad.com**: `scripts/build-release.sh <sha> <out.tar.gz>` builds the app into `public/` and
   writes the gzipped tar ungerik/website's hosting contract takes for a static project, after checking what a visitor
   needs is there and loads from the site itself. `.github/workflows/deploy.yml` runs the check lane and the build on

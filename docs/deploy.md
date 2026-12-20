@@ -50,8 +50,9 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
 
 ## What the host serves
 
-- `/index.html`, `/licences.txt` and the legal pages `/legal-notice/` and `/privacy/` (each a directory's
-  `index.html`, so Caddy redirects the address without the slash to it), revalidated on every request.
+- `/index.html`, `/licences.txt`, `/favicon.ico` (the icon of the legal pages, which link none) and the legal pages
+  `/legal-notice/` and `/privacy/` (each a directory's `index.html`, so Caddy redirects the address without the slash
+  to it), revalidated on every request.
 - `/assets/*`: every other file, its name carrying a hash of its content (the scripts, the worker, the stylesheet, the
   fonts, `replicad_single-*.wasm` and `planegcs-*.wasm`, the demos' `.nuocad` files and pictures). The manifest's
   `ImmutablePaths` is `["/assets/*"]`: cached for a year, and carried into the next release so a page opened before a

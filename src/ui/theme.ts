@@ -27,7 +27,7 @@ const DARK: Tokens = { ...(generated.dark as UpstreamTokens), heading_bg: "#262c
 export const THEMES: Record<ThemeName, Tokens> = { light: LIGHT, dark: DARK };
 
 /** Colours upstream keeps the same in both themes (palettes.rs sets them in light() and dark() leaves them), plus the
- *  two NuoCAD draws that are not tokens upstream. */
+ *  agent highlight NuoCAD draws, which is not a token upstream. */
 export const FIXED = {
   sel_face: LIGHT.sel_face,
   sel_edge: LIGHT.sel_edge,
@@ -49,8 +49,6 @@ export const FIXED = {
    *  from the selection's blue and the hover's lift, the same in both themes. */
   agent: "#b84cf0",
   agent_rim: "#ffffff",
-  /** NuoCAD's app-bar mark: light, mid and dark faces and the edge (palettes.rs:132 at e9b1a077). */
-  logo: ["#609eec", "#3a88ee", "#376cc5", "#ffffff"],
   /** Faces under the cursor are drawn this much lighter per channel (lib.rs `hover_face_lift`). */
   hover_face_lift: LIGHT.hover_face_lift,
   /** The placement handles' core and the casing under it (place_gizmo/look.rs core, casing: the icon highlight and the
