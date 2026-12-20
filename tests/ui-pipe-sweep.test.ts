@@ -5,7 +5,8 @@
 // with what it holds and OK amends it.
 
 import { describe, expect, it } from "vitest";
-import { disabledReason, start } from "../src/ui/actions.js";
+import { defaultProfileSketch, disabledReason, lastCommand, start } from "../src/ui/actions.js";
+import { pickBody, pickedBodies, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { pipeCall, sweepCall } from "../src/ui/dialogs/calls.js";
 import { consumedSketches, pathCurveAt, pathDialogSketches, sweepRegionAt, sweepRegionPatch, togglePath } from "../src/ui/dialogs/pathPicks.js";
 import { defaultRegions } from "../src/ui/actions.js";
@@ -181,5 +182,155 @@ describe("the demo track's cards", () => {
     const sweep = dialogOf({ op: "execute", id: "solid.sweep", params: { sketch: "P", path_sketch: "S", path: ["w5", { sketch: "T", curve: "l1" }], orientation: "parallel" } });
     expect(sweep).toMatchObject({ kind: "sweep", all: true, path: [{ sketch: "S", curve: "w5" }, { sketch: "T", curve: "l1" }] });
     expect(sweep && dialogFields(sweep)).toEqual([["Profiles", "All profiles"], ["Path", "w5, l1"], ["Orientation", "Keep as Drawn"]]);
+  });
+});
+
+describe("the Pipe's and the Sweep's calls on the other choices", () => {
+  // Value: protects=a Diameter that does not read says why instead of sending, a pipe that joins without picked targets
+  // sends the operation alone (All), a Sweep path across sketches sends the other sketch's curves as {sketch, curve}, and
+  // Follow Direction without a vector says why; fails_when=a zero or word diameter reaches the command, an empty targets
+  // list goes out, or the path's other-sketch curve loses its sketch; why_new=the first pass sent only the happy fields;
+  // seam=none; no_claim=what the commands make of these params (tests/pipe.test.ts, tests/sweep.test.ts).
+  it("refuses a diameter that does not read, joins all, and names another sketch's path curve", () => {
+    const pipe: Extract<Dialog, { kind: "pipe" }> = { kind: "pipe", path: [{ sketch: "S", curve: "w1" }], diameter: "0", hollow: false, wall: "" };
+    expect(pipeCall(pipe)).toMatch(/^Diameter must be a positive length/);
+    expect(pipeCall({ ...pipe, diameter: "thick" })).toMatch(/^Diameter must be a positive length/);
+    expect(pipeCall({ ...pipe, diameter: "6", operation: "join", targets: [] })).toEqual({ op: "execute", id: "solid.pipe", params: { path_sketch: "S", path: ["w1"], diameter: 6, operation: "join" } });
+    expect(pipeCall({ ...pipe, diameter: "6", operation: "new", targets: ["Body1"] })).toEqual({ op: "execute", id: "solid.pipe", params: { path_sketch: "S", path: ["w1"], diameter: 6 } });
+    const region = { curves: ["c1"] };
+    const sweep: Extract<Dialog, { kind: "sweep" }> = { kind: "sweep", sketch: "P", profiles: [region], path: [{ sketch: "S", curve: "w1" }, { sketch: "T", curve: "l1" }], orientation: "perpendicular" };
+    expect(sweepCall(sweep)).toEqual({ op: "execute", id: "solid.sweep", params: { sketch: "P", path_sketch: "S", path: ["w1", { sketch: "T", curve: "l1" }], profiles: [region] } });
+    expect(sweepCall({ ...sweep, orientation: "direction" })).toMatch(/^Follow Direction needs a direction/);
+    expect(sweepCall({ ...sweep, orientation: "direction", direction: [0, 0, 1] })).toMatchObject({ params: { orientation: [0, 0, 1] } });
+  });
+});
+
+describe("Edit Pipe and Edit Sweep on what a step holds", () => {
+  // Value: protects=Edit Pipe leaves out a path curve its sketch no longer has (to be picked again, upstream
+  // dialogs.rs:14845-14849), and Edit Sweep opens a step's Follow Direction vector, "all" profiles, Intersect and target
+  // as they are and OK sends them back unchanged; fails_when=a deleted curve stays on the path (OK would send an unknown
+  // curve), the direction or "all" is dropped (OK would turn the step into Turn with Path or a picked profile), or the
+  // operation or targets are lost; why_new=the first pass edited only a new-body step with picked profiles; seam=none;
+  // no_claim=the Follow Direction pick (not ported).
+  it("drops a deleted path curve, and keeps a sweep's direction, all profiles and targets", async () => {
+    const { route, wire, circle } = await rodParts();
+    await mutated({ op: "execute", id: "sketch.edit", params: { sketch: route } }, "back into the route");
+    const more = (await mutated({ op: "sketch.edit", command: "sketch.line3d", params: { points: [[0, 0, 40], [0, 20, 40]] } }, "a leg across")).created!.wires![0]!;
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const pipe = await mutated({ op: "execute", id: "solid.pipe", params: { path_sketch: route, path: [wire, more], diameter: 4, name: "Post" } }, "a bent post");
+    await mutated({ op: "execute", id: "sketch.edit", params: { sketch: route } }, "back into the route again");
+    await mutated({ op: "sketch.edit", command: "sketch.delete", params: { entities: [more] } }, "the leg goes");
+    await useStore.getState().mutate({ op: "sketch.finish", params: {} }, "done again");
+    await editFeature(pipe.feature);
+    expect(dialog("pipe")).toMatchObject({ editing: pipe.feature, path: [{ sketch: route, curve: wire }], diameter: "4 mm" });
+    useStore.getState().openDialog(null);
+    await useStore.getState().mutate({ op: "amend", stepId: pipe.feature, params: { path: [wire] } }, "the post straight again");
+    const sweep = await mutated({ op: "execute", id: "solid.sweep", params: { sketch: circle, profiles: "all", path_sketch: route, path: [wire], orientation: [1, 0, 0], operation: "intersect", targets: ["Post"] } }, "the post's core");
+    await editFeature(sweep.feature);
+    expect(dialog("sweep")).toMatchObject({ editing: sweep.feature, sketch: circle, all: true, orientation: "direction", direction: [1, 0, 0], operation: "intersect", targets: ["Post"], path: [{ sketch: route, curve: wire }] });
+    expect(dialogFields(dialog("sweep"))).toEqual([["Profiles", "All profiles"], ["Path", wire], ["Orientation", "Follow Direction"], ["Operation", "Intersect"], ["Targets", "Post"]]);
+    const amend = sweepCall(dialog("sweep")) as Extract<OpCall, { op: "amend" }>;
+    expect(amend).toMatchObject({ op: "amend", stepId: sweep.feature });
+    expect(amend.params).toEqual({ orientation: [1, 0, 0], operation: "intersect", targets: ["Post"], path_sketch: route, path: [wire], profiles: "all" });
+  });
+});
+
+describe("what the Pipe and Sweep dialogs pick from", () => {
+  // Value: protects=a profile region of another sketch takes that sketch's curves off the path, a sketch a sweep used up
+  // is hidden from a new dialog but shown first in its own Edit Sweep, a retracted sweep uses nothing up, and a
+  // construction line is no path curve, and a click inside the profile's region is the profile sketch's even where a
+  // path sketch's region lies under it; fails_when=the profile's own circle stays on the path (the sweep would run along
+  // its own section), Edit Sweep cannot show its profile sketch, a construction line is picked, or a profile click
+  // starts over on the path's sketch; why_new=the first pass picked from one fresh dialog only; seam=none (pathPicks.ts
+  // is what the Viewport's own click calls); no_claim=the pointer events and which of two non-coplanar regions is nearer.
+  it("starts the profile over in another sketch, shows used-up sketches only to their own dialog, and skips construction", async () => {
+    const { route, wire, circle } = await rodParts();
+    const s = useStore.getState();
+    const circleView = () => useStore.getState().snapshot!.sketches.find((k) => k.stepId === circle)!;
+    const d: Extract<Dialog, { kind: "sweep" }> = { kind: "sweep", sketch: "elsewhere", profiles: [{ curves: ["x"] }], path: [{ sketch: circle, curve: "c1" }, { sketch: route, curve: wire }], orientation: "perpendicular" };
+    expect(sweepRegionPatch(d, circleView(), 0, [])).toEqual({ sketch: circle, profiles: [circleView().profiles[0]!.pick], defaults: [], path: [{ sketch: route, curve: wire }] });
+    const sweep = await mutated({ op: "execute", id: "solid.sweep", params: { sketch: circle, path_sketch: route, path: [wire] } }, "a rod");
+    const steps = useStore.getState().snapshot!.steps;
+    expect(consumedSketches(steps).has(circle)).toBe(true);
+    expect(consumedSketches(steps.map((x) => (x.stepId === sweep.feature ? { ...x, retracted: true } : x))).has(circle)).toBe(false);
+    const sketches = useStore.getState().snapshot!.sketches;
+    const fresh: Extract<Dialog, { kind: "sweep" }> = { kind: "sweep", sketch: null, profiles: [], path: [], orientation: "perpendicular" };
+    expect(pathDialogSketches(fresh, sketches, consumedSketches(steps)).map((k) => k.stepId)).toEqual([route]);
+    expect(pathDialogSketches({ ...fresh, sketch: circle, path: [{ sketch: route, curve: wire }] }, sketches, consumedSketches(steps)).map((k) => k.stepId).sort()).toEqual([circle, route].sort());
+    // A construction line and a drawn one on XY: only the drawn one goes on the path.
+    const flat = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a flat sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-25, 15], [25, 15]], construction: true } }, "a construction line");
+    const drawn = (await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[-25, -15], [25, -15]] } }, "a drawn line")).created!.curves![0]!;
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    s.openDialog({ kind: "pipe", path: [], diameter: "5 mm", hollow: false, wall: "" });
+    const shown = pathDialogSketches(dialog("pipe"), useStore.getState().snapshot!.sketches, consumedSketches(useStore.getState().snapshot!.steps));
+    const onConstruction = toScreen([0, 15, 0])!, onDrawn = toScreen([0, -15, 0])!;
+    expect(pathCurveAt(dialog("pipe"), shown, onConstruction.x, onConstruction.y)).toBeNull();
+    expect(pathCurveAt(dialog("pipe"), shown, onDrawn.x, onDrawn.y)).toEqual({ sketch: flat, curve: drawn });
+    // A small circle drawn later on XY, swept round the first circle: a click inside both regions is the profile
+    // sketch's (sweepRegionAt: "the profile sketch's first"), so picking the profile again takes it out instead of
+    // starting over on the path's circle and emptying the path. Red at b45b7652: pathDialogSketches keeps the dialog's
+    // own sketches in snapshot order, so the path's earlier circle sketch is tried before the profile's.
+    const small = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a small section")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 4 } }, "a small circle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const smallRegion = useStore.getState().snapshot!.sketches.find((k) => k.stepId === small)!.profiles[0]!.pick;
+    const ring: Extract<Dialog, { kind: "sweep" }> = { kind: "sweep", sketch: small, profiles: [smallRegion], path: [{ sketch: circle, curve: "c1" }], orientation: "perpendicular" };
+    const inBoth = toScreen([1, 1, 0])!;
+    const ringShown = pathDialogSketches(ring, useStore.getState().snapshot!.sketches, consumedSketches(useStore.getState().snapshot!.steps));
+    expect(sweepRegionAt(ringShown, inBoth.x, inBoth.y)?.sketch.stepId).toBe(small);
+  });
+});
+
+describe("the Pipe's and the Sweep's Target Bodies and defaults", () => {
+  // Value: protects=a body click goes to Target Bodies only while that input is active (else the click picks a path
+  // curve), a second click takes it out, the targets are lit only for Join, Cut or Intersect, Shift+R repeats Pipe, a
+  // sketch a sweep used is no longer an Extrude's default profile sketch, and Sweep says why it cannot start;
+  // fails_when=a body click is swallowed while picking the path, a New Body pipe lights stale targets, or Extrude offers the
+  // swept sketch again; why_new=the first pass set targets by patchDialog only; seam=none; no_claim=the pointer events.
+  it("picks and lights targets only while that input is active, and leaves a swept sketch out of Extrude's default", async () => {
+    await connected();
+    expect(disabledReason("solid.sweep")).toMatch(/no finished sketch with a profile and a path/);
+    const { route, wire, circle } = await rodParts();
+    await start("solid.pipe");
+    expect(lastCommand()).toBe("solid.pipe");
+    expect(takesBodies(dialog("pipe"))).toBe(false);
+    expect(pickBody("Post")).toBe(false);
+    const s = useStore.getState();
+    s.patchDialog({ operation: "join", pickTargets: true });
+    expect(takesBodies(dialog("pipe"))).toBe(true);
+    expect(pickBody("Post")).toBe(true);
+    expect(pickBody("Rail")).toBe(true);
+    expect(dialog("pipe").targets).toEqual(["Post", "Rail"]);
+    expect(pickedBodies(dialog("pipe"))).toEqual([{ kind: "body", body: "Post" }, { kind: "body", body: "Rail" }]);
+    expect(pickBody("Post")).toBe(true);
+    expect(dialog("pipe").targets).toEqual(["Rail"]);
+    s.patchDialog({ operation: "new" });
+    expect(pickedBodies(dialog("pipe"))).toEqual([]);
+    s.openDialog(null);
+    expect(defaultProfileSketch(useStore.getState().snapshot!)).toBe(circle);
+    await mutated({ op: "execute", id: "solid.sweep", params: { sketch: circle, path_sketch: route, path: [wire] } }, "a rod");
+    expect(defaultProfileSketch(useStore.getState().snapshot!)).toBe(route);
+  });
+});
+
+describe("a pipe's faces by their roles", () => {
+  // Value: protects=a pipe's faces reach the view by role and its edges by the pipe step (runtime NAMING_COMMANDS) and a sketch goes
+  // on its end face by role (cadops NAMED_STEPS), the name lists the rebase onto main merged with file.import_body;
+  // fails_when=solid.pipe drops out of either list, so the view's edges carry no reference and sketch.create refuses the
+  // face as numbered by position; why_new=no test referenced a pipe's face; seam=none; no_claim=the sweep's faces (same
+  // lists, same code path) and fillets of a pipe's edges.
+  it("names its faces in the view and takes a sketch on its end", async () => {
+    const { route, wire } = await rodParts();
+    const pipe = await mutated({ op: "execute", id: "solid.pipe", params: { path_sketch: route, path: [wire], diameter: 8 } }, "a rod");
+    const body = useStore.getState().snapshot!.bodies.find((b) => b.name === "Body1")!;
+    const roles = body.faces.map((f) => (f.ref && "role" in f.ref ? f.ref.role : null));
+    expect(roles).toEqual(expect.arrayContaining(["start", "end", "side"]));
+    // Its edges (where a fillet or a projection points) are named by the pipe step, as an extrude's are.
+    expect(body.edges.length).toBeGreaterThan(0);
+    expect(body.edges.every((e) => e.ref !== null && "step" in e.ref && e.ref.step === pipe.feature)).toBe(true);
+    await mutated({ op: "sketch.create", params: { plane: { face: { step: pipe.feature, role: "end" } } } }, "a sketch on the rod's end");
+    const top = useStore.getState().snapshot!.sketches.at(-1)!;
+    expect(top.frame.origin[2]).toBeCloseTo(40, 6);
   });
 });

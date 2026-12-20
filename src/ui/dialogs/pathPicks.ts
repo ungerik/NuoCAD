@@ -22,9 +22,12 @@ export function consumedSketches(steps: readonly { readonly command: string; rea
 /** The sketches a Pipe or a Sweep dialog picks from, as the view shows them: its own first (the sweep's profile sketch,
  *  the path's sketches), then every finished sketch no feature has used up. */
 export function pathDialogSketches(d: PathDialog, sketches: readonly SketchView[], used: ReadonlySet<string>): SketchView[] {
-  const own = [...(d.kind === "sweep" && d.sketch ? [d.sketch] : []), ...d.path.map((p) => p.sketch)];
+  const own = [...new Set([...(d.kind === "sweep" && d.sketch ? [d.sketch] : []), ...d.path.map((p) => p.sketch)])];
   const all = sketches.filter((k) => k.finished && (own.includes(k.stepId) || !used.has(k.stepId)));
-  return [...all.filter((k) => own.includes(k.stepId)), ...all.filter((k) => !own.includes(k.stepId))];
+  // In `own`'s order, not the design's: a click inside the profile's region is the profile sketch's even where an
+  // earlier path sketch's region lies under it (sweepRegionAt takes the first sketch with a region there).
+  const mine = own.flatMap((id) => all.filter((k) => k.stepId === id));
+  return [...mine, ...all.filter((k) => !own.includes(k.stepId))];
 }
 
 /** The path curve under (x, y): a drawn planar curve or a 3D wire of one of `sketches`, not of the sweep's profile
