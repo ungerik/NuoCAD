@@ -182,6 +182,15 @@ describe("the debug window over a linked tab", () => {
     expect(body.format).toBe("nuocad-mcp-transcript");
     expect(body.sessions.map((s) => s.client.name)).toEqual(["agent-test"]);
     expect(body.calls.map((x) => x.target)).toEqual(["execute", "execute"]);
+
+    // The same calls as a calls file for tests/sessions/ (callsExport.ts): the sketch, and the typo refused.
+    const f = await get(`${url}/debug/calls-file`, dt);
+    expect(f.headers.get("content-disposition")).toMatch(/^attachment; filename="nuocad-mcp-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ\.calls\.json"$/);
+    const calls = (await f.json()) as { description: string; calls: unknown[] };
+    expect(calls.calls).toEqual([
+      { intent: "a sketch on XY", call: { op: "execute", id: "sketch.create", params: { plane: "XY" } } },
+      { intent: "a typo", call: { op: "execute", id: "no.such", params: {} }, refused: expect.any(String) },
+    ]);
   });
 
   it("shows what an agent sees now, and says when the design changes", async () => {

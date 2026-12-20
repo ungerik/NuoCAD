@@ -259,7 +259,9 @@ not what the tab meant to send, and keeps working while the tab reloads or is cl
 - **What an agent sees now**: the server instructions, the tool list with each tool's size in bytes and where the
   list comes from (the linked tab, the kept list, the package's own), and `get_state`, `get_history` and
   `list_commands` as an agent would get them. It refreshes when the design or the link changes.
-- **Export**: the calls of one session, or all, as a JSON transcript with the pictures, for a bug report.
+- **Export**: the calls of one session, or all, as a JSON transcript with the pictures, for a bug report, or as a
+  calls file for `tests/sessions/` (its changes as calls, its reads and pictures as reads with `expect` from the
+  replies, step ids as `$<n>`), which `bun scripts/project.ts record` turns into a regression test.
 
 The tap keeps the last 500 calls in memory, their pictures within 64 MB (the oldest go first), and nothing on disk.
 
@@ -281,6 +283,7 @@ runs under `Content-Security-Policy: default-src 'none'; script-src 'self'; …`
 | `POST /debug/look` `{view?, camera?, source?, width?, height?, labels?, grid?, axes?}` | `{at, result}`: `screenshot`'s reply from the window's own camera; other keys are dropped; 503 without the relay |
 | `GET /debug/agent-view` | `{linked, instructions, tools: {from, list}, reads: {get_state, get_history, list_commands}}`, each read `{result}` or `{unavailable}` |
 | `GET /debug/transcript[?session=<id>]` | the JSON transcript, as a download |
+| `GET /debug/calls-file[?session=<id>]` | the calls as a calls file for `tests/sessions/`, as a download |
 
 ### Config
 

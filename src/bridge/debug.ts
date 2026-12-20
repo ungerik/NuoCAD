@@ -12,6 +12,7 @@
 // Only the bridge's own pages may call /debug (an Origin other than the bridge's is refused, server.ts); the page runs
 // under a content security policy that allows its own script and nothing inline, and it writes agent data as text only.
 
+import { callsFileOf } from "./callsExport.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 import { defaultInstructions } from "../mcp/tools.js";
@@ -276,6 +277,12 @@ export function createDebug(o: DebugOptions): Debug {
         const session = url.searchParams.get("session");
         const day = `${new Date(now()).toISOString().slice(0, 19).replace(/:/g, "-")}Z`;
         return json(res, 200, transcript(o.tap, o.version, session, now()), { "Content-Disposition": `attachment; filename="nuocad-mcp-${day}.json"` });
+      }
+      if (route === "GET /debug/calls-file") {
+        // The session's calls as a calls file for tests/sessions/ (callsExport.ts).
+        const session = url.searchParams.get("session");
+        const day = `${new Date(now()).toISOString().slice(0, 19).replace(/:/g, "-")}Z`;
+        return json(res, 200, callsFileOf(o.tap.list(), session, new Date(now()).toISOString()), { "Content-Disposition": `attachment; filename="nuocad-mcp-${day}.calls.json"` });
       }
       return refuse(res, 404, `nothing at ${route}`);
     },

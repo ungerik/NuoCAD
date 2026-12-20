@@ -1,7 +1,7 @@
 // The MCP debug window's page (docs/plans/2026-12-18-agent-views.md, step V1; its routes are debug.ts): served by
 // nuocad-bridge at /debug, with three panes, the calls agents made (newest first, filtered by session, tool and
 // command), the agents' canvases (each session's latest picture, and a look of the window's own: V2), and what an agent
-// sees now, and Export as a JSON transcript.
+// sees now, and Export as a JSON transcript or as a calls file for tests/sessions/.
 //
 // The page's script is `debugPage` below, type-checked with the rest of the code and served as its own source
 // (Function.prototype.toString): the bridge ships as one module with no files beside it, and the page's policy runs no
@@ -26,7 +26,8 @@ export const DEBUG_PAGE_HTML = `<!doctype html>
   <span id="status" class="status">Connecting…</span>
   <span class="grow"></span>
   <label class="export">Export <select id="export-session"><option value="">All sessions</option></select></label>
-  <button id="export" type="button">Download transcript</button>
+  <button id="export" type="button" title="Every call with its reply and pictures, for a bug report">Download transcript</button>
+  <button id="export-calls" type="button" title="The calls as a calls file for tests/sessions/: record it with bun scripts/project.ts record">Download calls file</button>
 </header>
 <p id="notice" class="notice" hidden></p>
 <main>
@@ -655,9 +656,9 @@ export function debugPage(): void {
   };
 
   // ── Export ─────────────────────────────────────────────────────────────────────────────────────────────────────
-  const exportTranscript = async () => {
+  const exportTranscript = async (what: "transcript" | "calls-file") => {
     const session = byId<HTMLSelectElement>("export-session").value;
-    const r = await api(`/debug/transcript${session ? `?session=${encodeURIComponent(session)}` : ""}`);
+    const r = await api(`/debug/${what}${session ? `?session=${encodeURIComponent(session)}` : ""}`);
     if (r.status === 401) return lost(r);
     if (!r.ok) return notice(await refusalText(r));
     const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "nuocad-mcp.json";
@@ -677,7 +678,8 @@ export function debugPage(): void {
     byId("f-text").addEventListener("input", filter);
     byId("refresh").addEventListener("click", () => background(showSees()));
     byId("look").addEventListener("click", () => background(look()));
-    byId("export").addEventListener("click", () => background(exportTranscript()));
+    byId("export").addEventListener("click", () => background(exportTranscript("transcript")));
+    byId("export-calls").addEventListener("click", () => background(exportTranscript("calls-file")));
     const code = /[#&]code=([\w-]+)/.exec(location.hash)?.[1];
     if (code) {
       // The code works once: out of the address bar, so a reload does not try it again.
