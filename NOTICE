@@ -259,8 +259,11 @@ those modifications. NuoCAD's licence does not restrict those rights.
 
 See licenses/LGPL-2.1.txt, licenses/OCCT-LGPL-exception.txt and
 licenses/sources.txt (also included in the browser app's licences.txt).
-The browser distribution provides these source archives beside licences.txt
-in the sources/ directory. The pinned upstream URLs follow the licence texts.
+The browser distribution provides these source archives: nuocad.com as the
+assets of the GitHub release of github.com/ungerik/NuoCAD that its
+licences.txt links (tag lgpl-sources-<hash of licenses/sources.txt>), and a
+build with bun run build:distribution beside licences.txt in the sources/
+directory. The pinned upstream URLs follow the licence texts.
 
   sources/planegcs.tar.gz        Solver, bindings and npm run build:all
   sources/replicad.tar.gz        packages/replicad-opencascadejs, buildSingle

@@ -54,6 +54,90 @@ with the owner's decisions 39 to 42 of 2026-12-20: the design stores the mesh fi
   `file.stl_to_step` and the `MeshImport` and `MeshConvert` feature kinds ported at b01cd951. Left: `TODOS.md`, "Mesh
   bodies: what the 2026-12-20 port left".
 
+## Unreleased: nuocad.com, the app as a static site (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
+
+- **The release of nuocad.com**: `scripts/build-release.sh <sha> <out.tar.gz>` builds the app into `public/` and
+  writes the gzipped tar ungerik/website's hosting contract takes for a static project, after checking what a visitor
+  needs is there and loads from the site itself. `.github/workflows/deploy.yml` runs the check lane and the build on
+  every push to `main`, keeps the tar as a workflow artifact, and, while the repository variable `NUOCAD_DEPLOY` is
+  `true`, uploads it with `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA` from a job that holds the deploy key
+  (environment `production`: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS`) and runs no repository code, with
+  host key checking against the pinned `DEPLOY_KNOWN_HOSTS`. Runs go one at a time, in push order; a re-run of an old
+  run does not put an older commit back. No sign-in: designs are saved to and opened from the visitor's own computer.
+- **The LGPL source archives as a GitHub release**: the four archives of `licenses/sources.txt` (about 69 MB) are
+  published once per version of that file as the release `lgpl-sources-<hash>` (`scripts/lgpl-sources.sh`), and the
+  app's `licences.txt` links it and each archive, so each nuocad.com release stays about 9 MB. A deploy waits until
+  that release is public with every file as pinned, and a release an earlier run left unfinished is completed.
+  `scripts/lgpl-sources.sh installed` checks that `node_modules` holds the library versions the archives are for, on
+  every release build; `scripts/app-sources.sh` takes the app directory to fetch into.
+- **Help › About NuoCAD** is a window: the version, © Erik Unger with a link to the licence (the build's
+  `licences.txt`, else the repository's `LICENSE`), the source on GitHub, and solidcraft's credit. **Help › Source on
+  GitHub** opens the repository. On nuocad.com the Help menu and the About window also link the **Legal Notice**
+  (Impressum) and **Privacy** pages, nuocad.com's own (`site/`, copied into its release); only nuocad.com's release
+  build holds and links them (`VITE_LEGAL_LINKS=nuocad.com` in `scripts/build-release.sh`), so another host of the
+  build and an embedding app show none. Like Preferences and the demo gallery, the About window is modal: Ctrl+S, Ctrl+O and the voice key do nothing
+  behind it. `tests/ui-about.test.ts`, `tests/demos.test.ts`.
+
+## Unreleased: the bill of materials (step L5), part data in 3MF and STEP, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **L5 (the bill of
+materials)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` after C1 (components) and before L1 (the part
+library format): upstream's part properties need components, not part records, so only "a record's part number becomes
+its component's metadata" waits for L1. `assembly.bom` joins the ledger scope's single ids from the otherwise excluded
+`assembly.` namespace (555 ids in scope).
+
+- **Part properties (`src/ops/partprops.ts`, `src/ops/metadata.ts`, `src/ops/components.ts`, `src/ops/cadops.ts`, `src/ops/replay.ts`):**
+  - `component.metadata.set` sets a component's part number, description, revision, material (static: what its rows say
+    it is made of), finish, `bom_type` (normal, phantom, reference, purchased, inseparable), `bom_quantity` (pieces or a
+    length, as text: `"4"`, `"2.5 m"`, `"2 * 600 mm + 50 mm"`), `virtual`, upstream's keys under `values`, and free
+    properties `{name: text}`. All or nothing; empty text or null removes a key. One log step bound to the component's
+    step id, so a rename keeps it; a call that changes nothing appends nothing. The result's `part` and `changed.part_properties` say what changed.
+  - `component.metadata` (a registry read) gives a component's properties, its `bom_type`, `bom_quantity` and `virtual`;
+    for the root, the design's properties.
+  - `component.create` takes `bom_quantity` and `virtual` (refused with `activate: true`). A virtual component (grease,
+    a label) can't be the active component, a move's destination or a new component's parent; making one virtual is
+    refused while it holds bodies, sketches or components.
+  - Refused, each naming why: the root (`document.metadata.set` sets the design's), `part_number_expression` (no
+    parameters yet), `name_split` (no drawings), a quantity naming a parameter, an angle, mass, volume or area.
+  - `document.metadata.set` refuses the part-only keys `bom_type`, `bom_quantity` and `virtual`, pointing to
+    `component.metadata.set`.
+- **`assembly.bom` (`src/ops/bom.ts`, `src/ops/commands/assembly.bom.ts`):** a registry read with upstream's rules
+  (`crates/doc/src/bom.rs`): which placement is a row by its bom type, the views `flat`, `top` and `all`, `group_by`
+  part number or definition, `group_children`, `show_purchased_contents`, quantities added up per row (pieces or mm, or
+  `quantity_unknown` mixed or invalid), rows sorted by part number; the design with bodies of its own is one part; `format`
+  `csv` (upstream's columns and its formula guard) or `json` returns the file's text. Deviations: every component sits
+  once in its parent until A1 (occurrences), so a count is a number of components; bodies have no materials, so
+  `mass: true` is refused and a row's material is its static one; no item numbers (`numbered: false`,
+  `assembly.bom.renumber` not ported); `path` is refused (the core writes no files); `show_suppressed_parts` changes
+  nothing (no configurations).
+- **3MF dates and part numbers (`src/ops/threemf.ts`, `src/ops/commands/file.save_mesh.ts`, `src/ops/metadata.ts`),
+  NuoCAD's own (owner, 2026-12-20; upstream writes neither):** a 3MF's metadata adds `CreationDate` and
+  `ModificationDate`, the UTC dates (`YYYY-MM-DD`) of the log's first entry and of the entry the head is on, so a
+  revision gives the same bytes whenever it is exported and an undo moves the ModificationDate back; each `<object>`
+  carries `partnumber`, its body's component's part number, else the design's (none: left out). Reads see the dates as
+  `ReadContext.dates`.
+- **STEP product data (`src/ops/step.ts`, `src/ops/commands/file.export_step.ts`, `src/ops/replay.ts`), NuoCAD's own
+  (owner, 2026-12-20; upstream writes a product's name and the header alone):**
+  - `file.export_step` writes PRODUCT.id (part number), PRODUCT.description and PRODUCT_DEFINITION_FORMATION.id
+    (revision) from the design's properties, or from a component's part properties when every body exported is in that
+    one component. The product's name, without `name`, is that component's name, else the design's project, else as
+    before. OCCT's writer has no binding for these fields in replicad-opencascadejs 1.2.1, so `withProductData` rewrites
+    them in the text. Without a part number the product's id stays its name, as OCCT writes it.
+  - The header's FILE_NAME time stamp is the UTC time of the log entry the head is on (`2026-12-20T09:48:18Z`), so a
+    revision still gives the same bytes.
+  - `file.insert_step` gives its component the file's top product's part number (PRODUCT.id unless empty or the product's
+    name), description and revision (`readStepText`'s new `root`: the one product no NEXT_ASSEMBLY_USAGE_OCCURRENCE
+    places), read from the text with a cache of its own, so the kernel reads no file again. A `component.metadata.set`
+    after the import wins; an amend to another file reads its data again.
+  - Tests in `tests/step-export.test.ts` and `tests/step-import.test.ts`; session `tests/sessions/step-product-data`;
+    the `file.export_step` and `file.insert_step` ledger rows reconciled with notes.
+- **Catalogue, ledger, tests, session and demo:** ledger rows for `component.metadata`, `component.metadata.set` and
+  `assembly.bom` ported at `b01cd9515700`; authored overlay schemas for `component.metadata.set` and the new
+  `component.create` keys; `tests/bom.test.ts` (the rules against upstream's oracle cases, the commands, undo, reload);
+  session `tests/sessions/bom`; the demo `demos/components` sets part numbers, a revision and a purchased part.
+
 ## Unreleased: STEP export and import (steps X1 and X2), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **X1 (STEP

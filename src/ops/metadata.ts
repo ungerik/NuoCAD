@@ -1,7 +1,7 @@
 // Adapted from solidcraft crates/doc/src/metadata.rs and crates/engine/src/cmd/metadata.rs at
 // 0d753a903ace19a2d8c0ddee6f98d845df70b223 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
-// Design properties (upstream #1015): the design's `metadata` object. NuoCAD reads a few well-known, unprefixed text keys
+// Design properties (upstream #1015): the design's `metadata` object, and a component's (step L5). NuoCAD reads a few well-known, unprefixed text keys
 // from it (project, part number, revision, author, organization, description, material, finish, license), listed once in
 // DESIGN_KEYS with their labels. Another tool keeps its data under one reverse-DNS key (`com.example.tool`), holding an
 // object, which NuoCAD keeps as it is and never exports. document.metadata reads the object; document.metadata.set and
@@ -13,9 +13,11 @@
 // - The properties are steps of the log, not a field of the document: one call is one entry (one undo step), as upstream's
 //   one undo step; a call that changes nothing appends nothing, as upstream's leaves the undo stack alone. A step records
 //   only the keys it changed, as the values they take (empty text as null): `{values}` for set, `{keys}` for remove.
-// - A design's part-only keys (bom_type, bom_quantity, virtual), part_number_expression (it follows the design's
-//   parameters), cache_level (how hard a save compresses) and also_export (Also save as) are refused with what NuoCAD
-//   lacks for them: components, parameters, a choice of compression and Also save as are not ported.
+// - A design refuses the part-only keys (bom_type, bom_quantity, virtual), naming component.metadata.set; both refuse
+//   part_number_expression (it follows the design's parameters), and a design cache_level (how hard a save compresses)
+//   and also_export (Also save as), with what NuoCAD lacks for them: parameters, a choice of compression and Also save
+//   as are not ported. A component's part properties (component.metadata.set, partprops.ts) are checked here too
+//   (checkValue's `owner`), as upstream's Metadata::set is told whose they are.
 // - The limits on the whole object (MAX_KEYS, MAX_TOTAL_BYTES) are checked when a call lands, not on replay: a step that a
 //   retract of an earlier one leaves past them still applies. A property step has no row in the timeline, so a step
 //   failing there would block every export with nothing the person could amend or delete; what it holds is in the log
@@ -57,8 +59,25 @@ export const DESIGN_KEYS: readonly { readonly name: string; readonly label: stri
   { name: LICENSE, label: "License" },
 ];
 
-/** Upstream's part properties only a component holds (PART_ONLY): NuoCAD has no components yet. */
-export const PART_ONLY = ["bom_type", "bom_quantity", "virtual"] as const;
+/** A component's bill of materials type (one of BOM_TYPES): a part property of a component only (upstream BOM_TYPE). */
+export const BOM_TYPE = "bom_type";
+/** What one placement of a component means in a bill of materials: a number of pieces or a length (upstream BOM_QUANTITY;
+ *  partprops.ts evaluates it). Without it a placement is one piece. */
+export const BOM_QUANTITY = "bom_quantity";
+/** A component with no geometry (grease, paint, a label), listed in a bill of materials with its quantity (upstream
+ *  VIRTUAL): it holds `true`. */
+export const VIRTUAL = "virtual";
+/** Upstream's part properties only a component holds (PART_ONLY): component.metadata.set takes them, a design refuses
+ *  them. */
+export const PART_ONLY = [BOM_TYPE, BOM_QUANTITY, VIRTUAL] as const;
+/** The keys a bill of materials lists for each part, in the order of its columns (upstream BOM_KEYS): component.metadata
+ *  returns each, component.metadata.set takes each as a parameter of its own. */
+export const BOM_KEYS = [PART_NUMBER, DESCRIPTION, REVISION] as const;
+/** The bill of materials types (upstream BomType::ALL, by the words commands use). */
+export const BOM_TYPES = ["normal", "phantom", "reference", "purchased", "inseparable"] as const;
+export type BomType = (typeof BOM_TYPES)[number];
+/** Whose metadata a change is to: the design's (document.metadata.set) or a component's (component.metadata.set). */
+export type Owner = "design" | "component";
 /** Upstream's design-only keys and the part number expression, with what NuoCAD lacks for them (refused, not kept: a key
  *  nothing reads would look like a setting that works). */
 export const NOT_PORTED_KEYS: Readonly<Record<string, string>> = {
@@ -145,17 +164,39 @@ function depth(v: unknown): number {
 /** The names of NuoCAD's design properties, as refusals list them. */
 export const KEY_LIST = DESIGN_KEYS.map((k) => k.name).join(", ");
 
-/** `value` as `key` may hold it in the design's metadata (null: remove the key), or why it can't (upstream check, for the
- *  design). */
-export function checkValue(key: string, value: unknown): { readonly value: unknown } | { readonly error: string } {
-  if ((PART_ONLY as readonly string[]).includes(key)) return { error: `\`${key}\` is a component's part property (upstream's component.metadata.set): components are not ported to NuoCAD` };
-  if (Object.hasOwn(NOT_PORTED_KEYS, key)) return { error: `\`${key}\` is ${NOT_PORTED_KEYS[key]}` };
-  if (DESIGN_KEYS.some((k) => k.name === key)) {
-    if (value === null || value === "") return { value: null };
-    if (typeof value !== "string") return { error: `\`${key}\` takes text` };
-    const bad = textError(`\`${key}\``, value);
-    return bad ? { error: bad } : { value };
+/** The design-only keys (upstream DESIGN_ONLY): a component refuses them. */
+const DESIGN_ONLY = ["cache_level", "also_export"];
+
+/** Text a key takes (empty as null), or why not. */
+function textValue(key: string, value: unknown): { readonly value: unknown } | { readonly error: string } {
+  if (value === null || value === "") return { value: null };
+  if (typeof value !== "string") return { error: `\`${key}\` takes text` };
+  const bad = textError(`\`${key}\``, value);
+  return bad ? { error: bad } : { value };
+}
+
+/** `value` as `key` may hold it in `owner`'s metadata (null: remove the key), or why it can't (upstream check). A
+ *  component's bom_quantity is checked as text here; partprops.ts evaluates it. */
+export function checkValue(key: string, value: unknown, owner: Owner = "design"): { readonly value: unknown } | { readonly error: string } {
+  if (owner === "component") {
+    if (key === BOM_TYPE) {
+      const t = textValue(key, value);
+      if ("error" in t || t.value === null) return t;
+      if (!(BOM_TYPES as readonly string[]).includes(t.value as string)) return { error: `\`${BOM_TYPE}\` is one of ${BOM_TYPES.join(", ")}, not \`${[...(t.value as string)].slice(0, 64).join("")}\`` };
+      return t;
+    }
+    if (key === VIRTUAL) {
+      if (value === true) return { value: true };
+      if (value === false || value === null) return { value: null };
+      return { error: `\`${VIRTUAL}\` is true or false` };
+    }
+    if (key === BOM_QUANTITY) return textValue(key, value);
+    if (DESIGN_ONLY.includes(key)) return { error: `\`${key}\` is a property of the design only (document.metadata.set)` };
+  } else if ((PART_ONLY as readonly string[]).includes(key)) {
+    return { error: `\`${key}\` is a component's part property: set it with component.metadata.set on the component` };
   }
+  if (Object.hasOwn(NOT_PORTED_KEYS, key)) return { error: `\`${key}\` is ${NOT_PORTED_KEYS[key]}` };
+  if (DESIGN_KEYS.some((k) => k.name === key)) return textValue(key, value);
   if (isNamespaced(key)) {
     if (value === null) return { value: null };
     if (!isPlain(value)) return { error: `\`${key}\` must hold an object (a tool keeps its own data as an object under its reverse-DNS key)` };
@@ -166,11 +207,12 @@ export function checkValue(key: string, value: unknown): { readonly value: unkno
     return { value };
   }
   const shown = [...key].slice(0, 64).join("");
-  return { error: `\`${shown}\` is not a design property: NuoCAD's are ${KEY_LIST}; another tool's data goes under a reverse-DNS key such as \`com.example.tool\`` };
+  const what = owner === "design" ? `a design property: NuoCAD's are ${KEY_LIST}` : `a part property: NuoCAD's are ${KEY_LIST}, ${PART_ONLY.join(", ")}`;
+  return { error: `\`${shown}\` is not ${what}; another tool's data goes under a reverse-DNS key such as \`com.example.tool\`` };
 }
 
 /** The metadata with its keys in sorted order, as upstream's map keeps them (and as replies and the log list them). */
-function sorted(m: Record<string, unknown>): Record<string, unknown> {
+export function sorted(m: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(m).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
@@ -178,7 +220,7 @@ function sorted(m: Record<string, unknown>): Record<string, unknown> {
  *  refused, a metadata object already past them may still shrink (upstream Metadata::set). The call's result is checked
  *  once against what it started from (upstream checks after each key, so a call at the cap that adds a key sorting
  *  before the one it removes is refused there): the order of the keys does not matter, and a call costs one pass. */
-function withValues(m: Metadata, values: Readonly<Record<string, unknown>>): { readonly next: Metadata } | { readonly error: string } {
+export function withValues(m: Metadata, values: Readonly<Record<string, unknown>>, owner: Owner = "design"): { readonly next: Metadata } | { readonly error: string } {
   const next: Record<string, unknown> = { ...m };
   // The size changes by the entries the call touches (and a comma for each key it adds or removes): only a call that grows
   // the object reads the size it starts from.
@@ -196,7 +238,7 @@ function withValues(m: Metadata, values: Readonly<Record<string, unknown>>): { r
   // Compact JSON of n ≥ 1 keys is its entries, n - 1 commas and the braces: counted here as an entry and a comma each, plus 1.
   const after = grow > 0 ? (keys.after ? (keys.before ? jsonBytes(m) - 1 : 0) + grow + 1 : 2) : 0;
   if ((keys.after > MAX_KEYS && keys.after > keys.before) || after > MAX_TOTAL_BYTES) {
-    return { error: `design properties are limited to ${MAX_KEYS} keys and ${MAX_TOTAL_BYTES / 1024} KiB` };
+    return { error: `${owner === "design" ? "design" : "part"} properties are limited to ${MAX_KEYS} keys and ${MAX_TOTAL_BYTES / 1024} KiB` };
   }
   return { next: sorted(next) };
 }
@@ -335,7 +377,40 @@ export function changedKeys(before: Metadata, after: Metadata): string[] {
 /** 3MF model metadata from the design properties, by the names the 3MF core specification gives them (upstream
  *  threemf_metadata): the project as the title, the author as the designer, the description, the licence. Empty ones are
  *  not written; other tools' keys never are. */
-export function threemfMetadata(m: Metadata): [string, string][] {
-  const rows: [string, string | null][] = [["Title", textOf(m, PROJECT)], ["Designer", textOf(m, AUTHOR)], ["Description", textOf(m, DESCRIPTION)], ["LicenseTerms", textOf(m, LICENSE)]];
+export function threemfMetadata(m: Metadata, dates: LogDates = { created: null, modified: null }): [string, string][] {
+  const rows: [string, string | null][] = [
+    ["Title", textOf(m, PROJECT)],
+    ["Designer", textOf(m, AUTHOR)],
+    ["Description", textOf(m, DESCRIPTION)],
+    ["LicenseTerms", textOf(m, LICENSE)],
+    // NuoCAD's (owner, 2026-12-20; upstream writes no dates): from the log, not the clock, so a revision gives the same bytes.
+    ["CreationDate", utcDate(dates.created)],
+    ["ModificationDate", utcDate(dates.modified)],
+  ];
   return rows.filter((r): r is [string, string] => r[1] !== null);
+}
+
+/** When the design was made and last changed: the `at` times of the log's first entry and of the entry the head is on
+ *  (an undo moves it back), as logged; null for an empty log. */
+export interface LogDates {
+  readonly created: string | null;
+  readonly modified: string | null;
+}
+
+/** A log entry's `at` time as UTC, or null when it is not a time a Date reads. */
+function utc(at: string | null): string | null {
+  if (at === null) return null;
+  const t = Date.parse(at);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
+/** The UTC date of a log time, `YYYY-MM-DD` (the 3MF core specification's example form), or null. */
+export function utcDate(at: string | null): string | null {
+  return utc(at)?.slice(0, 10) ?? null;
+}
+
+/** The UTC time of a log time to the second, `2026-12-20T09:48:18Z` (a STEP header's time stamp), or null. */
+export function utcTime(at: string | null): string | null {
+  const u = utc(at);
+  return u === null ? null : `${u.slice(0, 19)}Z`;
 }

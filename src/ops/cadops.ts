@@ -69,7 +69,9 @@ import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
-import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
+import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
+import { componentMetadataCall, isVirtual } from "./partprops.js";
+import type { ComponentMetadataResult } from "./commands/component.metadata.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
 import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, requirementsGate, unmetRequirements, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
@@ -78,7 +80,7 @@ import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
-import { COMPONENT_KEYS, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
+import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
 import type { ComponentListParams, ComponentListResult } from "./commands/component.list.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 
@@ -165,6 +167,10 @@ export interface OpResult {
   readonly requirement?: RequirementVerdict;
   /** assembly.intended_contact.add and .remove (upstream IntendedContactSaved, IntendedContactRemoved). */
   readonly intended_contact?: { readonly contact?: ContactInfo; readonly replaced?: boolean; readonly removed?: ContactInfo; readonly count: number };
+  /** component.metadata.set (upstream ComponentMetadataSetResult): the component, its part properties and free properties
+   *  after the call, and what the call changed (`properties.<name>` for a free property); a call that changes nothing
+   *  appends no entry. Nested, as `component` and `metadata` name other things in this result. */
+  readonly part?: { readonly component: string; readonly metadata: Readonly<Record<string, unknown>>; readonly properties: Readonly<Record<string, string>>; readonly changed_properties: readonly string[] };
   /** solid.hole: the cosmetic tapped threads recorded by this step, if any. */
   readonly threads?: readonly ThreadInfo[];
   /** Component commands (C1): created/renamed/target component id, active component id, parent id, moved/deleted feature
@@ -665,6 +671,8 @@ export interface CadOps {
     intendedContactRemove(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     /** assembly.intended_contact.list, a read (src/ops/commands/assembly.intended_contact.list.ts). */
     intendedContactList(params?: Record<string, never>): Result<unknown>;
+    /** assembly.bom, a read (src/ops/commands/assembly.bom.ts; bom.ts): the bill of materials of the design or a component. */
+    bom(params?: Record<string, unknown>): Result<unknown>;
   };
   /** Component tree commands (C1; components.ts, commands/component.list.ts, commands/component.properties.ts). */
   readonly component: {
@@ -1526,6 +1534,7 @@ export class PilotCadOps implements CadOps {
     intendedContactAdd: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("assembly.intended_contact.add", params, meta, () => this.changeContacts("assembly.intended_contact.add", params, meta)),
     intendedContactRemove: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("assembly.intended_contact.remove", params, meta, () => this.changeContacts("assembly.intended_contact.remove", params, meta)),
     intendedContactList: (params: Record<string, never> = {}): Result<unknown> => this.read("assembly.intended_contact.list", params),
+    bom: (params: Record<string, unknown> = {}): Result<unknown> => this.read("assembly.bom", params),
   };
 
   /** A requirement's bodies as the call names them: each a body of the design, recorded by the step that made it. */
@@ -1708,7 +1717,53 @@ export class PilotCadOps implements CadOps {
     moveFeatures: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.move_features", params, meta, () => this.moveFeaturesComponent(params, meta)),
     moveBodies: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.move_bodies", params, meta, () => this.moveBodiesComponent(params, meta)),
     properties: (params: ComponentPropertiesParams = {}): Result<ComponentPropertiesResult> => this.read("component.properties", params) as Result<ComponentPropertiesResult>,
+    /** component.metadata, a read (src/ops/commands/component.metadata.ts): a component's part properties. */
+    metadata: (params: Record<string, unknown>): Result<ComponentMetadataResult> => this.read("component.metadata", params) as Result<ComponentMetadataResult>,
+    /** component.metadata.set (partprops.ts): a component's part properties and free properties, all or nothing, one step. */
+    metadataSet: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.metadata.set", params, meta, () => this.setComponentMetadata(params, meta)),
   };
+
+  /** The virtual component `id` would hold something: its name, or null (upstream refuse_filled_virtual, checked before
+   *  the step lands rather than after: a step a virtual component would hold is refused). */
+  private virtualRefusal(id: string, target: string, pointer: string, got: unknown): ErrorBase | null {
+    const c = this.state.components.get(target);
+    if (!c || !isVirtual(c.metadata)) return null;
+    return componentRefused(id, pointer, `\`${c.name}\` is a virtual component: it can't hold bodies, sketches or components`, got);
+  }
+
+  private setComponentMetadata(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "component.metadata.set";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const resolved = resolveComponent(this.state, params["component"], "component");
+    if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
+    if (resolved.id === ROOT_COMPONENT) return fail(componentRefused(id, "/component", "the root is the design: its properties are document.metadata.set's", params["component"]));
+    const c = this.state.components.get(resolved.id)!;
+    const call = componentMetadataCall(resolved.id, { metadata: c.metadata, properties: c.properties }, params);
+    if (!("next" in call)) return fail(call);
+    if (isVirtual(call.next.metadata) && !isVirtual(c.metadata)) {
+      // Upstream: the active component can't be virtual, nor can one that holds bodies, sketches or components; what it
+      // holds is what is live now (upstream virtual_holding: canvases too, and a feature step that failed).
+      if (this._activeComponent === resolved.id) return fail(componentRefused(id, "/virtual", "the active component can't be virtual: activate another one first", true));
+      const holds =
+        [...this.state.bodies.values()].some((b) => b.component === resolved.id) ||
+        [...this.state.sketches.values()].some((k) => k.component === resolved.id) ||
+        [...this.state.components.values()].some((x) => x.parent === resolved.id) ||
+        [...this.state.canvases.values()].some((x) => x.component === resolved.id) ||
+        this.state.steps.some((x) => x.status === "failed" && FEATURE_COMMANDS.has(x.command) && !this.state.deletedSteps.has(x.stepId) && this.state.stepComponent.get(x.stepId) === resolved.id);
+      if (holds) return fail(componentRefused(id, "/virtual", `\`${c.name}\` is a virtual component: it can't hold bodies, sketches or components`, true));
+    }
+    const reply = (state: ReplayState) => {
+      const now = state.components.get(resolved.id);
+      return { component: resolved.id, metadata: structuredClone(now?.metadata ?? {}), properties: { ...(now?.properties ?? {}) }, changed_properties: [...call.changed] };
+    };
+    if (call.recorded === null) {
+      return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, part: reply(this.state) });
+    }
+    const r = this.appendOp(id, call.recorded, meta, this.mintStep(), undefined, resolved.id);
+    if (!r.ok) return r;
+    return ok({ ...r.value, part: reply(this.draft?.state ?? this.state) });
+  }
 
   /** Runs `run` with `_activeComponent` temporarily set to `comp`, restoring it afterwards. */
   private withActiveComponent<T>(comp: string, run: () => T): T {
@@ -1754,13 +1809,19 @@ export class PilotCadOps implements CadOps {
     if (componentDepth(this.state.components, parent) >= MAX_COMPONENT_DEPTH) {
       return fail(componentRefused(id, "/parent", `component nesting exceeds ${MAX_COMPONENT_DEPTH} levels`, parent));
     }
+    const filled = this.virtualRefusal(id, parent, "/parent", params["parent"] ?? parent);
+    if (filled) return fail(filled);
     const rawName = typeof params["name"] === "string" ? params["name"].trim() : "";
     const name = rawName ? rawName : freshComponentName(this.state.components);
-    const p: Record<string, unknown> = { name, ...(parent !== ROOT_COMPONENT ? { parent } : {}) };
+    const quantity = typeof params["bom_quantity"] === "string" && params["bom_quantity"] !== "" ? params["bom_quantity"] : undefined;
+    const made_virtual = params["virtual"] === true;
+    const p: Record<string, unknown> = { name, ...(parent !== ROOT_COMPONENT ? { parent } : {}), ...(quantity !== undefined ? { bom_quantity: quantity } : {}), ...(made_virtual ? { virtual: true } : {}) };
     const stepId = this.mintStep();
     const r = this.appendOp(id, p, meta, stepId, undefined, parent);
     if (!r.ok) return r;
-    if (params["activate"] !== false && !this.draft && this.state.components.has(stepId)) this._activeComponent = stepId;
+    // Upstream: a virtual component is not activated unless asked, and can't be when asked (componentParamsError).
+    const activate = typeof params["activate"] === "boolean" ? params["activate"] : !made_virtual;
+    if (activate && !this.draft && this.state.components.has(stepId)) this._activeComponent = stepId;
     return r;
   }
 
@@ -1771,6 +1832,7 @@ export class PilotCadOps implements CadOps {
     if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
     const resolved = resolveComponent(this.state, params["component"], "component");
     if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
+    if (isVirtual(this.state.components.get(resolved.id)?.metadata)) return fail(componentRefused(id, "/component", "a virtual component can't be the active component: it holds no geometry", params["component"]));
     if (!this.draft) this._activeComponent = resolved.id;
     return this.sessionComponentResult(resolved.id, meta);
   }
@@ -1845,6 +1907,8 @@ export class PilotCadOps implements CadOps {
     if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
     const resolved = resolveComponent(this.state, params["component"], "component");
     if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
+    const filled = this.virtualRefusal(id, resolved.id, "/component", params["component"]);
+    if (filled) return fail(filled);
     const names = params["bodies"] as string[];
     const makers: string[] = [];
     for (const [i, name] of names.entries()) {
@@ -1906,6 +1970,8 @@ export class PilotCadOps implements CadOps {
       if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
       dest = resolved.id;
     }
+    const filled = this.virtualRefusal(id, dest, "/component", params["component"] ?? dest);
+    if (filled) return fail(filled);
     const rawList = params["features"] as string[];
     const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
     const liveSteps = this.folded.steps.filter((s) => !this.folded.retracted.has(s.stepId) && !retractedByRes.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
@@ -2675,10 +2741,17 @@ export class PilotCadOps implements CadOps {
     if (def.ownChecks) return this[def.ownChecks](params as never);
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
-    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer, activeComponent: this._activeComponent };
+    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer, activeComponent: this._activeComponent, dates: this.logDates() };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
     if (!resolved.ok) return resolved;
     return def.read!(resolved.value, doc);
+  }
+
+  /** When the design was made and last changed (metadata.ts LogDates): the `at` of the log's first entry and of the
+   *  entry the head is on. */
+  private logDates(): LogDates {
+    const entries = this.log.all();
+    return { created: entries[0]?.entry.at ?? null, modified: this.log.head >= 0 ? entries[this.log.head]!.entry.at : null };
   }
 
   /** sketch.inspect with #23's checks (its definition sets ownChecks): #23's report with stage 1's fields. */
@@ -2783,6 +2856,7 @@ export class PilotCadOps implements CadOps {
             "component.from_bodies": "fromBodies",
             "component.move_features": "moveFeatures",
             "component.move_bodies": "moveBodies",
+            "component.metadata.set": "metadataSet",
           } as const;
           return this.component[m[id]](params, meta);
         }
@@ -3032,9 +3106,17 @@ export class PilotCadOps implements CadOps {
     return this._activeComponent;
   }
 
-  /** Sets the session active component (falls back to root when `comp` does not exist). */
+  /** Sets the session active component (falls back to root when `comp` does not exist, or is virtual: another session may
+   *  have made it virtual since this one activated it). */
   setActiveComponent(comp: string): void {
-    this._activeComponent = comp === ROOT_COMPONENT || this.state.components.has(comp) ? comp : ROOT_COMPONENT;
+    this._activeComponent = this.activatable(comp) ? comp : ROOT_COMPONENT;
+  }
+
+  /** `comp` can be the active component: the root, or a component on the path that is not virtual. */
+  private activatable(comp: string): boolean {
+    if (comp === ROOT_COMPONENT) return true;
+    const c = this.state.components.get(comp);
+    return c !== undefined && !isVirtual(c.metadata);
   }
 
   static {
@@ -3043,7 +3125,7 @@ export class PilotCadOps implements CadOps {
 
   getState(): State {
     const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
-    const comps: ComponentView[] = [...this.state.components.values()].map((c) => ({ id: c.id, name: c.name, parent: c.parent }));
+    const comps: ComponentView[] = [...this.state.components.values()].map(componentView);
     return {
       revision: this.log.revision,
       head: this.log.head,
@@ -4363,6 +4445,7 @@ export class PilotCadOps implements CadOps {
     if (command === "component.create") {
       if ("parent" in params) return badParams("amend", "/parent", "absent: a component's parent cannot be amended", params["parent"]);
       if ("activate" in params) return badParams("amend", "/activate", "absent: activate is session state and cannot be amended", params["activate"]);
+      for (const k of ["bom_quantity", "virtual"]) if (k in params) return badParams("amend", `/${k}`, `absent: change a component's ${k} with component.metadata.set`, params[k]);
       if ("name" in params && (params["name"] === null || (typeof params["name"] === "string" && !params["name"].trim()))) {
         return badParams("amend", "/name", "a non-empty string (a component keeps a name)", params["name"]);
       }
@@ -5090,9 +5173,8 @@ export class PilotCadOps implements CadOps {
     else {
       this.folded = folded;
       this.state = state;
-      if (this._activeComponent !== ROOT_COMPONENT && !this.state.components.has(this._activeComponent)) {
-        this._activeComponent = ROOT_COMPONENT;
-      }
+      // An undo, redo or retract may leave the active component gone, or virtual again (it holds no geometry).
+      if (!this.activatable(this._activeComponent)) this._activeComponent = ROOT_COMPONENT;
     }
     const step = state.steps.find((s) => s.stepId === feature);
     const bodies = [...bodyChanges(prior, state)];
@@ -5671,6 +5753,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "component.from_bodies":
     case "component.move_features":
     case "component.move_bodies":
+    case "component.metadata.set":
       return componentParamsError(id, p);
   }
 }
@@ -5715,6 +5798,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   if (sent && id === "component.create") {
     if ("parent" in sent) return "amend: component.create parent cannot be amended";
     if ("activate" in sent) return "amend: component.create activate is session state and cannot be amended";
+    if ("bom_quantity" in sent || "virtual" in sent) return "amend: component.create bom_quantity and virtual are changed with component.metadata.set";
     if ("name" in sent && (sent["name"] === null || (typeof sent["name"] === "string" && !sent["name"].trim()))) return "amend: component.create name cannot be cleared";
   }
   if (sent && id === "component.rename") {

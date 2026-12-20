@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · NuoCAD</title>
+<meta name="description" content="What nuocad.com and the NuoCAD app do with personal data.">
+<!-- nuocad.com's own privacy policy (docs/deploy.md, "Legal pages"): scripts/build-release.sh copies site/ into the
+     release, so only nuocad.com serves it. It says what the app and the host do; a change to either (a feature that
+     sends data off the visitor's computer, a third-party resource, an access log, sign-in) changes this page in the
+     same release. -->
+<style>
+  :root { color-scheme: light dark; --text: #1d1f23; --dim: #5b6070; --bg: #fbfbfc; --accent: #2f6fde; --rule: #dde0e6; }
+  @media (prefers-color-scheme: dark) { :root { --text: #e6e8ec; --dim: #9aa0ad; --bg: #16181c; --accent: #7aa7ff; --rule: #30343c; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
+  nav, footer { color: var(--dim); font-size: 0.9rem; }
+  nav a, footer a { margin-right: 1rem; }
+  a { color: var(--accent); }
+  h1 { font-size: 1.8rem; margin: 1.5rem 0 1rem; }
+  h2 { font-size: 1.15rem; margin: 2rem 0 0.5rem; }
+  p { margin: 0 0 0.9rem; }
+  footer { border-top: 1px solid var(--rule); margin-top: 2.5rem; padding-top: 1rem; }
+</style>
+</head>
+<body>
+<main>
+<nav><a href="/">← NuoCAD</a><a href="/legal-notice/">Legal notice</a></nav>
+
+<h1>Privacy policy</h1>
+<p>The controller is Erik Unger, Franz Liszt Gasse 10, 7083 Purbach am Neusiedler See, Austria,
+<a href="mailto:contact@unger.software">contact@unger.software</a>.</p>
+
+<p>NuoCAD, the CAD app at nuocad.com, runs in your browser. You need no account, and you are not asked for any
+personal data.</p>
+
+<h2>The site</h2>
+<p><strong>Pages and files.</strong> The server sends the app to your browser as files. Your browser's requests reach
+it with your IP address, which it uses only to send the files back; the server keeps no access log.</p>
+<p><strong>No tracking.</strong> nuocad.com sets no cookies, uses no analytics, has no forms and, unless you choose a
+Vectorize service (below), loads nothing from other servers.</p>
+<p><strong>Hosting.</strong> The site runs on a server of Hetzner Online GmbH in Germany, which processes data on our
+behalf under a data processing agreement (Art. 28 GDPR). No data leaves the EU unless you choose a Vectorize service
+(below).</p>
+
+<h2>The app</h2>
+<p><strong>Your designs stay on your computer.</strong> You open and save them through your browser, as files on your
+own computer. They are never sent to the server.</p>
+<p><strong>In your browser.</strong> NuoCAD keeps your preferences, such as its settings and the keyboard key and mouse
+button that record voice notes, in your browser's local storage, because you set them. Voice notes are recorded only
+while you record one, with your browser's permission for the microphone, and are saved in your design.</p>
+<p><strong>Your own computer.</strong> If you turn on agent access or local compute, NuoCAD connects to nuocad-bridge, a
+program on your own computer (127.0.0.1), so that an AI agent you run there can read and edit the open design, or the
+program can compute for it. Nothing goes to us; what the programs you run do with the design is up to them. The token
+the bridge gives NuoCAD is kept in your browser's local storage only.</p>
+<p><strong>Vectorize services.</strong> If you choose a service for Vectorize in the preferences (it is off unless you
+do), the picture you vectorize is sent from your browser to that service, with your IP address and the token you give
+for it. A Hugging Face Space or Inference Endpoint is run by Hugging Face, Inc. in the USA, and Hugging Face's own
+privacy policy applies; an endpoint at another address you enter is run by whoever runs that server. We do not see the
+picture. The legal basis is your consent by choosing the service (Art. 6(1)(a) GDPR). Your token is kept in your
+browser's local storage only.</p>
+<p><strong>Links to GitHub.</strong> NuoCAD's source, its licence and the source archives of the libraries it includes
+are on GitHub. Following such a link opens GitHub, run by GitHub, Inc. in the USA, whose own privacy statement
+applies.</p>
+
+<h2>Your rights</h2>
+<p>You have the right to access, rectification, erasure, restriction of processing and objection, by writing to
+<a href="mailto:contact@unger.software">contact@unger.software</a>. If you think the processing of your data violates
+data protection law, you can complain to the Austrian Data Protection Authority (Österreichische
+Datenschutzbehörde), Barichgasse 40–42, 1030 Vienna, <a href="https://www.dsb.gv.at">www.dsb.gv.at</a>.</p>
+
+<footer><a href="/">NuoCAD</a><a href="/legal-notice/">Legal notice</a></footer>
+</main>
+</body>
+</html>

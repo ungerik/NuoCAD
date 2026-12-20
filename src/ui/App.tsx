@@ -15,6 +15,7 @@ import { Tooltips } from "./shell/Tooltips";
 import { Viewport } from "./viewport/Viewport";
 import { VoicePanel } from "./shell/VoicePanel";
 import { PreferencesWindow } from "./dialogs/Preferences";
+import { AboutWindow } from "./dialogs/AboutWindow";
 import { DemosWindow } from "./dialogs/DemosWindow";
 import { VectorizeDialog } from "./dialogs/VectorizeDialog";
 import "./styles.css";
@@ -42,6 +43,7 @@ export function App() {
       <VectorizeDialog />
       <PreferencesWindow />
       <DemosWindow />
+      <AboutWindow />
     </div>
   );
 }

@@ -86,7 +86,13 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, session/voice-note
   sidecars, and export evidence records), step-by-step construction playback, and the design properties (project,
   part number, revision, author, organization, description, material, finish and license: `document.metadata*` and
-  File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms).
+  File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms;
+  a 3MF also carries the design's dates and each object's part number, a STEP export its part number, description and
+  revision).
+- **Components and bill of materials** (`src/ops/components.ts`, `src/ops/partprops.ts`, `src/ops/bom.ts`): a component
+  tree (`component.*`, the browser's component tree), each component's part properties (part number, description,
+  revision, material, finish, bill of materials type and quantity, free properties: `component.metadata*`, recorded as
+  log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text.
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
@@ -102,10 +108,11 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product) and STEP import
-  (`file.insert_step`: each solid of the file a body in a component of its own, the file kept as a design asset, its
-  faces and edges usable by later steps), mesh bodies (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh
-  bodies, the file kept as a design asset; `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files
-  carry them as AP242 tessellated geometry both ways; `file.stl_to_step` converts an STL file).
+  (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
+  description and revision, the file kept as a design asset, its faces and edges usable by later steps), mesh bodies
+  (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
+  `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
+  both ways; `file.stl_to_step` converts an STL file).
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
@@ -142,8 +149,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
-- **Components, assemblies, parameters & mesh primitives**: component hierarchy, mirrored
-  occurrences, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
+- **Assemblies, part libraries, parameters & mesh primitives**: occurrences of components (mirrored too),
+  part libraries, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
@@ -188,6 +195,7 @@ screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from 
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
+| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release, the legal pages, rollback |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
 | [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
@@ -250,7 +258,8 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
-is for local testing and omits the source archives. Hosts that bundle the library's peers must
+is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
+that its `licences.txt` links ([docs/deploy.md](docs/deploy.md)). Hosts that bundle the library's peers must
 provide notices and sources for the versions they ship.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)

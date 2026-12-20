@@ -153,12 +153,12 @@ describe("design property checks (upstream metadata.rs)", () => {
 
   // Value: protects=NuoCAD's refusals of upstream's keys it has nothing for, each naming what is missing, and the shown
   // key cut to 64 characters; fails_when=a part-only key or a design-only setting lands and is then silently ignored by
-  // NuoCAD; why_new=NuoCAD has no components, parameters, compression level or Also save as; seam=metadata.ts;
+  // NuoCAD; why_new=a part-only key belongs to component.metadata.set; NuoCAD has no parameters, compression level or Also save as; seam=metadata.ts;
   // no_claim=none beyond protects.
   it("refuses the keys NuoCAD has nothing for, saying why", () => {
     const ops = new PilotCadOps(kernel, solver);
     expect(reason(set(ops, { key: "bom_type", value: "phantom" }))).toContain("is a component's part property");
-    expect(reason(set(ops, { key: "virtual", value: true }))).toContain("components are not ported");
+    expect(reason(set(ops, { key: "virtual", value: true }))).toContain("set it with component.metadata.set");
     expect(reason(set(ops, { key: "cache_level", value: 6 }))).toContain("no compression level");
     expect(reason(set(ops, { key: "also_export", value: ["stl"] }))).toContain("Also save as");
     expect(reason(set(ops, { key: "part_number_expression", value: "'A-' + n" }))).toContain("parameters");
