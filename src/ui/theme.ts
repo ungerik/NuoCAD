@@ -7,7 +7,8 @@
 
 import generated from "./generated/theme-tokens.json";
 
-export type ThemeName = "dark" | "light";
+import type { ThemeName } from "./themeName";
+export type { ThemeName };
 
 /** Upstream's tokens, as generated (colours are CSS strings, sizes numbers in egui points = CSS px). */
 type UpstreamTokens = typeof generated.light;

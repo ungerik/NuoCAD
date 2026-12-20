@@ -169,7 +169,7 @@ export const http = (ctx: ToolContext): HttpHandler => streamableHttpHandler({ n
 export const sketchTools: Tool[] = nuocadTools({ commands: ["sketch.*"], prefix: "cad_" });
 export const context = (runtime: CadRuntime): ToolContext => toolContext(runtime);
 
-export async function volumes(): Promise<number[]> {
+export async function volumes(): Promise<(number | null)[]> {
   const runtime: CadRuntime = await loadCadRuntime();
   const request: Request = { kind: "measure" };
   const r: Response = runtime.handle(request);

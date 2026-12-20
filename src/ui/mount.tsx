@@ -9,7 +9,8 @@ import { App } from "./App.js";
 import { attachAgentAccess } from "./agent/agent.js";
 import { configurePrefsStorage, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
-import { cssVariables, THEMES, type ThemeName } from "./theme.js";
+import { cssVariables, THEMES } from "./theme.js";
+import type { ThemeName } from "./themeName.js";
 import { recorder } from "./track.js";
 
 export interface MountOptions {

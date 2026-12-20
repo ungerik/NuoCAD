@@ -4,6 +4,13 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the package's type declarations check again (2026-12-20)
+
+- **`nuocad/ui`'s declarations no longer import the theme tokens' JSON**, which the package does not ship: `ThemeName`
+  moved to `src/ui/themeName.ts`, so a host type-checking against the package no longer fails on
+  `./generated/theme-tokens.json`. The package check's host now takes `volume_mm3` as `number | null`, which is `null`
+  for a surface body (since #44). `scripts/package-check.sh` passes again.
+
 ## Unreleased: views without a browser (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V4 of `docs/plans/2026-12-18-agent-views.md`.

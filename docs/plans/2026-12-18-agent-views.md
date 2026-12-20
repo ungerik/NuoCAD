@@ -390,7 +390,7 @@ the user's camera) or a point on the open sketch (`{sketch: [x, y]}`), as upstre
 maps to the app's own actions (`src/ui/actions.ts`, `src/ui/keys.ts`) rather than a pixel. Recorded sessions
 (`tests/sessions/`) gain input steps, so an interaction bug (a click that picks the wrong face, a typed value lost on
 a stage change) replays as a test, not only a command sequence: dialogs and keys replay under happy-dom, viewport
-picks in the browser lane (V5). The debug window's Export writes input steps beside the calls. Open: who may send input
+picks in the browser lane (V5). The debug window's Export writes input steps beside the calls. Who may send input is decided
 (below).
 
 **V9: a port discovery file.** Builds on `docs/control-protocol.md` "Finding the port" and `docs/mcp.md` "The app
@@ -417,10 +417,10 @@ directly before a tab links gets a headless session instead of `Unavailable`, an
 under the same rule (only while that session has done no design work). The bridge then carries the CAD runtime
 (OCCT's wasm in Node, as `nuocad-mcp` does), loaded on the first such session, not at start.
 
-**Open for the owner:**
-- **Who may send UI input (V8).** Recommended: the `ui.*` input tools are off unless the app runs in development mode
-  or Preferences › Compute › Agent access › "Let the agent use the mouse and keyboard" is on, and the debug token never
-  sends input. Input from an agent moves the user's pointer focus and can type into whatever has focus.
+**Who may send UI input (V8)** *(Decided 2026-12-20, owner: the recommended option)*. The `ui.*` input tools are off
+unless the app runs in development mode or Preferences › Compute › Agent access › "Let the agent use the mouse and
+keyboard" is on, and the debug token never sends input. Input from an agent moves the user's pointer focus and can
+type into whatever has focus, so it is opt-in. Not taken: any agent always, and input in tests only.
 
 ## Steps
 
