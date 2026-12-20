@@ -11,6 +11,7 @@ import type { LogDates } from "./metadata.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import { array, integer, openObject, optional, string, text, type ObjectSchema, type Schema } from "./schema.js";
 import type { StepUp } from "../kernel/types.js";
+import type { Mat34 } from "../geom/placement.js";
 import type { StepPlan } from "./stepAssembly.js";
 import type { StepText } from "./step.js";
 import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js";
@@ -87,6 +88,10 @@ export interface CommandDef<P = unknown, R = unknown> {
   readonly component?: "own" | "active";
   /** The own component's name when the values give none (`name`); default the command's name after its last `/`. */
   readonly componentName?: string;
+  /** NuoCAD's own builders only (file.insert_step's `matrix`): where the own component's placement puts it in the active
+   *  component, from the values as numbers; null for where it stands (the identity). A parameter change that moves it
+   *  moves the placement, unless the placement is grounded or was moved since (cadops.ts rebuildExtension). */
+  readonly ownPlacement?: (values: P) => Mat34 | null;
   /** The extension that registered this command (absent for NuoCAD's own). */
   readonly extension?: { readonly id: string; readonly version: string };
   /** NuoCAD's own command (no upstream solidcraft id, so not in the generated catalogue overlay). */

@@ -295,7 +295,7 @@ number. Each open branch that adds decisions numbers them in its own block, what
 
 | Branch (step) | PR | Decisions | Numbers |
 |---|---|---|---|
-| `ungerik/parameters-expressions` (P1: parameters and expressions) | not yet open | 6 | 48 to 53 |
+| `ungerik/parameters-expressions` (P1: parameters and expressions) | #84 | 6 | 48 to 53 |
 | `ungerik/linked-designs-step` (A3: linked designs, STEP update links) | #74 | 4 | 54 to 57 |
 | `ungerik/body-appearances` (body colours and appearances, STEP colours) | #77 | 3 | 58 to 60 |
 | `ungerik/cross-component-references` (A2: cross-component references, STEP faces) | #78 | 3 | 61 to 63 |
@@ -841,8 +841,8 @@ per body.
   (NuoCAD's included) write them, so NuoCAD's own export comes back as the components it was written from. `up: y`
   turns what stands in the import's own component. `body_index` imports flat.
 - **Not built:** colours, `names` other than auto, the occurrences' names from the file (NuoCAD numbers them
-  `<component>:<n>`), the rigid group upstream holds an import in until `component.unlock`, `matrix` and `tolerance`
-  (below), MAPPED_ITEM placements.
+  `<component>:<n>`), the rigid group upstream holds an import in until `component.unlock`, MAPPED_ITEM placements.
+  `matrix` and `tolerance` were built with P1 (below).
 
 What replicad-opencascadejs 1.2.1 binds (`node_modules/replicad-opencascadejs/dist/replicad_single.d.ts`):
 
@@ -860,7 +860,10 @@ What replicad-opencascadejs 1.2.1 binds (`node_modules/replicad-opencascadejs/di
 - **`file.insert_step`'s `matrix`** (owner, 2026-12-20, agreed with P1 (parameters and expressions)): refused until A1
   is on `main`; whichever of A1 and P1 lands second wires it as upstream has it (`file.rs` ~line 138): the placement
   of the new component's occurrence, stored as that occurrence's `transform`, whose translation entries (4, 8 and 12,
-  one-based) may be numbers or length expressions, one naming a parameter followed when it changes.
+  one-based) may be numbers or length expressions, one naming a parameter followed when it changes. **Built**
+  2026-12-20 on P1's branch, which landed second: the step keeps `matrix` as given, and the builder places its own
+  component's entry (`CommandDef.ownPlacement`), so a parameter change amends that placement, unless it is grounded
+  or was moved since.
 
 **Placements and expressions (P1).** A placement is stored as upstream's flat row-major 3×4 `transform` on its
 placing entry, so P1 lets the translation entries (indices 3, 7 and 11) hold expression text without changing the
@@ -1208,7 +1211,8 @@ are P1's acceptance.
     although nothing in NuoCAD reads them yet; sketch text and part numbers (L5) will.
 53. **`file.insert_step`'s placement waits for A1.** `matrix` stays refused until occurrences exist. Whichever of P1 and
     A1 lands second wires it as upstream has it: the placement of the new component's occurrence, its translation
-    entries numbers or length expressions that follow their parameters.
+    entries numbers or length expressions that follow their parameters. *(Built 2026-12-20 on P1's branch, which
+    landed second; with `tolerance`.)*
 
 #### How parameters live in the log
 
@@ -1631,7 +1635,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **A3b** | Linked designs with parameter values: `component.insert_design` of a `.nuocad`, replayed from its copy with the link's values and written to nothing, placed as an occurrence; `component.set_link_parameters`; Update Links, Relink and Break Link for a design. Planned in outline 2026-12-20 | A1, P1, A2, A3a | M |
 | **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, materials (colours: AP3), the provenance stamp (waits for `file.verify_export`) | nothing | S |
 | **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
-| **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside. Scoped 2026-12-20 (decisions 48 to 53, "Parameters"): all 19 upstream commands, text parameters, expressions in registry values and the main tools' fields, the Parameters dialog and definitions typed into a value; `file.insert_step`'s `matrix` with A1. **Built** 2026-12-20, with `file.insert_step`'s `body_index` taking an expression once X2 merged (CHANGELOG "parameters and expressions"; what it left: TODOS "Parameters: what the 2026-12-20 port (step P1) left") | milestone 2 | L |
+| **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside. Scoped 2026-12-20 (decisions 48 to 53, "Parameters"): all 19 upstream commands, text parameters, expressions in registry values and the main tools' fields, the Parameters dialog and definitions typed into a value; `file.insert_step`'s `matrix` with A1. **Built** 2026-12-20, with `file.insert_step`'s `body_index` taking an expression once X2 merged and its `matrix` and `tolerance` once A1 merged (CHANGELOG "parameters and expressions"; what it left: TODOS "Parameters: what the 2026-12-20 port (step P1) left") | milestone 2 | L |
 | **L1** | A library as an extension: kinds, with the interfaces they declare, and records in the manifest and `library/`, a library without code, records checked on load; a kind made by the library's builder or from a record's body file; the reads `partlib.kinds` and `partlib.records` and the library browser; inserting a part as an extension step that holds the record and owns a placed component | E5, A1 | M |
 | **L2** | Interfaces: `partlib.interface`, the five types, a part placed by its fixed interface, interface values named in expressions and read by builders wherever the part's step stands, dependents regenerated in the unit of the change, the cycle refusal; a swap as an amend that keeps the fixed interface in place; `partlib.mate` and its owned holes | L1, K4, P1, A2 | L |
 | **L3** | Entries made from designs: NuoCAD's builder for a kind whose body is a design with parameters; assembly entries with slots, inner parts as owned steps of their own libraries, interfaces passed outward, poses, the libraries an entry uses, a slot whose library is missing; `partlib.save_entry` and the user's library | L2 | L |

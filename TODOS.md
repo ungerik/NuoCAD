@@ -184,8 +184,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     parameter takes mm, as a bare number does, before the dimension's kind is known. Its unit could come from the
     dimension it is typed in, as a hand-written tool's angle field gives its own (`a = 30 deg` works today), S.
   - Automatic `d1`, `d2`, … names stay out (decision 51, owner 2026-12-20); revisit only if the owner asks.
-  - `file.insert_step`'s placement `matrix` with expressions waits for step A1 (decision 53): whichever of P1 and A1
-    lands second wires it as upstream does.
 - **Context:** owner decisions 48 to 53 (2026-12-20) in the plan's "Parameters" section.
 
 ## P2 — Appearances: what AP1 to AP3 left (2026-12-20)

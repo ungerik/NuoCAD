@@ -23,7 +23,7 @@ export interface Failure {
 /** A param's meaning, as `x-kind` in the emitted JSON Schema. Reference kinds are resolved against the document before a
  *  command runs (registry.ts). */
 export type SchemaKind =
-  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "length" | "coordinate" | "angle"
+  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "real" | "length" | "coordinate" | "angle"
   | "sketch-ref" | "body-ref" | "point2" | "point3" | "object" | "array" | "tuple" | "union" | "nullable" | "literal";
 
 export interface Schema<T> {
@@ -123,6 +123,12 @@ export function integer(description?: string): Schema<number> {
 /** Any finite number (results: areas, volumes). */
 export function number(description?: string): Schema<number> {
   return make("number", (v, at) => (finite(v) ? null : fail(at, "a finite number", v)), () => ({ type: "number" }), description);
+}
+
+/** A finite number that takes no expression where a builder's other numbers do (exprFields.ts walks past it): a
+ *  placement's rotation entries, which upstream reads as numbers only. `expected` words its refusal. */
+export function real(description?: string, expected = "a finite number"): Schema<number> {
+  return make("real", (v, at) => (finite(v) ? null : fail(at, expected, v)), () => ({ type: "number" }), description);
 }
 
 /** A length in mm: finite, from MIN_LENGTH_MM to the modelling range. */

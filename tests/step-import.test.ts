@@ -147,11 +147,11 @@ describe("file.insert_step", () => {
 
   // Value: protects=file.insert_step's number takes an expression (step P1 of
   // docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49: a builder step's numbers), the log keeps its text,
-  // and a parameter change rebuilds the import (one its build refuses is refused whole); `matrix` stays refused until step A1 (decision 53); fails_when=the import's
-  // values are checked before their expressions are evaluated, a change leaves the generated bodies as they were, or
-  // matrix is taken; why_new=the STEP import landed after the parameters port; seam=cadops expressed/changeParameters over
-  // the registry build; no_claim=`up` and `name` (a text and a choice, which take no expression).
-  it("takes an expression for body_index, follows a parameter change, and still refuses matrix", () => {
+  // and a parameter change rebuilds the import (one its build refuses is refused whole); fails_when=the import's
+  // values are checked before their expressions are evaluated, or a change leaves the generated bodies as they were;
+  // why_new=the STEP import landed after the parameters port; seam=cadops expressed/changeParameters over the registry
+  // build; no_claim=`up` and `name` (a text and a choice, which take no expression).
+  it("takes an expression for body_index and follows a parameter change", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     must(ops.parameters.add({ name: "pick", expression: "1", unit: "" }, meta(ops, "which body")));
     const r = must(ops.execute("file.insert_step", { path: asset, body_index: "pick" }, meta(ops, "the body the parameter picks")));
@@ -164,7 +164,75 @@ describe("file.insert_step", () => {
     expect(refused(ops.parameters.change({ name: "pick", expression: "2" }, meta(ops, "past the file's bodies")), "BadParams").what).toContain("0 to 1, got 2");
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box"]);
     refused(ops.execute("file.insert_step", { path: asset, body_index: "pick + 0.5" }, meta(ops, "half a body")), "BadParams");
-    refused(ops.execute("file.insert_step", { path: asset, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }, meta(ops, "placed")), "BadParams");
+  });
+
+  /** Where the import's component stands in the world, as its first placement puts it. */
+  const placedAt = (ops: PilotCadOps, component: string) => ops.getState().instances![component]![0]!.world;
+
+  // Value: protects=decision 53 of docs/plans/2026-11-18-extensions-mesh-assemblies.md (matrix wired once A1 and P1 were
+  // both on main): matrix places the import's component, its translation entries length expressions the step keeps as
+  // text, and a parameter change moves the import with them, as upstream's expressed move does; fails_when=the matrix is
+  // refused or dropped, the step stores the number rather than the text, or a change leaves the import where it was;
+  // why_new=matrix was refused until A1; seam=CommandDef.ownPlacement, cadops extensionStep and rebuildExtension;
+  // no_claim=a split_to_files import (not ported).
+  it("places the import by matrix, its translation following a parameter", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    // A part before it, so the import is not the design's first part (which is grounded and stays where it is).
+    must(ops.execute("component.create", { name: "Base", activate: false }, meta(ops, "a base part")));
+    must(ops.parameters.add({ name: "dx", expression: "100 mm" }, meta(ops, "how far along")));
+    const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture", matrix: [0, -1, 0, "dx", 1, 0, 0, 0, 0, 0, 1, "5 mm"] }, meta(ops, "the fixture, turned and moved")));
+    expect(ops.foldedSteps().find((s) => s.command === "file.insert_step")!.params["matrix"]).toEqual([0, -1, 0, "dx", 1, 0, 0, 0, 0, 0, 1, "5 mm"]);
+    expect(placedAt(ops, r.component!)).toEqual([0, -1, 0, 100, 1, 0, 0, 0, 0, 0, 1, 5]);
+    // The Box (0…40 × 0…30 × 0…20) and the Peg (50…60 × 0…10 × 0…20) turned a quarter turn about Z, then moved by
+    // (100, 0, 5), where the component's placement puts them.
+    const { min, max } = (must(ops.read("component.properties", { component: r.component })) as { total: { bbox: { min: number[]; max: number[] } } }).total.bbox;
+    for (const [got, want] of [[min, [70, 0, 5]], [max, [100, 60, 25]]] as const) for (let k = 0; k < 3; k++) expect(got[k]).toBeCloseTo(want[k]!, 6);
+    const changed = must(ops.parameters.change({ name: "dx", expression: "120 mm" }, meta(ops, "further along")));
+    expect(changed.regenerated).toEqual([r.feature]);
+    expect(placedAt(ops, r.component!)[3]).toBe(120);
+    // Undo of the change takes the import back.
+    must(ops.undo(meta(ops, "back")));
+    expect(placedAt(ops, r.component!)[3]).toBe(100);
+    must(ops.redo(meta(ops, "again")));
+    // An amend that states another matrix places it there.
+    must(ops.amend(r.feature, { matrix: [1, 0, 0, "dx + 10 mm", 0, 1, 0, 0, 0, 0, 1, 0] }, meta(ops, "square, a little further")));
+    expect(placedAt(ops, r.component!)).toEqual([1, 0, 0, 130, 0, 1, 0, 0, 0, 0, 1, 0]);
+    // The design opened from its log stands the same.
+    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    expect(placedAt(cold, r.component!)).toEqual(placedAt(ops, r.component!));
+  });
+
+  // Value: protects=upstream's two exceptions to following a parameter (a grounded placement stays, and so does one moved
+  // since), and a state of the matrix that is no placement: a rotation entry given as text, a scale, a rotation off by
+  // more than tolerance; fails_when=a parameter change undoes someone's move, moves a grounded import, or a skewed
+  // matrix lands; why_new=matrix was refused until A1; seam=cadops rebuildExtension, file.insert_step's check;
+  // no_claim=move_grounded (occurrence.move's).
+  it("leaves a grounded or moved import where it is, and refuses a matrix that is no placement", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    must(ops.parameters.add({ name: "dx", expression: "100 mm" }, meta(ops, "how far along")));
+    // The design's first part is grounded: a parameter change leaves it.
+    const first = must(ops.execute("file.insert_step", { path: asset, name: "First", matrix: [1, 0, 0, "dx", 0, 1, 0, 0, 0, 0, 1, 0] }, meta(ops, "the first part")));
+    expect(placedAt(ops, first.component!)[3]).toBe(100);
+    const second = must(ops.execute("file.insert_step", { path: asset, name: "Second", matrix: [[1, 0, 0, "dx"], [0, 1, 0, 50], [0, 0, 1, 0]] }, meta(ops, "a second, as rows")));
+    expect(placedAt(ops, second.component!)).toEqual([1, 0, 0, 100, 0, 1, 0, 50, 0, 0, 1, 0]);
+    // Someone moves the second import: their move stays through a parameter change.
+    must(ops.occurrence.move({ occurrence: "Second:1", translate: [0, 10, 0] }, meta(ops, "a little aside")));
+    const third = must(ops.execute("file.insert_step", { path: asset, name: "Third", matrix: [1, 0, 0, "dx", 0, 1, 0, 100, 0, 0, 1, 0, 0, 0, 0, 1] }, meta(ops, "a third, 4×4")));
+    must(ops.parameters.change({ name: "dx", expression: "150 mm" }, meta(ops, "further along")));
+    expect(placedAt(ops, first.component!)[3]).toBe(100);
+    expect(placedAt(ops, second.component!)).toEqual([1, 0, 0, 100, 0, 1, 0, 60, 0, 0, 1, 0]);
+    expect(placedAt(ops, third.component!)[3]).toBe(150);
+    // Only the translation entries take an expression; a scale or a skew is no placement.
+    expect(refused(ops.execute("file.insert_step", { path: asset, matrix: [1, 0, 0, 0, 0, "dx / 100 mm", 0, 0, 0, 0, 1, 0] }, meta(ops, "a scale by parameter")), "BadParams").what).toContain("translation entries");
+    expect(refused(ops.execute("file.insert_step", { path: asset, matrix: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0] }, meta(ops, "twice the size")), "BadParams").what).toContain("rigid placement");
+    const skew = [1, 1e-5, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+    refused(ops.execute("file.insert_step", { path: asset, matrix: skew }, meta(ops, "a little skewed")), "BadParams");
+    refused(ops.execute("file.insert_step", { path: asset, matrix: skew, tolerance: 0.01 }, meta(ops, "past the tolerance limit")), "BadParams");
+    const loose = must(ops.execute("file.insert_step", { path: asset, matrix: skew, tolerance: 1e-4 }, meta(ops, "within a looser tolerance")));
+    // Taken as the nearest rotation.
+    const m = placedAt(ops, loose.component!);
+    expect(Math.hypot(m[0]!, m[4]!, m[8]!)).toBeCloseTo(1, 12);
+    expect(m[0]! * m[1]! + m[4]! * m[5]! + m[8]! * m[9]!).toBeCloseTo(0, 12);
   });
 
   // Value: protects=a file imported twice exports every body under its own name, though the replayer reads the file

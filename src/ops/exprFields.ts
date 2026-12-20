@@ -100,7 +100,11 @@ function walk(s: Schema<unknown>, v: unknown, at: string, out: ExprField[]): voi
         if (n) out.push({ pointer: at, text: v, kind: NUMERIC[n.kind]! });
         return;
       }
-      const shaped = alts.find((a) => (Array.isArray(v) ? a.kind === "array" || a.kind === "tuple" : a.kind === "object"));
+      // Of several list shapes (a placement flat or as rows, of 12 or 16 numbers), the one the value has, so each entry is
+      // read as that shape's (its translation entries take an expression, its rotation entries do not).
+      const fits = (a: Schema<unknown>): boolean =>
+        a.kind === "tuple" && Array.isArray(v) && a.items!.length === v.length && a.items!.every((s, i) => Array.isArray(v[i]) === (s.kind === "tuple" || s.kind === "array"));
+      const shaped = (Array.isArray(v) ? alts.find(fits) : undefined) ?? alts.find((a) => (Array.isArray(v) ? a.kind === "array" || a.kind === "tuple" : a.kind === "object"));
       if (shaped) walk(shaped, v, at, out);
       return;
     }

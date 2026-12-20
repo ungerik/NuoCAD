@@ -48,7 +48,16 @@ porting guide. Upstream: `crates/doc/src/expr.rs`, `crates/doc/src/text_params.r
 - **STEP import (merged with steps X1 and X2):** `file.insert_step`'s `body_index` takes an expression, as every builder
   step's numbers do: the step keeps the text, and a parameter change rebuilds the import (refused whole when the import
   refuses the new value). Builder commands' published schemas (the catalogue, `describe`) now say a number may be an
-  expression. `matrix` stays refused until step A1 (decision 53).
+  expression.
+- **`file.insert_step`'s `matrix` and `tolerance` (decision 53, merged with step A1):** wired as upstream has them,
+  since A1 landed first. `matrix` places the import's own component in the active component, after `up`: 12 or 16
+  numbers, flat or as rows, checked rigid within `tolerance` and stored made orthonormal on the component's placing
+  entry. Its translation entries may be length expressions, which the step keeps as text. A parameter change moves the
+  import with them, unless its placement is grounded (the design's first part is, by default) or someone moved it
+  since; an amend that states the matrix places it there. A rotation entry given as text, a scale or a skew is
+  refused. A builder places its own component through `CommandDef.ownPlacement`, and the schema's `real` kind marks
+  the numbers that take no expression. Tests: `tests/step-import.test.ts`, the session
+  `tests/sessions/step-import-placed`.
 - **Found in review before landing:** a definition typed into a previewed Extrude or Hole box (`boss_h = 5`) gave the
   parameter step the id the preview had built the feature under; a parameter change rebuilt an extension step against
   its builder's output for the new values, so a key the builder stopped setting stayed; the steps of a deleted sketch, a
@@ -88,7 +97,8 @@ porting guide. Upstream: `crates/doc/src/expr.rs`, `crates/doc/src/text_params.r
 - No configurations: `switched` is always empty. parameters.change's batch `changed` is `changed_values` (every result's
   `changed` is the change report). The warn parameter-check mode (`param_warnings`) is not ported.
 - A text parameter may be moved among the user parameters (upstream moves number parameters only).
-- `file.insert_step`'s `matrix` waits for step A1 (decision 53).
+- `file.insert_step`'s placement follows a parameter by an amend of the import component's placing entry, where upstream
+  records an expressed move on the occurrence; the reply has no `transform`.
 
 ## Unreleased: the Pipe and Sweep dialogs and the 3D sketches demo, ported from b01cd951 (2026-12-20)
 

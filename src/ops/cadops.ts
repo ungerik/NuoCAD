@@ -4975,7 +4975,8 @@ export class PilotCadOps implements CadOps {
       return this.inUnit(meta, (next) => this.withActiveComponent(parentComp, () => {
         let ownComp: string | undefined;
         if (def.component === "own") {
-          const made = this.generate(def, stepId, { local: "$component", command: "component.create", params: { name: ownComponentName(def, values), parent: parentComp, activate: false } }, next());
+          const at = ownPlacementOf(def, numbers.value);
+          const made = this.generate(def, stepId, { local: "$component", command: "component.create", params: { name: ownComponentName(def, values), parent: parentComp, activate: false, ...(at ? { transform: at } : {}) } }, next());
           if (!made.ok) return made;
           ownComp = made.value;
           this._activeComponent = ownComp;
@@ -5068,6 +5069,23 @@ export class PilotCadOps implements CadOps {
         if (ownCompStep && this.state.components.has(ownCompStep.stepId) && ownCompStep.params["name"] !== compName) {
           const r = this.amend(ownCompStep.stepId, { name: compName }, next());
           if (!r.ok) return fail({ ...r.error, what: `${def.id}: its component: ${r.error.what}` });
+        }
+        // Where the values place the own component (file.insert_step's `matrix`). When the numbers move it: an amend that
+        // changes the values places it there; a parameter change moves it as upstream's expressed move does, unless the
+        // placement is grounded or someone moved it since (occurrence.move amended the entry).
+        if (def.ownPlacement && ownCompStep && this.state.components.has(ownCompStep.stepId)) {
+          const want = ownPlacementOf(def, numbers.value);
+          const had = ownPlacementOf(def, wasNumbers.ok ? wasNumbers.params : step.params);
+          const same = (a: unknown, b: unknown): boolean => {
+            const [x, y] = [readMat(a ?? IDENTITY_MAT), readMat(b ?? IDENTITY_MAT)];
+            return !!x && !!y && x.every((v, i) => Math.abs(v - y[i]!) <= 1e-9);
+          };
+          const stated = valuesChanged.some((c) => c.path === "/matrix" || c.path.startsWith("/matrix/"));
+          const follows = !this.state.occurrences.get(ownCompStep.stepId)?.grounded && same(ownCompStep.params["transform"], had);
+          if (!same(want, had) && (stated || follows)) {
+            const r = this.amend(ownCompStep.stepId, { transform: want ?? null }, next());
+            if (!r.ok) return fail({ ...r.error, what: `${def.id}: its component's placement: ${r.error.what}` });
+          }
         }
         const generated: Record<string, string> = {};
         const home = this._activeComponent;
@@ -6950,6 +6968,13 @@ function withLocals(def: AnyCommandDef, g: GeneratedStep, generated: Readonly<Re
 
 /** The name a step that makes its own component (registry `component: "own"`) gives it: its `name` value, else the
  *  command's componentName, else the extension's own name. */
+/** Where a builder's values place its own component (CommandDef.ownPlacement), as the entry stores it (made orthonormal,
+ *  its last bits tidied), or null for the identity. */
+function ownPlacementOf(def: AnyCommandDef, values: Record<string, unknown>): Mat34 | null {
+  const m = def.ownPlacement?.(values) ?? null;
+  return m && !isIdentityMat(m, 1e-12) ? tidyMat(orthonormalised(m)) : null;
+}
+
 function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): string {
   const raw = typeof values["name"] === "string" ? values["name"].trim() : "";
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
