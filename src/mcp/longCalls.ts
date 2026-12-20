@@ -8,6 +8,7 @@
 
 import type { ErrorBase } from "../ops/errors.js";
 import { answer, defineTool, refusal, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
+import { isRecord } from "../util/json.js";
 import { viewTools } from "./view.js";
 
 /** What the relay's instructions add about long calls. */
@@ -59,6 +60,15 @@ let viewNames: ReadonlySet<string> | null = null;
 export function changesDesign(t: { readonly name: string; readonly annotations?: ToolAnnotations }): boolean {
   viewNames ??= new Set(viewTools(null).map((v) => v.name));
   return t.annotations?.readOnlyHint !== true && !viewNames.has(t.name);
+}
+
+/** Whether a design-changing call's answer may have changed the design: it succeeded, or its refusal does not say
+ *  that nothing happened (sideEffects "none"): a handler that threw, say, may have landed part of it. */
+export function mayHaveLanded(answer: unknown): boolean {
+  if (!isRecord(answer) || answer["isError"] !== true) return true;
+  const sc = answer["structuredContent"];
+  const err = isRecord(sc) ? sc["error"] : undefined;
+  return !(isRecord(err) && err["sideEffects"] === "none");
 }
 
 /** The wait before a call answers Running: 60 s, an hour for a batch, as upstream waits for `engine.batch`. */

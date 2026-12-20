@@ -132,6 +132,83 @@ describe("a session before any tab links", () => {
     expect(text(after)).toContain("Unavailable");
   });
 
+  // Value: protects=a change waiting for the bridge's runtime to load (its first use, seconds) holds its session's other
+  // calls on the bridge's design, so the session never reaches the tab while the change may land there; fails_when=the
+  // change is counted only once the runtime is up (a parallel call goes to a tab that linked meanwhile, and the change
+  // lands unseen); why_new=found by the ship review's fourth pass; seam=the bridge's headlessRuntime option, a runtime
+  // that starts when the test says; no_claim=none beyond protects.
+  it("holds a session on its own design while a change waits for the runtime to start", async () => {
+    let start!: () => void, asked!: () => void;
+    const started = new Promise<void>((r) => (start = r));
+    const waiting = new Promise<void>((r) => (asked = r));
+    const { url, token } = await bridge({ headlessRuntime: async () => (asked(), await started, (await import("../src/bridge/headless.js")).headlessSurface()) });
+    const c = await agent(url);
+    const change = c.callTool(sketch("while the runtime starts"));
+    await waiting; // the change is in, waiting for the runtime
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    const read = c.callTool({ name: "get_state", arguments: {} });
+    // Let the read reach the relay while the change still waits (nothing shows a read waiting for the runtime; a
+    // loopback request is in well within this, and a slow one only lets the test pass, never fail).
+    await new Promise((r) => setTimeout(r, 200));
+    start();
+    expect((await change).isError).toBeFalsy();
+    expect((await read).isError).toBeFalsy(); // from the bridge's design, before or after the change
+    expect(t.calls).toEqual([]);
+    expect(text(await c.callTool({ name: "get_state", arguments: {} }))).not.toContain("Unavailable");
+    expect(t.calls).toEqual([]);
+  });
+
+  // Value: protects=a first read that ran headless while a tab linked says the tab is there now and that the next call
+  // goes there (not "No NuoCAD tab is linked"); fails_when=the note is chosen by where the call went, not by whether a
+  // tab is linked as the reply goes out; why_new=found by the ship review's fourth pass; seam=the bridge's
+  // headlessRuntime option, a runtime whose get_state waits; no_claim=none beyond protects.
+  it("tells a first read that ran while a tab linked that its next call goes to the tab", async () => {
+    let entered!: () => void, release!: () => void;
+    const inRead = new Promise<void>((r) => (entered = r));
+    const held = new Promise<void>((r) => (release = r));
+    const { url, token } = await bridge({
+      headlessRuntime: async () => {
+        const s = await (await import("../src/bridge/headless.js")).headlessSurface();
+        const slow = (t: (typeof s.tools)[number]) => ({ ...t, handler: async (a: Record<string, unknown>, ctx: typeof s.context) => (entered(), await held, t.handler(a, ctx)) });
+        return { ...s, tools: s.tools.map((t) => (t.name === "get_state" ? slow(t) : t)) };
+      },
+    });
+    const c = await agent(url);
+    const first = c.callTool({ name: "get_state", arguments: {} });
+    await inRead;
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    release();
+    const said = ((await first).content as { text?: string }[]).map((x) => x.text).join("\n");
+    expect(said).not.toContain("No NuoCAD tab is linked");
+    expect(said).toContain("this session's next call goes there");
+    expect((await c.callTool(sketch("in the tab"))).isError).toBeFalsy();
+    expect(t.ctx.revision).toBe(1);
+  });
+
+  // Value: protects=a change refused with side effects unknown (a handler that threw) counts as design work: the
+  // session stays with the design it may have changed; fails_when=only a success pins (the session moves to the tab and
+  // leaves a partial change behind, unannounced); why_new=found by the ship review's fourth pass; seam=the bridge's
+  // headlessRuntime option, a runtime whose execute throws; no_claim=refusals that say sideEffects none, which do not pin
+  // (tested above).
+  it("stays on its own design after a change refused with side effects unknown", async () => {
+    const { url, token } = await bridge({
+      headlessRuntime: async () => {
+        const s = await (await import("../src/bridge/headless.js")).headlessSurface();
+        const throws = (t: (typeof s.tools)[number]) => ({ ...t, handler: async () => Promise.reject(new Error("half done")) });
+        return { ...s, tools: s.tools.map((t) => (t.name === "execute" ? throws(t) : t)) };
+      },
+    });
+    const c = await agent(url);
+    const r = await c.callTool(sketch("half done"));
+    expect(structured(r)["error"]).toMatchObject({ sideEffects: "unknown" });
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    expect(text(await c.callTool({ name: "get_state", arguments: {} }))).not.toContain("Unavailable");
+    expect(t.calls).toEqual([]);
+  });
+
   // Value: protects=a client that sends X-NuoCAD-Headless: no (nuocad-mcp, with a design of its own) never works on the
   // bridge's design; fails_when=the relay ignores the header and starts such a session "new"; why_new=nuocad-mcp's
   // sessions made after a reconnect were not bound to the tab; seam=none; no_claim=the header on a request after the

@@ -33,7 +33,7 @@ import {
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { BRIDGE_NAME, HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
-import { BATCH_WAIT_MS, changesDesign } from "./longCalls.js";
+import { BATCH_WAIT_MS, changesDesign, mayHaveLanded } from "./longCalls.js";
 import { createServer, type ServerOptions } from "./server.js";
 import type { ToolAnnotations } from "./tool.js";
 import { errorText } from "../util/error.js";
@@ -125,11 +125,11 @@ export interface AutoOptions {
   readonly log?: (line: string) => void;
 }
 
-/** An HTTP status from the bridge's address that means this bridge session is gone: no such session (404), a credential
- *  it no longer takes or another program on the port (401, 403, 405, or no MCP answer at all: the bridge restarted,
- *  maybe on another port), or a server failing. Every other status is an answer to this request (a body too large,
- *  say), passed on as it is. */
-export const goneStatus = (code: number | undefined): boolean => code === undefined || code === -1 || code === 401 || code === 403 || code === 404 || code === 405 || code >= 500;
+/** An HTTP status from the bridge's address that means this bridge session is gone: no such session (404), or a
+ *  credential it no longer takes or another program on the port (401, 403, 405, or no MCP answer at all: the bridge
+ *  restarted, maybe on another port). Every other status answers this request alone (a body too large, a 500 for one
+ *  request) and is passed on: the session lives on. */
+export const goneStatus = (code: number | undefined): boolean => code === undefined || code === -1 || code === 401 || code === 403 || code === 404 || code === 405;
 
 /** The longest a relayed call may take: the relay answers Running past its own wait (an hour for a batch) first. */
 const LONGEST_MS = BATCH_WAIT_MS + 60_000;
@@ -259,16 +259,20 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     const change = at.kind === "headless" && changesDesign({ name: req.params.name, ...(annotations ? { annotations } : {}) });
     let r;
     try {
+      // Design work is marked while the call still counts as running, so a move never sees it finished and not yet
+      // marked. A change that may have landed counts: it succeeded, its refusal does not say nothing happened, or it
+      // threw (cancelled, or the connection went), and the session keeps the design it may have changed.
       r = await on(at, async (u) => {
-        const answer = await u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS });
-        // Marked while the call still counts as running, so a move never sees it finished and not yet design work.
-        if (change && answer.isError !== true) designWork = true;
-        return answer;
+        try {
+          const answer = await u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS });
+          if (change && mayHaveLanded(answer)) designWork = true;
+          return answer;
+        } catch (e) {
+          if (change) designWork = true;
+          throw e;
+        }
       });
     } catch (e) {
-      // Whether a change landed is unknown (cancelled, or the connection went): the session keeps the design it may
-      // have changed.
-      if (change) designWork = true;
       if (!lost(at, e)) throw e;
       const back = await reconnect(at);
       return {

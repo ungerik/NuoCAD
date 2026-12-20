@@ -49,7 +49,7 @@ async function appTab(url: string, token: string) {
 /** The front of auto mode as nuocad-mcp builds it, with the client an agent would be, over the bridge at `url`. Its
  *  runtime is its own (cad() shares one between tabs). `resources`: its headless server serves NuoCAD's resources too,
  *  as nuocad-mcp's does. */
-async function front(url: string | null, opts: { resources?: boolean } = {}) {
+async function front(url: string | null, opts: { resources?: boolean; onLook?: () => void } = {}) {
   const runtime = await loadCadRuntime();
   const context = toolContext(runtime);
   const views = viewsOf(context);
@@ -60,7 +60,7 @@ async function front(url: string | null, opts: { resources?: boolean } = {}) {
     annotations,
     lookEveryMs: 0,
     headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...views, ...uiTools(null), ...localLongCallTools()], ...(opts.resources ? { resources: nuocadResources() } : {}) }),
-    tab: async () => (address && (await tabLinked(address)) ? tabUpstream(address) : null),
+    tab: async () => (opts.onLook?.(), address && (await tabLinked(address)) ? tabUpstream(address) : null),
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
@@ -162,7 +162,8 @@ describe("nuocad-mcp's auto mode", () => {
 
   it("stays on its own design after design work there, and says so once when a tab links", async () => {
     const { url, token } = await bridge();
-    const f = await front(url);
+    let looks = 0;
+    const f = await front(url, { onLook: () => void looks++ });
     expect((await f.client.callTool(sketch("headless work"))).isError).toBeFalsy();
     // A refused change and a read are no design work; this one landed.
     const t = await appTab(url, token);
@@ -175,7 +176,9 @@ describe("nuocad-mcp's auto mode", () => {
     expect(t.calls).toEqual([]);
     expect(t.ctx.revision).toBe(0);
     // Its looks for the tab leave no bridge session behind, and it stops looking once told it stays.
+    const told = looks;
     for (let i = 0; i < 3; i++) await f.client.callTool({ name: "get_state", arguments: {} });
+    expect(looks).toBe(told);
     const status = await (await fetch(`${url}/mcp/status`, { headers: { Authorization: `Bearer ${CREDENTIAL}` } })).json();
     expect(status).toMatchObject({ sessions: 0 });
   });
@@ -184,9 +187,10 @@ describe("nuocad-mcp's auto mode", () => {
   // are answers to the request (passed on); fails_when=a foreign program or a restarted bridge on the old port (401,
   // 405, an HTML page) leaves nuocad-mcp stuck, or a body too large (413) tears a healthy session down; why_new=found by
   // the ship review's third pass; seam=the exported classifier; no_claim=the reconnect itself (tested above).
-  it("counts a gone session, a credential refused, another program or a failing server as lost; other answers not", () => {
-    for (const code of [undefined, -1, 401, 403, 404, 405, 500, 502, 503]) expect(goneStatus(code)).toBe(true);
-    for (const code of [400, 409, 413, 415, 429]) expect(goneStatus(code)).toBe(false);
+  it("counts a gone session, a credential refused or another program as lost; other answers, a 500 too, not", () => {
+    for (const code of [undefined, -1, 401, 403, 404, 405]) expect(goneStatus(code)).toBe(true);
+    // A 500 answers one request (the bridge failed on it); the session lives on.
+    for (const code of [400, 409, 413, 415, 429, 500, 503]) expect(goneStatus(code)).toBe(false);
   });
 
   it("moves after reads and refused changes, which are no design work", async () => {

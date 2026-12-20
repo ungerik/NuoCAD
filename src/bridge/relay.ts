@@ -58,7 +58,7 @@ import type { ErrorBase } from "../ops/errors.js";
 import type { ToolContext } from "../mcp/context.js";
 import { answerMcp, callToolResult, McpRequestError, resourceList, resourceTemplateList, type McpSurface } from "../mcp/dispatch.js";
 import { matchTemplate, nuocadResources, type Resource } from "../mcp/resources.js";
-import { BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, changesDesign, isLongCallTool, LONG_CALL_INSTRUCTIONS, LONG_CALL_TOOLS, pendingAnswer, relayAnswer, relayRefusal, relayResult, runningRefusal, type CancelOutcome, type PendingCall } from "../mcp/longCalls.js";
+import { BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, changesDesign, isLongCallTool, LONG_CALL_INSTRUCTIONS, LONG_CALL_TOOLS, mayHaveLanded, pendingAnswer, relayAnswer, relayRefusal, relayResult, runningRefusal, type CancelOutcome, type PendingCall } from "../mcp/longCalls.js";
 import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
 import { uiTools } from "../mcp/ui.js";
@@ -559,17 +559,18 @@ export function createRelay(options: RelayOptions): Relay {
   };
   /** A tool call on the headless runtime, for session `s`: a change that lands there pins the session to it. */
   const headlessCall = async (name: string, args: unknown, s: Session, session: string): Promise<Answer> => {
-    let surface: McpSurface;
-    try {
-      surface = await headlessNow();
-    } catch (e) {
-      return unavailable(name, new TabUnavailable(`${NO_TAB}; the bridge's own CAD runtime did not start either (${errorText(e)})`, "none"));
-    }
+    // Counted from the start, the runtime's first load (seconds) included: the session's other calls stay here too.
     const change = changes(name);
     const first = s.where === "new";
     if (change) s.changing++;
     let result: { isError?: boolean };
     try {
+      let surface: McpSurface;
+      try {
+        surface = await headlessNow();
+      } catch (e) {
+        return unavailable(name, new TabUnavailable(`${NO_TAB}; the bridge's own CAD runtime did not start either (${errorText(e)})`, "none"));
+      }
       result = (await answerMcp(surface, "tools/call", { name, arguments: args }, session)) as { isError?: boolean };
     } catch (e) {
       // Whether a change landed is unknown: the session stays with the design it may have changed.
@@ -580,7 +581,7 @@ export function createRelay(options: RelayOptions): Relay {
     }
     // A read that ran while the session reached the tab leaves it there: it never goes back to the headless design.
     // (A change keeps every call of its session here while it runs, so the session cannot have reached the tab.)
-    if (s.where === "new" || s.where === "headless") s.where = change && result.isError !== true ? "pinned" : "headless";
+    if (s.where === "new" || s.where === "headless") s.where = change && mayHaveLanded(result) ? "pinned" : "headless";
     let reply: unknown = result;
     if (s.where === "pinned" && tab && !s.toldPinned) {
       s.toldPinned = true;
@@ -588,13 +589,16 @@ export function createRelay(options: RelayOptions): Relay {
     } else if (s.where === "tab") {
       // It reached the tab while this call ran: the answer is from a design it no longer works on.
       reply = noted(reply, "This answer comes from the bridge's own design: the session moved to the NuoCAD tab while it ran. Read again for the tab's design.");
-    } else if (first && !s.toldHeadless) {
+    } else if (first && !s.toldHeadless && !s.toldPinned) {
+      // Said by whether a tab is linked as the reply goes out, not when the call came.
       s.toldHeadless = true;
       reply = noted(
         reply,
-        s.where === "pinned"
-          ? "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees and which ends when the bridge stops. It changed that design, so it stays there; start a new session to work in a tab."
-          : "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.",
+        tab
+          ? "This answer comes from the bridge's own design: no NuoCAD tab was linked when the call came. One is now, and this session's next call goes there."
+          : s.where === "pinned"
+            ? "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees and which ends when the bridge stops. It changed that design, so it stays there; start a new session to work in a tab."
+            : "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.",
       );
     }
     return { result: reply, revision: null };
