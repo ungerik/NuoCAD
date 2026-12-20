@@ -1,7 +1,7 @@
 // Step A2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, the part that needs no placements (owner, 2026-12-20):
-// a step in one component reads and changes the geometry of another (decision 40), and component.delete keeps the steps
-// other components still use (decision 41, reference counting), with a warning naming them. Every component sits once at
-// its parent's origin until A1, so a reference across components needs no transform yet.
+// a step in one component reads and changes the geometry of another (decision 62), and component.delete keeps the steps
+// other components still use (decision 63, reference counting), with a warning naming them. Every component here sits
+// once at its parent's origin: a reference across components takes no placement into account yet.
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
@@ -73,7 +73,7 @@ describe("references across components (A2)", () => {
   });
 });
 
-describe("component.delete by reference counting (A2, decision 41)", () => {
+describe("component.delete by reference counting (A2, decision 63)", () => {
   it("keeps the steps a root part uses, deletes the rest, and warns naming the root", () => {
     const { ops, motor, housing, connector, bracketSketch } = motorAndBracket();
     // A fillet in the motor's component after the bracket was sketched: nothing outside uses it.

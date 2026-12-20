@@ -64,7 +64,7 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
 }
 
 /** Deletes a child component with component.delete. A component an import made (a STEP file's) goes with the import, or
- *  stays in the history with it while another component builds on its bodies (decision 41 of
+ *  stays in the history with it while another component builds on its bodies (decision 63 of
  *  docs/plans/2026-11-18-extensions-mesh-assemblies.md); the warning names who still uses it. */
 export async function deleteComponent(id: string, label: string): Promise<void> {
   await useStore.getState().mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
@@ -147,7 +147,7 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.sketches.length ? null : "there is no sketch to export";
     case "sketch.edit":
       return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
-    // A fillet, combine, emboss, engrave or hole may name a body, face or sketch of any component (step A2, decision 40
+    // A fillet, combine, emboss, engrave or hole may name a body, face or sketch of any component (step A2, decision 62
     // of docs/plans/2026-11-18-extensions-mesh-assemblies.md), so the design's bodies and sketches enable them. A
     // further placement of a body (step A1) is not a body of its own to combine.
     case "solid.fillet":

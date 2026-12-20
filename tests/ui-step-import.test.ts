@@ -53,7 +53,7 @@ describe("Insert › STEP… in the timeline", () => {
   });
 
   // Value: protects=the browser's Delete on an imported component takes the import along (component.delete of a
-  // generated component deletes its owner and everything it generated, decision 41 of the extensions plan);
+  // generated component deletes its owner and everything it generated, decision 63 of the extensions plan);
   // fails_when=the delete is refused as a change of a generated step, or leaves the import behind with no component;
   // why_new=#13 of the 2026-12-20 outside review, then step A2; seam=deleteComponent, ownersWithin in replay.ts;
   // no_claim=an import another component builds on (tests/step-cross-component.test.ts).

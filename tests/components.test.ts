@@ -1,7 +1,7 @@
 // Components (step C1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md):
 // the 10 component tree commands, `component` on every non-root `op` entry (left out for root),
 // `component.create` minting the component id, active component as session state, single-component
-// scoping (references across components allowed since step A2, decision 40), moving features and bodies between
+// scoping (references across components allowed since step A2, decision 62), moving features and bodies between
 // components, extension `component: "own" | "active"`, and pre-C1 logs opening as all-root.
 
 import { beforeAll, describe, expect, it } from "vitest";
@@ -248,7 +248,7 @@ describe("component.move_bodies, component.from_bodies, component.move_features"
     expect(moved.component).toBe(dst);
     expect(ops.getState().bodies.find((x) => x.name === "BlockA")?.component).toBe(dst);
 
-    // Deleting Source while Dest holds a body transferred from Source keeps the steps that made it (decision 41, A2), with
+    // Deleting Source while Dest holds a body transferred from Source keeps the steps that made it (decision 63, A2), with
     // a warning naming Dest.
     const del = must(ops.component.delete({ component: src }, meta(ops, "delete source")));
     expect(del.kept).toEqual(expect.arrayContaining([src, b.sketch, b.extrude]));
@@ -356,7 +356,7 @@ describe("references across components (A2)", () => {
     // An extrude of root's sketch while PartA is active makes a body in PartA.
     must(ops.solid.extrude({ sketch: rootBox.sketch, distance: 5, name: "FromRootSketch" }, meta(ops, "cross sketch")));
     expect(ops.getState().bodies.find((b) => b.name === "FromRootSketch")?.component).toBe(c1);
-    // A fillet of root's body edges while PartA is active rounds the body, which stays in the root (decision 40).
+    // A fillet of root's body edges while PartA is active rounds the body, which stays in the root (decision 62).
     must(ops.solid.fillet({ edges: { all: rootBox.extrude }, radius: 1 }, meta(ops, "cross fillet")));
     const rootAfter = ops.getState().bodies.find((b) => b.name === "RootBlock")!;
     expect(rootAfter.component).toBeUndefined();
@@ -637,7 +637,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     rt.handle({ kind: "replay.end" });
 
     // An extrude in Child up to [5, 5, 50] records RootTall's top face there, though RootTall is in the root (step A2,
-    // decision 40 of docs/plans/2026-11-18-extensions-mesh-assemblies.md), as upstream's To Object pick names the face.
+    // decision 62 of docs/plans/2026-11-18-extensions-mesh-assemblies.md), as upstream's To Object pick names the face.
     const ops = new PilotCadOps(kernel, solver);
     const rootTall = box(ops, 20, 20, 50, "RootTall");
     must(ops.component.create({ name: "Child" }, meta(ops, "child")));
@@ -822,7 +822,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
         decided: { targets: [rBox.extrude] },
       },
     ];
-    // A cut in Iso that names a root body cuts it, and the body stays in the root (decision 40, A2).
+    // A cut in Iso that names a root body cuts it, and the body stays in the root (decision 62, A2).
     const forged = PilotCadOps.fromEntries(kernel, solver, forgedEntries);
     expect(forged.getState().steps.find((s) => s.stepId === "01KD0000000000000000000001")?.status).toBe("ok");
     const cutRoot = forged.getState().bodies.find((b) => b.name === "RootIso")!;
@@ -922,7 +922,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     const cold2 = PilotCadOps.fromEntries(kernel, solver, ops2.entries().map((e) => e.entry));
     expect(cold2.getState().steps.find((s) => s.stepId === fil)?.status).toBe("ok");
 
-    // 3. Combining a transferred body from CompA into CompB: deleting CompA keeps the steps that made it (decision 41).
+    // 3. Combining a transferred body from CompA into CompB: deleting CompA keeps the steps that made it (decision 63).
     const ops3 = new PilotCadOps(kernel, solver);
     const compA = must(ops3.component.create({ name: "CompA" }, meta(ops3, "cA"))).component!;
     const boxA = box(ops3, 10, 10, 10, "BoxA");
@@ -1169,8 +1169,8 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     must(ops7.component.activate({ component: c7 }, actMeta2));
 
     // 8. solid.hole: with no targets it drills its own component's bodies; a named body of another component is drilled
-    // (decision 40, A2); moving an implicit-target hole away from its body is refused; component.delete clears its
-    // cosmetic thread and keeps the hole the root plate still shows (decision 41).
+    // (decision 62, A2); moving an implicit-target hole away from its body is refused; component.delete clears its
+    // cosmetic thread and keeps the hole the root plate still shows (decision 63).
     const ops8 = new PilotCadOps(kernel, solver);
     const rootPlate = box(ops8, 30, 30, 10, "RootPlate");
     const sub = must(ops8.component.create({ name: "SubPlateComp" }, meta(ops8, "sub"))).component!;

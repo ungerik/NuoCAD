@@ -277,9 +277,9 @@ interface Ctx {
   componentsOff: Set<string>;
   deletedSteps: Set<string>;
   /** The components component.delete steps removed on this pass, so a later delete releases the steps an earlier one kept
-   *  once nothing outside uses them any more (decision 41). */
+   *  once nothing outside uses them any more (decision 63). */
   deletedComponents: Set<string>;
-  /** The steps component.delete steps kept on this pass (decision 41): a later delete counts them again but names only
+  /** The steps component.delete steps kept on this pass (decision 63): a later delete counts them again but names only
    *  what it keeps itself. */
   keptByDeletes: Set<string>;
   /** ReplayState.makerOf. */
@@ -718,7 +718,7 @@ export class Replayer {
       case "component.delete": {
         const target = typeof p["component"] === "string" ? p["component"] : "";
         const gone = staticSubtree(folded, target, step);
-        // The trees earlier deletes removed: the steps they kept are counted again with this one (decision 41).
+        // The trees earlier deletes removed: the steps they kept are counted again with this one (decision 63).
         for (const s of folded.steps) {
           if (s === step) break;
           if (s.command === "component.delete" && typeof s.params["component"] === "string") for (const c of staticSubtree(folded, s.params["component"], s)) gone.add(c);
@@ -1089,7 +1089,7 @@ export class Replayer {
         // placements inside the deleted tree go, and it moves up to the component the deleted one sat in.
         const placedOutside = keptByOutsidePlacements(ctx.components, ctx.occurrences, target, tree);
         for (const k of placedOutside) tree.delete(k);
-        // Reference counting (decision 41 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the steps of the deleted
+        // Reference counting (decision 63 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the steps of the deleted
         // tree that something outside it still uses stay in the history, where they still run; the rest leave it. From
         // the delete on, the tree's components, bodies and sketches are gone either way. The steps an earlier delete kept
         // are counted again with the tree, so they leave once their last user goes with it.
@@ -4300,7 +4300,7 @@ export function ownersWithin(folded: Folded, inside: (s: FoldedStep) => boolean,
 }
 
 /**
- * What a component delete keeps (decision 41 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, reference counting):
+ * What a component delete keeps (decision 63 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, reference counting):
  * the steps of the deleted tree (`gone`: its components, and steps in them or creating them) that a live step outside it
  * before the delete uses, and what those steps use in turn. A step outside uses what it names (namedReads: a sketch, a face,
  * edge, corner or body by its step, a body by its maker, after resolutions), each named body as it stood when the step ran

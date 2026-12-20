@@ -8,21 +8,22 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). The part of step **A2
 (references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` that needs no placements
-(decisions 39 to 41). Every component still sits once at its parent's origin, so the frame mapping, the occurrence path
-and the resolved transforms wait for A1 (occurrences). The STEP case is built on X1 and X2 (the entry below).
+(decisions 61 to 63). The frame mapping, the occurrence path and the resolved transforms are not built: A1
+(occurrences, #80) landed without them, so a reference into a component placed away from its parent's origin reads its
+geometry where it was modelled (`TODOS.md`). The STEP case is built on X1 and X2.
 
 - **A step reads another component's geometry** as upstream does: a sketch on its face, a projection of its edges,
   corners or sketches, an extrude, revolve, emboss, engrave or hole from its sketch, an extent up to its face or
   corner, its body as a tool, a canvas anchored to its sketch. C1's forty-odd refusals naming step A2 are gone from
   `src/ops/cadops.ts` and `src/ops/replay.ts`, and the toolbar's disabled reasons and the Engrave dialog's sketch list
   look at the whole design.
-- **A step changes a body of another component when it names it** (decision 40, as upstream #21156): a fillet,
+- **A step changes a body of another component when it names it** (decision 62, as upstream #21156): a fillet,
   hole, emboss, engrave, combine, cut or join. The body stays in its component, the step in the one it was
   made in. A join or cut that names no target still takes only its own component's bodies.
 - **`component.move_features`** no longer refuses a move that splits a reference across components. It still refuses
   moving a join, cut, emboss, engrave or hole away from the bodies it works on when it does not name them (an emboss
   or engrave on a picked face names its body).
-- **`component.delete` deletes only the steps nothing outside uses** (decision 41, reference counting). Steps of the
+- **`component.delete` deletes only the steps nothing outside uses** (decision 63, reference counting). Steps of the
   deleted tree that a live step outside reads, directly or through other kept steps, stay in the history before the
   delete and keep running; at the delete the component, its bodies and its sketches leave the design. A step that
   shaped a used body after its last outside reader is deleted. The result carries `kept`, `users` and a warning naming

@@ -2,7 +2,7 @@
 // part modelled in the root on an imported motor's faces f1, f2… while the motor stays in the component its import
 // made, with no need to activate that component first. The bracket follows every amend of the import that keeps the
 // file; one that reads another file asks for the faces again (X2's per-file sources) and follows once they are picked.
-// Deleting the import's component keeps the import whole while the bracket uses it (decision 41).
+// Deleting the import's component keeps the import whole while the bracket uses it (decision 63).
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
@@ -40,7 +40,7 @@ function motorWithBracket() {
 
 describe("a part built on an imported STEP body from another component (A2)", () => {
   // Value: protects=a part modelled outside the import's component builds on its numbered faces and edges, and a write
-  // on an imported body leaves it in the import's component (decision 40); fails_when=the sketch on f6 or the fillet on
+  // on an imported body leaves it in the import's component (decision 62); fails_when=the sketch on f6 or the fillet on
   // f1|f2 is refused across components, or the fillet moves the housing to the root; why_new=the STEP case of A2;
   // seam=Replayer face and edge references, buildBodies keeping the body's component.
   it("sketches on the motor's face and fillets its edge from the root", () => {
@@ -81,7 +81,7 @@ describe("a part built on an imported STEP body from another component (A2)", ()
   });
 
   // Value: protects=deleting the import's component while the root builds on it keeps the import whole in the history
-  // (its file.insert_step, its component and every file.import_body: decision 41, an owner goes or stays with all it
+  // (its file.insert_step, its component and every file.import_body: decision 63, an owner goes or stays with all it
   // generated), warns naming the root, and the bracket keeps following an amend of the import made through the
   // history; the delete undoes and a cold replay builds the same; fails_when=the delete is refused as a change of a
   // generated step (as before A2), retracts the import and leaves the bracket a conflict, or keeps half the import;

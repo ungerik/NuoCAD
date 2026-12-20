@@ -198,7 +198,7 @@ export interface OpResult {
   readonly pending?: boolean;
   readonly placements?: readonly { readonly component: string; readonly occurrence: string; readonly name: string; readonly as?: "instance" | "opposite_hand" }[];
   /** component.delete: the steps of the deleted tree kept in the history because the components in `users` still use
-   *  them (decision 41 of the extensions plan); absent when nothing outside uses the tree. */
+   *  them (decision 63 of the extensions plan); absent when nothing outside uses the tree. */
   readonly kept?: readonly string[];
   readonly users?: readonly string[];
   readonly evaluation: {
@@ -2464,7 +2464,7 @@ export class PilotCadOps implements CadOps {
         if (ownLock) return fail(ownLock);
       }
     }
-    // Steps of the tree that other components still use stay in the history (decision 41 of the extensions plan): replay
+    // Steps of the tree that other components still use stay in the history (decision 63 of the extensions plan): replay
     // keeps them and warns (usedFromOutside in replay.ts), where upstream's component_removal.rs refuses a tree that
     // supplies a body transfer recorded outside it.
     return this.appendOp(id, { component: resolved.id }, meta, this.mintStep(), undefined, target.parent);
@@ -2619,7 +2619,7 @@ export class PilotCadOps implements CadOps {
 
   /** Producer step result and matching body part (when multi-body) for an entity reference. */
   /** Checks that moving `moving` features into `dest` changes no body a step works on without naming it. A reference across
-   *  components is no reason to refuse (step A2, decision 40 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): step
+   *  components is no reason to refuse (step A2, decision 62 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): step
    *  ids survive the move. A join, cut, emboss, engrave, hole or thicken that names no targets takes the bodies of its own
    *  component, so moving it, or the body it worked on, away from the other would change what it builds; upstream refuses
    *  the same move ("works on bodies that would be split between components", component_move_features.rs). */
@@ -4081,7 +4081,7 @@ export class PilotCadOps implements CadOps {
     const ownComp = ownCompStep?.stepId;
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
     // An owner whose component a delete removed stays in the history only for the steps another component uses
-    // (decision 41): its steps can change, but a new one would land outside every component, owned by a step the
+    // (decision 63): its steps can change, but a new one would land outside every component, owned by a step the
     // delete takes once nothing uses it.
     const ownerComp = ownComp ?? this.stepComponentOf(stepId);
     const ownerGone = ownerComp !== ROOT_COMPONENT && !this.state.components.has(ownerComp);
@@ -4122,7 +4122,7 @@ export class PilotCadOps implements CadOps {
           const live = id !== undefined ? this.state.steps.find((s) => s.stepId === id && s.status !== "retracted") : undefined;
           const current = live ? this.folded.steps.find((s) => s.stepId === id) : undefined;
           // A step of NuoCAD's own builder that now lands in another component (its part made again, or the import
-          // flattened) is made again there: an amend cannot move a step. An owner a component delete kept (decision 41)
+          // flattened) is made again there: an amend cannot move a step. An owner a component delete kept (decision 63)
           // changes its steps where they are, in the deleted component: made again, they would lose what uses them.
           const moved = !ownerGone && !def.extension && current !== undefined && (current.component ?? ROOT_COMPONENT) !== into;
           if (current && current.command === g.command && !moved) {
@@ -4773,7 +4773,7 @@ export class PilotCadOps implements CadOps {
 
   /** Whether `comp` (default active component) has any body. */
   /** Whether `comp` has a body: what a step that names no body works on (one that names a body or a face may work on another
-   *  component's, decision 40 of the extensions plan). */
+   *  component's, decision 62 of the extensions plan). */
   private hasBodyInComponent(comp: string = this._activeComponent): boolean {
     for (const b of this.state.bodies.values()) if (b.component === comp) return true;
     return false;
@@ -5507,7 +5507,7 @@ export class PilotCadOps implements CadOps {
     );
   }
 
-  /** A combine's bodies: its target and each tool a body of the design (in any component, decision 40 of the extensions plan). On amend, an unchanged target or kept tool may
+  /** A combine's bodies: its target and each tool a body of the design (in any component, decision 62 of the extensions plan). On amend, an unchanged target or kept tool may
    *  still carry its pre-rename name via the step's recorded maker, while checking that target and tools remain distinct
    *  bodies by maker. */
   private combineBodiesError(id: string, params: Record<string, unknown>, step?: FoldedStep, sent?: Record<string, unknown>): ErrorBase | null {

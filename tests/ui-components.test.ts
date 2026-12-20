@@ -169,7 +169,7 @@ describe("Browser component tree (C1)", () => {
     expect(disabledReason("solid.combine")).toMatch(/two bodies/);
 
     // A fresh empty child component: fillet, emboss and engrave stay enabled, since a step may name a body or sketch of
-    // any component (step A2, decision 40 of docs/plans/2026-11-18-extensions-mesh-assemblies.md).
+    // any component (step A2, decision 62 of docs/plans/2026-11-18-extensions-mesh-assemblies.md).
     const c = await mutated({ op: "execute", id: "component.create", params: { name: "EmptyChild" } }, "create empty");
     expect(disabledReason("solid.fillet")).toBeNull();
     expect(disabledReason("solid.emboss")).toBeNull();
