@@ -9,7 +9,7 @@
 #
 #   scripts/gen-brand-icons.sh
 #
-# Needs rsvg-convert (librsvg) and magick (ImageMagick 7). Exit 0 ok · 2 usage · 3 environment.
+# Needs rsvg-convert (librsvg) and magick (ImageMagick 7). Exit 0 ok · 1 no tile to square or a failed render · 2 usage · 3 environment.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +28,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 # The square tile: the master with its full-size tile's corner radius taken off, and nothing else.
 sed 's/\(<rect width="64" height="64"\) rx="[^"]*"/\1/' "$BRAND/logo.svg" > "$WORK/square.svg"
-! cmp -s "$BRAND/logo.svg" "$WORK/square.svg" || { echo "logo.svg has no 64x64 tile with a corner radius to square off" >&2; exit 1; }
+# cmp exits 1 when the files differ; 0 (nothing squared off) and 2 (cmp failed) both stop here.
+squared=0; cmp -s "$BRAND/logo.svg" "$WORK/square.svg" || squared=$?
+[ "$squared" -eq 1 ] || { printf '%s\n' "logo.svg has no 64x64 tile with a corner radius to square off" "fix: keep the master's first element <rect width=\"64\" height=\"64\" rx=\"...\"" >&2; exit 1; }
 rsvg-convert -w 180 -h 180 "$WORK/square.svg" -o "$WORK/apple.png"
 magick "$WORK/apple.png" -strip "$WORK/apple-touch-icon.png"
 
