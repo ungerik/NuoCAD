@@ -158,6 +158,14 @@ function AgentAccess() {
           commands that add the bridge to Claude Code and Codex.
         </span>
       </div>
+      {s.agentAccess && (
+        <div className="prow" title="An agent looks through a camera of its own and never moves your view to look. To show you its work (a new body outside your view, a feature on the back) it may move your view, animated, and the Agent chip says why; never while you are moving it.">
+          <label className="pcheck">
+            <input type="checkbox" checked={s.agentMovesView} onChange={(e) => setComputeSettings({ agentMovesView: e.target.checked })} />
+            <span>Let the agent move my view to show its work</span>
+          </label>
+        </div>
+      )}
       {s.agentAccess && s.provider !== "bridge" && <BridgeRows />}
       {s.agentAccess && (
         <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">

@@ -2,11 +2,13 @@
 // (src/mcp/view.ts). Each MCP session has a camera of its own, at first where the user's was; turning it never moves
 // the user's view. Pictures come from the viewport's renderer (viewport/agentCanvas.ts).
 
-import { VIEW_NAMES, type PictureLabel, type RenderAnswer, type RenderRequest, type ViewCamera, type ViewEndpoint, type ViewName } from "../../mcp/view.js";
+import { VIEW_NAMES, ViewRefused, type MoveAnswer, type MoveRequest, type MoveTo, type PictureLabel, type RenderAnswer, type RenderRequest, type ViewCamera, type ViewEndpoint, type ViewName } from "../../mcp/view.js";
 import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "../viewport/agentCanvas.js";
 import { camera, fit, fovOf, rollOf, type OrbitCamera } from "../viewport/camera.js";
 import { standardView } from "../viewport/gestures.js";
-import { view } from "../viewport/view.js";
+import { userGesture, view } from "../viewport/view.js";
+import { useCompute } from "../compute.js";
+import { refsBounds } from "./refs.js";
 import { useStore } from "../store.js";
 import { selectionNow } from "./selection.js";
 
@@ -55,12 +57,34 @@ export function turned(c: OrbitCamera, name: ViewName, aspect: number): OrbitCam
   return b ? fit(to, b.min, b.max, aspect) : to;
 }
 
-/** The agent cameras, one per MCP session (key "" for a caller without one). */
+/** Where `to` takes the camera `from`, for a picture of `aspect`; refused when a fit finds none of its refs. */
+export function destination(from: OrbitCamera, to: MoveTo, aspect: number): { camera: OrbitCamera; framed?: MoveAnswer["framed"] } {
+  if ("view" in to) return { camera: turned(from, to.view, aspect) };
+  if ("camera" in to) return { camera: orbitCamera(to.camera) };
+  if (to.fit === null) return { camera: turned(from, "fit", aspect) };
+  const { box, found, missing } = refsBounds(to.fit);
+  if (!box) throw new ViewRefused("UnresolvedReference", `none of the refs names anything in the design: ${JSON.stringify(to.fit).slice(0, 200)}`, "name bodies by name and faces, edges or corners by {step, role} from get_state, selection.get or a picture's label table");
+  return { camera: fit(from, box.min, box.max, aspect), framed: { found, missing } };
+}
+
+/** The agent cameras, one per MCP session (key "" for a caller without one), and the size of each one's last picture
+ *  (a fit frames for it). */
 export class AgentCameras {
   private readonly cams = new Map<string, OrbitCamera>();
+  private readonly sizes = new Map<string, number>();
 
   get(session: string | null): OrbitCamera {
     return this.cams.get(session ?? "") ?? camera.get();
+  }
+
+  /** The width over the height of the session's last picture (960 × 600 before any). */
+  aspect(session: string | null): number {
+    return this.sizes.get(session ?? "") ?? 960 / 600;
+  }
+
+  sized(session: string | null, width: number, height: number): void {
+    this.sizes.set(session ?? "", width / height);
+    while (this.sizes.size > MAX_CAMERAS) this.sizes.delete(this.sizes.keys().next().value!);
   }
 
   has(session: string | null): boolean {
@@ -76,8 +100,29 @@ export class AgentCameras {
 }
 
 /** The view endpoint of this tab. */
-export function tabViewEndpoint(cameras = new AgentCameras()): ViewEndpoint {
+export interface TabViewOptions {
+  readonly cameras?: AgentCameras;
+  /** The agent moves the user's view: the app says why (agent.ts's chip). */
+  readonly onShow?: (why: string) => void;
+}
+
+export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
+  const cameras = o.cameras ?? new AgentCameras();
   return {
+    async move(r: MoveRequest): Promise<MoveAnswer> {
+      if (r.target === "agent") {
+        const { camera: c, framed } = destination(cameras.get(r.session), r.to, cameras.aspect(r.session));
+        cameras.set(r.session, c);
+        return { target: "agent", camera: viewCamera(c), ...(framed ? { framed } : {}) };
+      }
+      if (!useCompute.getState().settings.agentMovesView) throw new ViewRefused("Disabled", "the user does not let the agent move their view (Preferences › Compute › Agent access)", "move your own camera (target \"agent\") and take a screenshot, or tell the user where to look");
+      if (userGesture()) throw new ViewRefused("Busy", "the user is moving the view right now", "call again in a moment");
+      const { camera: c, framed } = destination(camera.goal(), r.to, view.width / Math.max(1, view.height));
+      camera.animateTo(c);
+      o.onShow?.(r.why ?? "showing its work");
+      return { target: "user", camera: viewCamera(camera.goal()), ...(framed ? { framed } : {}) };
+    },
+
     async render(r: RenderRequest): Promise<RenderAnswer> {
       if (!agentCanvasReady()) throw new Error("the viewport is not mounted");
       if (r.source === "viewport") {
@@ -88,6 +133,7 @@ export function tabViewEndpoint(cameras = new AgentCameras()): ViewEndpoint {
       if (r.camera) c = orbitCamera(r.camera);
       else if (r.view) c = turned(c, r.view, r.width / r.height);
       cameras.set(r.session, c);
+      cameras.sized(r.session, r.width, r.height);
       const s = useStore.getState();
       const { canvas, bodies } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, bodies: r.labels === "bodies" });
       const labelled: PictureLabel[] = [], unlabelled: { body: string }[] = [], hidden: RenderAnswer["hidden"][number][] = [];

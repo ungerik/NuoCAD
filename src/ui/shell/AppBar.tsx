@@ -47,10 +47,11 @@ export function historyTip(base: string, next: HistoryStepView | null | undefine
 /** Agent access's chip: the link's state, and the call the agent is making (its intent when it gave one). */
 function AgentChip() {
   const on = useCompute((c) => c.settings.agentAccess);
-  const { link, call } = useAgent();
+  const { link, call, showing } = useAgent();
   if (!on) return null;
   const said = agentLinkText(link);
-  const label = link.state === "linked" ? (call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
+  // While the agent moves the user's view, the chip says why (V3).
+  const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
   return (
     <button className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`} title={`${said.text} (Preferences › Compute › Agent access)`} onClick={() => openPreferences("Compute")}>
       <span className="dot" />

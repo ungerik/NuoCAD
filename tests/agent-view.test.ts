@@ -4,7 +4,11 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { selectionNow } from "../src/ui/agent/selection.js";
-import { AgentCameras, orbitCamera, turned, viewCamera } from "../src/ui/agent/view.js";
+import { AgentCameras, destination, orbitCamera, tabViewEndpoint, turned, viewCamera } from "../src/ui/agent/view.js";
+import { refsBounds, resolveRef } from "../src/ui/agent/refs.js";
+import { setComputeSettings } from "../src/ui/compute.js";
+import { useStore } from "../src/ui/store.js";
+import { ViewRefused } from "../src/mcp/view.js";
 import { back, camera, DEFAULT_CAMERA, HOME } from "../src/ui/viewport/camera.js";
 import { view } from "../src/ui/viewport/view.js";
 
@@ -107,5 +111,78 @@ describe("the selection as an agent reads it", () => {
   it("lists at most 64 items and counts the rest", () => {
     const a = selectionNow(store(Array.from({ length: 70 }, () => ({ kind: "body", body: "Plate" }))));
     expect([a.count, a.items.length]).toEqual([70, 64]);
+  });
+});
+
+describe("the entities an agent names", () => {
+  // A plate: its mesh one face (two triangles at z = 12) and one edge (along y = 0); its top face and front edge named.
+  const store = () =>
+    ({
+      snapshot: {
+        state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] },
+        bodies: [{ name: "Plate", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
+        sketches: [{ stepId: "s9", frame: { origin: [0, 0, 5], xDir: [1, 0, 0], yDir: [0, 1, 0] }, points: [{ id: "p1", pos: [-5, -5] }, { id: "p2", pos: [5, 5] }] }],
+      },
+      meshes: new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]),
+    }) as never;
+
+  it("finds a body by name, a face, edge or corner by its reference, alone or under its kind, and a sketch", () => {
+    const s = store();
+    expect(resolveRef("Plate", s)).toEqual([{ kind: "body", body: "Plate" }]);
+    expect(resolveRef({ step: "s4", role: "top" }, s)).toEqual([{ kind: "face", body: "Plate", index: 0 }]);
+    expect(resolveRef({ edge: { step: "s4", role: "top|side:l1" } }, s)).toEqual([{ kind: "edge", body: "Plate", index: 0 }]);
+    expect(resolveRef({ face: { step: "s4", role: "top|side:l1" } }, s)).toEqual([]);
+    expect(resolveRef({ step: "s4", role: "a|b|c" }, s)).toEqual([{ kind: "vertex", body: "Plate", index: 0 }]);
+    expect(resolveRef({ sketch: "s9" }, s)).toEqual([{ kind: "sketch", step: "s9" }]);
+    expect(resolveRef({ step: "s4", role: "bottom" }, s)).toEqual([]);
+  });
+
+  it("bounds what refs name from the meshes, and lists what it found nothing for", () => {
+    const s = store();
+    expect(refsBounds([{ step: "s4", role: "top" }], s)).toEqual({ box: { min: [10, 10, 12], max: [20, 20, 12] }, found: 1, missing: [] });
+    expect(refsBounds([{ sketch: "s9" }, "Nothing"], s)).toEqual({ box: { min: [-5, -5, 5], max: [5, 5, 5] }, found: 1, missing: ["Nothing"] });
+    expect(refsBounds(["Nothing"], s).box).toBeNull();
+  });
+});
+
+describe("moving a camera in the tab", () => {
+  afterEach(() => {
+    setComputeSettings({ agentMovesView: true });
+    view.dragging = false;
+    useStore.setState({ snapshot: null });
+  });
+
+  it("frames a fit of refs, and refuses one that names nothing", () => {
+    useStore.setState({ snapshot: { state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] }, bodies: [{ name: "Plate", faces: [], edges: [] }], sketches: [] } as never });
+    const d = destination(DEFAULT_CAMERA, { fit: ["Plate", "Pin"] }, 1.6);
+    near(d.camera.target, [20, 15, 6]);
+    expect(d.framed).toEqual({ found: 1, missing: ["Pin"] });
+    expect(() => destination(DEFAULT_CAMERA, { fit: ["Pin"] }, 1.6)).toThrow(ViewRefused);
+  });
+
+  it("moves the session's camera for target agent and leaves the user's where it is", async () => {
+    const cameras = new AgentCameras();
+    const e = tabViewEndpoint({ cameras });
+    const a = await e.move({ session: "s1", target: "agent", to: { view: "top" }, why: null });
+    expect(a.camera.pitch).toBeCloseTo(90, 1);
+    expect(cameras.get("s1").pitch).toBeCloseTo(Math.PI / 2, 3);
+    expect(camera.get()).toEqual(DEFAULT_CAMERA);
+  });
+
+  it("moves the user's view animated and says why, unless the user forbids it or is moving it", async () => {
+    const shown: string[] = [];
+    const e = tabViewEndpoint({ onShow: (w) => shown.push(w) });
+    const user = { session: null, target: "user", to: { view: "front" }, why: "showing the new boss" } as const;
+    setComputeSettings({ agentMovesView: false });
+    await expect(e.move(user)).rejects.toMatchObject({ code: "Disabled" });
+    setComputeSettings({ agentMovesView: true });
+    view.dragging = true;
+    await expect(e.move(user)).rejects.toMatchObject({ code: "Busy" });
+    view.dragging = false;
+    const a = await e.move(user);
+    expect(a.target).toBe("user");
+    near(back(camera.goal()), [0, -1, 0]);
+    expect(camera.get()).toEqual(DEFAULT_CAMERA); // still gliding there
+    expect(shown).toEqual(["showing the new boss"]);
   });
 });

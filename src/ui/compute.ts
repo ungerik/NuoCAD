@@ -33,6 +33,9 @@ export interface ComputeSettings {
   /** Agent access (src/ui/agent/agent.ts): this tab links to the bridge, so a local agent works in it over MCP. Off by
    *  default. */
   readonly agentAccess: boolean;
+  /** The agent may move the user's view to show its work (view.apply, view.fit, view.home with target "user"; V3). On
+   *  by default; off, those calls answer Disabled. */
+  readonly agentMovesView: boolean;
 }
 
 export const DEFAULT_COMPUTE: ComputeSettings = {
@@ -45,6 +48,7 @@ export const DEFAULT_COMPUTE: ComputeSettings = {
   bridgeToken: "",
   temperature: 0,
   agentAccess: false,
+  agentMovesView: true,
 };
 
 export const COMPUTE_KEY = "nuocad.compute";
@@ -71,6 +75,7 @@ export function parseComputeSettings(text: string | null): ComputeSettings {
     bridgeToken: str("bridgeToken", 512),
     temperature: typeof t === "number" && t >= 0 && t <= 2 ? t : DEFAULT_COMPUTE.temperature,
     agentAccess: o["agentAccess"] === true,
+    agentMovesView: o["agentMovesView"] !== false,
   };
 }
 

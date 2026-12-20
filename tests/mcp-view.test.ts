@@ -10,7 +10,7 @@ import { nuocadResources } from "../src/mcp/resources.js";
 import { callTool } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { wrapTools } from "../src/mcp/tool.js";
-import { renderRequest, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
+import { moveRequest, ViewRefused, renderRequest, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { DEBUG_SESSION } from "../src/bridge/relay.js";
 import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
@@ -20,11 +20,17 @@ afterEach(cleanUp);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** An endpoint that answers every render with PNG and keeps the requests it got. */
-function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (string | null)[]; selected: SelectionAnswer } {
-  const requests: RenderRequest[] = [], states: (string | null)[] = [];
+function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (string | null)[]; moves: MoveRequest[]; selected: SelectionAnswer } {
+  const requests: RenderRequest[] = [], states: (string | null)[] = [], moves: MoveRequest[] = [];
   return {
     requests,
     states,
+    moves,
+    async move(r) {
+      moves.push(r);
+      if (r.target === "user" && r.why === "busy") throw new ViewRefused("Busy", "the user is moving the view right now", "call again in a moment");
+      return { target: r.target, camera: { target: [0, 0, 0], yaw: 0, pitch: 90, distance: 50 } };
+    },
     selected: { count: 0, items: [], dialog: null },
     async render(r) {
       requests.push(r);
@@ -118,7 +124,7 @@ describe("the view tools", () => {
   });
 
   it("turn an endpoint's failure into a refusal that says what to do", async () => {
-    const failing: ViewEndpoint = { render: async () => Promise.reject(new Error("the viewport is not mounted")), state: async () => ({}), selection: async () => ({ count: 0, items: [], dialog: null }) };
+    const failing: ViewEndpoint = { render: async () => Promise.reject(new Error("the viewport is not mounted")), state: async () => ({}), selection: async () => ({ count: 0, items: [], dialog: null }), move: async () => Promise.reject(new Error("no")) };
     const r = callToolResult(await callTool(tools(failing), "screenshot", {}, ctx()));
     expect(r.isError).toBe(true);
     expect((r.structuredContent["error"] as { code: string; what: string }).what).toContain("the viewport is not mounted");
@@ -252,5 +258,44 @@ describe("the user's selection", () => {
     expect(JSON.parse((read.contents[0] as { text: string }).text)).toEqual(TWO);
     const r = await c.callTool({ name: "get_state", arguments: {} });
     expect((r.content as { text: string }[]).at(-1)!.text).toContain("Plate · edge 3");
+  });
+});
+
+describe("moving a camera", () => {
+  const ctx = (session?: string) => ({ ...toolContext({ request: async () => ({}) } as never), ...(session ? { session } : {}) });
+
+  it("moves the agent's own camera unless the user's is named, and takes a view, a camera, refs or nothing", () => {
+    expect(moveRequest("view.apply", { view: "top" }, "s1")).toEqual({ session: "s1", target: "agent", to: { view: "top" }, why: null });
+    expect(moveRequest("view.apply", { camera: { target: [0, 0, 0], yaw: 10, pitch: 20, distance: 90 }, target: "user", why: "showing the boss" }, null)).toMatchObject({ target: "user", to: { camera: { yaw: 10 } }, why: "showing the boss" });
+    expect(moveRequest("view.fit", {}, null)).toMatchObject({ to: { fit: null } });
+    expect(moveRequest("view.fit", { refs: ["Plate", { step: "s4", role: "top" }] }, null)).toMatchObject({ to: { fit: ["Plate", { step: "s4", role: "top" }] } });
+    expect(moveRequest("view.home", { target: "user" }, null)).toMatchObject({ target: "user", to: { view: "home" } });
+  });
+
+  it("refuses what it cannot do, naming the argument", () => {
+    for (const [id, p] of [
+      ["view.apply", {}],
+      ["view.apply", { view: "top", camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 1 } }],
+      ["view.apply", { view: "sideways" }],
+      ["view.apply", { view: "top", target: "everyone" }],
+      ["view.fit", { refs: [] }],
+      ["view.fit", { refs: "Plate" }],
+      ["view.home", { view: "top" }],
+      ["view.home", { why: "x".repeat(201) }],
+    ] as const) {
+      const r = moveRequest(id, p as Record<string, unknown>, null);
+      expect("structured" in r && (r.structured as { error: { code: string } }).error.code, `${id} ${JSON.stringify(p)}`).toBe("BadParams");
+    }
+  });
+
+  it("answers where the camera went, and the endpoint's refusal with its own code", async () => {
+    const e = fakeEndpoint();
+    const tools = viewTools(e);
+    const r = callToolResult(await callTool(tools, "view", { id: "view.fit", params: { target: "user", why: "showing the plate", refs: ["Plate"] } }, ctx("s1")));
+    expect(text(r)).toContain("The user's view moves");
+    expect(e.moves[0]).toMatchObject({ session: "s1", target: "user", why: "showing the plate" });
+    const busy = callToolResult(await callTool(tools, "view", { id: "view.home", params: { target: "user", why: "busy" } }, ctx()));
+    expect(busy.isError).toBe(true);
+    expect(busy.structuredContent["error"]).toMatchObject({ code: "Busy", what: "view.home: the user is moving the view right now" });
   });
 });

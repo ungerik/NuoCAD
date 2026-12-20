@@ -27,7 +27,17 @@ export const view = {
    *  scene_pick_slack depends on the model's diagonal alone), so neither zooming out nor panning away lets a pick reach
    *  through a face. */
   pickRadius: 50,
+  /** A pointer gesture is under way in the viewport (a drag that orbits, pans, zooms or moves something). */
+  dragging: false,
+  /** When the last wheel event reached the viewport (performance.now()), for a swipe or a zoom under way. */
+  wheelAt: -Infinity,
 };
+
+/** Whether the user is moving the view now: a drag, or a wheel event within the last 300 ms. The agent does not move the
+ *  user's view then (docs/plans/2026-12-18-agent-views.md, V3: "never during a gesture the user is making"). */
+export function userGesture(now = performance.now()): boolean {
+  return view.dragging || now - view.wheelAt < 300;
+}
 
 /** Half the diagonal of `b`, at least 10 (50 for an empty design): the model's size alone, for picking's depth slack. */
 export function boundsRadius(b: Bounds | null): number {

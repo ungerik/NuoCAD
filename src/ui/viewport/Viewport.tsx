@@ -567,6 +567,7 @@ export function Viewport() {
     // The free-orbit key counts at the press only, and only for an orbit whose binding does not need it.
     const flip = kind === "orbit" && orbitFlip(prefs().free_orbit_key, press);
     drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, moved: false, flip, orbit: new OrbitDrag(), ox: x, oy: y };
+    view.dragging = true;
     if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
@@ -649,6 +650,7 @@ export function Viewport() {
   const onPointerCancel = (e: React.PointerEvent) => {
     if (drag.current && drag.current.pointerId !== e.pointerId) return;
     drag.current = null;
+    view.dragging = false;
     dragCancel();
     canvasDragCancel();
     trimDragCancel();
@@ -664,6 +666,7 @@ export function Viewport() {
     const d = drag.current;
     if (d && d.pointerId !== e.pointerId) return; // another pointer than the gesture's
     drag.current = null;
+    view.dragging = false;
     if (!d) return;
     const { x, y } = local(e);
     const s = useStore.getState();
@@ -880,6 +883,7 @@ export function Viewport() {
   };
 
   const onWheel = (e: React.WheelEvent) => {
+    view.wheelAt = performance.now();
     const { x, y } = local(e);
     const c = camera.get();
     // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446).

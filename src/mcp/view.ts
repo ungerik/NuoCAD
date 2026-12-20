@@ -9,7 +9,7 @@
 // agent canvas, the default) or "viewport" (what the user sees, upstream's "window"); no `path` (the picture travels in
 // the reply); at most 2048 pixels on the long side.
 
-import type { ErrorBase } from "../ops/errors.js";
+import type { ErrorBase, ErrorCode } from "../ops/errors.js";
 import type { ToolContext } from "./context.js";
 import { renderCompact } from "./render.js";
 import { defineResource, type Resource } from "./resources.js";
@@ -95,12 +95,47 @@ export interface SelectionAnswer {
 /** At most this many selected items in a reply's block and in selection.get (upstream's 64). */
 export const MAX_SELECTION_ITEMS = 64;
 
+/** Where a camera moves to: a standard view (fitted), a camera given outright, a fit (of the entities `refs` names, or
+ *  of everything), or Home. */
+export type MoveTo = { readonly view: ViewName } | { readonly camera: ViewCamera } | { readonly fit: readonly unknown[] | null };
+
+export interface MoveRequest {
+  readonly session: string | null;
+  /** Whose camera: the agent's own (the session's), or the user's, which moves animated, to show the user the work. */
+  readonly target: "agent" | "user";
+  readonly to: MoveTo;
+  /** Why, for the user: the app's chip says it while the user's view moves ("showing the new boss"). */
+  readonly why: string | null;
+}
+
+export interface MoveAnswer {
+  readonly target: "agent" | "user";
+  /** Where the camera is going (an animated user move ends there). */
+  readonly camera: ViewCamera;
+  /** A fit of `refs`: those it framed, and those it found nothing for. */
+  readonly framed?: { readonly found: number; readonly missing: readonly unknown[] };
+}
+
+/** A view request the endpoint refuses, with the refusal's code: `Busy` (the user is moving the view), `Disabled` (the
+ *  user does not let the agent move it), `UnresolvedReference` (a fit found none of its refs). */
+export class ViewRefused extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    what: string,
+    readonly recovery: string,
+  ) {
+    super(what);
+  }
+}
+
 export interface ViewEndpoint {
   render(r: RenderRequest): Promise<RenderAnswer>;
   /** Both cameras, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies. */
   state(session: string | null): Promise<Record<string, unknown>>;
   /** The user's selection now. */
   selection(): Promise<SelectionAnswer>;
+  /** Moves a camera: the session's own, or the user's (refused with ViewRefused when it may not move now). */
+  move(r: MoveRequest): Promise<MoveAnswer>;
 }
 
 export const DEFAULT_WIDTH = 960;
@@ -194,6 +229,7 @@ const SCREENSHOT_PROPERTIES = {
 export const VIEW_INSTRUCTIONS = [
   "Look before you claim: after a change you describe to the user, take a screenshot and check it shows what you say. screenshot draws your own canvas, from your own camera (view or camera turn it; it keeps where you left it), and never moves the user's view; source \"viewport\" shows exactly what the user sees.",
   "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there.",
+  "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
 ].join("\n");
 
 const KIND_HEADINGS: Readonly<Record<string, string>> = {
@@ -278,6 +314,37 @@ export function viewResources(endpoint: ViewEndpoint | null): Resource[] {
   ];
 }
 
+/** The move a view.apply, view.fit or view.home asks for, or the refusal that says what is wrong. */
+export function moveRequest(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, session: string | null): MoveRequest | ToolResult {
+  const target = p["target"] ?? "agent";
+  if (target !== "agent" && target !== "user") return bad(`target is "agent" (your own camera, the default) or "user" (the user's view, to show the work)`, "/params/target", target);
+  const why = p["why"] ?? null;
+  if (why !== null && !(typeof why === "string" && why.length <= 200)) return bad("why is a short phrase for the user (at most 200 characters)", "/params/why", why);
+  const known = { "view.apply": ["view", "camera"], "view.fit": ["refs"], "view.home": [] }[id];
+  const extra = Object.keys(p).find((k) => !["target", "why", ...known].includes(k));
+  if (extra !== undefined) return bad(`${id} takes ${[...known, "target", "why"].join(", ")}`, `/params/${extra}`, p[extra]);
+  let to: MoveTo;
+  if (id === "view.home") to = { view: "home" };
+  else if (id === "view.fit") {
+    const refs = p["refs"];
+    if (refs !== undefined && !(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities: a body's name, {step, role} (or {step, index}) of a face, edge or corner, or {sketch: step id}", "/params/refs", refs);
+    to = { fit: (refs as unknown[] | undefined) ?? null };
+  } else {
+    if ((p["view"] === undefined) === (p["camera"] === undefined)) return bad("give view or camera, one of them", "/params", p);
+    const r = renderRequest({ ...(p["view"] !== undefined ? { view: p["view"] } : { camera: p["camera"] }) }, session);
+    if ("structured" in r) return r;
+    to = r.view ? { view: r.view } : { camera: r.camera! };
+  }
+  return { session, target, to, why: why as string | null };
+}
+
+/** A move's reply. */
+function moveResult(a: MoveAnswer): ToolResult {
+  const lines = [`${a.target === "user" ? "The user's view moves" : "Your camera is"} at ${cameraText(a.camera)}.`];
+  if (a.framed?.missing.length) lines.push(`not found, so not framed: ${a.framed.missing.map((m) => JSON.stringify(m)).join(", ")}`);
+  return { structured: a, text: lines.join("\n") };
+}
+
 /** A view command: its id, what it does and what it takes (for the tool's description), and how it runs. */
 interface ViewCommand {
   readonly id: string;
@@ -313,9 +380,22 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       },
     },
     { id: "view.render", does: "a picture, with the params screenshot takes", run: (p, ctx) => render(p, ctx) },
+    { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera: {view | camera, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
+    { id: "view.fit", does: "frames entities, or the whole design: {refs?: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}], target?, why?}", run: (p, ctx, e) => move("view.fit", p, ctx, e) },
+    { id: "view.home", does: "Home: the iso view, fitted: {target?, why?}", run: (p, ctx, e) => move("view.home", p, ctx, e) },
     { id: "selection.get", does: "what the user has selected, each item with the reference a command takes (read takes it too)", run: (_p, _ctx, e) => selectionResult(e) },
   ];
   const ids = commands.map((c) => c.id);
+  async function move(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, ctx: ToolContext, e: ViewEndpoint): Promise<ToolResult> {
+    const r = moveRequest(id, p, session(ctx));
+    if ("structured" in r) return r;
+    try {
+      return moveResult(await e.move(r));
+    } catch (err) {
+      if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
+      return unavailable(`the tab could not move the view: ${errorText(err)}`, "try again");
+    }
+  }
   return [
     defineTool({
       name: "screenshot",
@@ -329,14 +409,14 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     defineTool({
       name: "view",
       title: "The view",
-      description: `View commands, by id with their params: ${commands.map((c) => `${c.id} (${c.does})`).join("; ")}. Your camera is your own: it never moves the user's view.`,
+      description: `View commands, by id with their params: ${commands.map((c) => `${c.id} (${c.does})`).join("; ")}. target "agent" (the default) moves your own camera, which screenshot draws from; target "user" moves the user's view, animated, to show the user your work (why: a short phrase the app shows while it moves); never move it only to look.`,
       inputSchema: {
         type: "object",
         properties: { id: { type: "string", enum: ids, description: "The view command" }, params: { type: "object", description: "Its params (view.render: as screenshot takes them)" } },
         required: ["id"],
         additionalProperties: false,
       },
-      // Not read-only: later view commands move the user's camera when asked to (target: "user").
+      // Not read-only: view.apply, view.fit and view.home move the user's camera when asked to (target: "user").
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       handler: async (args, ctx) => {
         const params = args["params"] ?? {};

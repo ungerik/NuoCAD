@@ -24,11 +24,21 @@ interface AgentState {
   readonly link: LinkState;
   /** The call running now, for the status chip. */
   readonly call: AgentCall | null;
+  /** Why the agent moved the user's view, for a few seconds after (V3), or null. */
+  readonly showing: string | null;
   /** Why the MCP debug window did not open, until it next does. */
   readonly debugProblem: string | null;
 }
 
-export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, debugProblem: null }));
+export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, showing: null, debugProblem: null }));
+
+let showingTimer: ReturnType<typeof setTimeout> | null = null;
+/** The chip says `why` for 5 s: the agent is moving the user's view. */
+export function sayShowing(why: string): void {
+  if (showingTimer) clearTimeout(showingTimer);
+  useAgent.setState({ showing: why });
+  showingTimer = setTimeout(() => ((showingTimer = null), useAgent.setState({ showing: null })), 5000);
+}
 
 /** The worker the app runs on: the agent's session is a further client of it. */
 let runtime: Transport | Worker | null = null;
@@ -68,7 +78,7 @@ function start(s: ComputeSettings, takeover: boolean): void {
     useAgent.setState({ link: { state: "failed", detail: "This NuoCAD runs its CAD runtime where a second client cannot reach it, so an agent cannot work in it." } });
     return;
   }
-  const endpoint = tabViewEndpoint();
+  const endpoint = tabViewEndpoint({ onShow: sayShowing });
   const link = startAgentLink({
     bridgeUrl: s.bridgeUrl,
     token: s.bridgeToken,

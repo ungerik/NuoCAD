@@ -27,7 +27,9 @@ export type ErrorCode =
   | "EvaluationFailed"
   | "Internal"
   /** A command registered but run by nothing here (an external or file-io command its host passed no handler for). */
-  | "Unavailable";
+  | "Unavailable"
+  /** Not now, because of something under way that ends soon (the user's own gesture in the viewport): call again. */
+  | "Busy";
 
 export type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorBase };
 
