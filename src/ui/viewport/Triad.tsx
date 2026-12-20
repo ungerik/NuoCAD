@@ -208,13 +208,7 @@ export function Triad<S>({ spec, snap, tip, start, onChange }: {
       {squares.map(({ i, pts: square }) => {
         const h: TriadHandle = { kind: "plane", i };
         return (
-          <Grab
-            key={key(h)}
-            className="move-grip"
-            title={tip(h)}
-            press={press(h)}
-            drag={drag(h)}
-            onDragging={dragging(h)}
+          <Grab key={key(h)} className="move-grip" title={tip(h)} press={press(h)} drag={drag(h)} onDragging={dragging(h)}
             look={(hot) => {
               const col = hotColour(h, AXIS_COLOURS[i], hot);
               return <polygon points={pts(square)} fill={col} fillOpacity={hot || working === key(h) ? 0.7 : 0.35} stroke={col} strokeWidth={1} />;
