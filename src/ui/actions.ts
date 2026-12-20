@@ -151,31 +151,23 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.sketches.length ? null : "there is no sketch to export";
     case "sketch.edit":
       return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
-    case "solid.fillet": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      return s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ? null : "no body to fillet yet";
-    }
-    case "solid.combine": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const inComp = s.snapshot?.bodies.filter((b) => b.placement === undefined && (b.component ?? ROOT_COMPONENT) === comp).length ?? 0;
-      return inComp >= 2 ? null : "combine needs two bodies";
-    }
+    // A fillet, combine, emboss, engrave or hole may name a body, face or sketch of any component (step A2, decision 40
+    // of docs/plans/2026-11-18-extensions-mesh-assemblies.md), so the design's bodies and sketches enable them. A
+    // further placement of a body (step A1) is not a body of its own to combine.
+    case "solid.fillet":
+      return s.snapshot?.bodies.length ? null : "no body to fillet yet";
+    case "solid.combine":
+      return (s.snapshot?.bodies.filter((b) => b.placement === undefined).length ?? 0) >= 2 ? null : "combine needs two bodies";
     case "solid.emboss": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const hasBody = s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ?? false;
-      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
-      return !hasBody ? "no body to emboss yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to emboss";
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
+      return !s.snapshot?.bodies.length ? "no body to emboss yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to emboss";
     }
     case "solid.engrave": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const hasBody = s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ?? false;
-      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
-      return !hasBody ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
+      return !s.snapshot?.bodies.length ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
     }
-    case "solid.hole": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      return s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ? null : "no body to drill yet";
-    }
+    case "solid.hole":
+      return s.snapshot?.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":

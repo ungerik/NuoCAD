@@ -1,7 +1,7 @@
 // Components (step C1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md):
 // the 10 component tree commands, `component` on every non-root `op` entry (left out for root),
 // `component.create` minting the component id, active component as session state, single-component
-// scoping (cross-component references refused until A2), moving features and bodies between
+// scoping (references across components allowed since step A2, decision 40), moving features and bodies between
 // components, extension `component: "own" | "active"`, and pre-C1 logs opening as all-root.
 
 import { beforeAll, describe, expect, it } from "vitest";
@@ -237,7 +237,7 @@ describe("component.create, activate, activate.parent, list, rename, delete", ()
 });
 
 describe("component.move_bodies, component.from_bodies, component.move_features", () => {
-  it("moves bodies between components, survives body rename via recorded maker, and refuses deleting the source component", () => {
+  it("moves bodies between components, survives body rename via recorded maker, and keeps the moved body's maker when the source component is deleted", () => {
     const ops = new PilotCadOps(kernel, solver);
     const src = must(ops.component.create({ name: "Source" }, meta(ops, "src"))).component!;
     const b = box(ops, 10, 10, 10, "BlockA");
@@ -248,8 +248,14 @@ describe("component.move_bodies, component.from_bodies, component.move_features"
     expect(moved.component).toBe(dst);
     expect(ops.getState().bodies.find((x) => x.name === "BlockA")?.component).toBe(dst);
 
-    // Deleting Source while Dest holds a body transferred from Source is refused.
-    expect(refused(ops.component.delete({ component: src }, meta(ops, "delete source")), "BadParams").what).toMatch(/transferred/);
+    // Deleting Source while Dest holds a body transferred from Source keeps the steps that made it (decision 41, A2), with
+    // a warning naming Dest.
+    const del = must(ops.component.delete({ component: src }, meta(ops, "delete source")));
+    expect(del.kept).toEqual(expect.arrayContaining([src, b.sketch, b.extrude]));
+    expect(del.users).toEqual([dst]);
+    expect(del.warnings.join("\n")).toMatch(/`Dest` still uses them/);
+    expect(ops.getState().components?.map((c) => c.id)).toEqual([dst]);
+    expect(ops.getState().bodies.find((x) => x.name === "BlockA")?.component).toBe(dst);
 
     // Amending the extrude's name keeps the body transfer bound to the renamed body.
     must(ops.amend(b.extrude, { name: "BlockRenamed" }, meta(ops, "rename body")));
@@ -286,25 +292,24 @@ describe("component.move_bodies, component.from_bodies, component.move_features"
     ]);
   });
 
-  it("moves features together between components and refuses moves that split references across components", () => {
+  it("moves features between components, a reference across components included (A2)", () => {
     const ops = new PilotCadOps(kernel, solver);
     const b = box(ops, 15, 10, 5, "Bracket");
     const target = must(ops.component.create({ name: "Sub", activate: false }, meta(ops, "create sub"))).component!;
 
-    // Moving only the extrude without its sketch is refused, naming the reference.
-    const split = refused(ops.component.moveFeatures({ features: [b.extrude], component: target }, meta(ops, "split extrude")), "BadParams");
-    expect(split.what).toMatch(/split a reference across components/);
-
-    // Moving only the sketch without its extrude is refused too.
-    const splitSk = refused(ops.component.moveFeatures({ features: [b.sketch], component: target }, meta(ops, "split sketch")), "BadParams");
-    expect(splitSk.what).toMatch(/split a reference across components/);
-
-    // Moving sketch + extrude together succeeds and moves the body with them.
-    const moved = must(ops.component.moveFeatures({ features: [b.sketch, b.extrude], component: target }, meta(ops, "move together")));
+    // Moving only the extrude leaves its sketch in the root: the extrude reads it across components, and the body moves.
+    const moved = must(ops.component.moveFeatures({ features: [b.extrude], component: target }, meta(ops, "split extrude")));
     expect(moved.component).toBe(target);
     expect(moved.bodies).toEqual(["Bracket"]);
     expect(ops.getState().bodies.find((x) => x.name === "Bracket")?.component).toBe(target);
+    expect(ops.sketches().find((x) => x.stepId === b.sketch)?.component).toBeUndefined();
+    expectClose(ops.getState().bodies.find((x) => x.name === "Bracket")!.measures.volume_mm3!, 15 * 10 * 5);
+
+    // The sketch follows, and the design replays as it stands.
+    must(ops.component.moveFeatures({ features: [b.sketch], component: target }, meta(ops, "move sketch")));
     expect(ops.sketches().find((x) => x.stepId === b.sketch)?.component).toBe(target);
+    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(cold.getState().bodies.find((x) => x.name === "Bracket")?.component).toBe(target);
 
     // Moving again into the same component is refused.
     expect(refused(ops.component.moveFeatures({ features: [b.sketch, b.extrude], component: target }, meta(ops, "already there")), "BadParams").what).toMatch(/already in/);
@@ -336,22 +341,26 @@ describe("component.properties", () => {
   });
 });
 
-describe("single-component scoping (C1 refuses cross-component references until A2)", () => {
-  it("refuses extruding a sketch from another component, filleting or combining another component's body, or sketching on another component's face", () => {
+describe("references across components (A2)", () => {
+  it("extrudes a sketch of another component, sketches on its face, fillets and combines its body, and keeps each body in its component", () => {
     const ops = new PilotCadOps(kernel, solver);
     const rootBox = box(ops, 20, 20, 10, "RootBlock");
 
     const c1 = must(ops.component.create({ name: "PartA" }, meta(ops, "part a"))).component!;
     const aBox = box(ops, 10, 10, 10, "PartABlock");
 
-    // Extrude referencing root's sketch while PartA is active.
-    expect(refused(ops.solid.extrude({ sketch: rootBox.sketch, distance: 5 }, meta(ops, "cross sketch")), "BadParams").what).toMatch(/step A2/);
-    // Combine referencing root's body while PartA is active.
-    expect(refused(ops.solid.combine({ target: aBox.body, tools: [rootBox.body], operation: "join" }, meta(ops, "cross combine")), "BadParams").what).toMatch(/step A2/);
-    // Fillet referencing root's body edges while PartA is active.
-    expect(refused(ops.solid.fillet({ edges: { all: rootBox.extrude }, radius: 1 }, meta(ops, "cross fillet")), "BadParams").what).toMatch(/step A2/);
-    // Sketch on a face of root's body while PartA is active.
-    expect(refused(ops.sketch.create({ plane: { face: { step: rootBox.extrude, role: "top" } } }, meta(ops, "cross face")), "BadParams").what).toMatch(/step A2/);
+    // A sketch on a face of root's body while PartA is active belongs to PartA.
+    const onFace = must(ops.sketch.create({ plane: { face: { step: rootBox.extrude, role: "top" } } }, meta(ops, "cross face"))).feature;
+    must(ops.sketch.finish({}, meta(ops, "finish cross face")));
+    expect(ops.sketches().find((x) => x.stepId === onFace)?.component).toBe(c1);
+    // An extrude of root's sketch while PartA is active makes a body in PartA.
+    must(ops.solid.extrude({ sketch: rootBox.sketch, distance: 5, name: "FromRootSketch" }, meta(ops, "cross sketch")));
+    expect(ops.getState().bodies.find((b) => b.name === "FromRootSketch")?.component).toBe(c1);
+    // A fillet of root's body edges while PartA is active rounds the body, which stays in the root (decision 40).
+    must(ops.solid.fillet({ edges: { all: rootBox.extrude }, radius: 1 }, meta(ops, "cross fillet")));
+    const rootAfter = ops.getState().bodies.find((b) => b.name === "RootBlock")!;
+    expect(rootAfter.component).toBeUndefined();
+    expect(rootAfter.measures.volume_mm3!).toBeLessThan(20 * 20 * 10);
     // Default join in PartA does NOT join RootBlock even though they overlap in space.
     const sk2 = must(ops.sketch.create({ plane: "XY" }, meta(ops, "sk2"))).feature;
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [5, 5] }, meta(ops, "r2")));
@@ -360,6 +369,13 @@ describe("single-component scoping (C1 refuses cross-component references until 
     expect(joined.changed_bodies).toEqual(["PartABlock"]);
     expect(ops.getState().bodies.find((b) => b.name === "RootBlock")?.component).toBeUndefined();
     expect(ops.getState().bodies.find((b) => b.name === "PartABlock")?.component).toBe(c1);
+    // A combine in PartA that names root's body as its tool takes it, as upstream does with a named body.
+    must(ops.solid.combine({ target: aBox.body, tools: [rootBox.body], operation: "join" }, meta(ops, "cross combine")));
+    expect(ops.getState().bodies.some((b) => b.name === "RootBlock")).toBe(false);
+    expect(ops.getState().bodies.find((b) => b.name === "PartABlock")?.component).toBe(c1);
+    // The log replays to the same design.
+    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(cold.getState().bodies.map((b) => [b.name, b.component])).toEqual(ops.getState().bodies.map((b) => [b.name, b.component]));
   });
 });
 
@@ -556,7 +572,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     expect(otherBox.body).toBe("OtherBody");
 
     // Refuses splitting implicit-target cut from HolderBody.
-    expect(refused(ops.component.moveFeatures({ features: [cutSk, cutEx], component: c2 }, meta(ops, "split cut")), "BadParams").what).toMatch(/across components/);
+    expect(refused(ops.component.moveFeatures({ features: [cutSk, cutEx], component: c2 }, meta(ops, "split cut")), "BadParams").what).toMatch(/without naming it/);
 
     // Refuses moving Holder's sketch+body+cut into Other because "CommonSketch" collides.
     expect(refused(ops.component.moveFeatures({ features: [holderBox.sketch, holderBox.extrude, cutSk, cutEx], component: c2 }, meta(ops, "sketch clash")), "BadParams").what).toMatch(/CommonSketch/);
@@ -621,7 +637,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     expect(toPoint.evaluation.status).toBe("ok");
   });
 
-  it("handles framePoint/frameDir/composeFrame, empty & open-surface component.properties, and cross-component project/thicken/emboss refusals", () => {
+  it("handles framePoint/frameDir/composeFrame, empty & open-surface component.properties, and cross-component project/thicken/emboss (A2)", () => {
     const rot90 = { origin: [10, 20, 30] as const, xDir: [0, 1, 0] as const, yDir: [-1, 0, 0] as const, normal: [0, 0, 1] as const };
     expect(framePoint(rot90, [1, 2, 3])).toEqual([8, 21, 33]);
     expect(frameDir(rot90, [1, 0, 0])).toEqual([0, 1, 0]);
@@ -651,16 +667,20 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     expect(rootProps.total.open_bodies_skipped).toBe(1);
     expectClose(rootProps.total.volume_mm3, 20 * 20 * 10);
 
-    // Cross-component sketch.project, surface.thicken, and solid.emboss are refused from EmptyComp.
+    // From EmptyComp (A2): sketch.project of a root sketch, surface.thicken of the root's sheet (the solid lands in EmptyComp),
+    // and solid.emboss onto a root face (the root body is raised and stays in the root).
     const cSk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "child sk"))).feature;
-    refused(ops.sketch.project({ refs: [{ sketch: rootBox.sketch }] }, meta(ops, "cross project")), "BadParams");
+    const rootCurve = ops.sketches().find((x) => x.stepId === rootBox.sketch)!.curves[0]!.id;
+    must(ops.sketch.project({ refs: [{ sketch: rootBox.sketch, curve: rootCurve }] }, meta(ops, "cross project")));
     must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(ops, "child rect")));
     must(ops.sketch.finish({}, meta(ops, "child fin")));
-    refused(ops.surface.thicken({ bodies: ["RootSheet"], thickness: 1 }, meta(ops, "cross thicken")), "BadParams");
-    // Give EmptyComp a body so solid.emboss reaches the cross-component face check (after checking Disabled when empty).
-    refused(ops.solid.emboss({ sketch: cSk, face: { step: rootBox.extrude, role: "top" }, depth: 1 }, meta(ops, "emboss empty")), "Disabled");
-    box(ops, 6, 6, 4, "ChildSolid");
-    refused(ops.solid.emboss({ sketch: cSk, face: { step: rootBox.extrude, role: "top" }, depth: 1 }, meta(ops, "cross emboss")), "BadParams");
+    const thick = must(ops.surface.thicken({ bodies: ["RootSheet"], thickness: 1, name: "SheetSolid" }, meta(ops, "cross thicken")));
+    expect(ops.getState().bodies.find((b) => b.name === thick.name)?.component).toBe(emptyId);
+    // A raised emboss onto a root face, with EmptyComp holding no solid of its own.
+    must(ops.solid.emboss({ sketch: cSk, face: { step: rootBox.extrude, role: "top" }, depth: 1, profiles: [0] }, meta(ops, "cross emboss")));
+    const raised = ops.getState().bodies.find((b) => b.name === "RootBox")!;
+    expect(raised.component).toBeUndefined();
+    expect(raised.measures.volume_mm3!).toBeGreaterThan(20 * 20 * 10);
   });
 
   it("bounds inUnit intent/operationId, rejects component.create with stepId root, and rejects oversized params", () => {
@@ -764,7 +784,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     const cold4 = PilotCadOps.fromEntries(kernel, solver, ops4.entries().map((e) => e.entry));
     expect(cold4.getState().bodies.map((b) => b.name)).toEqual(["ReusedName"]);
 
-    // Replay enforces component isolation even on hand-crafted logs with explicit cross-component targets.
+    // Replay of a hand-written log with an explicit target in another component.
     const crossEntries: Entry[] = [
       ...ops.entries().slice(0, 1).map((e) => e.entry), // keep unused reference out
     ];
@@ -789,9 +809,12 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
         decided: { targets: [rBox.extrude] },
       },
     ];
+    // A cut in Iso that names a root body cuts it, and the body stays in the root (decision 40, A2).
     const forged = PilotCadOps.fromEntries(kernel, solver, forgedEntries);
-    expect(forged.getState().steps.find((s) => s.stepId === "01KD0000000000000000000001")?.status).toBe("failed");
-    expectClose(forged.getState().bodies.find((b) => b.name === "RootIso")!.measures.volume_mm3!, 20 * 20 * 10);
+    expect(forged.getState().steps.find((s) => s.stepId === "01KD0000000000000000000001")?.status).toBe("ok");
+    const cutRoot = forged.getState().bodies.find((b) => b.name === "RootIso")!;
+    expect(cutRoot.component).toBeUndefined();
+    expectClose(cutRoot.measures.volume_mm3!, 20 * 20 * 10 - 6 * 6 * 5);
     expect(rootBox.body).toBe("SharedName");
   });
 
@@ -853,7 +876,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     }
   });
 
-  it("guards moved-feature amends, preserves transferred fillets across sketch edits, and blocks deleting components with consumed transferred bodies", () => {
+  it("guards moved-feature amends, preserves transferred fillets across sketch edits, and keeps the steps of consumed transferred bodies on delete", () => {
     // 1. Amending a moved extrusion's boolean operation is refused (leaving root and child bodies intact),
     // while amending pure dimensions succeeds cleanly on both live and cold replay.
     const ops = new PilotCadOps(kernel, solver);
@@ -886,7 +909,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     const cold2 = PilotCadOps.fromEntries(kernel, solver, ops2.entries().map((e) => e.entry));
     expect(cold2.getState().steps.find((s) => s.stepId === fil)?.status).toBe("ok");
 
-    // 3. Combining a transferred body from CompA into CompB blocks deleting CompA.
+    // 3. Combining a transferred body from CompA into CompB: deleting CompA keeps the steps that made it (decision 41).
     const ops3 = new PilotCadOps(kernel, solver);
     const compA = must(ops3.component.create({ name: "CompA" }, meta(ops3, "cA"))).component!;
     const boxA = box(ops3, 10, 10, 10, "BoxA");
@@ -894,7 +917,10 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     const boxB = box(ops3, 20, 20, 10, "BoxB");
     must(ops3.component.moveBodies({ bodies: [boxA.body], component: compB }, meta(ops3, "mv A->B")));
     must(ops3.solid.combine({ target: boxB.body, tools: [boxA.body], operation: "join" }, meta(ops3, "join A into B")));
-    refused(ops3.component.delete({ component: compA }, meta(ops3, "delete consumed source")), "BadParams");
+    const del3 = must(ops3.component.delete({ component: compA }, meta(ops3, "delete consumed source")));
+    expect(del3.kept).toEqual(expect.arrayContaining([compA, boxA.sketch, boxA.extrude]));
+    expect(del3.users).toEqual([compB]);
+    expectClose(ops3.getState().bodies.find((b) => b.name === "BoxB")!.measures.volume_mm3!, 20 * 20 * 10, 1e-3);
 
     // 4. move_features refuses splitting an implicit-target cut that completely consumed its target body.
     const ops4 = new PilotCadOps(kernel, solver);
@@ -910,7 +936,7 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
   });
 
   it("isolates retracted feature moves, keeps intended contacts in root, verifies extension ownership, and cleans up transitive retractions and deleted later sketches", () => {
-    // 1. Retracting a feature transfer fails the root consumer of the child sketch on replay.
+    // 1. Retracting a feature transfer leaves the root extrude reading the child's sketch across components (A2).
     const ops = new PilotCadOps(kernel, solver);
     const c1 = must(ops.component.create({ name: "Child" }, meta(ops, "child"))).component!;
     const cSk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "csk"))).feature;
@@ -920,8 +946,9 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     must(ops.component.activate({ component: "root" }, meta(ops, "root")));
     const ex = must(ops.solid.extrude({ sketch: cSk, distance: 5, name: "RootEx" }, meta(ops, "ex"))).feature;
     must(ops.retract(mv, meta(ops, "retract move")));
-    expect(ops.getState().steps.find((s) => s.stepId === ex)?.status).toBe("failed");
-    expect(ops.getState().bodies).toHaveLength(0);
+    expect(ops.getState().steps.find((s) => s.stepId === ex)?.status).toBe("ok");
+    expect(ops.getState().bodies.map((b) => [b.name, b.component])).toEqual([["RootEx", undefined]]);
+    expect(ops.sketches().find((x) => x.stepId === cSk)?.component).toBe(c1);
 
     // 2. Intended contacts always record in root and survive deleting or retracting an active child component.
     const ops2 = new PilotCadOps(kernel, solver);
@@ -1128,26 +1155,33 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     // Re-activating with the same opId while no sketch is open succeeds:
     must(ops7.component.activate({ component: c7 }, actMeta2));
 
-    // 8. solid.hole is component-scoped: refuses drilling another component's body, refuses splitting via move_features,
-    // moves together cleanly, and component.delete clears its cosmetic thread.
+    // 8. solid.hole: with no targets it drills its own component's bodies; a named body of another component is drilled
+    // (decision 40, A2); moving an implicit-target hole away from its body is refused; component.delete clears its
+    // cosmetic thread and keeps the hole the root plate still shows (decision 41).
     const ops8 = new PilotCadOps(kernel, solver);
     const rootPlate = box(ops8, 30, 30, 10, "RootPlate");
     const sub = must(ops8.component.create({ name: "SubPlateComp" }, meta(ops8, "sub"))).component!;
     // Active component has no body yet -> solid.hole is refused Disabled even though root has RootPlate.
     refused(ops8.solid.hole({ position: [15, 15, 10], diameter: 6, depth: 5 }, meta(ops8, "hole empty comp")), "Disabled");
-    // Explicit cross-component target is refused BadParams.
+    // A named target in another component is drilled, and stays in the root.
     const subPlate = box(ops8, 30, 30, 10, "SubPlate");
-    refused(ops8.solid.hole({ position: [15, 15, 10], diameter: 6, depth: 5, targets: [rootPlate.body] }, meta(ops8, "cross hole")), "BadParams");
-    // Tapped hole in SubPlate succeeds and records a cosmetic thread; root plate stays untouched.
+    const crossHole = must(ops8.solid.hole({ position: [15, 15, 10], diameter: 6, depth: 5, targets: [rootPlate.body] }, meta(ops8, "cross hole"))).feature;
+    const rootDrilled = ops8.getState().bodies.find((b) => b.name === "RootPlate")!;
+    expect(rootDrilled.component).toBeUndefined();
+    expectClose(rootDrilled.measures.volume_mm3!, 9000 - Math.PI * 9 * 5, 1e-2);
+    // Tapped hole in SubPlate (no targets) succeeds and records a cosmetic thread; the root plate is not drilled again.
     const hole = must(ops8.solid.hole({ position: [15, 15, 10], thread: "M6", depth: 8 }, meta(ops8, "sub hole"))).feature;
     expect(ops8.getState().threads?.length).toBe(1);
-    expectClose(ops8.getState().bodies.find((b) => b.name === "RootPlate")!.measures.volume_mm3!, 9000, 1e-3);
+    expectClose(ops8.getState().bodies.find((b) => b.name === "RootPlate")!.measures.volume_mm3!, rootDrilled.measures.volume_mm3!, 1e-3);
     expect(ops8.getState().bodies.find((b) => b.name === "SubPlate")!.measures.volume_mm3!).toBeLessThan(9000);
     // Moving only the hole without SubPlate is refused.
     refused(ops8.component.moveFeatures({ features: [hole], component: "root" }, meta(ops8, "split hole")), "BadParams");
-    // Deleting SubPlateComp removes SubPlate and clears its cosmetic thread.
-    must(ops8.component.delete({ component: sub }, meta(ops8, "del sub")));
+    // Deleting SubPlateComp removes SubPlate and clears its cosmetic thread; the hole in the root plate stays.
+    const del8 = must(ops8.component.delete({ component: sub }, meta(ops8, "del sub")));
+    expect(del8.kept).toContain(crossHole);
+    expect(del8.kept).not.toContain(hole);
     expect(ops8.getState().threads ?? []).toHaveLength(0);
+    expectClose(ops8.getState().bodies.find((b) => b.name === "RootPlate")!.measures.volume_mm3!, rootDrilled.measures.volume_mm3!, 1e-3);
     expect(subPlate.body).toBe("SubPlate");
   });
 });

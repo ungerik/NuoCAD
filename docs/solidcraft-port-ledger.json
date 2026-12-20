@@ -753,10 +753,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:215",
       "target": "src/ops/cadops.ts#deleteComponent",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: C1: delete non-root component subtree, bodies, sketches, canvases and features"
+      "notes": "b01cd9515700: C1: delete non-root component subtree, bodies, sketches, canvases and features; b01cd9515700: 2026-12-20 (A2 first part, decision 41): deletes only the steps nothing outside the tree uses; steps a live outside step reads, directly or through other kept steps, stay in the history before the delete and keep running, the component, its bodies and sketches leave at the delete; result kept, users and a warning naming the using components; counted again on every replay. Departs from upstream component_removal, which refuses a body moved out of the tree or consumed outside it: those cases keep steps by the same rule; tests/cross-component.test.ts, session cross-component"
     },
     {
       "id": "component.edit_in_place",
@@ -893,10 +893,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:272",
       "target": "src/ops/cadops.ts#moveFeaturesComponent",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: C1: move features and produced bodies between components, refusing moves that split references across components; A1 (2026-12-20): refuses moves between differently-placed or multi-placed components"
+      "notes": "b01cd9515700: C1: move features and produced bodies between components, refusing moves that split references across components; A1 (2026-12-20): refuses moves between differently-placed or multi-placed components; b01cd9515700: 2026-12-20 (A2 first part): a move that splits a reference across components is allowed, as upstream (step ids survive the move); still refused: moving a join, cut, emboss, engrave or hole away from the bodies it works on without naming them (upstream's 'bodies split between components'); upstream's trial that refuses any move breaking a feature is not ported, NuoCAD's moves break none; tests/components.test.ts"
     },
     {
       "id": "component.move_sketches",

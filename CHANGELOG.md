@@ -4,6 +4,35 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: references across components (step A2, first part), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). The part of step **A2
+(references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` that needs no placements
+(decisions 39 to 41). Every component still sits once at its parent's origin, so the frame mapping, the occurrence path
+and the resolved transforms wait for A1 (occurrences), and the STEP case waits for X2 (STEP import) on `main`.
+
+- **A step reads another component's geometry** as upstream does: a sketch on its face, a projection of its edges,
+  corners or sketches, an extrude, revolve, emboss, engrave or hole from its sketch, an extent up to its face or
+  corner, its body as a tool, a canvas anchored to its sketch. C1's forty-odd refusals naming step A2 are gone from
+  `src/ops/cadops.ts` and `src/ops/replay.ts`, and the toolbar's disabled reasons and the Engrave dialog's sketch list
+  look at the whole design.
+- **A step changes a body of another component when it names it** (decision 40, as upstream #21156): a fillet,
+  hole, emboss, engrave, combine, cut or join. The body stays in its component, the step in the one it was
+  made in. A join or cut that names no target still takes only its own component's bodies.
+- **`component.move_features`** no longer refuses a move that splits a reference across components. It still refuses
+  moving a join, cut, emboss, engrave or hole away from the bodies it works on when it does not name them.
+- **`component.delete` deletes only the steps nothing outside uses** (decision 41, reference counting). Steps of the
+  deleted tree that a live step outside reads, directly or through other kept steps, stay in the history before the
+  delete and keep running; at the delete the component, its bodies and its sketches leave the design. A step that
+  shaped a used body after its last outside reader is deleted. The result carries `kept`, `users` and a warning naming
+  the components that still use the kept steps. The count is taken again on every replay, so retracting the last user
+  lets the kept steps go. **Departs from upstream,** whose `component_removal` refuses a delete that would strand a
+  body moved out of the tree or consumed outside it; those cases now keep steps by the same rule.
+- **Tests:** `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
+  motor, a root fillet on the motor, a projected face, the delete's kept steps, warning, undo and cold replay) and
+  `tests/components.test.ts` rewritten where it expected the refusals. **Sessions:** `tests/sessions/cross-component`
+  is new; `tests/sessions/components` lost its four refused calls (the golden file did not move).
+
 ## Unreleased: occurrences (step A1) and STEP assemblies, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A1
@@ -618,7 +647,7 @@ Tooling only: nothing in `src/` changes.
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **C1 (components)**
 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 24). Every component sits once at its parent's
-origin until occurrences (step A1); cross-component references wait for A2; linked designs wait for A3; BOM properties
+origin until occurrences (step A1); cross-component references wait for A2 (first part built 2026-12-20, entry above); linked designs wait for A3; BOM properties
 wait for L5.
 
 - **Log format and replay (`src/log/document.ts`, `src/log/file.ts`, `src/ops/replay.ts`, `src/geom/frame.ts`):**
@@ -628,7 +657,7 @@ wait for L5.
   - `component.create` mints the component's id (its `stepId`); active component is session state on `PilotCadOps`
     (never a log entry), resetting to `"root"` if the active component is deleted, undone or retracted.
   - Steps, sketches, bodies and canvases are scoped to their component, evaluated in its composed frame
-    (`composeFrame`), and single-component scoped in C1 (cross-component references are refused naming step A2).
+    (`composeFrame`), and single-component scoped in C1 (cross-component references were refused naming step A2 until A2's first part, 2026-12-20).
     Body names remain globally unique across the design (matching upstream `ModelState::body` / `unique_body_name`
     so bare body names work in `component.move_bodies`, `component.from_bodies`, `inspect.measure` and `file.save_mesh`).
 - **Ten ported component tree commands (`src/ops/components.ts`, `src/ops/cadops.ts`, `src/ops/commands/component.list.ts`, `src/ops/commands/component.properties.ts`):**

@@ -154,7 +154,7 @@ describe("Browser component tree (C1)", () => {
     expect(store().snapshot?.sketches[0]?.component).toBe(c1.component);
   });
 
-  it("scopes disabledReason to activeComponent and shows component properties via showComponentProperties", async () => {
+  it("keeps body tools enabled in an empty component and shows component properties via showComponentProperties", async () => {
     await connected();
     await sketchOnXY();
     // While sketching, component tree mutations report disabled.
@@ -167,11 +167,12 @@ describe("Browser component tree (C1)", () => {
     expect(disabledReason("solid.fillet")).toBeNull();
     expect(disabledReason("solid.combine")).toMatch(/two bodies/);
 
-    // Switch to a fresh empty child component: fillet/emboss/engrave are disabled because active component has no bodies!
+    // A fresh empty child component: fillet, emboss and engrave stay enabled, since a step may name a body or sketch of
+    // any component (step A2, decision 40 of docs/plans/2026-11-18-extensions-mesh-assemblies.md).
     const c = await mutated({ op: "execute", id: "component.create", params: { name: "EmptyChild" } }, "create empty");
-    expect(disabledReason("solid.fillet")).toMatch(/no body/);
-    expect(disabledReason("solid.emboss")).toMatch(/no body/);
-    expect(disabledReason("solid.engrave")).toMatch(/no body/);
+    expect(disabledReason("solid.fillet")).toBeNull();
+    expect(disabledReason("solid.emboss")).toBeNull();
+    expect(disabledReason("solid.engrave")).toBeNull();
     expect(disabledReason("component.activate.parent")).toBeNull();
 
     // showComponentProperties reports mass properties in the status toast.
