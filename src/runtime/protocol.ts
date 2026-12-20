@@ -64,6 +64,8 @@ export interface BodyView {
   readonly vertices?: readonly (PickRef & { readonly point: Vec3 })[];
   /** Owning component id; absent for root. */
   readonly component?: string;
+  /** A mesh body (src/kernel/meshbody.ts): its faces select the body and name nothing a step can take. */
+  readonly mesh?: true;
 }
 
 /** A step on the path with its current params (amendments applied), for the timeline and edit dialogs. */
@@ -147,7 +149,14 @@ export type Request =
    *  asset for was refused, so refused files do not pile up in memory. The bytes go once no log entry names the asset
    *  (undone entries included) and no other add of it (another client's, or this client's own) is outstanding; a client
    *  that disconnects has its adds let go. Not a mutation. */
-  | { readonly kind: "asset.drop"; readonly name: string }
+  | {
+      readonly kind: "asset.drop";
+      readonly name: string;
+      /** The asset was put in only for a read (file.stl_to_step's STL) and was not held before it: it goes even when a
+       *  log entry names it (that entry's file was missing; keeping it would build the entry's body at the next replay,
+       *  a design changed by a read). */
+      readonly afterRead?: boolean;
+    }
   /** An asset's bytes by name, for the viewport to draw a canvas's image. */
   | { readonly kind: "asset"; readonly name: string }
   /** Replaces the document with an empty one (New Design). */
