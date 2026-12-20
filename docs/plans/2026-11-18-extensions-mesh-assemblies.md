@@ -1185,7 +1185,10 @@ What the build settled that the plan above left open, and where it departs from 
   follows through that import). Each stays a conflict, as on `main`.
 - **An amend of `path`** of a `file.insert_step` goes through the same matching, the amend's other values passed with it
   (so it is matched as Update Links is). One whose `body_index` or `flatten` is an expression (P1) is rebuilt as an X2
-  amend, its references conflicts, as the matching needs the numbers before replay.
+  amend, its references conflicts, as the matching needs the numbers before replay. Once an update wrote the maps, an
+  amend of `body_index`, `flatten` or `up` on the same file goes through the matching too, since the builder takes only
+  the bodies and parts the maps name; another body of the same file is a step of its own. An MCP amend of a linked
+  import to another file by its path writes the new link record, so Update Links does not read the old file back.
 - **Resolutions of references a step no longer holds** drop out of the fold when the step is amended (a resolution
   whose reference the step's params did not hold just before the amend), not only out of `staleReference`'s check: an
   old resolution would otherwise come back to life when a later amend picks the same face again.
