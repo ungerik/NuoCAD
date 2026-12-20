@@ -165,6 +165,37 @@ describe("the MCP relay", () => {
     expect(text(await pending)).toBe("from the linked tab");
   });
 
+  // Value: protects=a pairing removed while a tab is linked (nuocad-bridge --unpair) stops agent calls reaching that
+  // tab, and the tab learns it must pair again; fails_when=the relay forwards down an open stream without asking the
+  // pairing again; why_new=the pairing tests check new connections only; seam=none; no_claim=the CLI writing the file.
+  it("runs nothing more in a tab whose pairing was removed while it was linked, and tells it to pair again", async () => {
+    const { url, token, bridge: b } = await bridge();
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    const c = await agent(url);
+    b.pairing.unpairAll();
+    const r = await c.callTool({ name: "execute", arguments: { id: "sketch.create", params: { plane: "XY" }, intent: "after the unpair", expected_revision: 0 } });
+    expect(structured(r)["error"]).toMatchObject({ code: "Unavailable", sideEffects: "none" });
+    expect(t.calls).not.toContainEqual({ tool: "execute", intent: "after the unpair" });
+    expect(t.ctx.revision).toBe(0);
+    await t.reach("unpaired");
+  });
+
+  // Value: protects=an agent's tools/list answers within the list timeout when the tab is slow, from the kept list;
+  // fails_when=the list waits the call timeout (60 s), past an MCP client's own, which drops the server;
+  // why_new=the kept-list test above has a tab that fails at once; seam=none (listTimeoutMs is the bridge's option);
+  // no_claim=a real client's startup timeout.
+  it("answers the kept tool list when the tab is slow to list its tools", async () => {
+    const { url, token } = await bridge({ relayTimeoutMs: 5000, relayListTimeoutMs: 150 });
+    const ctx = toolContext(await cad());
+    const slow: ToolContext = { ...ctx, commands: () => new Promise(() => undefined), onPush: (l) => ctx.onPush(l) };
+    await tab(url, token, slow).reach("linked");
+    const started = Date.now();
+    const names = (await (await agent(url)).listTools()).tools.map((t) => t.name);
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null)].map((t) => t.name));
+    expect(Date.now() - started).toBeLessThan(3000); // gstack-timing-ok: the bound under test is the list timeout
+  });
+
   it("tells the tab to pair again when the bridge does not know its token", async () => {
     const { url } = await bridge();
     const t = tab(url, "not-a-token", toolContext(await cad()));

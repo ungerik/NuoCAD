@@ -144,8 +144,12 @@ export function callsFileOf(calls: readonly TapCall[], session: string | null, e
       leave(id);
       continue;
     }
-    // A picture from the session's camera as it stood: the recording starts at Home, so it is given the reply's camera.
-    if (id === "view.render" && !refused && params["view"] === undefined && params["camera"] === undefined && isRecord(s) && isRecord(s["camera"])) params = { ...params, camera: s["camera"] };
+    // A picture is taken from the camera its reply names: a standard view or a fit started from the session's camera as
+    // it stood (the user's, in a tab), and the recording starts at Home, so the file gives the camera itself.
+    if (id === "view.render" && !refused && isRecord(s) && isRecord(s["camera"])) {
+      const { view: _view, ...rest } = params;
+      params = { ...rest, camera: s["camera"] };
+    }
     // The read tool answers {value, revision}: the value is the read's, as a recording's read answers it.
     const expect = refused ? undefined : id.startsWith("view.") ? viewExpect(id, s) : readExpect(isRecord(s) ? s["value"] : undefined);
     out.push({ intent: intent ?? `${id}${tool === "screenshot" ? " (screenshot)" : ""}`, read: id, params: named(params, refs) as Record<string, unknown>, ...(refused ? { refused } : expect ? { expect: named(expect, refs) as Record<string, unknown> } : {}) });

@@ -65,8 +65,10 @@ describe("a session exported as a calls file", () => {
     expect(calls[1]!.call).toEqual({ op: "execute", id: "sketch.rectangle.two_point", params: { sketch: "$0", p0: [0, 0], p1: [40, 30] } });
     expect(calls[5]!.call).toEqual({ op: "amend", stepId: "$3", params: { distance: 20 } });
     expect(calls[6]!.params).toEqual({ refs: [{ step: "$3", role: "top" }] });
-    // A picture's expect names its faces by tag and ref, not by pixel; one from the session's camera is given it.
-    expect(calls[4]).toMatchObject({ read: "view.render", params: { view: "iso", labels: "faces" } });
+    // A picture's expect names its faces by tag and ref, not by pixel; every picture is given the camera it was taken
+    // from, a standard view's too (it starts from the session's camera, the user's in a tab).
+    expect(calls[4]).toMatchObject({ read: "view.render", params: { labels: "faces", camera: { target: expect.any(Array) } } });
+    expect(calls[4]!.params).not.toHaveProperty("view");
     expect(calls[4]!.expect!["labelled"]).toContainEqual({ label: "F1", kind: "face", body: "Plate", index: 5, ref: { step: "$3", index: 5, role: "top" } });
     expect(JSON.stringify(calls[4]!.expect)).not.toContain("pixel");
     expect(calls[7]!.params).toMatchObject({ labels: "faces", camera: { target: expect.any(Array) } });

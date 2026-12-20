@@ -228,7 +228,12 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
   `Unavailable`. Codex does not follow `tools/list_changed`, and an error from `tools/list` loses the server for a
   client's session, so the list never fails. A mutation is never queued for a tab that comes back.
 - **Timeouts.** A request the tab does not answer in 60 s, or a tab that goes mid-request, answers `Unavailable` with
-  `sideEffects: "unknown"`: the agent reads the state before calling again.
+  `sideEffects: "unknown"`: the agent reads the state before calling again. A list (`tools/list`, `resources/list`,
+  `resources/templates/list`) waits 5 s for the tab, then answers the kept list: a client's own timeout must not pass
+  first.
+- **Unpairing** (`nuocad-bridge --unpair`) reaches a tab already linked at the next request: the relay ends its link
+  instead of sending the request, the agent gets `Unavailable` with `sideEffects: "none"`, and the tab, connecting
+  again, is told to pair.
 - **Sessions.** At most 64 agent sessions; the least recently used is closed past that (Claude Code never ends its
   own).
 - **The MCP SDK** is an optional peer: a bridge without it runs compute jobs and says at start that MCP is off.

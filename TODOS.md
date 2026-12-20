@@ -292,6 +292,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   system font (`agentCanvas.ts`, `measureText`), the software renderer at 12 px a glyph (`src/view/font.ts`), so pills
   collide differently and a faces or edges picture of a busy design exported from the debug window can label other
   entities when recorded headless (found at the V0–V4 ship review, 2026-12-20).
+- **Left from the V0–V4 ship review (2026-12-20), none blocking:**
+  - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB
+    reply read again and again (the design log, an export) can hold gigabytes. Count replies against a byte budget and
+    drop the oldest, as pictures are.
+  - A tab refused the link ("taken") never tries again: when the holding tab closes, the others stay taken until the
+    user clicks Take Over. Retry on a back-off without takeover, or have the bridge tell waiting tabs.
+  - A screenshot or `view.pick` right after a change can show the design before it: the tab draws from its display
+    state, which catches up with the agent's session asynchronously. Pass the context's revision and wait for it.
+  - The debug window's agent-view refresh on each `changed` event makes four calls through the tab, which the chip
+    shows as the agent's; mark the debug window's requests so the tab does not report them.
+  - An agent session evicted past the 64-session cap loses a call it has running; `/debug/session` reads an
+    oversized body to its end before refusing it; the relay answers 413 to a tab answer that is not JSON.
 - **Added 2026-12-20** (the owner, after comparing upstream's `--control PORT` channel): V7 `pending` and `cancel`
   for long calls, V8 UI input for tests and debugging, V9 a port discovery file, V10 the move from a headless
   `nuocad-mcp` session to the live tab while no design work happened; MCP stays the whole way down, Electron too.

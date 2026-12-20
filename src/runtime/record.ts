@@ -162,7 +162,12 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
       if (c.read.startsWith("view.")) {
         const snap = rt.handle({ kind: "snapshot" });
         if (snap.kind !== "snapshot") return { ok: false, what: `read ${i} ("${c.intent}"): the runtime answered ${snap.kind} to a snapshot` };
-        const v = viewRead((views ??= new HeadlessView()), snap.snapshot, c.read, params as Record<string, unknown>);
+        let v: ReturnType<typeof viewRead>;
+        try {
+          v = viewRead((views ??= new HeadlessView()), snap.snapshot, c.read, params as Record<string, unknown>);
+        } catch (e) {
+          return { ok: false, what: `read ${i} ("${c.intent}") failed: ${e instanceof Error ? e.message : String(e)}` };
+        }
         results.push(null);
         if (c.refused) {
           if (v.ok) return { ok: false, what: `read ${i} ("${c.intent}") answered; the file says it is refused with ${c.refused}` };

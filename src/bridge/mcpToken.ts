@@ -25,9 +25,10 @@ export function mcpClientToken(file: string | null): string {
   }
   const token = fresh();
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  // The mode applies only to a file the write creates: a kept file that is replaced goes first, so the token is never
+  // written under that file's own mode.
+  fs.rmSync(file, { force: true });
   fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
-  // The mode above applies only to a new file: a kept file that was replaced keeps its own until set here.
-  fs.chmodSync(file, 0o600);
   return token;
 }
 

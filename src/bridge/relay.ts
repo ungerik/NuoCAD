@@ -56,6 +56,12 @@ export interface RelayOptions {
   readonly log: (line: string) => void;
   /** How long a forwarded request waits for the tab. Default 60 s. */
   readonly timeoutMs?: number;
+  /** How long a list (tools, resources, templates) waits for the tab before the kept list answers: shorter than an MCP
+   *  client's own request and startup timeouts, which drop the server for the session when they pass. Default 5 s. */
+  readonly listTimeoutMs?: number;
+  /** Whether the token a tab linked with is still paired (`nuocad-bridge --unpair` empties the state file a running
+   *  bridge reads): checked before each request goes down, so an unpaired tab runs nothing more. Absent: always. */
+  readonly stillPaired?: (token: string | null) => boolean;
   /** The largest answer a tab may post. */
   readonly maxAnswerBytes: number;
   /** Where the tool list the last tab sent is kept, so an agent starting with no tab linked still lists the tools;
@@ -114,6 +120,8 @@ interface Answer {
 
 interface Tab {
   readonly id: string;
+  /** The bearer token the tab linked with. */
+  readonly token: string | null;
   send(event: string, data: unknown): void;
   end(): void;
 }
@@ -190,6 +198,7 @@ function writeToolsFile(file: string | null, tools: unknown[], log: (l: string) 
 export function createRelay(options: RelayOptions): Relay {
   const { log } = options;
   const timeoutMs = options.timeoutMs ?? 60_000;
+  const listTimeoutMs = Math.min(options.listTimeoutMs ?? 5000, timeoutMs);
   const maxSessions = options.maxSessions ?? 64;
   // The resources' URIs and what changes them are the package's own, the same in every tab: subscriptions are kept here.
   const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null)];
@@ -234,20 +243,27 @@ export function createRelay(options: RelayOptions): Relay {
   };
 
   /** Sends a request down the linked tab's stream, naming the MCP session it came from; answers what the tab answered. */
-  const forwardAnswer = (method: string, params: unknown, session?: string): Promise<Answer> => {
+  const forwardAnswer = (method: string, params: unknown, session?: string, waitMs = timeoutMs): Promise<Answer> => {
     const t = tab;
     if (!t) return Promise.reject(new TabUnavailable(NO_TAB, "none"));
+    if (options.stillPaired && !options.stillPaired(t.token)) {
+      // Unpaired while linked: the link ends here, and the tab, connecting again, is told to pair.
+      unlink(t, "its pairing was removed");
+      t.end();
+      return Promise.reject(new TabUnavailable(NO_TAB, "none"));
+    }
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         waiting.delete(id);
-        reject(new TabUnavailable(`the NuoCAD tab did not answer within ${timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`}`, "unknown"));
-      }, timeoutMs);
+        reject(new TabUnavailable(`the NuoCAD tab did not answer within ${waitMs >= 1000 ? `${Math.round(waitMs / 1000)} s` : `${waitMs} ms`}`, "unknown"));
+      }, waitMs);
       waiting.set(id, { tabId: t.id, method, resolve, reject, timer });
       t.send("request", { id, method, params, ...(session !== undefined ? { session } : {}) });
     });
   };
-  const forward = async (method: string, params: unknown): Promise<unknown> => (await forwardAnswer(method, params)).result;
+  /** A list's answer from the tab, waiting listTimeoutMs at most. */
+  const forwardList = async (method: string): Promise<unknown> => (await forwardAnswer(method, {}, undefined, listTimeoutMs)).result;
 
   /** Forwards and records the call in the tap: the agent's answer, or the error it gets. */
   const tapped = async (session: string | undefined, method: string, target: string, params: unknown, answer: () => Promise<Answer>): Promise<unknown> => {
@@ -270,7 +286,7 @@ export function createRelay(options: RelayOptions): Relay {
   const toolList = async (): Promise<{ from: ToolsFrom; list: unknown[] }> => {
     if (tab) {
       try {
-        const r = (await forward("tools/list", {})) as { tools?: unknown };
+        const r = (await forwardList("tools/list")) as { tools?: unknown };
         if (Array.isArray(r?.tools)) {
           lastTools = r.tools;
           writeToolsFile(options.toolsFile, r.tools, log);
@@ -327,7 +343,7 @@ export function createRelay(options: RelayOptions): Relay {
     const listOr = (method: string, fallback: () => unknown) => async () => {
       if (!tab) return fallback();
       try {
-        return await forward(method, {});
+        return await forwardList(method);
       } catch (e) {
         if (e instanceof TabUnavailable) return fallback();
         throw asMcpError(e);
@@ -408,7 +424,8 @@ export function createRelay(options: RelayOptions): Relay {
           write("refused", { reason: "another NuoCAD tab holds the agent link: take over to move it here" });
           return void res.end();
         }
-        const t: Tab = { id: randomUUID(), send: write, end: () => res.end() };
+        const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null;
+        const t: Tab = { id: randomUUID(), token, send: write, end: () => res.end() };
         if (tab) {
           const old = tab;
           old.send("unlinked", { reason: "another NuoCAD tab took over the agent link" });

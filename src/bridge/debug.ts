@@ -272,7 +272,9 @@ export function createDebug(o: DebugOptions): Debug {
         const p = o.tap.get(Number(pic[1]))?.pictures[Number(pic[2])];
         if (!p || p.data === null) return refuse(res, 404, "that picture is no longer kept");
         const bytes = Buffer.from(p.data, "base64");
-        res.writeHead(200, { "Content-Type": p.mimeType, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Length": bytes.length });
+        // The type came from the tab: only a picture's is served as such.
+        const type = /^image\/(png|jpeg|webp|gif)$/.test(p.mimeType) ? p.mimeType : "application/octet-stream";
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Length": bytes.length });
         return void res.end(bytes);
       }
       if (route === "GET /debug/transcript") {
