@@ -15,8 +15,8 @@ requests of 2026-12-18:
 ## Summary
 
 - Today an agent can change a design and read it as JSON, but cannot see it. No MCP tool returns a picture, moves a
-  camera, or knows what the user has selected (`src/mcp/tools.ts`). The relay that would let an agent work in the
-  open tab is not built: `nuocad-bridge` answers `/mcp` with 501 (`src/bridge/server.ts:342`).
+  camera, or knows what the user has selected (`src/mcp/tools.ts`). When the plan was written the relay that lets an
+  agent work in the open tab was not built (`nuocad-bridge` answered `/mcp` with 501); V0 built it.
 - The camera, the canvas, the selection and the sketch overlays live in the tab's UI thread (`src/ui/viewport/camera.ts`,
   `src/ui/store.ts`), not in the CAD worker the MCP tools talk to. So the plan adds a second endpoint beside the runtime
   protocol: **the view protocol**, answered by the UI.
@@ -37,8 +37,10 @@ requests of 2026-12-18:
   (the one `src/runtime/thumbnail.ts` already has) answers the same view requests in vitest. An agent session
   captured in the debug window exports as a calls file (`tests/sessions/`), so a bug seen there becomes a regression
   test.
-- Seven steps, V0 to V6. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
-  open tab and the owner can watch it.
+- Eleven steps, V0 to V10. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
+  open tab and the owner can watch it. V7 to V10 (added 2026-12-20) take four things from upstream's control channel:
+  cancel and pending for long calls, UI input for tests, a port discovery file, and the switch from a headless
+  session to the live tab.
 
 ## What exists
 
@@ -77,6 +79,10 @@ Read at `b01cd951` (the pin). NuoCAD takes upstream's names and reply fields whe
 | Operations panel | names the running command, shows batch progress, a red X cancels it | the status chip (V0); cancel later |
 | `compare_picture` (`tools.rs:441`) | the model's outline over a reference picture: `overlap` and the edges' gaps in mm at nine stations | V5 |
 | `--step-log FILE` (`crates/mcp/src/step_log.rs`) | one JSON line per step with its delta or error | covered by the debug window's tap and Export |
+| `control.pending`, `control.cancel {id?}`, `control.running`; the MCP tools `pending`, `cancel`, `running` (`docs/control-protocol.md` "Limits" and "Cancelling a request"; `docs/mcp.md`'s tool table) | a request not answered in 60 s (3600 s for `engine.batch`) answers `running: true` and keeps running; `pending` gives its reply when it lands; `cancel` answers `removed` (it never ran), `stopped` (nothing applied) or `cancellable: false` | V7 |
+| `ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent` (`docs/control-protocol.md` "UI"); the scenario harness (`crates/ui-egui/src/scenario.rs`, used by tests such as `sketch_typed_intent_tests.rs`) | real input events, one pointer event per frame; points on screen, in the world (`{"world": [x, y, z]}`) or on the open sketch (`{"sketch": [x, y]}`) | V8 |
+| `control/current.port` (`docs/control-protocol.md` "Finding the port"; `docs/mcp.md` "The app listens when turned on") | the port the app took (27878, or the next free one), beside the token files, never the token; `solidcraft-cli mcp` with no arguments reads it; `--control PORT` takes exactly that port | V9 |
+| Auto mode (`docs/mcp.md` "Choosing a mode", the modes table) | `solidcraft-cli mcp` bridges to the running app when it listens, else starts headless and moves to the app on a later call, as long as no design work has happened yet | V10 |
 
 Upstream has no window or page that shows an agent's calls, replies and pictures; its in-app Assistant's tool cards
 cover its own chat only. The debug window below is NuoCAD's own. Neither `ROADMAP.md` nor `docs/roadmap-detail.md`
@@ -339,6 +345,79 @@ the headless renderer an honest stand-in for the app.
 needs: the active tool, the open dialog's inputs, the store's flags (sketch mode, replay, preview). Available to the
 debug token always, to an agent only when the app runs in development mode.
 
+## From upstream's control channel (added 2026-12-20)
+
+The owner compared upstream's `--control PORT` channel with this plan's relay (the side chat of 2026-12-20, at the pin
+`b01cd951`) and took four of its features. Upstream's channel is an automation API of its own under MCP; NuoCAD keeps
+MCP the whole way down, so each feature arrives here as MCP tools or relay behaviour, answered by
+`src/mcp/dispatch.ts` in the tab as everything else is, never as a second protocol.
+
+**V7: long calls, `pending` and `cancel`.** Builds on `docs/control-protocol.md` "Limits" (the 60 s and 3600 s waits,
+`running: true`, `control.pending`) and "Cancelling a request" (`control.cancel {id?}` and its outcomes), and on
+`docs/mcp.md`'s `pending`, `cancel` and `running` tools. Today the relay gives up at a flat 60 s and answers
+`Unavailable` with `sideEffects: "unknown"`; the agent cannot learn what the call did except by reading the state.
+Planned:
+- The relay waits 60 s, or 3600 s for `batch`, as upstream does. Past that the call answers a refusal `Running`
+  (`isError`, `sideEffects: "unknown"` until it lands) that names the request, and the relay keeps waiting for the
+  tab's answer instead of dropping it.
+- `pending` (read-only) is answered by the relay itself: `{pending: <id>, tool, done: false, running_s}` while the
+  call runs, `{done: true, reply}` once (the reply the agent would have got), `{pending: null}` with nothing
+  outstanding. It belongs to the MCP session, as upstream's belongs to the connection.
+- `cancel` is forwarded to the tab with the request id the tab already holds (`/v1/tab/requests` carries it). The tab
+  answers one of upstream's three outcomes: `removed` (the call waited its turn and never ran), `stopped` (the runtime
+  dropped the computation and applied nothing; needs the worker to take a cancel, which it cannot today), or
+  `cancellable: false` (it will finish; `pending` gets its result). MCP's own `notifications/cancelled` from a client
+  takes the same path.
+- While a session's call is pending, that session's further mutations are refused `Busy` and not run, so nothing
+  lands unseen behind it (upstream's `busy: true`); reads still answer.
+- `running` lists every outstanding call of every session, without parameters, as `control.running` does; the debug
+  window's Calls pane marks them.
+- A tab that goes away mid-call still answers `Unavailable` with side effects unknown, and `get_operation` with the
+  operationId stays the check before a resend.
+- `Running` and `Busy` join the refusal codes (`ErrorCode` in `src/ops/errors.ts`; `Busy` is also V3's answer to a
+  view move during a user gesture).
+
+**V8: UI input for tests and debugging.** Builds on `docs/control-protocol.md` "UI" (`ui.click`, `ui.drag`, `ui.key`,
+`ui.text`, `ui.intent`) and upstream's scenario harness (`crates/ui-egui/src/scenario.rs`, which steps the same
+vocabulary in its own tests, `sketch_typed_intent_tests.rs` among them). The tab dispatches DOM `PointerEvent`,
+`KeyboardEvent` and `InputEvent` at the element under the point, one pointer event per animation frame, so the app
+sees them as a person's input. Points are CSS pixels of the window, a world point (`{world: [x, y, z]}`, projected with
+the user's camera) or a point on the open sketch (`{sketch: [x, y]}`), as upstream's harness takes them; `ui.intent`
+maps to the app's own actions (`src/ui/actions.ts`, `src/ui/keys.ts`) rather than a pixel. Recorded sessions
+(`tests/sessions/`) gain input steps, so an interaction bug (a click that picks the wrong face, a typed value lost on
+a stage change) replays as a test, not only a command sequence: dialogs and keys replay under happy-dom, viewport
+picks in the browser lane (V5). The debug window's Export writes input steps beside the calls. Open: who may send input
+(below).
+
+**V9: a port discovery file.** Builds on `docs/control-protocol.md` "Finding the port" and `docs/mcp.md` "The app
+listens when turned on". Today the bridge takes the config's port (8765) or fails when it is taken. Planned: without
+`--port`, the bridge takes the config's port or the next free one of a short range, and writes the port it took to
+`bridge-current.port` beside the state file (the same folder and permissions as `bridge-tokens.json`), never a token;
+it removes the file at exit when the file still names it. `--port N` takes exactly N with no fallback, as
+`--control PORT` does. The file serves local programs: `nuocad-bridge --mcp-setup`, and the stdio front of V10, which
+spares an MCP client a URL and a credential in its config. A page cannot read the file, so the tab, when its bridge
+address does not answer, probes the same short range for `/v1/health` naming `nuocad-bridge` (one Local Network
+Access permission covers them) and offers the address it found.
+
+**V10: from a headless session to the live tab.** Builds on `docs/mcp.md` "Choosing a mode" (the modes table: auto
+bridges to the running app, else starts headless and moves to the app on the next call while no design work has
+happened). Planned: `nuocad-mcp` with no design file runs in auto mode. It reads V9's port file and, when a bridge
+answers with a linked tab, relays to it (stdio in, the bridge's `/mcp` out, the client credential read from the state
+folder); otherwise it serves a headless runtime of its own, and before each later call looks again and moves to the
+tab, but only while that headless session has done no design work (no mutation landed and no file opened). After design
+work it stays headless for the rest of the session and its replies say so, since moving would leave that work behind,
+upstream's rule. The move sends `tools/list_changed` (Claude Code follows it; Codex does not, and needs none, the tool
+names being the same). `nuocad-mcp --headless` never moves, and a design file on the command line means headless. The
+bridge itself stays a forwarder with no CAD runtime of its own: an agent that talks to the bridge directly before the
+tab links gets `Unavailable` as today, and lands in the tab once it links.
+
+**Open for the owner:**
+- **Who may send UI input (V8).** Recommended: the `ui.*` input tools are off unless the app runs in development mode
+  or Preferences › Compute › Agent access › "Let the agent use the mouse and keyboard" is on, and the debug token never
+  sends input. Input from an agent moves the user's pointer focus and can type into whatever has focus.
+- **Whether the bridge should ever run a headless runtime (V10).** Recommended no: `nuocad-mcp`'s auto mode covers an
+  agent started before the tab, and the bridge stays small (no OCCT in it).
+
 ## Steps
 
 | Step | Builds | Needs | Estimate (human / CC) |
@@ -350,6 +429,15 @@ debug token always, to an agent only when the app runs in development mode.
 | V4 Headless views | `thumbnail.ts` grown into the offscreen renderer; view tools in `nuocad-mcp`; view reads in calls files; Export as a calls file | V3 | ~1 week / ~1 day |
 | V5 Sketch-plane picture and checks | `TODOS.md`'s picture of one sketch plane (orthographic, mm per pixel, layers, a region in mm); upstream's `compare_picture`; the renderer parity test | V4 | ~1.5 weeks / ~1.5 days |
 | V6 Electron | design.md's ELECTRON-MCP: a local MCP server in the main process (the same forwarder, `/mcp` and `/debug` on loopback), the link over preload IPC | an Electron edition | not estimated |
+| V7 Long calls | the 60 s and 3600 s waits, the `Running` refusal, `pending`, `cancel` (forwarded with the request id; `removed`, `stopped`, `cancellable: false`), `running`, `Busy` for a session with a call outstanding; MCP's `notifications/cancelled` | V0 | ~4 days / ~0.5 day |
+| V8 UI input | `ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent` in the tab, one pointer event per frame; world and sketch points; input steps in calls files and in Export; the input switch | V1 (V3 for world and sketch points) | ~1.5 weeks / ~1.5 days |
+| V9 Port discovery | the port fallback, `bridge-current.port`, `--port` exact; `--mcp-setup` reading it; the tab's probe of the range | V0 | ~2 days / ~0.5 day |
+| V10 Headless to tab | `nuocad-mcp` auto mode: the stdio relay to the bridge, the headless fallback, the move while no design work happened, `--headless` | V9 | ~4 days / ~0.5 day |
+
+**V6 and the control channel.** Electron's main process could listen on a plain socket as upstream's `--control`
+does, since it is native code. It still serves MCP (Streamable HTTP on loopback) and links to the renderer over IPC
+with MCP's requests, not a control API of its own: the tab and Electron keep one tool implementation
+(`src/mcp/dispatch.ts`), and the debug window and V7 to V10 work in both without a second protocol.
 
 **V0 built 2026-12-19:** the relay in `nuocad-bridge` (`src/bridge/relay.ts`, the client credential and
 `--mcp-setup` in `mcpToken.ts`), the tab's link and Agent access (`src/ui/agent/`, Preferences › Compute, the app
@@ -412,3 +500,9 @@ All taken by the owner on 2026-12-19:
    the agent canvas's camera; `target: "user"` moves the user's, animated, for instance when construction leaves the
    user's frame (the `userView` counts say when). A preference turns that off. This departs from upstream's bridged
    mode, where every agent view moves the user's viewport.
+
+Taken by the owner on 2026-12-20, after comparing upstream's `--control PORT` channel:
+
+6. **Four features of upstream's control channel join the plan as V7 to V10** (above): `pending` and `cancel` for long
+   calls, UI input for tests and debugging, a port discovery file, and the move from a headless session to the live
+   tab while no design work happened. MCP stays the whole way down, in Electron too: no separate control API.

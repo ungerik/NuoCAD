@@ -282,7 +282,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (`scripts/gates/local-bridge/README.md`); the owner took its fetch stream down
   and POST up over the WebSocket (design.md amended). V0 (the relay, Agent access) built the same day, V1 (the MCP
   debug window) on 2026-12-20; V2 (pictures: the agent canvas and `screenshot`) is next.
-- **Effort:** V0 to V5 human ~8 weeks / CC ~7.5 days, per the plan's table. **Priority:** P2. **Depends on:** stage 4
+- **Added 2026-12-20** (the owner, after comparing upstream's `--control PORT` channel): V7 `pending` and `cancel`
+  for long calls, V8 UI input for tests and debugging, V9 a port discovery file, V10 the move from a headless
+  `nuocad-mcp` session to the live tab while no design work happened; MCP stays the whole way down, Electron too.
+- **Effort:** V0 to V5 human ~8 weeks / CC ~7.5 days, per the plan's table; V7 to V10 another ~3.5 weeks / ~3 days. **Priority:** P2. **Depends on:** stage 4
   (built).
 
 ## P1 — Upstream's shell redesign (#2016), with its icons and palette
