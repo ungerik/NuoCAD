@@ -135,6 +135,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
   user's selection; `nuocad-mcp` draws the same pictures in software without a browser; the bridge's MCP debug window
   shows every call, reply and picture and exports a session as a calls file for `tests/sessions/`.
+- **Plugin for Claude Code, Codex and Antigravity** ([plugins/nuocad/](plugins/nuocad/README.md),
+  [docs/plans/2026-12-20-agent-plugin.md](docs/plans/2026-12-20-agent-plugin.md)): `nuocad-mcp` as the plugin's
+  server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, and recorded
   `.nuocad` sessions checked against golden files on every run.
@@ -177,10 +180,16 @@ scripts/test.sh                 # run all checks: tsc, vitest, app build, doc ch
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
 (e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md).
 
+To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
+`claude plugin marketplace add ungerik/NuoCAD` and then `claude plugin install nuocad@nuocad`, in Codex
+`codex plugin marketplace add ungerik/NuoCAD` and then `codex plugin add nuocad@nuocad`. The plugin runs the release its
+lockfile pins (`v0.1.0`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
+
 ### Tool Versions
 
 Supported tool versions: `bash` ≥ 3.2 (macOS's default works; no `mapfile`, no associative arrays),
-`git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`).
+`git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`), `node` ≥ 22 (the
+plugin's listing suite, which `bun run test` runs).
 `cargo` and `rustup` are needed only by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
@@ -193,6 +202,8 @@ screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from 
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release, the legal pages, rollback |
+| [plugins/nuocad/README.md](plugins/nuocad/README.md) | NuoCAD as a plugin for Claude Code, Codex and Antigravity: install, the launcher, what it fetches, where files go |
+| [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
 | [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
@@ -209,7 +220,8 @@ Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`
 `ui`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
-(the feature demos the app bundles), and `parts/` (home of upcoming engineering knowledge units).
+(the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings), and
+`parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution
 

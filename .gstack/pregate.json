@@ -25,7 +25,11 @@
     "spec/**": [],
     "docs/generated/**": [],
     "docs/*.json": ["tests/params-schema.test.ts", "tests/hostile-params.test.ts"],
-    "docs/plans/**": []
+    "docs/plans/**": [],
+    "plugins/**": ["tests/agent-plugin.test.ts"],
+    ".claude-plugin/**": ["tests/agent-plugin.test.ts"],
+    ".agents/**": ["tests/agent-plugin.test.ts"],
+    "listings/**": ["tests/agent-plugin.test.ts"]
   },
   "empty_lanes": [".claude/skills/**/SKILL.md"],
   "guards": [
