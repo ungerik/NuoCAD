@@ -360,8 +360,10 @@ describe("Also save as from the MCP server's file.save", () => {
     await vi.waitFor(() => expect(held).toBe(true));
     const set = await callTool(tools, "execute", { id: "document.metadata.set", params: { key: "project", value: "Bracket" }, intent: "name the project", expected_revision: await revision() }, ctx);
     expect(set.isError).toBeFalsy();
-    const later = callTool(tools, "file", { id: "file.save", params: { also_export: [] } }, ctx);
-    await new Promise((go) => setTimeout(go, 50));
+    // The later save has reached its handler once the file tool has looked the command up (twice: the id, then its effect).
+    let lookedUp = 0;
+    const later = callTool(tools, "file", { id: "file.save", params: { also_export: [] } }, { ...ctx, commands: (fresh) => (lookedUp++, ctx.commands(fresh)) });
+    await vi.waitFor(() => expect(lookedUp).toBeGreaterThanOrEqual(2));
     release();
     const [a, b] = await Promise.all([first, later]);
     expect(a.isError || b.isError).toBeFalsy();
