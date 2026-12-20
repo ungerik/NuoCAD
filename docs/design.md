@@ -152,8 +152,9 @@ Two more, in descending order of novelty:
   volumes of prose does not scale; anything that requires only an outline plus review does.
 - FreeCAD is a source of ideas for functionality and implementation. It is explicitly not a
   port target.
-- **No AGPL dependencies.** NuoCAD ships MIT so that composed applications can be licensed
-  freely. MIT (replicad, three.js, Pi) and LGPL-as-a-separately-loaded-WASM-module
+- **No AGPL dependencies.** NuoCAD ships under the Business Source License 1.1 (free internal
+  use, a commercial licence for products that embed it; `LICENSE`), and its dependencies stay
+  permissive so that the commercial licence can let composed applications be licensed freely. MIT (replicad, three.js, Pi) and LGPL-as-a-separately-loaded-WASM-module
   (opencascade.js, planegcs) are both fine. AGPL is not, and it rules out reusing Chili3d's
   application layer. See the sketcher note under Approaches Considered.
 

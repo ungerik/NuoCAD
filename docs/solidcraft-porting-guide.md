@@ -103,8 +103,10 @@ code, its tests, the ledger row and, if code was adapted, `ATTRIBUTION.md`, toge
 ### 2.1 Which licence NuoCAD takes solidcraft under
 
 solidcraft is dual-licensed "MIT OR Apache-2.0" (`Cargo.toml:10` at the pin; `LICENSE-MIT`,
-`LICENSE-APACHE`). NuoCAD takes it under the **MIT option**, because NuoCAD is MIT and the design
-doc forbids copyleft dependencies but not permissive ones. The Apache option is never invoked, so
+`LICENSE-APACHE`). NuoCAD takes it under the **MIT option**, because the MIT notice is all it asks
+for, and MIT lets NuoCAD carry the code under its own licence (the Business Source License 1.1,
+`LICENSE`) and under the commercial licences it sells; the design doc forbids copyleft dependencies
+but not permissive ones. The Apache option is never invoked, so
 its patent-grant and NOTICE-propagation clauses do not apply; the MIT notice is what travels.
 
 What that costs: keep solidcraft's copyright and permission notice with any substantial copy of

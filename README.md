@@ -16,9 +16,9 @@ NuoCAD is built around three pillars:
 2. **An append-only design log shared by humans and AI agents** — recording resolved operations and
    author intent, replaying deterministically without a model, and surfacing broken downstream
    references as explicit conflicts instead of guessing silently.
-3. **A thin, embeddable, MIT-licensed CAD runtime and browser app** (`src/runtime`, `src/ui`, and
-   the `nuocad` package) that exposes a single command registry to direct manipulation, extensions,
-   and MCP agents alike.
+3. **A thin, embeddable CAD runtime and browser app** (`src/runtime`, `src/ui`, and the `nuocad`
+   package) that exposes a single command registry to direct manipulation, extensions, and MCP agents
+   alike, free for any internal use ([licence](#licence--attribution)).
 
 ## Core Design Principles
 
@@ -59,7 +59,8 @@ NuoCAD is built around three pillars:
   customization and dogfood domain, not the scope of the core.
 - **Permissive browser-native stack.** TypeScript over `replicad` / OpenCascade WASM
   (`replicad-opencascadejs`), `@salusoft89/planegcs` (2D constraint solver), React, and Three.js.
-  MIT-licensed with LGPL WebAssembly peer modules and no AGPL dependencies.
+  Permissive dependencies plus LGPL WebAssembly peer modules and no AGPL dependencies, so a commercial
+  licence can grant an embedding product any licence it needs.
 
 ## Tracking SolidCraft's CAD Vocabulary
 
@@ -185,6 +186,7 @@ screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from 
 | [docs/plans/README.md](docs/plans/README.md) | Every plan, what it covers and its status |
 | [CHANGELOG.md](CHANGELOG.md) | Chronological log of port iterations (with upstream commits) and NuoCAD features |
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
 Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
 `ui`, `image`, `compute`, `bridge`, and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
@@ -193,6 +195,40 @@ reference captures of upstream's app, generators, test and packaging checks), `t
 
 ## Licence & Attribution
 
-- Licence: MIT ([LICENSE](LICENSE))
+NuoCAD is licensed under the [Business Source License 1.1](LICENSE) (SPDX: `BUSL-1.1`). In short: use it
+for free, inside any company of any size, and pay only when you build NuoCAD into something you sell.
+
+### Can I use NuoCAD for free?
+
+| What you do | Free? |
+|---|---|
+| Use the app at work to design parts, including parts your company sells | Yes |
+| Install it for your team or your whole company, on your machines or your own servers | Yes |
+| Modify it, extend it with your own commands, and use that version internally | Yes |
+| Connect your own AI agents to it through MCP for internal work | Yes |
+| Evaluate, test, develop against it, or fork it and share your fork | Yes |
+| Use it as an individual, a student, a researcher or a non-profit | Yes |
+| Use it at a consultancy to deliver designs to your clients | Yes |
+| Build it into a product you sell, e.g. a configurator or a CAD feature in your app | No: needs a commercial licence |
+| Offer it to customers as a paid hosted service or a paid SaaS feature | No: needs a commercial licence |
+| Ship it inside paid software or hardware you distribute to customers | No: needs a commercial licence |
+
+The exact rule is the Additional Use Grant in [LICENSE](LICENSE): production use is free except a
+"Commercial Embedding", which means offering NuoCAD, or something derived from it or combined with it, to
+third parties as part of a product or service you are paid for.
+
+Each version becomes open source under the Apache License 2.0 four years after it is published.
+
+### Commercial licence
+
+A commercial licence covers one product that embeds NuoCAD and is priced by quote, according to the
+product's size. Write to [erik@erikunger.com](mailto:erik@erikunger.com) with what the product does and
+how it uses NuoCAD.
+
+Contributions are welcome under the [Contributor License Agreement](CLA.md), which lets the commercial
+licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains it).
+
+### Notices
+
 - Upstream and third-party notices: [NOTICE](NOTICE)
 - Files adapted from SolidCraft and upstream assets: [ATTRIBUTION.md](ATTRIBUTION.md)
