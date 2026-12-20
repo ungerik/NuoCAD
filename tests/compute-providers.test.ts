@@ -30,8 +30,12 @@ function stream(pieces: readonly string[], open = false, signal?: AbortSignal | 
       await new Promise((r) => setTimeout(r, 1));
       if (i < pieces.length) return ctl.enqueue(enc.encode(pieces[i++]!));
       if (!open) return ctl.close();
-      // Stays silent until the request is aborted, as a dead connection does.
-      await new Promise<void>((_, no) => signal?.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
+      // Stays silent until the request is aborted, as a dead connection does. A request aborted before the stream fell
+      // silent (a busy machine runs the caller's 10 ms timer first) fails at once: its abort event has already fired.
+      await new Promise<void>((_, no) => {
+        if (signal?.aborted) return no(new DOMException("aborted", "AbortError"));
+        signal?.addEventListener("abort", () => no(new DOMException("aborted", "AbortError")), { once: true });
+      });
     },
   });
 }
