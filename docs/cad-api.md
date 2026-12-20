@@ -264,10 +264,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 175 params schemas, 390 of 565 fell
-back to a draft from the params doc (619 params were opaque and carry only a description; every draft
-validates as JSON Schema), 711,760 bytes of serialised tool definitions (686,869 earlier that day, with 146 params
-schemas, before the schemas of the surfaces plan's slices T1 to T5; 665,393 before that, with 128 params
++ 6 non-catalogue), 177 params schemas, 388 of 565 fell
+back to a draft from the params doc (613 params were opaque and carry only a description; every draft
+validates as JSON Schema), 717,518 bytes of serialised tool definitions (686,869 earlier that day, with 146 params
+schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
 schemas (A1); 657,678 earlier that day before the mesh
 import's schemas (`file.insert_mesh`, `file.stl_to_step`); 647,225 earlier that day before the
