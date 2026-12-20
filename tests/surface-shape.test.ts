@@ -506,9 +506,12 @@ describe("surface.fillet", () => {
     expectClose(must(fresh.inspect.measure({ body: "A" })).bodies[0]!.measures.area_mm2, want, 1e-6 * want);
   });
 
-  // Value: protects=an amend of the radius rebuilds the round, and a rename of a body before the fillet is followed by
-  // its maker (references survive renames); fails_when=the step reads the body by its old name; why_new=T4;
-  // seam=PilotCadOps.amend and replay's surface tool.
+  // Value: protects=an amend of the radius rebuilds the round, an amend of a side's point keeps the other side of the
+  // seam (the step's own sewing does not hide its body from the amend), a radius the seam cannot take is refused as a
+  // fresh call would be, and a rename of a body before the fillet is followed by its maker (references survive
+  // renames); fails_when=the step reads the body by its old name, an amend of a side looks the bodies up at the head of
+  // the log (B is sewn into A there), or an amend lands a step that fails; why_new=T4, the 2026-12-20 pre-landing
+  // review; seam=PilotCadOps.amend and replay's surface tool.
   it("follows an amend of the radius and a rename of its body", () => {
     const ops = new PilotCadOps(kernel, solver);
     const a = sheet(ops, "XY", "A", [-10, -10], [10, 10]);
@@ -517,6 +520,14 @@ describe("surface.fillet", () => {
     must(ops.amend(step, { radius: 3 }, meta(ops, "rounder")));
     const want = 2 * 20 * 7 + (π / 2) * 3 * 20;
     expectClose(area(ops, "A"), want, 1e-6 * want);
+    // The other half of A, then back: the same areas (the sheets cross in their middles).
+    must(ops.amend(step, { a: { body: "A", point: [0, -5, 0] } }, meta(ops, "the other half")));
+    expectClose(area(ops, "A"), want, 1e-6 * want);
+    expect(must(ops.inspect.measure({ body: "A" })).bodies[0]!.measures.bbox.max[1]).toBeLessThan(1e-6);
+    must(ops.amend(step, { a: { body: "A", point: [0, 5, 0] } }, meta(ops, "back")));
+    const head = ops.entries().length;
+    expect(refusal(ops.amend(step, { radius: 50 }, meta(ops, "too round")))).toMatch(/50/);
+    expect(ops.entries().length).toBe(head);
     must(ops.amend(a, { name: "Plate" }, meta(ops, "rename")));
     expect(bodyNames(ops)).toEqual(["Plate"]);
     expectClose(area(ops, "Plate"), want, 1e-6 * want);
@@ -699,7 +710,8 @@ describe("surface.fillet", () => {
       expect(r.ok, JSON.stringify(params)).toBe(false);
       if (!r.ok) {
         expect(r.error.what, JSON.stringify(params)).toContain(want);
-        if (!code) expect(r.error.code).toBe("BadParams");
+        // A refusal the kernel names (`code` KernelFailure) comes back through the trial build as BadParams too.
+        expect(r.error.code, `${JSON.stringify(params)} (${code ?? "checked before the kernel"})`).toBe("BadParams");
       }
     }
     expect(ops.entries().length).toBe(before);

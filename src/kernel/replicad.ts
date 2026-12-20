@@ -2521,15 +2521,17 @@ export class ReplicadKernel implements GeometryKernel {
       const t = namedTopology(out, raw);
       const faceEdges = faceEdgePoints(out);
       // An open edge on the first or last section's plane is the loft's start or end; any other the rim an open
-      // section's end draws, or a closed section's seam.
+      // section's end draws, or a closed section's seam (namedTopology names a free edge `open:<face>`, a seam
+      // `edge:<k>`: both are named here by where they lie).
       const edges = t.edges.map((e) => {
-        if (!/^edge:\d+$/.test(e.role)) return e;
+        if (!SHEET_EDGE_TO_NAME.test(e.role)) return e;
         const owner = raw.find((f) => faceEdges[f.index]?.some((x) => dist(x.mid, e.midpoint) < EPS))?.role ?? "loft";
         const on = (s: { frame: Frame }) => Math.abs(dot(sub(e.midpoint, s.frame.origin), s.frame.normal)) < 1e-7;
         if (on(sections[0]!)) return { ...e, role: `${owner}|start` };
         if (on(sections[sections.length - 1]!)) return { ...e, role: `${owner}|end` };
         return { ...e, role: closed[0] ? `seam:${owner}` : `${owner}|rim` };
       });
+      numberDuplicateRoles(edges, byMidpoint);
       const topology = { ...t, edges: edges.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index })) };
       const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology };
       out = null;
@@ -5905,6 +5907,13 @@ function sheetFacesOut(sheet: Occ, chain: SegmentChain, frame: Frame): boolean {
   }
 }
 
+/** The edges of a swept or lofted sheet that its own pass names by where they lie: a free edge (`open:<face>`, as
+ *  namedTopology names it, with any `#n` it numbered) and a seam (`edge:<k>`). */
+const SHEET_EDGE_TO_NAME = /^(edge:\d+|open:.+)$/;
+
+/** Edges in position order, for numbering two that end with one role (a strip's two rims). */
+const byMidpoint = (a: { midpoint: Vec3 }, b: { midpoint: Vec3 }): number => a.midpoint[0] - b.midpoint[0] || a.midpoint[1] - b.midpoint[1] || a.midpoint[2] - b.midpoint[2];
+
 /** Roles of a swept sheet: its faces as rolesByPoint named them; an edge two faces share `<a>|<b>`; an open edge its
  *  face's role with `start` (the profile itself), `rim` (drawn along the path by an open chain's end) or `end`, and a
  *  closed chain's seam `seam:<face>`. */
@@ -5914,12 +5923,13 @@ function sweptSheetTopology(shape: Shape3D, raw: { index: number; role: string; 
   const closed = chains.every(chainClosed);
   const segments = chains.flat();
   const edges = t.edges.map((e) => {
-    if (!/^edge:\d+$/.test(e.role)) return e;
+    if (!SHEET_EDGE_TO_NAME.test(e.role)) return e;
     const owner = t.faces.find((f) => faceEdges[f.index]?.some((x) => dist(x.mid, e.midpoint) < EPS))?.role ?? "sweep";
     if (drawn.some((d) => dist(d, e.midpoint) < 1e-6)) return { ...e, role: closed ? `seam:${owner}` : `${owner}|rim` };
     const onProfile = Math.abs(dot(sub(e.midpoint, frame.origin), frame.normal)) < 1e-7 && segments.some((s) => segmentDistance(s, toFrame(frame, e.midpoint)) < 1e-6);
     return { ...e, role: `${owner}|${onProfile ? "start" : "end"}` };
   });
+  numberDuplicateRoles(edges, byMidpoint);
   const sorted = edges.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
   return { ...t, edges: sorted };
 }

@@ -2327,7 +2327,8 @@ export class Replayer {
         if (body.maker === target.maker) return fail("target must be another body than body");
         // Upstream: a match rebuilds a surface body.
         if (!this.isSurface(body.body)) return fail("match rebuilds a surface body: this one is closed");
-        const order = p["order"] ?? "g2";
+        // The op records the order; a log without one reads g1, the default it records (g2 the kernel refuses).
+        const order = p["order"] ?? "g1";
         if (order !== "g1" && order !== "g2") return fail("order must be g1 or g2");
         const faceRefs = p["faces"] === undefined ? undefined : parseFaceRefs(p["faces"]);
         if (faceRefs === null) return fail("faces must be a list of {step, role} references");

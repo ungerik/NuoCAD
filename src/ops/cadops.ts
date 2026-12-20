@@ -2176,8 +2176,8 @@ export class PilotCadOps implements CadOps {
     /**
      * Upstream surface.match: a face of surface body `body` (`faces`, `{step, role}` on one face; default its first) is
      * rebuilt so that its side nearest the chain of `target`'s edges `edges` lies on that chain and meets the target's
-     * surface there at `order` (g1, or g2 the default: the tangent plane, and the curvature too), while the side opposite
-     * keeps its place and its tangent. Of the surfaces that do, the one closest to the original is kept. The body keeps
+     * surface there at `order` (g1, the default and the only one built: the tangent plane; upstream's default g2 is
+     * refused), while the side opposite keeps its place and its tangent. Of the surfaces that do, the one closest to the original is kept. The body keeps
      * its name and becomes that face.
      */
     match: (params: SurfaceMatchParams, meta: Meta): Result<OpResult> =>
@@ -4865,7 +4865,8 @@ export class PilotCadOps implements CadOps {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
-        if (REVOLVES.has(step.command) || SWEEPS.has(step.command) || LOFTS.has(step.command)) {
+        // A surface tool is tried first too, as it is when it lands: an amend it would refuse fresh is refused.
+        if (REVOLVES.has(step.command) || SWEEPS.has(step.command) || LOFTS.has(step.command) || SURFACE_TOOLS.has(step.command)) {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -6514,6 +6515,10 @@ export class PilotCadOps implements CadOps {
       if (changed("body") || changed("target")) {
         const refused = this.matchBodiesError("amend", merged, comp);
         if (refused) return refused;
+        for (const k of ["body", "target"] as const) {
+          const late = changed(k) ? this.madeAfterError(stepId, `/${k}`, merged[k]) : null;
+          if (late) return late;
+        }
       }
       const makerOf = (k: "body" | "target") => (changed(k) || typeof step.decided?.[k] !== "string" ? this.bodyMaker(String(merged[k])) : (step.decided[k] as string));
       bodyMaker = makerOf("body");
@@ -6534,6 +6539,13 @@ export class PilotCadOps implements CadOps {
         if (refused) return { ...refused, context: { ...refused.context, pointer: `/${k}` } };
       }
     }
+    // A whole body a trim cuts with or an extension goes up to, named anew, is made before the step.
+    if (command === "surface.trim" || command === "surface.extend") {
+      const k = command === "surface.trim" ? "tool" : "up_to";
+      const named = changed(k) ? trimTool(merged[k]) : null;
+      const late = named && "body" in named ? this.madeAfterError(stepId, `/${k}/body`, named.body) : null;
+      if (late) return late;
+    }
     // Each list of faces or edges the step names, read as the call reads it.
     for (const { key, kind } of uniqueKeys(surfaceRefList({ command, params: merged }))) {
       if (!changed(key)) continue;
@@ -6551,8 +6563,20 @@ export class PilotCadOps implements CadOps {
       if (command === "surface.match" && key === "faces" && new Set(named.value.refs.map((r) => `${r.step}\u0000${r.role}`)).size > 1) return badParams("amend", "/faces", "faces that name one face: match one face", merged["faces"]);
     }
     if ((command === "surface.fillet" || command === "surface.chamfer") && (changed("a") || changed("b"))) {
-      const refused = this.cornerBodiesError("amend", merged, comp);
+      // A side whose body did not change stands as the step found it: at the head of the log a trim-both corner has
+      // sewn the other body into it, so it is not looked up there. A body named anew is, and is made before the step.
+      const held = new Set<string>();
+      for (const k of ["a", "b"] as const) {
+        const was = cornerSide(current[k]), now = cornerSide(merged[k]);
+        if (was && now && was.body === now.body) held.add(now.body);
+      }
+      const refused = this.cornerBodiesError("amend", merged, comp, held);
       if (refused) return refused;
+      for (const k of ["a", "b"] as const) {
+        const now = cornerSide(merged[k]);
+        const late = now && !held.has(now.body) ? this.madeAfterError(stepId, `/${k}/body`, now.body) : null;
+        if (late) return late;
+      }
     }
     if (command === "surface.boundary" && ["sketch", "curves", "u", "v"].some(changed)) {
       const refused = this.boundaryError("amend", merged, comp);
@@ -6695,11 +6719,12 @@ export class PilotCadOps implements CadOps {
   }
 
   /** A surface fillet's or chamfer's bodies, checked against the document. */
-  private cornerBodiesError(id: string, p: Record<string, unknown>, comp: string = this._activeComponent): ErrorBase | null {
+  private cornerBodiesError(id: string, p: Record<string, unknown>, comp: string = this._activeComponent, held: ReadonlySet<string> = new Set()): ErrorBase | null {
     const solid: boolean[] = [];
     for (const k of ["a", "b"] as const) {
       const side = cornerSide(p[k]);
-      if (!side) continue;
+      // A side an amend keeps is checked by the step's replay, against the body as it stands there.
+      if (!side || held.has(side.body)) continue;
       const b = this.state.bodies.get(side.body);
       if (!b) return badParams(id, `/${k}/body`, `a body on the path (${[...this.state.bodies.keys()].join(", ") || "no bodies"})`, side.body);
       if (b.component !== comp) return badParams(id, `/${k}/body`, "a body in the active component: cross-component references wait for step A2", side.body);

@@ -313,6 +313,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     "What T5 found".
   - A solid lofted through three circles takes about 5 s to build and measure; not looked into.
   - No dialogs yet for fair and match.
+  - The timeline shows a law extension with the plain extend icon: upstream's `extend_law` drawing is under its brand
+    licence and not vendored, so it waits for a drawing of NuoCAD's own.
 
 ## P1 — Clearance, interference and requirements checked on replay (the plan)
 

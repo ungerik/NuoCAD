@@ -259,9 +259,27 @@ describe("surface.extend", () => {
 });
 
 describe("surface editing in the log", () => {
-  // Value: protects=trim and extend name their sheets by maker and their edges by role, so an amend before them, an
-  // undo and a fresh replay keep what they build; fails_when=a wider floor keeps the old trim, or a fresh replay
-  // differs; why_new=T2 (references survive renames, 2026-12-10); seam=surfaceToolMakers, surfaceRefList.
+  // Value: protects=a trim keeps its place in the log, so an amend cannot point its tool at a sheet made after it (the
+  // trim would cut with what is not there yet); fails_when=the amend lands, or its refusal does not name the later
+  // step; why_new=pre-landing review of T2; seam=surfaceAmendError, madeAfterError.
+  it("refuses an amend that points a trim's tool at a later sheet", () => {
+    const { ops } = floorAndWall();
+    const t = must(ops.surface.trim({ body: "Floor", tool: { body: "Wall" }, keep: [7, 6, 0] }, meta(ops, "the right half")));
+    const later = wall(ops, "Later", [[2, 0], [2, 10]]);
+    const head = ops.entries().length;
+    const r = ops.amend(t.feature, { tool: { body: "Later" } }, meta(ops, "a later tool"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("BadParams");
+      expect(r.error.context["pointer"]).toBe("/tool/body");
+      expect(r.error.what).toContain(`step ${later} makes Later after it`);
+    }
+    expect(ops.entries().length).toBe(head);
+  });
+
+  // Value: protects=trim and extend name their sheets by maker and their edges by role, so a rename before them, an
+  // undo and a fresh replay keep what they build; fails_when=the renamed floor loses its trim or extension, or a fresh
+  // replay differs; why_new=T2 (references survive renames, 2026-12-10); seam=surfaceToolMakers, surfaceRefList.
   it("follows an amend of the floor, an undo and a fresh replay", () => {
     const { ops, floor } = floorAndWall();
     const t = must(ops.surface.trim({ body: "Floor", tool: { body: "Wall" }, keep: [7, 6, 0] }, meta(ops, "the right half")));

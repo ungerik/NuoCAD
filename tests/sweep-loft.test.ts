@@ -180,7 +180,7 @@ describe("GeometryKernel sweepProfiles at a corner", () => {
 describe("surface.sweep", () => {
   // Value: protects=curves swept along a path make walls without caps (L·length), a closed curve an open tube that
   // stays a surface, and stays_surface false is refused when the shells do not close; fails_when=caps are added or the
-  // faced rule turns the walls; why_new=T3; seam=ReplicadKernel.sweepSheet.
+  // faced rule turns the walls, or the open edges lose their start/end/rim roles; why_new=T3; seam=ReplicadKernel.sweepSheet.
   it("sweeps curves into a surface", () => {
     const ops = new PilotCadOps(kernel, solver);
     const wall = sketch(ops, "Wall", { origin: [0, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, (o) => must(o.sketch.line({ points: [[0, 0], [2, 0]] }, meta(o, "a strip"))));
@@ -189,6 +189,10 @@ describe("surface.sweep", () => {
     expectClose(area(ops, "Strip"), 20, 1e-6);
     expect(measures(ops, "Strip").volume_mm3 ?? null).toBeNull();
     expect(topology(ops, made.feature).faces.map((f) => f.role)).toEqual([`side:${wall.curves[0]}`]);
+    // Its open edges by where they lie, not by position: the profile (start), the far end, and the two rims its ends
+    // draw along the path (numbered by position, as any two edges with one role are).
+    const strip = `side:${wall.curves[0]}`;
+    expect(topology(ops, made.feature).edges.map((e) => e.role).sort()).toEqual([`${strip}|end`, `${strip}|rim`, `${strip}|rim#2`, `${strip}|start`]);
     const d = disc(ops);
     must(ops.surface.sweep({ sketch: d.id, path_sketch: straight.id, path: straight.curves, name: "Tube" }, meta(ops, "a tube")));
     expectClose(area(ops, "Tube"), 20 * π, 1e-6);
@@ -268,7 +272,7 @@ describe("solid.loft", () => {
 describe("surface.loft", () => {
   // Value: protects=a surface lofted through open chains is a ruled sheet between two, through closed ones an open tube
   // without caps that stays a surface, and open and closed sections together are refused; fails_when=caps are added or
-  // sections are chained wrong; why_new=T3; seam=ReplicadKernel.loftSheet.
+  // sections are chained wrong, or the open edges lose their start/end/rim roles; why_new=T3; seam=ReplicadKernel.loftSheet.
   it("lofts curves into a surface", () => {
     const ops = new PilotCadOps(kernel, solver);
     const line = (z: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, name))));
@@ -277,6 +281,9 @@ describe("surface.loft", () => {
     const made = must(ops.surface.loft({ sections: [{ sketch: a.id, curves: a.curves }, { sketch: b.id, curves: b.curves }], name: "Sheet" }, meta(ops, "a sheet")));
     expectClose(area(ops, "Sheet"), 100, 1e-6);
     expect(topology(ops, made.feature).faces.map((f) => f.role)).toEqual([`side:${a.curves[0]}`]);
+    // Its open edges: the first section (start), the last (end), and the two rims between the sections' ends.
+    const sheet = `side:${a.curves[0]}`;
+    expect(topology(ops, made.feature).edges.map((e) => e.role).sort()).toEqual([`${sheet}|end`, `${sheet}|rim`, `${sheet}|rim#2`, `${sheet}|start`]);
     const ring = (z: number, r: number, name: string) => sketch(ops, name, at(z), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: r }, meta(o, name))));
     const r0 = ring(0, 2, "Wide");
     const r1 = ring(10, 1, "Narrow");

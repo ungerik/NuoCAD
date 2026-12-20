@@ -162,7 +162,7 @@ describe("surface.unstitch and surface.reverse_normal", () => {
     const { ops, tube: t } = closedBox();
     expect(refused(ops.surface.reverseNormal({ body: "Tube" }, meta(ops, "a solid")), "BadParams").what).toMatch(/a solid's faces face out/);
     must(ops.surface.unstitch({ body: "Tube", faces: [{ step: t, role: "side:l1" }], name: "Piece" }, meta(ops, "one wall out")));
-    expect(ops.surface.unstitch({ body: "Piece" }, meta(ops, "one face")).ok).toBe(false);
+    expect(refused(ops.surface.unstitch({ body: "Piece" }, meta(ops, "one face")), "BadParams").what).toMatch(/one face: nothing to unstitch/);
     const other = refused(ops.surface.reverseNormal({ body: "Piece", faces: [{ step: t, role: "side:l2" }] }, meta(ops, "a face of Tube")), "BadParams");
     expect(other.what).toMatch(/a face of Piece/);
   });
