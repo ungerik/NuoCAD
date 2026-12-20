@@ -2,9 +2,10 @@
 // binaries the log names by `assets/<sha256>.<ext>`, kept beside the log and saved with it in the project file
 // (src/project/container.ts). The core reads no files: the app and the MCP server put an image's or a STEP file's bytes in
 // (add), and a canvas.insert or file.insert_step names the asset it got. Each asset is held once, however often it is
-// added or named, and each add is counted until its caller names the asset in a step or lets it go (release): the app
-// and an agent share one runtime, so one client letting go of a file must not take it from the other. A design whose
-// log names no asset is saved as its log alone, as before.
+// added or named, and each add is counted until its caller lets it go (release; the runtime lets a client's adds go
+// when it disconnects): the app and an agent share one runtime, so one client letting go of a file must not take it
+// from the other, and a file another call holds for a step not yet landed counts toward what a later add may take
+// (saveRefusal). A design whose log names no asset is saved as its log alone, as before.
 
 import { badParams, type ErrorBase, type Result } from "./errors.js";
 import { sha256Bytes } from "../util/sha256.js";

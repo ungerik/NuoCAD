@@ -27,7 +27,7 @@ import { STEP_PATH_COMMANDS } from "../src/mcp/tools.js";
 import { BUILDER_RESULT, defineCommand } from "../src/ops/registry.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
 import { object, validate } from "../src/ops/schema.js";
-import { CadRuntime } from "../src/runtime/runtime.js";
+import { CadRuntime, type RuntimeSession } from "../src/runtime/runtime.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type ProjectBounds } from "../src/project/container.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -898,6 +898,30 @@ describe("an agent and the app sharing one runtime", () => {
     expect(await ctx.request({ kind: "asset", name: asset })).toMatchObject({ kind: "asset", ok: true });
     const landed = await callTool(tools, "execute", { id: "file.insert_step", params: { path: asset, name: "Shared" }, intent: "the app's import", expected_revision: await revision() }, ctx);
     expect(landed.structured).toMatchObject({ created_bodies: ["Box", "Peg"] });
+  });
+
+  // Value: protects=a client that disconnects mid-call (an agent's port closed between its asset.add and its step or
+  // asset.drop) leaves no add counted, so the files it added do not count toward what later adds may take; a file its
+  // step names stays; fails_when=CadRuntime.disconnect forgets the session but not its adds, and the app's later imports
+  // are refused as if the gone agent's file would be saved; why_new=the ship review of this branch (Red Team, pass 2);
+  // seam=none (the runtime's asset.add, asset.drop and disconnect); no_claim=a connected client that never names or
+  // lets go of a file (it counts until the design closes).
+  it("lets go of a disconnected client's adds", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const agent = rt.connect();
+    const [gone, named] = ["Gone", "Named"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
+    // The app's requests come without a session (the runtime's primary one).
+    const added = (bytes: Uint8Array, session?: RuntimeSession) => (rt.handle({ kind: "asset.add", bytes }, session) as { asset: { asset: string } }).asset.asset;
+    const a = added(gone!, agent);
+    const b = added(named!, agent);
+    must(rt.ops.execute("file.insert_step", { path: b }, meta(rt.ops, "the agent's import")));
+    // The app adds the same file the agent did; then the agent's port closes before its step.
+    expect(added(gone!)).toBe(a);
+    rt.disconnect(agent);
+    expect([rt.ops.assets.has(a), rt.ops.assets.has(b)]).toEqual([true, true]);
+    // The app's call is refused and it lets go: its was the only add left, so the file goes; the named one stays.
+    expect(rt.handle({ kind: "asset.drop", name: a })).toEqual({ kind: "asset.dropped", dropped: true });
+    expect([rt.ops.assets.has(a), rt.ops.assets.has(b)]).toEqual([false, true]);
   });
 
   // Value: protects=a refused batch that put one file in twice (two steps naming it) lets go of both adds, so the file
