@@ -28,6 +28,20 @@ export const PATH_EXPORTS: Readonly<Record<string, { readonly extensions: Readon
   "file.export_step": { extensions: { ".step": null, ".stp": null }, what: "a STEP file (.step or .stp)", stemName: true },
 };
 
+/** The most characters an export's `name` may have (file.save_mesh's and file.export_step's schema, in UTF-16 units). */
+const MAX_NAME = 200;
+
+/** A file stem as an export's `name`: cut to MAX_NAME UTF-16 units as the schema counts them, never inside a character,
+ *  and trimmed; "design" when nothing is left. */
+export function stemName(stem: string): string {
+  let out = "";
+  for (const c of stem) {
+    if (out.length + c.length > MAX_NAME) break;
+    out += c;
+  }
+  return out.trim() || "design";
+}
+
 /** The file an export's result holds, as bytes: a mesh's `data` (base64 or text), a DXF's or a STEP file's text. Null
  *  when `value` is not such a result. */
 export function exportedBytes(id: string, value: unknown): Uint8Array | null {

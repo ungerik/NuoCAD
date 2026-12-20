@@ -40,9 +40,15 @@ MCP host writing the file) and ports upstream's `also_export` (Also save as, #30
     never asks. Upstream's browser build writes none. Without a folder picker (Firefox, Safari), without a granted
     folder that holds the design, or for a downloaded design, none are written and the status line says why.
   - Once the files are written, Save writes the design file again through its handle with a record of each file
-    written (none for a file that failed). A Save that a later Save overtook, or that another design's Open overtook,
-    writes nothing more; none are written during a replay, which shows another design.
-  - The MCP server runs `file.save` calls one after another, so the later design is the one left on disk.
+    written (none for a file that failed). The page writes design files and the files beside them one at a time. A
+    Save whose design a later Save has written over, or that another design's Open overtook, writes nothing more and
+    leaves the design on the later file. A later Save cancelled at its picker stops nothing. None are written during
+    a replay, which shows another design.
+  - The MCP server runs `file.save` calls one after another, so the later design is the one left on disk. A call that
+    waited while a `doc.open` landed is refused with a Conflict and writes nothing.
+  - An export named after its file keeps the first 200 characters of the stem, as the `name` schema counts them,
+    without splitting a character. An export or Also save as file never replaces the open design's file, even under
+    a name that differs only in case (macOS file systems ignore case).
   - Design Properties gets upstream's Also save as STL, 3MF and STEP checkboxes. The session track's replay card
     names the change.
 - **STEP** (`file.export_step`, step X1 in the entry below) is written both ways once it reached `main`: to a `.step` or

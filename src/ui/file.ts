@@ -14,7 +14,7 @@ import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
-import { grantFolder, prepareAlsoSave, type AlsoSaid, type FolderIO } from "./alsoExport";
+import { grantFolder, inTurn, prepareAlsoSave, type AlsoSaid, type FolderIO } from "./alsoExport";
 import { alsoExportOf } from "../ops/metadata";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
@@ -125,9 +125,12 @@ export function designName(fileName: string): string {
   return fileName.replace(/\.(nuocad|jsonl|json|zip)$/i, "") || "Untitled";
 }
 
-/** Counts the Saves started: one that started later writes the design after this one, so this one must not write it
- *  again (Also save as's second write) once it has. */
+/** Counts the Saves started, in the order their design files are written (one at a time, `inTurn`). */
 let saves = 0;
+/** The latest Save (by `saves`) whose design file was written: an earlier Save must then not write its older design
+ *  again (Also save as's second write) nor its older files beside it, nor put its own file name, handle and revision
+ *  back on the design. A later Save cancelled, or still at its picker, has written nothing and stops none of that. */
+let lastWritten = 0;
 
 /** Save (or Save As…, `as`): the design to its file. */
 export async function saveDesign(as = false): Promise<boolean> {
@@ -152,15 +155,21 @@ export async function saveDesign(as = false): Promise<boolean> {
   const io = fileIO();
   let written: { name: string; handle: unknown } | null;
   try {
-    written = await io.save(`${doc.name}${PROJECT_EXTENSION}`, await writeOff(project), as ? null : doc.handle);
+    // The bytes are made before this Save's turn (a STEP file deflates for seconds), so no other Save's write waits on them.
+    const bytes = await writeOff(project);
+    written = await inTurn(async () => {
+      const w = await io.save(`${doc.name}${PROJECT_EXTENSION}`, bytes, as ? null : doc.handle);
+      if (w) lastWritten = Math.max(lastWritten, seq);
+      return w;
+    });
   } catch (e) {
     return s.say(`Save: ${errorText(e)}`, true), false;
   }
   if (!written) return false; // cancelled
   // Also save as, once the design file is written (Save's click is spent on its picker or write permission, so nothing
   // here may ask for one): the exports go beside it and their records into it, written again through its handle. An Open
-  // or New Design landing meanwhile puts its own design in the store, and a later Save writes a newer design: either way
-  // nothing more of this Save is written.
+  // or New Design landing meanwhile puts its own design in the store, and a later Save that wrote a newer design has
+  // the last word: either way nothing more of this Save is written.
   let alsoSaid: AlsoSaid | null = null;
   if (formats.length && replaced === design) {
     const also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
@@ -168,8 +177,8 @@ export async function saveDesign(as = false): Promise<boolean> {
       const handle = written.handle;
       const name = written.name;
       const out = await also.finish(
-        () => (replaced !== design ? "opened" : seq !== saves ? "later" : null),
-        async (p) => (await io.save(name, writeProject(p), handle)) !== null,
+        () => (replaced !== design ? "opened" : lastWritten > seq ? "later" : null),
+        async (p) => (await io.save(name, await writeOff(p), handle)) !== null,
       );
       alsoSaid = out.said;
       if (out.project) project = out.project;
@@ -178,6 +187,9 @@ export async function saveDesign(as = false): Promise<boolean> {
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
   if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
+  // A later Save (a Save As… to another file, say) wrote the design while this one wrote its Also save as files: the
+  // design keeps that Save's file, name and revision.
+  if (lastWritten > seq) return s.say(alsoSaid?.text ? `Saved ${written.name}; ${alsoSaid.text}` : `Saved ${written.name}; a later Save wrote the design since`, alsoSaid?.error === true), true;
   // A voice note recorded or deleted while the file was written is kept, and still counts as unsaved.
   const latest = useStore.getState().doc.project;
   const meanwhile = latest !== doc.project && latest !== null;

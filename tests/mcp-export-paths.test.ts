@@ -13,6 +13,7 @@ import { callTool, nuocadTools, toolContext, type ToolContext } from "../src/lib
 import { nodeFileHandlers } from "../src/lib/mcp-server.js";
 import { EVIDENCE_INDEX, evidenceOf, findEvidence } from "../src/project/evidence.js";
 import { makeAlsoExports, recordAlsoExports, siblingName, stemOf, type ExportReader } from "../src/project/alsoExport.js";
+import { stemName } from "../src/ops/exportPath.js";
 import { MAX_ENTRIES, newProject } from "../src/project/container.js";
 import type { RequirementRow } from "../src/ops/requirements.js";
 import { sha256Bytes } from "../src/util/sha256.js";
@@ -239,6 +240,43 @@ describe("exports written by the MCP host", () => {
   });
 
   // The file tool's description says which exports it writes, so an agent finds the way without describe_command.
+  // A file name longer than an export's `name` may be (200 characters as the schema counts them, in UTF-16 units) names
+  // the solid with its first 200, never splitting a character: 120 emoji are 240 units, so the name keeps 100.
+  it("names the solid after a long file name within the name's 200 characters", async () => {
+    const { dir, tools, ctx } = await plate();
+    const stem = "😀".repeat(120);
+    const r = await callTool(tools, "file", { id: "file.save_mesh", params: { path: `${stem}.stl` } }, ctx);
+    expect(r.isError).toBeFalsy();
+    expect(r.structured).toMatchObject({ path: `${stem}.stl` });
+    expect(fs.existsSync(path.join(dir, `${stem}.stl`))).toBe(true);
+    // Also save as names its export from the design file's stem the same way.
+    const saved = await callTool(tools, "file", { id: "file.save", params: { path: `${stem}.nuocad`, also_export: ["stl"] } }, ctx);
+    expect(saved.structured).toMatchObject({ also_exported: [{ format: "stl", path: `${stem}.stl`, evidence: expect.any(String) }] });
+    expect(recordsIn(path.join(dir, `${stem}.nuocad`)).records.map((x) => x.params["name"])).toEqual(["😀".repeat(100), "😀".repeat(100)]);
+    expect(stemName(`${"a".repeat(199)}😀`)).toBe("a".repeat(199));
+    expect(stemName("  ")).toBe("design");
+  });
+
+  // On a file system that ignores case (macOS's), PART.stl is the design's own part.stl: an export there would replace
+  // it, so it is refused like the same name. Where case counts, PART.stl is another file and is written.
+  it("never writes over the design's own file under another case", async () => {
+    const { dir, file, tools, ctx } = await plate();
+    const own = path.join(dir, "part.stl");
+    fs.copyFileSync(file, own);
+    expect((await callTool(tools, "file", { id: "doc.open", params: { path: "part.stl" } }, ctx)).isError).toBeFalsy();
+    const before = fs.readFileSync(own);
+    const ignoresCase = fs.existsSync(path.join(dir, "PART.stl"));
+    const onto = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "PART.stl" } }, ctx);
+    const sibling = await callTool(tools, "file", { id: "file.save", params: { path: "PART.nuocad", also_export: ["stl"] } }, ctx);
+    if (ignoresCase) {
+      expect(onto.structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("is the design's own file") } });
+      expect(sibling.structured).toMatchObject({ also_exported: [{ format: "stl", error: expect.stringContaining("the open design's own file") }] });
+    } else {
+      expect(onto.isError).toBeFalsy();
+    }
+    expect(fs.readFileSync(own).equals(before)).toBe(true);
+  });
+
   it("lists the exports in the file tool", async () => {
     const { tools, ctx } = await plate();
     const { listTools } = await import("../src/lib/mcp.js");
@@ -493,6 +531,33 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
   });
 
+  // A save that arrives while another runs waits its turn; a doc.open that lands meanwhile puts another design in
+  // place, whose log must not be written where the waiting call asked: it is refused (Conflict) and writes nothing.
+  it("refuses a waiting save once another design is opened before its turn", async () => {
+    const { dir, file, tools, ctx } = await plate();
+    fs.copyFileSync(file, path.join(dir, "other.nuocad"));
+    let release = () => {};
+    let held = false;
+    const slow: ToolContext = { ...ctx, read: async (id, params) => {
+      const r = await ctx.read(id, params);
+      if (!held && id === "file.save_mesh") {
+        held = true;
+        await new Promise<void>((go) => (release = go));
+      }
+      return r;
+    } };
+    const first = callTool(tools, "file", { id: "file.save", params: { also_export: ["stl"] } }, slow);
+    await vi.waitFor(() => expect(held).toBe(true));
+    let lookedUp = 0;
+    const waiting = callTool(tools, "file", { id: "file.save", params: { path: "copy.nuocad", also_export: [] } }, { ...ctx, commands: (fresh) => (lookedUp++, ctx.commands(fresh)) });
+    await vi.waitFor(() => expect(lookedUp).toBeGreaterThanOrEqual(2));
+    expect((await callTool(tools, "file", { id: "doc.open", params: { path: "other.nuocad" } }, ctx)).isError).toBeFalsy();
+    release();
+    await first;
+    expect((await waiting).structured).toMatchObject({ error: { code: "Conflict", what: expect.stringContaining("another design was opened before this save ran") } });
+    expect(fs.existsSync(path.join(dir, "copy.nuocad"))).toBe(false);
+  });
+
   // Value: protects=no Also save as file is staged through a directory swapped for a link out of the root while the exports ran; fails_when=the directory is resolved again only after staging; why_new=the delta review found staging used the directory resolved before the awaits; seam=none; no_claim=a swap between the last check and the rename (no await there)
   // The design's folder is replaced by a link to a folder outside the root while the save waits on its STL export: the
   // save is refused and nothing is created in (or removed from) the outside folder, whose modification time would
@@ -572,5 +637,6 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(siblingName("design", "stl")).toBe("design.stl");
     expect(stemOf("rev 1.2.nuocad")).toBe("rev 1.2");
     expect(stemOf(".nuocad")).toBe("design");
+    expect(stemOf(`${"😀".repeat(120)}.nuocad`)).toBe("😀".repeat(100));
   });
 });

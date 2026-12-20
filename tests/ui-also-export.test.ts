@@ -255,10 +255,10 @@ describe("Also save as in the app", () => {
     expect(said()?.text).toBe("Saved Bracket.nuocad; another design was opened meanwhile and keeps its own file");
   });
 
-  // A second Save while the first one makes its files (here: held once its export was read at the revision it saved)
-  // writes the newer design; the first must then not write its older design again with its records, nor its older files
+  // A second Save written while the first one makes its files (here: held once its export was read at the revision it
+  // saved) puts the newer design in the file; the first must then not write its older design again with its records, nor its older files
   // beside it, which would leave the file one edit behind while the app says it is saved.
-  it("leaves the files to a Save that started meanwhile", async () => {
+  it("leaves the files to a Save that wrote meanwhile", async () => {
     await block(["stl"]);
     const b = browser();
     expect(await chooseAlsoSaveFolder()).toBe(true);
@@ -283,6 +283,76 @@ describe("Also save as in the app", () => {
       expect(await first).toBe(true);
       expect(evidenceOf(lastSaved(b.designs)).records.map((r) => r.rev)).toEqual([newer]);
       expect(findEvidence(lastSaved(b.designs), b.folder.get("Bracket.stl")!)).toHaveLength(1);
+      expect(said()?.text).toContain("Also save as: left to the Save that followed this one");
+    } finally {
+      useStore.setState({ read });
+    }
+  });
+
+  // A second Save started while the first makes its files, and cancelled at its picker, writes nothing: the first then
+  // writes all its files and their records, as if the second had never been clicked.
+  it("writes the files when a Save started meanwhile is cancelled", async () => {
+    await block(["stl", "3mf"]);
+    const b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
+    const read = useStore.getState().read;
+    let release = () => {};
+    let held = false;
+    useStore.setState({ read: async (...args: Parameters<typeof read>) => {
+      const r = await read(...args);
+      if (!held && args[0] === "file.save_mesh") {
+        held = true;
+        await new Promise<void>((go) => (release = go));
+      }
+      return r;
+    } });
+    try {
+      const first = saveDesign();
+      await vi.waitFor(() => expect(held).toBe(true));
+      setFileIO({ ...b.io, save: async () => null });
+      expect(await saveDesign(true)).toBe(false);
+      setFileIO(b.io);
+      release();
+      expect(await first).toBe(true);
+      expect([...b.folder.keys()]).toEqual(["Bracket.stl", "Bracket.3mf"]);
+      expect(evidenceOf(lastSaved(b.designs)).records).toHaveLength(2);
+      expect(said()?.text).toContain("also saved Bracket.stl, Bracket.3mf (with export records)");
+    } finally {
+      useStore.setState({ read });
+    }
+  });
+
+  // A Save As… to another file, made while the first Save makes its files, has the last word: the design keeps the
+  // second file's name, handle and revision once the first finishes, and the first writes no older files beside it.
+  it("keeps the file a later Save As… wrote", async () => {
+    await block(["stl"]);
+    const b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
+    const read = useStore.getState().read;
+    let release = () => {};
+    let held = false;
+    useStore.setState({ read: async (...args: Parameters<typeof read>) => {
+      const r = await read(...args);
+      if (!held && args[0] === "file.save_mesh") {
+        held = true;
+        await new Promise<void>((go) => (release = go));
+      }
+      return r;
+    } });
+    const COPY = { name: "Copy.nuocad" };
+    try {
+      const first = saveDesign();
+      await vi.waitFor(() => expect(held).toBe(true));
+      await mutated({ op: "amend", stepId: useStore.getState().snapshot!.state.steps[3]!.stepId, params: { distance: 25 } }, "taller");
+      const newer = useStore.getState().snapshot!.state.revision;
+      setFileIO({ ...b.io, save: async (_name, bytes) => (b.designs.push(bytes), { name: COPY.name, handle: COPY }) });
+      expect(await saveDesign(true)).toBe(true);
+      setFileIO(b.io);
+      release();
+      expect(await first).toBe(true);
+      const doc = useStore.getState().doc;
+      expect([doc.name, doc.handle, doc.savedRevision]).toEqual(["Copy", COPY, newer]);
+      expect(b.folder.size).toBe(0);
       expect(said()?.text).toContain("Also save as: left to the Save that followed this one");
     } finally {
       useStore.setState({ read });

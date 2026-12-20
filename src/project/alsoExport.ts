@@ -17,7 +17,7 @@
 //   build writes none.
 
 import { alsoExportOf, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
-import { exportedBytes } from "../ops/exportPath.js";
+import { exportedBytes, stemName } from "../ops/exportPath.js";
 import type { RequirementRow } from "../ops/requirements.js";
 import { isUnmet } from "../ops/requirements.js";
 import { addEvidence, evidenceFile, type ExportEvidence } from "./evidence.js";
@@ -42,8 +42,7 @@ export function siblingName(design: string, format: AlsoExportFormat): string {
 
 /** The design file's stem, as an export names its solid from a path (at most 200 characters, file.save_mesh's `name`). */
 export function stemOf(design: string): string {
-  const stem = [...design.replace(DESIGN_EXTENSION, "")].slice(0, 200).join("").trim();
-  return stem || "design";
+  return stemName(design.replace(DESIGN_EXTENSION, ""));
 }
 
 /** What a saver reads the design with: an export read's value and the revision it answered for, or why not. */

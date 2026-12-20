@@ -39,6 +39,17 @@ export function grantFolder(folder: unknown, name: string): void {
   granted = { folder, name };
 }
 
+/** The page's writes of design files and of the files beside them, in the order they were asked for. */
+let writes: Promise<unknown> = Promise.resolve();
+
+/** Runs `write` once the writes asked for before it are done: a Save's check that no later Save wrote the design, and
+ *  the write that follows it, then see no other Save's write land in between. */
+export function inTurn<T>(write: () => Promise<T>): Promise<T> {
+  const run = writes.then(write);
+  writes = run.catch(() => undefined);
+  return run;
+}
+
 /** Forgets the folder (tests). */
 export function resetFolders(): void {
   granted = null;
@@ -53,13 +64,14 @@ export interface AlsoSaid {
   readonly error: boolean;
 }
 
-/** Why a Save stops before writing: another design is open (Save says so itself), or a later Save writes a newer one. */
+/** Why a Save stops before writing: another design is open (Save says so itself), or a later Save wrote a newer one. */
 export type Superseded = "opened" | "later" | null;
 
 /** What a Save also writes, made at the revision it saved, ready to write beside the design file. */
 export interface AlsoSave {
   /** Writes the made files into the folder, then the design file again through `rewrite` with the records of the files
-   *  written (only those: a record names a file that exists). `superseded` is asked before each write. Answers the
+   *  written (only those: a record names a file that exists). `superseded` is asked in each write's turn (`inTurn`),
+   *  right before it, and `rewrite` runs in its turn. Answers the
    *  status line's text (null when another design was opened) and the project written, or null when none was. */
   finish(superseded: () => Superseded, rewrite: (project: Project) => Promise<boolean>): Promise<{ readonly said: AlsoSaid | null; readonly project: Project | null }>;
 }
@@ -117,15 +129,19 @@ export async function prepareAlsoSave(io: FolderIO, formats: readonly AlsoExport
           failed.push(`${LABEL[f.format]} was not written to ${f.name}: ${f.error}`);
           continue;
         }
-        // Older files than the design a later Save writes are never put beside it.
-        const why = stale();
+        // Older files than the design a later Save wrote are never put beside it.
+        const why = await inTurn(async () => {
+          const why = stale();
+          if (why) return why;
+          try {
+            await writeIn(folder, f.name, f.bytes);
+            written.push(f);
+          } catch (e) {
+            failed.push(`${LABEL[f.format]} was not written to ${f.name}: ${errorText(e)}`);
+          }
+          return null;
+        });
         if (why) return superseded(why);
-        try {
-          await writeIn(folder, f.name, f.bytes);
-          written.push(f);
-        } catch (e) {
-          failed.push(`${LABEL[f.format]} was not written to ${f.name}: ${errorText(e)}`);
-        }
       }
       const names = written.map((f) => f.name).join(", ");
       const said = (first: string, error = false): AlsoSaid => ({ text: [first, ...failed].filter(Boolean).join("; "), error: error || failed.length > 0 });
@@ -135,15 +151,14 @@ export async function prepareAlsoSave(io: FolderIO, formats: readonly AlsoExport
       failed.unshift(...recorded.warnings);
       if (!records) return { said: said(`also saved ${names}`), project: null };
       // The design file again with the records, unless a later Save has written a newer design meanwhile.
-      const why = stale();
-      if (why === "opened") return superseded(why);
-      if (why) return { said: said(`also saved ${names}; their export records are left out, a later Save wrote the design`), project: null };
-      let done: boolean;
+      let done: Superseded | boolean;
       try {
-        done = await rewrite(records);
+        done = await inTurn(async () => stale() ?? (await rewrite(records)));
       } catch (e) {
         return { said: said(`also saved ${names}; their export records were not written, the design file could not take them (${errorText(e)})`, true), project: null };
       }
+      if (done === "opened") return superseded(done);
+      if (done === "later") return { said: said(`also saved ${names}; their export records are left out, a later Save wrote the design`), project: null };
       if (!done) return { said: said(`also saved ${names}; their export records were not written, the design file's write was cancelled`, true), project: null };
       return { said: said(`also saved ${names} (with export records)`), project: records };
     },

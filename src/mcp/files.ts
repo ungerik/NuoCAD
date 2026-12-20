@@ -18,7 +18,7 @@ import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFil
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
-import { exportedBytes, PATH_EXPORTS, withoutFile } from "../ops/exportPath.js";
+import { exportedBytes, PATH_EXPORTS, stemName, withoutFile } from "../ops/exportPath.js";
 import { isUnmet } from "../ops/requirements.js";
 import type { State } from "../ops/cadops.js";
 import type { ToolContext } from "./context.js";
@@ -110,6 +110,20 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   let current: { file: string | null; project: Project | null } = { file: options.file ? ownFile(options.file) : null, project: options.project ?? null };
   /** Counts the designs doc.open put in place: an export that returns after one must not record into it. */
   let opened = 0;
+  /** Whether a rename to `file` would replace the open design's own file: the same path, or the same file under another
+   *  name (a case variant on a file system that ignores case, as macOS's does). A symbolic link at `file` is replaced,
+   *  not followed, so it is not the design's file. */
+  const isOwnFile = (file: string): boolean => {
+    if (current.file === null) return false;
+    if (file === current.file) return true;
+    try {
+      const at = fs.lstatSync(file);
+      const own = fs.statSync(current.file);
+      return at.dev === own.dev && at.ino === own.ino;
+    } catch {
+      return false;
+    }
+  };
   const refuse = (what: string, pointer: string, got: unknown): { structured: null; error: ErrorBase } => ({
     structured: null,
     error: { code: "BadParams", what, recovery: `name a file inside ${root}`, sideEffects: "none", context: { pointer, got } },
@@ -132,18 +146,20 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   // that started first and finished last would put an older design over a newer one.
   let saving: Promise<unknown> = Promise.resolve();
   const save: CommandHandler = (params, ctx) => {
-    const run = saving.then(() => saveNow(params, ctx));
+    // The design the call is of, taken when it arrives: a doc.open that lands while this save waits its turn puts
+    // another in place, whose log must not be written where this call asked.
+    const design = opened;
+    const run = saving.then(() => saveNow(params, ctx, design));
     saving = run.catch(() => undefined);
     return run;
   };
 
-  const saveNow: CommandHandler = async (params, ctx: ToolContext) => {
+  const saveNow = async (params: Record<string, unknown>, ctx: ToolContext, design: number): ReturnType<CommandHandler> => {
     const given = typeof params["path"] === "string" ? params["path"] : current.file;
     if (!given) return refuse("the design has no file yet: give a path", "/path", undefined);
     const ext = path.extname(given).toLowerCase();
     if (ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad) or a bare log (.jsonl)`, "/path", given);
-    // The design the log is of: a doc.open that lands while this save waits puts another in place.
-    const design = opened;
+    if (design !== opened) return { structured: null, error: { code: "Conflict", what: `${given}: another design was opened before this save ran; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/path" } } };
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
     // Resolved here for the Also save as names, and again right before the write.
@@ -196,7 +212,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
           try {
             if (fs.existsSync(sibling) && fs.statSync(sibling).isDirectory()) throw new Error("a folder has that name");
             // The design opened from a file of that name (a project file may have any name): never replaced by an export.
-            if (current.file !== null && sibling === current.file) throw new Error("the open design's own file has that name");
+            if (isOwnFile(sibling)) throw new Error("the open design's own file has that name");
             staged.push({ format: f.format, target: sibling, tmp: stage(sibling, f.bytes) });
           } catch (e) {
             failed.set(f.format, errorText(e));
@@ -274,7 +290,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       if (format !== null && format !== byExt) return refuse(`${given} is a .${byExt} file, but format is ${String(call["format"])}: give a matching extension or leave format out`, "/format", call["format"]);
       call["format"] = byExt;
     }
-    if (kind.stemName && call["name"] == null) call["name"] = [...path.basename(given, path.extname(given))].slice(0, 200).join("").trim() || "design";
+    if (kind.stemName && call["name"] == null) call["name"] = stemName(path.basename(given, path.extname(given)));
     const design = opened;
     const r = await ctx.read(id, call);
     if (!r.ok) return { structured: null, error: r.error };
@@ -286,7 +302,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // Checked after the awaits, right before the write, so the directory is the one written in.
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
-    if (current.file !== null && target === current.file) return refuse(`${given} is the design's own file: an export never takes its place`, "/path", given);
+    if (isOwnFile(target)) return refuse(`${given} is the design's own file: an export never takes its place`, "/path", given);
     if (fs.existsSync(target) && fs.statSync(target).isDirectory()) return refuse(`${given}: a folder has that name`, "/path", given);
     writeAtomic(target, bytes);
     const rel = path.relative(root, target);
