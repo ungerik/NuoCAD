@@ -66,4 +66,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
-          gh release upload "$GITHUB_REF_NAME" nuocad-*.tgz --clobber
+          # Never replace a published tarball: the agent plugin's lockfile pins its sha512 (plugins/nuocad/package-lock.json),
+          # so a rebuilt one that differs by a byte would break every install. A re-run with the same bytes is a no-op.
+          f=$(ls nuocad-*.tgz)
+          if gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -qxF "$f"; then
+            gh release download "$GITHUB_REF_NAME" --pattern "$f" --output published.tgz
+            cmp -s "$f" published.tgz || { echo "::error::$f on the release differs from this build; refusing to replace it"; exit 1; }
+            echo "$f is already published with the same bytes"
+          else
+            gh release upload "$GITHUB_REF_NAME" "$f"
+          fi

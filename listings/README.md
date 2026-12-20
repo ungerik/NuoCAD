@@ -80,6 +80,8 @@ The repository's own rules (its `CONTRIBUTING.md`, `AGENTS.md`, `docs/review-and
   Linux. It is about 25 MB with about 4,800 files. Checked on 2026-12-20: unpacked, the server started from the
   bundled runtime with npm forced offline and an empty cache, and it created no cache.
 - **Open questions for when this listing is wanted.**
+  - The desktop app gives the server no project folder, so designs are saved in the home directory unless
+    `NUOCAD_WORKSPACE` is set. Step G3 of the plan (the folder from MCP roots) fixes that; it should come first.
   - The terms URL points at the licence. A separate terms page is the owner's call.
   - The newer "portable" package format (root `plugin.json` and `mcp.json`) was not built, because the Codex format
     is the one tested here.

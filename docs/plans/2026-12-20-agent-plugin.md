@@ -61,8 +61,15 @@ three manifests carry the same name, version, description and licence; the test 
   package, the other three are peers whose ranges npm would otherwise resolve to their newest release). Every one of
   the 104 packages has its sha512 in the lockfile. The first start installs it with `npm ci --ignore-scripts` into a
   cache folder named after the lockfile's hash, in a fresh folder renamed into place only when npm succeeded.
-  `scripts/plugin-runtime-lock.sh` writes both files after a release; the test holds them equal to `package.json`'s
-  version and the installed packages.
+  npm itself runs as this Node's own `npm-cli.js`, without a shell (a shell would split `C:\Program Files` on
+  Windows). A start killed mid-install leaves an `.install-*` folder that a later start removes once it is an hour
+  old; `codex.mcp.json` gives the first start 300 s. `scripts/plugin-runtime-lock.sh <version>` writes both files
+  and sets the version in the manifests, after a release and in its own commit: the lockfile needs the published
+  tarball, so the plugin pins a released version at or below `package.json`'s, and the release workflow refuses to
+  replace a published tarball whose bytes differ. The test holds the pins to the installed packages.
+- **The environment under Codex.** Codex starts an MCP server with a cleared environment (an allowlist plus the
+  names in `env_vars`), so `codex.mcp.json` passes every variable the launcher reads (`PWD` among them, which is how it
+  finds the project) and the proxy variables npm needs; the test reads the launcher for `env.` names and checks each.
 - **Why a lockfile and not npx** (changed 2026-12-20, step G6). G1 ran
   `npx --yes --package=@modelcontextprotocol/sdk@<exact> --package=<release tarball> -- nuocad-mcp`. Anthropic's
   directory holds even a pinned npx launcher for a reviewer and recommends "a lockfile in the root of the plugin
@@ -77,7 +84,7 @@ three manifests carry the same name, version, description and licence; the test 
 | Step | What | Depends on | State |
 |---|---|---|---|
 | G1 Packaging and skills | the three manifests, two marketplace files, three MCP configurations, the launcher, `design-part` and `verify-design` with worked examples run by `tests/agent-plugin.test.ts`, the icon (the example plate, drawn by `nuocad-mcp`'s software renderer) | agent views V4 | built 2026-12-20 |
-| G2 First release | tag `v0.1.0` so the launcher's npx route works without a checkout; check that `npx` installs the peers `nuocad-mcp` needs (replicad, OCCT, planegcs) from the tarball on a clean machine | decision 1 (taken) | tagged 2026-12-20 on `3ee6a2a4`; the npx command checked against the tarball with an empty npm cache |
+| G2 First release | tag `v0.1.0` so the launcher's npx route (replaced by the lockfile in G6) works without a checkout; check that `npx` installs the peers `nuocad-mcp` needs (replicad, OCCT, planegcs) from the tarball on a clean machine | decision 1 (taken) | tagged 2026-12-20 on `3ee6a2a4`; the npx command checked against the tarball with an empty npm cache |
 | G3 Files on disk | `nuocad-mcp`'s file tool writes exports to a path (`file.save_mesh`, `sketch.export_dxf`), as the app's Save As does, instead of answering the bytes; MCP roots (the client's folders) as the file root where the client sends them, before the launcher's `PWD` guess | G1 | planned |
 | G4 The open tab | nothing in the plugin: V10 makes `nuocad-mcp` relay to a linked tab. The skills then say how to tell which one the agent is in, and `screenshot`'s `source: "viewport"` | agent views V9, V10 | planned |
 | G5 Exchange and hand-off | a `hand-off` skill: properties (`document.metadata.set`), requirements met, exports; STEP, which is what the other CAD plugins exchange | the next release: STEP export and import landed in #66 (2026-12-20), after `v0.1.0`, the version the plugin pins | planned |
@@ -114,8 +121,8 @@ Taken by the owner on 2026-12-20:
      says nothing about licences. Its Terms were not read. It refuses a launcher that runs an unpinned or ranged npx
      package, and holds pinned ones for a reviewer. It wants the README to "describe everything the plugin runs,
      sends, or fetches", and a lockfile for a script that starts a server. G1 pins exact versions and the README lists
-     what the launcher fetches; the lockfile is open (NuoCAD's own dependencies resolve from its `package.json`
-     ranges when npx installs the tarball).
+     what the launcher fetches; G6 added the lockfile (`plugins/nuocad/package-lock.json`, every package pinned with
+     its sha512) and dropped npx.
    - **OpenAI's ChatGPT and Codex directory:** `license` is optional and no type is named. Public listings expect a
      remote HTTPS MCP server; a local server goes through a "Skills only", desktop-only route. NuoCAD's server is local
      by design (design.md: calls and pictures stay on the machine), so a listing there would be skills only, or wait

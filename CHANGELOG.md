@@ -31,6 +31,19 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
   and its marketplace entry; `scripts/listing-community-plugins.sh` runs them with that repository's own checks in a
   fresh clone. `scripts/listing-openai-zip.sh` builds the desktop-only ZIP for OpenAI's directory, with the runtime
   bundled. `plugins/nuocad/PRIVACY.md` states what the plugin sends: nothing, after the first start's npm install.
+- **Found in review before landing:**
+  - *The next release would have failed its own check.* The test held the plugin to `package.json`'s version, but
+    the lockfile for a version can only be written once its tarball is published. The plugin now pins a released
+    version at or below the package's, and `scripts/plugin-runtime-lock.sh` moves the plugin to a new release in its
+    own commit, manifests included. The release workflow refuses to replace a published tarball whose bytes differ,
+    because the lockfile pins its sha512.
+  - *Under Codex the designs went to the home directory.* Codex starts an MCP server with a cleared environment, so
+    the launcher never saw `PWD`. `codex.mcp.json` now passes every variable the launcher reads, plus npm's proxy
+    variables, and gives the first start 300 s.
+  - *npm on Windows.* npm now runs as this Node's own `npm-cli.js`, without a shell, instead of `npm.cmd` through
+    `cmd`, which splits `C:\Program Files` at the space.
+  - *Killed installs.* An `.install-*` folder left by a start killed mid-install is removed by a later start once it
+    is an hour old.
 
 ## Unreleased: nuocad.com, the app as a static site (2026-12-20)
 

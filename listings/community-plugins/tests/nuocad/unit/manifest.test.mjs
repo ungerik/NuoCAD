@@ -47,6 +47,10 @@ describe("the NuoCAD plugin's manifests", () => {
     assert.equal(server.command, "node");
     assert.deepEqual(server.args, ["./bin/nuocad-mcp.mjs"]);
     assert.equal(server.cwd, ".", "Codex resolves the launcher from the plugin's folder");
+    // Codex starts the server with a cleared environment: every variable the launcher reads is passed by name (PWD is
+    // how it finds the project), and the proxy variables npm needs on the first start.
+    const read = new Set([...fs.readFileSync(path.join(PLUGIN, "bin", "nuocad-mcp.mjs"), "utf8").matchAll(/env\.([A-Z_]+)/g)].map((m) => m[1]));
+    for (const name of [...read, "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"]) assert.ok(server.env_vars.includes(name), name);
     assert.deepEqual(pluginJson("mcp_config.json"), { mcpServers: { nuocad: { command: "node", args: ["bin/nuocad-mcp.mjs"] } } });
   });
 });

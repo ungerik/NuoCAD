@@ -2,10 +2,24 @@
   "mcpServers": {
     "nuocad": {
       "command": "node",
-      "args": ["./bin/nuocad-mcp.mjs"],
+      "args": [
+        "./bin/nuocad-mcp.mjs"
+      ],
       "cwd": ".",
-      "env_vars": ["NUOCAD_MCP", "NUOCAD_WORKSPACE"],
-      "tool_timeout_sec": 600
+      "env_vars": [
+        "NUOCAD_MCP",
+        "NUOCAD_WORKSPACE",
+        "NUOCAD_CACHE",
+        "PWD",
+        "XDG_CACHE_HOME",
+        "LOCALAPPDATA",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "NODE_EXTRA_CA_CERTS"
+      ],
+      "tool_timeout_sec": 600,
+      "startup_timeout_sec": 300
     }
   }
 }

@@ -64,7 +64,9 @@ None. The plugin asks for no credentials and stores none.
 
 - **The first start cannot install the runtime** (offline, a proxy, npm missing): the server does not start, the
   harness lists it as failed, and stderr says why, for example "npm ci failed (1); the plugin needs network access
-  to registry.npmjs.org and github.com once". Nothing half-installed is kept; the next start tries again.
+  to registry.npmjs.org and github.com once". Nothing half-installed is used: the runtime is moved into place only
+  when npm finished, and the next start tries again. A start killed in the middle (a harness's start timeout) leaves
+  an `.install-*` folder in the cache, which a later start removes once it is an hour old.
 - **`NUOCAD_WORKSPACE` names no folder:** the launcher exits with code 2 and says so on stderr, before starting
   anything.
 - **A command the server refuses** (unknown id, wrong params, a stale revision): the reply carries a code, a fix and
@@ -89,8 +91,11 @@ export NUOCAD_MCP="$PWD/src/lib/nuocad-mcp.ts"   # runs under bun, no build need
 The server opens and saves `.nuocad` files in one folder and nowhere else:
 
 1. `NUOCAD_WORKSPACE`, when it is set;
-2. else the folder the harness was started in (Claude Code gives it directly; for Codex the launcher reads `PWD`);
-3. else the home directory, with a note on the server's stderr.
+2. else the folder the harness was started in (Claude Code gives it directly; Codex starts the server with a cleared
+   environment, so `codex.mcp.json` passes `PWD` through and the launcher reads it);
+3. else the home directory, with a note on the server's stderr. The ChatGPT desktop app gives no project folder, so
+   there the files go to the home directory unless `NUOCAD_WORKSPACE` is set, until the server takes its folder from
+   the client (MCP roots, step G3 of the plan).
 
 ## Not yet
 

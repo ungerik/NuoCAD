@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Writes the NuoCAD plugin's runtime manifest and lockfile (docs/plans/2026-12-20-agent-plugin.md, step G6):
-# plugins/nuocad/package.json names what the launcher installs, plugins/nuocad/package-lock.json pins every package
-# of it with an sha512 integrity. The launcher installs from them with `npm ci` the first time it runs.
+# Moves the NuoCAD plugin to a released NuoCAD version (docs/plans/2026-12-20-agent-plugin.md, step G6): writes
+# plugins/nuocad/package.json, which names what the launcher installs, and plugins/nuocad/package-lock.json, which pins
+# every package of it with an sha512 integrity, and sets that version in the plugin's three manifests and in
+# .claude-plugin/marketplace.json. The launcher installs from the two files with `npm ci` the first time it runs.
+#
+# Run it after a release, in its own commit: the lockfile needs the release's tarball, which exists only once the
+# release workflow has published it, so the plugin pins a released version at or below package.json's.
 #
 #   scripts/plugin-runtime-lock.sh [<version>]
 #
@@ -53,4 +57,9 @@ jq -n \
 
 cp "$WORK/package.json" "$PLUGIN/package.json"
 cp "$WORK/package-lock.json" "$PLUGIN/package-lock.json"
+for manifest in "$PLUGIN/.claude-plugin/plugin.json" "$PLUGIN/.codex-plugin/plugin.json" "$PLUGIN/.antigravity-plugin/plugin.json"; do
+  jq --arg v "$VERSION" '.version = $v' "$manifest" > "$WORK/m.json" && mv "$WORK/m.json" "$manifest"
+done
+jq --arg v "$VERSION" '.plugins |= map(if .name == "nuocad" then .version = $v else . end)' \
+  "$ROOT/.claude-plugin/marketplace.json" > "$WORK/m.json" && mv "$WORK/m.json" "$ROOT/.claude-plugin/marketplace.json"
 printf 'locked NuoCAD %s: %s packages\n' "$VERSION" "$(jq '.packages | length - 1' "$PLUGIN/package-lock.json")" >&2

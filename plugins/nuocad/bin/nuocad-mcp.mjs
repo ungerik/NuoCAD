@@ -111,26 +111,47 @@ export function resolveServer({ env, args, platform, nodePath, pluginRoot, cache
   };
 }
 
-/** The npm that installs the runtime: the one beside this Node when there is one, else npm on PATH. */
+/**
+ * The npm that installs the runtime: npm's own `npm-cli.js` from this Node's installation, run by this Node without a
+ * shell (`<prefix>/lib/node_modules/npm` beside `<prefix>/bin/node`; `node_modules\npm` beside `node.exe` on Windows).
+ * Else npm on PATH; on Windows that is `npm.cmd`, which Node starts only through a shell.
+ */
 export function npmCommand({ nodePath, platform }) {
-  const beside = path.join(path.dirname(nodePath), platform === "win32" ? "npm.cmd" : "npm");
-  const command = fs.existsSync(beside) ? beside : platform === "win32" ? "npm.cmd" : "npm";
-  return { command, shell: platform === "win32" };
+  const dir = path.dirname(nodePath);
+  const cli = platform === "win32"
+    ? path.join(dir, "node_modules", "npm", "bin", "npm-cli.js")
+    : path.join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
+  if (fs.existsSync(cli)) return { command: nodePath, prefixArgs: [path.resolve(cli)] };
+  return platform === "win32" ? { command: "npm.cmd", prefixArgs: [], shell: true } : { command: "npm", prefixArgs: [] };
 }
+
+/** How old a leftover `.install-*` folder must be before a start removes it: an install in progress is younger. */
+export const STALE_INSTALL_MS = 60 * 60 * 1000;
 
 /**
  * Installs the plugin's lockfile into `dir` with `npm ci --ignore-scripts`: into a fresh folder beside it, renamed
  * into place only when npm succeeded, so a failed or interrupted install leaves nothing a later start would trust,
- * and two starts at once both end with one complete runtime. npm's output goes to stderr. Resolves with an error
- * message, or null.
+ * and two starts at once both end with one complete runtime. A start that was killed mid-install (a harness's start
+ * timeout) leaves its folder behind; the next install removes such folders once they are older than STALE_INSTALL_MS.
+ * npm's output goes to stderr. Resolves with an error message, or null.
  */
-export async function installRuntime({ pluginRoot, dir, npm }) {
-  fs.mkdirSync(path.dirname(dir), { recursive: true });
+export async function installRuntime({ pluginRoot, dir, npm, now = Date.now() }) {
+  const parent = path.dirname(dir);
+  fs.mkdirSync(parent, { recursive: true });
+  for (const name of fs.readdirSync(parent)) {
+    if (!name.startsWith(".install-")) continue;
+    const old = path.join(parent, name);
+    try {
+      if (now - fs.statSync(old).mtimeMs > STALE_INSTALL_MS) fs.rmSync(old, { recursive: true, force: true });
+    } catch {
+      // Gone already, or another start's: leave it.
+    }
+  }
   const work = fs.mkdtempSync(path.join(path.dirname(dir), ".install-"));
   try {
     for (const file of ["package.json", "package-lock.json"]) fs.copyFileSync(path.join(pluginRoot, file), path.join(work, file));
     const code = await new Promise((resolve) => {
-      const child = spawn(npm.command, ["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--update-notifier=false", "--loglevel=error"], {
+      const child = spawn(npm.command, [...(npm.prefixArgs ?? []), "ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--update-notifier=false", "--loglevel=error"], {
         cwd: work,
         stdio: ["ignore", 2, 2],
         shell: npm.shell ?? false,

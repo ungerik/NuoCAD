@@ -297,7 +297,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   Claude Code, Codex and Antigravity, the repository as their marketplace, a launcher that starts `nuocad-mcp`
   (`NUOCAD_MCP`, else the runtime its lockfile pins, installed on the first start) in the project folder (`NUOCAD_WORKSPACE`, else the harness's),
   and the skills `design-part` and `verify-design`, whose worked examples `tests/agent-plugin.test.ts` runs through
-  the launcher. Left: G2 (the first release tag, so the plugin works without a checkout), G3 (exports written to disk
+  the launcher. G2 (the `v0.1.0` tag) is done. Left: G3 (exports written to disk
   by `nuocad-mcp`, MCP roots as the file root), G4 (the open tab, through agent views V10), G5 (a hand-off skill,
   STEP), G6 (the eval; every listing beyond NuoCAD's own marketplace made ready, none submitted), G7 (knowledge skills).
 - **Why:** Coding agents find tools as plugins; the CAD plugins in `openai/community-plugins` (Fusion, NX, Physical

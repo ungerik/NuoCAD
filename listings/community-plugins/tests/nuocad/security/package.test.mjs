@@ -35,8 +35,9 @@ describe("the runtime the NuoCAD plugin installs", () => {
   it("is installed without install scripts and without a shell", () => {
     const source = fs.readFileSync(path.join(PLUGIN, "bin", "nuocad-mcp.mjs"), "utf8");
     assert.match(source, /"ci", "--ignore-scripts"/);
-    // A shell only for npm.cmd on Windows, which Node cannot start without one.
-    assert.deepEqual(source.match(/shell: [^,\n}]+/g).map((m) => m.trim()), ['shell: platform === "win32"', "shell: npm.shell ?? false"]);
+    // npm runs as `node npm-cli.js`, without a shell; a shell only for the fallback to npm.cmd on PATH on Windows,
+    // which Node cannot start without one.
+    assert.deepEqual(source.match(/shell: [^,\n}]+/g).map((m) => m.trim()), ["shell: true", "shell: npm.shell ?? false"]);
     assert.doesNotMatch(source, /\bexec(Sync)?\(|eval\(|new Function/);
   });
 });
@@ -49,7 +50,7 @@ describe("the NuoCAD plugin's files", () => {
     assert.ok(!files.some((f) => f.split(path.sep).includes("node_modules")), "node_modules");
     for (const f of text) {
       const content = fs.readFileSync(path.join(PLUGIN, f), "utf8");
-      assert.doesNotMatch(content, /\/Users\/[a-z]|\/home\/[a-z]|C:\\\\Users\\\\/i, `${f}: a personal path`);
+      assert.doesNotMatch(content, /\/Users\/[a-z]|\/home\/[a-z]|C:\\{1,2}Users\\{1,2}/i, `${f}: a personal path`);
       assert.doesNotMatch(content, /-----BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}/, `${f}: a secret`);
     }
   });
