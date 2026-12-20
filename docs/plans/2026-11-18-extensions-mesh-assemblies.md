@@ -299,7 +299,7 @@ number. Each open branch that adds decisions numbers them in its own block, what
 | `ungerik/linked-designs-step` (A3: linked designs, STEP update links) | #74 | 4 | 54 to 57 |
 | `ungerik/body-appearances` (body colours and appearances, STEP colours) | #77 | 3 | 58 to 60 |
 | `ungerik/cross-component-references` (A2: cross-component references, STEP faces) | #78 | 3 | 61 to 63 |
-| `ungerik/linked-files` (A3a built, A3b planned: linked files) | this branch's PR | 4 | 64 to 67 |
+| `ungerik/linked-files` (A3a built, A3b planned: linked files) | #87 | 4 | 64 to 67 |
 
 A branch that needs more takes the next number past 63 that is free on `main` when it merges, and so does every
 new branch. A block a branch leaves unused stays a gap. When the last of these branches has merged, this section
