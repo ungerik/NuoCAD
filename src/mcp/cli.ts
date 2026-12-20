@@ -161,7 +161,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const annotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...localLongCallTools()].map((t) => [t.name, t.annotations]));
     let failed: string | null = null;
     try {
-      const { server } = await createAutoServer({
+      const { server, upstream } = await createAutoServer({
         name: "nuocad",
         version,
         annotations,
@@ -183,7 +183,12 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       const end = () => {
         if (closing) return;
         closing = true;
-        void server.close().finally(() => process.exit(0));
+        // The upstream's close is awaited (the bridge's DELETE): an exit cuts off a request still on its way.
+        void server
+          .close()
+          .then(() => upstream().close())
+          .catch(() => undefined)
+          .finally(() => process.exit(0));
       };
       process.stdin.once("end", end);
       process.once("SIGTERM", end);
