@@ -319,6 +319,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   by the folder's age, so an install that takes over an hour can be removed under itself; a heartbeat file fixes it.
   Antigravity's `mcp_config.json` gives the launcher as a relative path without `cwd`: one manual start under
   Antigravity confirms it.
+- **More from the final review (2026-12-20, none blocking):** the home-folder fallback also lets `file.save`
+  overwrite any `.jsonl` under home (an agent transcript, say); fall back to a folder the launcher creates, such as
+  `~/NuoCAD`, before any listing. Under Codex, `PWD` is the shell's folder, not the session's (`codex -C`, the IDE
+  and desktop app): print the chosen folder on every start and point those users at `NUOCAD_WORKSPACE` until G3.
+  A signal between npm's exit and the server's start is lost (up to 13 s on Windows while the move is retried); a
+  Windows start through the `npm.cmd` fallback kills only `cmd`. Re-lock the plugin at the next release: v0.1.0's
+  `file.open` lacks #66's size cap and `O_NOFOLLOW` read. The offline lane runs the skills against this checkout's
+  source, not the pinned runtime, so a skill using a newer command passes CI. Two new launcher tests restore their
+  `renameSync` spy and kill their child only on success; use `try`/`finally`.
 - **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
