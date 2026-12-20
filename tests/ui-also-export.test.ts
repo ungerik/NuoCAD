@@ -1,12 +1,14 @@
 // Also save as in the app (src/ui/alsoExport.ts, src/ui/file.ts saveDesign, the Design Properties checkboxes): a design
-// whose properties tick STL or 3MF writes them beside its file at every Save, in the folder the person grants once
-// (owner, 2026-12-20), with export records in the design file that Save writes; a declined folder, a browser without a
-// folder picker, a download, or a requirement not met writes none and Save says why. A stand-in FileIO plays the browser.
+// whose properties tick STL or 3MF writes them beside its file at every Save, in the folder the person grants once with
+// File > Choose Folder for Also Save As… (owner, 2026-12-20; its own click, since Save's opens the design's picker), with
+// export records in the design file, written again through its handle; no folder chosen, a folder without the design, a
+// browser without a folder picker, a download, or a requirement not met writes none and Save says why. A stand-in FileIO
+// plays the browser.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { applyDesignProperties, alsoExportChange, appliedRecord, newDesignPropertiesDialog, staleFields, withAlso } from "../src/ui/designProperties.js";
 import { resetFolders } from "../src/ui/alsoExport.js";
-import { saveDesign, setFileIO, type FileIO } from "../src/ui/file.js";
+import { chooseAlsoSaveFolder, saveDesign, setFileIO, type FileIO } from "../src/ui/file.js";
 import { useStore } from "../src/ui/store.js";
 import { appliedFields } from "../src/ui/track.js";
 import { evidenceOf, findEvidence } from "../src/project/evidence.js";
@@ -27,9 +29,11 @@ async function block(also?: readonly string[]): Promise<void> {
 const DESIGN = { name: "Bracket.nuocad" };
 const FOLDER = { folder: "the design's folder" };
 
-/** The stand-in browser: what Save wrote through the design's handle, what went into the folder, and how often the
- *  folder was asked for. `grant` answers the folder picker. */
-function browser(grant: Awaited<ReturnType<NonNullable<FileIO["folderOf"]>>> | "none" = { folder: FOLDER }) {
+const OTHER = { folder: "another folder" };
+
+/** The stand-in browser: what Save wrote through the design's handle, what went into the folder, and how often a folder
+ *  was asked for. `pick` answers the folder picker; only FOLDER holds the design file. */
+function browser(pick: Awaited<ReturnType<NonNullable<FileIO["pickFolder"]>>> | "none" = { folder: FOLDER, name: "Parts" }) {
   const designs: Uint8Array[] = [];
   const folder = new Map<string, Uint8Array>();
   let asked = 0;
@@ -37,10 +41,11 @@ function browser(grant: Awaited<ReturnType<NonNullable<FileIO["folderOf"]>>> | "
     pick: async () => null,
     save: async (name, bytes, handle) => (designs.push(bytes), { name: handle ? (handle as { name: string }).name : name, handle: handle ?? DESIGN }),
     confirm: () => true,
-    ...(grant === "none"
+    ...(pick === "none"
       ? {}
       : {
-          folderOf: async (design: unknown) => (expect(design).toBe(DESIGN), asked++, grant),
+          pickFolder: async () => (asked++, pick),
+          holds: async (f: unknown, design: unknown) => f === FOLDER && design === DESIGN,
           writeIn: async (f: unknown, name: string, bytes: Uint8Array) => (expect(f).toBe(FOLDER), void folder.set(name, bytes)),
         }),
   };
@@ -63,15 +68,17 @@ afterEach(() => {
 });
 
 describe("Also save as in the app", () => {
-  // The first Save asks for the folder once, writes Bracket.stl and Bracket.3mf into it, and the design file it wrote
-  // holds a record of each (so the design is not unsaved again right after); a later Save writes them again without asking.
-  it("writes the ticked formats beside the design, asking for the folder once", async () => {
+  // The folder is granted once from the File menu; every Save then writes Bracket.stl and Bracket.3mf into it, and the
+  // design file, written again through its handle, holds a record of each (so the design is not unsaved again right
+  // after). Save itself never asks for a folder: a browser lets one click open one picker.
+  it("writes the ticked formats beside the design, in the folder chosen once", async () => {
     await block(["3mf", "stl"]);
     const b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
+    expect(said()?.text).toBe("Also save as writes into Parts at each Save, while this page is open");
     expect(await saveDesign()).toBe(true);
     expect([...b.folder.keys()]).toEqual(["Bracket.stl", "Bracket.3mf"]);
-    expect(b.asked()).toBe(1);
-    expect(b.designs).toHaveLength(1);
+    expect(b.designs).toHaveLength(2);
     const project = lastSaved(b.designs);
     expect(evidenceOf(project).records.map((r) => [r.command, r.files[0]!.name, r.params["format"]])).toEqual([
       ["file.save_mesh", "Bracket.stl", "stl"],
@@ -87,11 +94,12 @@ describe("Also save as in the app", () => {
     expect(evidenceOf(lastSaved(b.designs)).records).toHaveLength(4);
   });
 
-  // Save As: the file is known only after its picker, so the records go in with a second write through its handle.
-  it("writes them after a Save As, the records written into the new file", async () => {
+  // Save As into the chosen folder: the file is known only after its picker, and the folder still holds it.
+  it("writes them after a Save As into the folder chosen", async () => {
     await block(["stl"]);
     useStore.getState().setDoc({ ...useStore.getState().doc, handle: null });
     const b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
     expect(await saveDesign(true)).toBe(true);
     expect([...b.folder.keys()]).toEqual(["Bracket.stl"]);
     expect(b.designs).toHaveLength(2);
@@ -99,24 +107,31 @@ describe("Also save as in the app", () => {
   });
 
   // None written, each with its reason on the status line, the design saved all the same: no folder picker (Firefox,
-  // Safari), a declined folder (not asked again until Design Properties' OK), and a requirement not met (owner,
-  // 2026-12-20: skipped, an explicit export takes the confirm).
+  // Safari), no folder chosen, a folder that does not hold the design, and a requirement not met (owner, 2026-12-20:
+  // skipped, an explicit export takes the confirm).
   it("writes none where it cannot, saying why", async () => {
     await block(["stl"]);
     let b = browser("none");
+    expect(await chooseAlsoSaveFolder()).toBe(false);
     expect(await saveDesign()).toBe(true);
     expect(said()).toMatchObject({ text: expect.stringContaining("Also save as STL: not written, this browser gives a page no folder"), error: true });
+    expect(b.designs).toHaveLength(1);
     expect(evidenceOf(lastSaved(b.designs)).records).toEqual([]);
 
-    b = browser(null);
-    await saveDesign();
-    await saveDesign();
-    expect(b.asked()).toBe(1);
-    expect(said()?.text).toContain("no access to the design's folder");
+    b = browser();
+    expect(await saveDesign()).toBe(true);
+    expect(said()?.text).toContain("no folder to write in was chosen (File > Choose Folder for Also Save As…");
+    expect(b.asked()).toBe(0);
+
+    b = browser({ folder: OTHER, name: "Downloads" });
+    expect(await chooseAlsoSaveFolder()).toBe(false);
+    expect(said()).toMatchObject({ text: "Also save as: Downloads does not hold Bracket.nuocad; choose the folder it is saved in", error: true });
+    expect(await saveDesign()).toBe(true);
+    expect(said()?.text).toContain("no folder to write in was chosen");
     expect(b.folder.size).toBe(0);
 
-    resetFolders();
     b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "C's sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [30, 25], p1: [38, 45] } }, "into the block");
     await mutated({ op: "sketch.finish", params: {} }, "done");
@@ -125,6 +140,19 @@ describe("Also save as in the app", () => {
     expect(await saveDesign()).toBe(true);
     expect(b.folder.size).toBe(0);
     expect(said()).toMatchObject({ text: expect.stringContaining("STL was not written to Bracket.stl: file.save_mesh is not available: requirements_not_met"), error: true });
+  });
+
+  // A folder chosen before the design is saved (no file yet), then a Save As somewhere else: the folder does not hold the
+  // file, and Save says so.
+  it("names a chosen folder that does not hold the design", async () => {
+    await block(["stl"]);
+    useStore.getState().setDoc({ ...useStore.getState().doc, handle: null });
+    const b = browser({ folder: OTHER, name: "Downloads" });
+    expect(await chooseAlsoSaveFolder()).toBe(true);
+    expect(await saveDesign(true)).toBe(true);
+    expect(said()).toMatchObject({ text: expect.stringContaining("the folder chosen, Downloads, does not hold Bracket.nuocad"), error: true });
+    expect(b.folder.size).toBe(0);
+    expect(b.designs).toHaveLength(1);
   });
 
   // The Design Properties checkboxes: ticking changes also_export through the same one step as the text fields; the

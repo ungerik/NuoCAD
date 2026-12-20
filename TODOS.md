@@ -644,7 +644,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     conics and open splines (af3fe2ee00); pattern spacing dimensions and driven offsets (d9264764d1,
     1bf65d3bf5); `solid.fillet` `overflow: keep_edges` built on OCCT, where OCCT fails today (#30567, #24737).
   - **Refused for now (overlay `rejectedModes`):** extrude `to_next`, `keep_removed`, `whole_curves` and the
-    component keys; fillet `faces`, `overflow`, `type: two_distance`; `file.save` `also_export` and `cache_level`;
+    component keys; fillet `faces`, `overflow`, `type: two_distance`; `file.save` `cache_level`;
     DXF `curves`.
   - **UI:** the triage at `0d753a90` (9,890 commits since `2741cd9a`) put 267 commits in PORT, 4,134 in WAITS and
     5,489 in IRRELEVANT; the lists are in `docs/plans/2026-12-13-ui-port-backlog.md`. None of the PORT commits is

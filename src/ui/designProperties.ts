@@ -12,7 +12,6 @@
 
 import { ALSO_EXPORT, ALSO_EXPORT_FORMATS, alsoExportOf, DESIGN_KEYS, others, type AlsoExportFormat, type Metadata } from "../ops/metadata";
 import { useStore } from "./store";
-import { askFolderAgain } from "./alsoExport";
 
 /** The window's fields (store `properties`): each property's text when the dialog opened and as edited, in
  *  DESIGN_KEYS' order. The properties themselves live in the design. */
@@ -30,7 +29,7 @@ export const ALSO_SAVE_LABEL = "Also save as";
 /** Each checkbox's label and tip (upstream ui.design_properties.also_save_*). */
 export const ALSO_SAVE_LABELS: Readonly<Record<AlsoExportFormat, string>> = { stl: "Also save as STL", "3mf": "Also save as 3MF", step: "Also save as STEP" };
 export const ALSO_SAVE_TIP =
-  "For this design only: every time you save it to its file, also export the whole design in this format to the same folder with the same name (Bracket.nuocad also writes Bracket.stl, Bracket.3mf or Bracket.step). A file already there with that name is replaced. In the browser, the first Save asks for the design's folder; nothing is written while the design has no file.";
+  "For this design only: every time you save it to its file, also export the whole design in this format to the same folder with the same name (Bracket.nuocad also writes Bracket.stl, Bracket.3mf or Bracket.step). A file already there with that name is replaced. In the browser, File > Choose Folder for Also Save As… grants the design's folder once while the page is open; nothing is written without it, or while the design has no file.";
 
 /** Longest preview of another tool's value in the list (upstream PREVIEW_CHARS). */
 export const PREVIEW_CHARS = 80;
@@ -114,8 +113,6 @@ export async function applyDesignProperties(d: DesignPropertiesState): Promise<v
   // Close this opening only: the window may have been closed and opened again while the change was in flight.
   if (useStore.getState().propertiesGen !== gen) return;
   // A call whose values the design already held lands no step (an empty feature): nothing was applied.
-  // Ticking a format asks for the design's folder again at the next Save, if it was declined before.
-  if (r.ok && also?.length) askFolderAgain();
   if (r.ok) useStore.getState().openProperties(null, r.result.feature ? appliedRecord(d) : undefined);
   else useStore.getState().setPropertiesError(r.error.what.replace(/^document\.metadata\.set: /, ""));
 }

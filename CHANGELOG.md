@@ -33,14 +33,16 @@ MCP host writing the file) and ports upstream's `also_export` (Also save as, #30
   - The MCP server's `file.save` also takes `also_export`, which wins over the property (`[]` writes none). It answers
     `also_exported: [{format, path, error?, evidence?}]`. Each file is staged beside its name and renamed over it once
     the design is written.
-  - The app's Save writes them into a folder the person grants once per design file (`src/ui/alsoExport.ts`,
-    `showDirectoryPicker`, which checks that the design is in it). Upstream's browser build writes none. Without a
-    folder picker (Firefox, Safari), with the folder declined, or for a downloaded design, none are written and the
-    status line says why.
-  - Save As writes the design file again through its new handle, so the records go in with it.
+  - The app's Save writes them into a folder the person grants with File > Choose Folder for Also Save As…
+    (`src/ui/alsoExport.ts`, `showDirectoryPicker`), kept while the page is open. Each Save checks that the design
+    file is in it. A browser lets one click open one picker, and Save's click goes to the design file, so Save itself
+    never asks. Upstream's browser build writes none. Without a folder picker (Firefox, Safari), without a granted
+    folder that holds the design, or for a downloaded design, none are written and the status line says why.
+  - Once the files are written, Save writes the design file again through its handle, so the records go in with it.
   - Design Properties gets upstream's Also save as STL, 3MF and STEP checkboxes. The session track's replay card
     names the change.
 - **Not yet:** STEP in Also save as and in the file tool, until the STEP export (`file.export_step`) is on `main`.
+  Until then a ticked STEP is reported as "this build cannot export STEP yet", and the other formats are written.
   Upstream's refusal to replace a file the design links has nothing to apply to until linked designs exist (A3).
 - **Tests:** `tests/mcp-export-paths.test.ts`, `tests/ui-also-export.test.ts`, `tests/design-properties.test.ts`;
   recorded session `tests/sessions/also-export`.

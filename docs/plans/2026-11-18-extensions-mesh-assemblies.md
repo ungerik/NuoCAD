@@ -195,10 +195,13 @@ Asked with M4's open item (the MCP host writing an export's file) and upstream's
 section "Exports written to files" below says what was built from them.
 
 39. **The browser app writes Also save as files in a folder the person grants.** A page is given the design's file,
-    never its folder: the first Save that needs one asks for the design's folder (`showDirectoryPicker`, Chromium),
-    checks that the design file is in it, and keeps it for that file while the page is open. Where the browser has no
-    folder picker (Firefox, Safari), the person declines, or the design was downloaded, none are written and Save says
-    why. Upstream's browser build writes none.
+    never its folder, so the person grants the design's folder (`showDirectoryPicker`, Chromium) and the page keeps it
+    while it is open; each Save checks that the design file is in it. Where the browser has no folder picker (Firefox,
+    Safari), no folder holding the design was granted, or the design was downloaded, none are written and Save says
+    why. Upstream's browser build writes none. *Amended the same day:* the owner chose "the first Save asks", but a
+    browser lets one click open one picker and Save's click is spent on the design's save picker or write permission
+    (code review, 2026-12-20), so the folder is granted from its own menu item, File > Choose Folder for Also Save As…,
+    and Save names it when none is granted.
 40. **An Also save as file is skipped while a requirement is not met,** with the export's refusal as the reason; the
     design is saved and a file already beside it stays as it was. Exporting anyway takes an explicit export, with its
     confirm (the app) or `proceed` (an agent), as `docs/design.md` decided 2026-12-18.
@@ -888,9 +891,11 @@ NuoCAD's core writes no files: every export is a read that returns the file. Two
   `part.step` beside `part.nuocad` at every save (`src/project/alsoExport.ts`): each made by its export read with
   default options at the revision the save wrote, a failure reported and never the save's, none for a design without a
   body. The MCP server stages each file beside its name and renames it over once the design is written; the app writes
-  them in the granted folder (`src/ui/alsoExport.ts`). Design Properties has upstream's three checkboxes.
+  them in the folder File > Choose Folder for Also Save As… granted (`src/ui/alsoExport.ts`), then write the design
+  file again with the records. Design Properties has upstream's three checkboxes.
 
-Left: STEP in Also save as and in the file tool until the STEP export merges; upstream's check that an Also save as
+Left: STEP in Also save as and in the file tool until the STEP export merges (until then a STEP ticked is reported as
+"this build cannot export STEP yet"); upstream's check that an Also save as
 file never replaces a file the design links (NuoCAD has no linked files until A3); an agent's own `proceed` for Also
 save as (upstream has none).
 

@@ -178,6 +178,16 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(fs.existsSync(path.join(dir, "rev 1.2.stl"))).toBe(true);
   });
 
+  // STEP is one of upstream's three formats, so the property takes it, but file.export_step is not ported yet: the row
+  // says so and the other formats are still written. (When the STEP export lands, this test writes plate.step instead.)
+  it("says STEP cannot be exported yet, writing the other formats", async () => {
+    const { dir, tools, ctx } = await plate();
+    const r = await callTool(tools, "file", { id: "file.save", params: { also_export: ["step", "stl"] } }, ctx);
+    expect(r.structured).toMatchObject({ also_exported: [{ format: "stl", path: "plate.stl" }, { format: "step", path: "plate.step", error: "this build cannot export STEP yet (file.export_step is not ported)" }] });
+    expect(fs.existsSync(path.join(dir, "plate.stl"))).toBe(true);
+    expect(fs.existsSync(path.join(dir, "plate.step"))).toBe(false);
+  });
+
   // A requirement not met skips the files with the export's refusal as the reason (owner, 2026-12-20): the design is
   // saved and a file already beside it stays as it was. A design with no body writes none and lists none (upstream).
   it("skips the files while a requirement is not met, and writes none for a design without bodies", async () => {

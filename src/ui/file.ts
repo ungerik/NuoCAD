@@ -14,7 +14,7 @@ import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
-import { prepareAlsoSave, type AlsoSave, type FolderIO } from "./alsoExport";
+import { grantFolder, prepareAlsoSave, type AlsoSave, type FolderIO } from "./alsoExport";
 import { alsoExportOf } from "../ops/metadata";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
@@ -31,8 +31,8 @@ export interface FileAccept {
   readonly extensions: readonly string[];
 }
 
-/** The browser's part, replaceable in tests. Also save as writes beside the design through `folderOf` and `writeIn`
- *  (src/ui/alsoExport.ts); without them it writes none. */
+/** The browser's part, replaceable in tests. Also save as writes beside the design through `pickFolder`, `holds` and
+ *  `writeIn` (src/ui/alsoExport.ts); without them it writes none. */
 export interface FileIO extends FolderIO {
   /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
   pick(accept?: FileAccept): Promise<PickedFile | null>;
@@ -145,13 +145,6 @@ export async function saveDesign(as = false): Promise<boolean> {
   const state = snap && snap.revision === r.revision ? snap : null;
   const formats = alsoExportOf(state?.metadata ?? s.snapshot?.state.metadata ?? {});
   const io = fileIO();
-  // A Save to the design's own file knows its name and folder before it writes, so the records go into that write.
-  const ownName = (doc.handle as { name?: unknown } | null)?.name;
-  let also: AlsoSave | null = null;
-  if (formats.length && !as && doc.handle && typeof ownName === "string") {
-    also = await prepareAlsoSave(io, formats, ownName, doc.handle, state, project);
-    if (also) project = also.project;
-  }
   let written: { name: string; handle: unknown } | null;
   try {
     written = await io.save(`${doc.name}${PROJECT_EXTENSION}`, await writeOff(project), as ? null : doc.handle);
@@ -159,8 +152,10 @@ export async function saveDesign(as = false): Promise<boolean> {
     return s.say(`Save: ${errorText(e)}`, true), false;
   }
   if (!written) return false; // cancelled
-  // Save As, or a first Save: the file is known only now. Its records go in by writing it again through its handle.
-  if (formats.length && !also && replaced === design) {
+  // Also save as, once the design file is written (Save's click is spent on its picker or write permission, so nothing
+  // here may ask for one): the exports go beside it and their records into it, written again through its handle.
+  let also: AlsoSave | null = null;
+  if (formats.length && replaced === design) {
     also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
     if (also && also.project !== project) {
       try {
@@ -186,6 +181,30 @@ export async function saveDesign(as = false): Promise<boolean> {
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
   const said = track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`;
   s.say(alsoSaid?.text ? `${said}; ${alsoSaid.text}` : said, alsoSaid?.error === true);
+  return true;
+}
+
+/** File > Choose Folder for Also Save As…: the folder Also save as writes the design's exports in, granted in a click of
+ *  its own (a browser lets one click open one picker, and Save's is spent on the design file). It must hold the design
+ *  file when the design has one; a design not saved yet takes it as it is, and its Save checks it then. */
+export async function chooseAlsoSaveFolder(): Promise<boolean> {
+  const s = useStore.getState();
+  const io = fileIO();
+  if (!io.pickFolder || !io.holds) return s.say("Also save as: this browser gives a page no folder to write in (Chromium-based browsers do)", true), false;
+  const handle = s.doc.handle;
+  let r: { folder: unknown; name: string } | null;
+  try {
+    r = await io.pickFolder(handle);
+    if (r && handle && !(await io.holds(r.folder, handle))) {
+      const own = (handle as { name?: unknown }).name;
+      return s.say(`Also save as: ${r.name} does not hold ${typeof own === "string" ? own : "the design file"}; choose the folder it is saved in`, true), false;
+    }
+  } catch (e) {
+    return s.say(`Also save as: ${errorText(e)}`, true), false;
+  }
+  if (!r) return false; // cancelled
+  grantFolder(r.folder, r.name);
+  s.say(`Also save as writes into ${r.name} at each Save, while this page is open`);
   return true;
 }
 
@@ -317,6 +336,7 @@ interface FsHandle {
   createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }>;
 }
 interface FsFolder {
+  readonly name: string;
   resolve(h: FsHandle): Promise<string[] | null>;
   getFileHandle(name: string, o: { create: boolean }): Promise<FsHandle>;
 }
@@ -381,19 +401,21 @@ function browserIO(): FileIO {
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       return { name: suggestedName, handle: null };
     },
-    // Also save as: the folder the person grants must hold the design file itself (FileSystemDirectoryHandle.resolve).
+    // Also save as: the folder File > Choose Folder for Also Save As… grants, which each Save checks holds the design file
+    // (FileSystemDirectoryHandle.resolve).
     ...(w.showDirectoryPicker
       ? {
-          async folderOf(design: unknown) {
-            const h = design as FsHandle;
+          async pickFolder(near: unknown) {
             try {
-              const folder = await w.showDirectoryPicker!({ id: "nuocad-design-folder", mode: "readwrite", startIn: h });
-              const at = await folder.resolve(h);
-              return at?.length === 1 ? { folder } : { error: `the folder picked does not hold ${h.name}: pick the folder it is saved in` };
+              const folder = await w.showDirectoryPicker!({ id: "nuocad-design-folder", mode: "readwrite", ...(near ? { startIn: near } : {}) });
+              return { folder, name: folder.name };
             } catch (e) {
               if (aborted(e)) return null;
               throw e;
             }
+          },
+          async holds(folder: unknown, design: unknown) {
+            return (await (folder as FsFolder).resolve(design as FsHandle))?.length === 1;
           },
           async writeIn(folder: unknown, name: string, bytes: Uint8Array) {
             const h = await (folder as FsFolder).getFileHandle(name, { create: true });
