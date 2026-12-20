@@ -1025,6 +1025,48 @@ printf '{"steps": [{"execute": "fail"}]}\n' > "$C/exec.json"
 expect "capture: a refused command fails the shot" 1 "the fake app refuses this command" -- python3 "$CAP" shot "$C/exec.json" --app "$FAKE_APP" --out "$C/exec"
 printf '{"steps": [{"record": "stop"}]}\n' > "$C/stop.json"
 expect "capture: record stop without a start fails" 1 'record "stop" without a "start"' -- python3 "$CAP" shot "$C/stop.json" --app "$FAKE_APP" --out "$C/stop"
+# Review fixes (pass 1): --out only ever replaces a capture folder; shots are checked before any app
+# starts; names stay inside the capture folder; a numeric settle limit holds; a clip cut short by a
+# failed step still leaves capture.json; session.json is the user's alone; close signals only its app.
+mkdir -p "$C/mine"
+printf 'keep\n' > "$C/mine/keep.txt"
+expect "capture: --out a folder that is not a capture is refused" 2 "refusing to overwrite" -- python3 "$CAP" shot "$C/all.json" --app "$FAKE_APP" --out "$C/mine"
+expect "capture: ... and its files are kept" 0 "" -- test -f "$C/mine/keep.txt"
+expect "capture: --out an earlier capture of the shot replaces it" 0 "file(s) in" -- python3 "$CAP" shot "$C/all.json" --app "$FAKE_APP" --out "$C/all"
+printf '{"steps": [' > "$C/broken.json"
+expect "capture: a shot that is not JSON is usage" 2 "is not JSON" -- python3 "$CAP" shot "$C/broken.json" --app "$FAKE_APP" --out "$C/broken"
+printf '{"name": "nosteps"}\n' > "$C/nosteps.json"
+expect "capture: a shot without steps is usage" 2 'needs "steps"' -- python3 "$CAP" shot "$C/nosteps.json" --app "$FAKE_APP" --out "$C/nosteps"
+printf '{"name": "../evil", "steps": []}\n' > "$C/evil.json"
+expect "capture: a shot name with a path in it is usage" 2 "must be letters, digits" -- python3 "$CAP" shot "$C/evil.json" --app "$FAKE_APP" --out "$C/evil"
+expect "capture: a missing app binary is an environment error" 3 "No such file" -- python3 "$CAP" shot "$C/exec.json" --app "$C/no-such-app" --out "$C/noapp"
+printf '{"size": [64, 40], "steps": [{"still": "../outside.png"}]}\n' > "$C/escape.json"
+expect "capture: a still named outside the capture folder fails its step" 1 "leaves the capture folder" -- python3 "$CAP" shot "$C/escape.json" --app "$FAKE_APP" --out "$C/escape"
+expect "capture: ... and writes nothing there" 0 "" -- test ! -e "$C/outside.png"
+printf '{"size": [64, 40], "steps": [{"control": "fake.restless"}, {"settle": 1}]}\n' > "$C/restless.json"
+expect "capture: settle 1 is a one-second limit, not the default" 1 "did not settle within 1 s" -- python3 "$CAP" shot "$C/restless.json" --app "$FAKE_APP" --out "$C/restless"
+printf '{"size": [64, 40], "steps": [{"record": "start", "file": "c.mp4"}, {"execute": "fail"}]}\n' > "$C/recfail.json"
+expect "capture: a step that fails while a clip records fails the shot" 1 "the fake app refuses this command" -- python3 "$CAP" shot "$C/recfail.json" --app "$FAKE_APP" --out "$C/recfail"
+cat >> "$C/check.py" <<'EOF'
+if what == "recfail":
+    m = json.load(open(path))
+    assert m["failed"]["index"] == 1, m
+if what == "private":
+    import os, stat
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600, oct(os.stat(path).st_mode)
+EOF
+expect "capture: ... capture.json names that step" 0 "" -- python3 -I "$C/check.py" recfail "$C/recfail/capture.json"
+expect "capture: ... and no frames are left" 0 "" -- test ! -e "$C/recfail/.frames"
+# close and a PID that is not the session's app (the system reuses PIDs): never signalled, its folder kept.
+sleep 30 &
+SLEEPER=$!
+mkdir -p "$C/stale-session" "$C/not-an-app-folder"
+printf '{"port": 9, "token": "x", "pid": %s, "exe": "%s", "work": "%s"}\n' "$SLEEPER" "$FAKE_APP" "$C/not-an-app-folder" > "$C/stale-session/session.json"
+expect "capture: close of a session whose PID is another process exits 0" 0 "" -- python3 "$CAP" close "$C/stale-session"
+expect "capture: ... and leaves that process running" 0 "" -- kill -0 "$SLEEPER"
+expect "capture: ... and a work folder it did not make" 0 "" -- test -d "$C/not-an-app-folder"
+kill "$SLEEPER" 2>/dev/null || true
+wait "$SLEEPER" 2>/dev/null || true
 expect "capture: an app that exits at launch is an environment error" 3 "the app exited (7)" -- env FAKE_APP_EXIT=1 python3 "$CAP" shot "$C/exec.json" --app "$FAKE_APP" --out "$C/crash"
 expect "capture: ... no app folder is left behind by the shots so far" 0 "" -- sh -c "test -z \"\$(ls '$TMPDIR')\""
 expect "capture: a revision the upstream checkout lacks is an environment error" 3 "is not a commit in" -- python3 "$CAP" build --repo "$FAKE" --rev deadbeef
@@ -1032,6 +1074,8 @@ printf '{"size": [64, 40], "steps": [{"execute": "solid.box"}]}\n' > "$C/live.js
 : > "$FAKE_APP_LOG"
 expect "capture: --live leaves the app open" 0 "the app stays open" -- python3 "$CAP" shot "$C/live.json" --app "$FAKE_APP" --out "$C/live" --live 0
 expect "capture: ... with the agent cursor on" 0 "" -- grep -q '"ui.agent_cursor"' "$FAKE_APP_LOG"
+expect "capture: ... its session.json readable by the user alone" 0 "" -- python3 -I "$C/check.py" private "$C/live/session.json"
+expect "capture: ... and a second run into its folder is refused while it is open" 2 "still open" -- python3 "$CAP" shot "$C/live.json" --app "$FAKE_APP" --out "$C/live"
 expect "capture: ... ctl reaches the open app" 0 '"version": "0.0.0-fake"' -- python3 "$CAP" ctl "$C/live" control.capabilities
 expect "capture: ... ctl passes an app's refusal on as exit 1" 1 "unknown method" -- python3 "$CAP" ctl "$C/live" ui.bogus '{}'
 LIVE_PID=$(python3 -I "$C/check.py" pid "$C/live/session.json")

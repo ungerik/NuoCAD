@@ -4,7 +4,8 @@ protocol (one JSON line per request and per reply, the launch's token on a conne
 on the port `--control PORT` names, answers the methods the capture script sends, and writes a
 JSON line per request to $FAKE_APP_LOG. No window, no geometry, no cargo.
 
-Knobs: FAKE_APP_EXIT=1 exits before listening (a crashing launch).
+Knobs: FAKE_APP_EXIT=1 exits before listening (a crashing launch); the method `fake.restless` makes
+the camera move on every later ui.inspect, so the window never settles.
 Engine commands: `fail` fails, `timeline.roll_to` has 3 features, anything else succeeds.
 Handles: `toolbar:solid.fillet` and `tab:MODEL`.
 """
@@ -25,7 +26,7 @@ port = int(sys.argv[sys.argv.index("--control") + 1])
 token = os.environ["SOLIDCRAFT_CONTROL_TOKEN"]
 log_path = os.environ.get("FAKE_APP_LOG")
 lock = threading.Lock()
-state = {"size": [800, 500], "yaw": 0.0, "home": True, "tool": None}
+state = {"size": [800, 500], "yaw": 0.0, "home": True, "tool": None, "restless": False}
 
 
 def log(entry):
@@ -48,6 +49,8 @@ def png(path, w, h):
 def answer(method, p):
     w, h = state["size"]
     if method == "ui.inspect":
+        if state["restless"]:
+            state["yaw"] += 0.01
         return {"viewport": [0.0, 34.0, float(w), float(h - 34)], "camera": {"yaw": state["yaw"]}, "tool": state["tool"], "dialog": None, "preview": {"busy": False}, "file_busy": False}
     if method == "ui.handles":
         return [{"name": "toolbar:solid.fillet", "x": 120.0, "y": 50.0}, {"name": "tab:MODEL", "x": 60.0, "y": 20.0}]
@@ -85,6 +88,9 @@ def answer(method, p):
             if c.get("command") == "fail":
                 return {"completed": i, "results": [], "undone": True, "failed": {"index": i, "command": "fail", "error": "refused"}}
         return {"completed": len(p.get("commands", [])), "results": []}
+    if method == "fake.restless":
+        state["restless"] = True
+        return {}
     if method in ("ui.click", "ui.drag", "ui.key", "ui.text", "ui.agent_cursor", "ui.set", "ui.prefs"):
         return {}
     raise ValueError(f"unknown method `{method}`")

@@ -29,6 +29,7 @@ Exit codes: 0 ok, 1 a step failed, 2 usage, 3 environment (build, launch, missin
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -60,6 +61,18 @@ class EnvError(Exception):
     pass
 
 
+class UsageError(Exception):
+    pass
+
+
+def write_private(path, text):
+    """A file only the user can read: session.json holds the app's control token."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(path, 0o600)
+
+
 def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
@@ -86,7 +99,8 @@ def resolve_rev(repo, rev):
 def build(repo, sha, verbose=False):
     """The app's binary at sha, built once and kept in APPS/<sha12>/."""
     kept = APPS / sha[:12] / "solidcraft"
-    if kept.exists():
+    stamp = kept.parent / "rev"
+    if kept.exists() and stamp.exists() and stamp.read_text().strip() == sha:
         return kept
     if not shutil.which("cargo"):
         raise EnvError("cargo is missing: install rustup from https://rustup.rs")
@@ -103,15 +117,23 @@ def build(repo, sha, verbose=False):
     try:
         log(f"building the solidcraft app at {sha[:12]} (CARGO_TARGET_DIR={target}); minutes the first time")
         env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+        built = target / "debug/solidcraft"
+        built.unlink(missing_ok=True)  # never cache what an earlier revision's build left there
         cmd = ["cargo", "build", "--locked", "--offline", "-p", "solidcraft"]
         r = subprocess.run(cmd, cwd=src, env=env, stdout=None if verbose else subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if r.returncode != 0:
             tail = "\n".join((r.stdout or "").splitlines()[-25:])
             hint = f"cd {src} && cargo fetch --locked, then build again" if "offline" in (r.stdout or "") else "read the cargo output above"
             raise EnvError(f"cargo build failed at {sha[:12]}:\n{tail}\nfix: {hint}")
+        if not built.exists():
+            raise EnvError(f"cargo build succeeded but left no {built}")
         kept.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(target / "debug/solidcraft", kept)
-        (kept.parent / "rev").write_text(sha + "\n")
+        stamp.unlink(missing_ok=True)
+        tmp = kept.with_name(".solidcraft.partial")
+        shutil.copy2(built, tmp)
+        os.replace(tmp, kept)
+        (kept.parent / ".rev.partial").write_text(sha + "\n")
+        os.replace(kept.parent / ".rev.partial", stamp)  # last: a copy cut short is never taken for a build
         return kept
     finally:
         if worktree:
@@ -184,7 +206,8 @@ class App:
         env[CONTROL_AUTH_VAR] = self.token  # this launch's random control token (see Conn)
         if renderer:
             env["SOLIDCRAFT_RENDERER"] = renderer
-        argv = [str(exe), "--control", str(self.port)]
+        self.exe = str(exe)
+        argv = [self.exe, "--control", str(self.port)]
         if start == "sample":
             argv.append("--sample")
         elif start and start != "empty":
@@ -218,7 +241,7 @@ class App:
         raise EnvError(f"the app did not answer on its control port within 3 minutes; see {self.log_path}")
 
     def session(self):
-        return {"port": self.port, "token": self.token, "pid": self.pid, "work": str(self.work)}
+        return {"port": self.port, "token": self.token, "pid": self.pid, "exe": self.exe, "work": str(self.work)}
 
     def close(self):
         try:
@@ -239,7 +262,7 @@ def launch(exe, work, start, renderer):
         raise
 
 
-def prepare(c, size):
+def prepare(c, size, pid):
     """The same starting window for every shot: `size` points, no start page, a settled view."""
     c.ok("ui.resize", {"width": size[0], "height": size[1]})
     for _ in range(100):
@@ -250,15 +273,16 @@ def prepare(c, size):
     home = c.call("ui.home")
     if home.get("ok") and home.get("result", {}).get("open"):
         c.ok("ui.home", {"open": False})
-    raise_window()
+    raise_window(pid)
     settle(c)
 
 
-def raise_window():
-    """Bring the app to the front (macOS draws no frame for a covered window). Best effort."""
+def raise_window(pid):
+    """Bring this run's app to the front (macOS draws no frame for a covered window), by its PID:
+    another SolidCraft, such as a live demo left open, has the same name. Best effort."""
     if sys.platform == "darwin":
         subprocess.run(
-            ["osascript", "-e", 'tell application "System Events" to set frontmost of (first process whose name is "solidcraft") to true'],
+            ["osascript", "-e", f'tell application "System Events" to set frontmost of (first process whose unix id is {int(pid)}) to true'],
             capture_output=True,
         )
 
@@ -426,25 +450,25 @@ def run_step(c, app, step, out, state):
         time.sleep(float(v))
         return [], None
     if kind == "settle":
-        settle(c, float(v) if v not in (True, None) else 120.0)
+        settle(c, 120.0 if v is True or v is None else float(v))  # 1 == True in Python: test identity
         return [], None
     if kind == "still":
-        path = out / v
-        raise_window()
+        path = inside(out, v)
+        raise_window(app.pid)
         r = c.ok("ui.screenshot", {"path": str(path)})
         if step.get("crop"):
             win = c.ok("ui.inspect").get("window_size") or state["size"]
             crop_png(path, step["crop"], png_width(path) / win[0] if step.get("crop_scale") is None else step["crop_scale"])
         return [path], r
     if kind == "render":
-        path = out / v
+        path = inside(out, v)
         params = {"path": str(path), **{k: step[k] for k in ("width", "height", "grid", "axes", "labels") if k in step}}
         return [path], c.ok("ui.render", params)
     if kind == "record":
         if v == "start":
-            raise_window()
+            raise_window(app.pid)
             state["rec"] = Recorder(app.port, app.token, out / ".frames", step.get("fps", 10))
-            state["rec_file"] = out / step.get("file", "clip.mp4")
+            state["rec_file"] = inside(out, step.get("file", "clip.mp4"))
             state["rec_gif"] = step.get("gif_width")
             return [], None
         if v == "stop":
@@ -499,6 +523,44 @@ def replay(c, app, o):
     return {"features": n, "steps": steps}
 
 
+def inside(out, name):
+    """`out / name`, refused when the name leads out of the capture folder."""
+    path = (out / name).resolve()
+    if not path.is_relative_to(out.resolve()) or path == out.resolve():
+        raise StepError(f"{name!r} leaves the capture folder")
+    return path
+
+
+def load_shot(path):
+    """The shot file, checked before any app starts: malformed input is a usage error."""
+    try:
+        shot = json.loads(Path(path).read_text())
+    except OSError as e:
+        raise UsageError(f"cannot read the shot {path}: {e.strerror}")
+    except json.JSONDecodeError as e:
+        raise UsageError(f"the shot {path} is not JSON: {e}")
+    if not isinstance(shot, dict) or not isinstance(shot.get("steps"), list) or not all(isinstance(x, dict) for x in shot["steps"]):
+        raise UsageError(f'the shot {path} needs "steps": a list of step objects')
+    name = shot.get("name") or Path(path).stem
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+        raise UsageError(f"the shot's name {name!r} must be letters, digits, '.', '_' or '-'")
+    size = shot.get("size", DEFAULT_SIZE)
+    if not (isinstance(size, list | tuple) and len(size) == 2 and all(isinstance(v, int) and v > 0 for v in size)):
+        raise UsageError(f'the shot\'s "size" must be [width, height] in points, not {size!r}')
+    return shot, name
+
+
+def claim_out(out):
+    """Empty `out` for a new capture: only a folder of this script's own (it has capture.json)."""
+    if out.exists():
+        if (out / "session.json").exists():
+            raise UsageError(f"{out} holds an app that is still open: scripts/solidcraft-capture.py close {out}")
+        if any(out.iterdir()) and not (out / "capture.json").exists():
+            raise UsageError(f"refusing to overwrite {out}: not a capture folder (no capture.json)")
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+
+
 def png_width(path):
     with open(path, "rb") as f:
         head = f.read(24)
@@ -507,8 +569,7 @@ def png_width(path):
 
 def run_shot(args):
     shot_path = Path(args.shot)
-    shot = json.loads(shot_path.read_text())
-    name = shot.get("name") or shot_path.stem
+    shot, name = load_shot(shot_path)
     repo = Path(args.repo).expanduser()
     if args.app:
         exe, sha = Path(args.app), args.rev or "unknown"
@@ -516,10 +577,12 @@ def run_shot(args):
         sha = resolve_rev(repo, args.rev)
         exe = build(repo, sha, args.verbose)
     out = Path(args.out).expanduser() if args.out else CAPTURES / sha[:12] / name
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
+    claim_out(out)
+    out = out.resolve()  # step files are resolved paths (inside()); the manifest names them relative to this
     size = tuple(shot.get("size", DEFAULT_SIZE))
+    shot_rel = str(shot_path.resolve().relative_to(ROOT)) if shot_path.resolve().is_relative_to(ROOT) else str(shot_path.resolve())
+    # Written first, so the folder is known as a capture even when the run dies.
+    (out / "capture.json").write_text(json.dumps({"shot": shot_rel, "rev": sha, "files": [], "failed": "running"}, indent=2) + "\n")
     start = shot.get("start", "empty")
     if start not in ("empty", "sample"):
         start = str((shot_path.parent / start).resolve())
@@ -529,7 +592,7 @@ def run_shot(args):
     try:
         c = app.conn
         version = (c.call("control.capabilities").get("result") or {}).get("version")
-        prepare(c, size)
+        prepare(c, size, app.pid)
         if args.live is not None or shot.get("cursor"):
             # Upstream's agent cursor: each command glides to its toolbar button and picks first.
             c.ok("ui.agent_cursor", {"show": True, "speed": 1})
@@ -547,18 +610,26 @@ def run_shot(args):
                     failed["screenshot"] = str(path)
                 break
             written += files
-        if "rec" in state:
-            written += state.pop("rec").stop(state.pop("rec_file"), state.pop("rec_gif"))
+        if "rec" in state:  # a clip the shot left recording, or one a failed step cut short
+            rec = state.pop("rec")
+            try:
+                written += rec.stop(state.pop("rec_file"), state.pop("rec_gif"))
+            except (StepError, EnvError) as e:
+                shutil.rmtree(rec.frames, ignore_errors=True)
+                if failed:
+                    failed["clip"] = str(e)
+                else:
+                    failed = {"index": len(shot["steps"]), "step": {"record": "stop"}, "error": str(e)}
     finally:
         if args.keep_open or args.live is not None:
-            (out / "session.json").write_text(json.dumps(app.session(), indent=2) + "\n")
+            write_private(out / "session.json", json.dumps(app.session(), indent=2) + "\n")
             app.conn.close()
             log(f"the app stays open (pid {app.pid}): quit it in its window, or scripts/solidcraft-capture.py close {out}")
         else:
             app.close()
             shutil.rmtree(work, ignore_errors=True)
     manifest = {
-        "shot": str(shot_path.resolve().relative_to(ROOT)) if shot_path.resolve().is_relative_to(ROOT) else str(shot_path.resolve()),
+        "shot": shot_rel,
         "rev": sha,
         "version": version,
         "size": list(size),
@@ -588,14 +659,14 @@ def cmd_open(args):
     work = Path(tempfile.mkdtemp(prefix="solidcraft-app-"))
     app = launch(exe, work, args.start, args.renderer)
     try:
-        prepare(app.conn, DEFAULT_SIZE)
+        prepare(app.conn, DEFAULT_SIZE, app.pid)
     except BaseException:
         app.close()
         shutil.rmtree(work, ignore_errors=True)
         raise
     app.conn.close()
     app.log.close()
-    (work / "session.json").write_text(json.dumps(app.session(), indent=2) + "\n")
+    write_private(work / "session.json", json.dumps(app.session(), indent=2) + "\n")
     print(work)
     return 0
 
@@ -616,24 +687,32 @@ def cmd_ctl(args):
     return 0 if r.get("ok") else 1
 
 
+def is_session_app(s):
+    """True while the session's PID still runs the app it started: the same executable on the same
+    control port. A PID the system gave to another process since is never ours to signal."""
+    r = subprocess.run(["ps", "-p", str(int(s["pid"])), "-o", "command="], capture_output=True, text=True)
+    command = r.stdout.strip()
+    return bool(command) and s.get("exe", "\0") in command and f"--control {int(s['port'])}" in command
+
+
 def cmd_close(args):
     s = load_session(args.session)
     try:
         c = Conn(s["port"], s["token"])
         c.call("app.quit", {"force": True, "ask": False})
         c.close()
-    except OSError:
+    except (OSError, EnvError):
         pass
     for _ in range(100):
-        try:
-            os.kill(s["pid"], 0)
-        except ProcessLookupError:
+        if not is_session_app(s):
             break
         time.sleep(0.1)
     else:
-        os.kill(s["pid"], 15)  # the PID this script started, never a name
+        os.kill(int(s["pid"]), 15)  # still the app this script started: by PID, never by name
     (Path(args.session) / "session.json").unlink(missing_ok=True)
-    shutil.rmtree(s["work"], ignore_errors=True)  # the app's own folders; with `open`, the session folder too
+    work = Path(s["work"])
+    if work.name.startswith("solidcraft-app-"):  # the app's own folders; with `open`, the session folder too
+        shutil.rmtree(work, ignore_errors=True)
     return 0
 
 
@@ -673,7 +752,13 @@ def main():
             print(build(repo, resolve_rev(repo, args.rev), args.verbose))
             return 0
         return {"shot": run_shot, "open": cmd_open, "ctl": cmd_ctl, "close": cmd_close}[args.cmd](args)
+    except (UsageError, json.JSONDecodeError) as e:
+        log(f"error: {e}")
+        return 2
     except EnvError as e:
+        log(f"error: {e}")
+        return 3
+    except OSError as e:  # a missing app binary, a dropped connection
         log(f"error: {e}")
         return 3
     except StepError as e:
