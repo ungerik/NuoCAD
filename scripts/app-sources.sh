@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Run after vite build. Keep the offline test build independent of source downloads.
+# Run after vite build: fetches the source archives of licenses/sources.txt into <app dir>/sources (default dist/app,
+# where `bun run build:distribution` builds; scripts/build-release.sh passes its own). Keep the offline test build
+# independent of source downloads.
+#
+#   scripts/app-sources.sh [<app dir>]
 set -euo pipefail
+app=${1:-dist/app}
+case "$app" in /*) ;; *) app="$PWD/$app" ;; esac
 cd "$(dirname "$0")/.."
 # Changes to either npm package require checking its gitHead and transitive build inputs.
 bun -e '
@@ -16,7 +22,7 @@ sha256_file() {
     shasum -a 256 "$1" | awk '{print $1}'
   fi
 }
-out=dist/app/sources
+out="$app/sources"
 mkdir -p "$out"
 cleanup() { rm -f "$out"/*.tar.gz.part; }
 trap cleanup EXIT

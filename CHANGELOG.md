@@ -4,6 +4,28 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: nuocad.com, the app as a static site (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
+
+- **The release of nuocad.com**: `scripts/build-release.sh <sha> <out.tar.gz>` builds the app into `public/` and
+  writes the gzipped tar ungerik/website's hosting contract takes for a static project, after checking what a visitor
+  needs is there and loads from the site itself. `.github/workflows/deploy.yml` runs the check lane and the build on
+  every push to `main`, keeps the tar as a workflow artifact, and, while the repository variable `NUOCAD_DEPLOY` is
+  `true`, uploads it with `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA` from a job that holds the deploy key
+  (environment `production`: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS`) and runs no repository code, with
+  host key checking against the pinned `DEPLOY_KNOWN_HOSTS`. No sign-in: designs are saved to and opened from the
+  visitor's own computer.
+- **The LGPL source archives as a GitHub release**: the four archives of `licenses/sources.txt` (about 69 MB) are
+  published once per version of that file as the release `lgpl-sources-<hash>` (`scripts/lgpl-sources.sh`), and the
+  app's `licences.txt` links it and each archive, so each nuocad.com release stays about 9 MB.
+  `scripts/app-sources.sh` takes the app directory to fetch into.
+- **Help › About NuoCAD** is a window: the version, © 2026 Erik Unger with a link to the licence (the build's
+  `licences.txt`, else the repository's `LICENSE`), the source on GitHub, and solidcraft's credit. **Help › Source on
+  GitHub** opens the repository. On nuocad.com the Help menu and the About window also link the **Legal Notice**
+  (Impressum) and **Privacy** pages at unger.software; only the app's own entry sets them, so an embedding app shows
+  none. `tests/ui-about.test.ts`.
+
 ## Unreleased: the bill of materials (step L5), part data in 3MF and STEP, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **L5 (the bill of

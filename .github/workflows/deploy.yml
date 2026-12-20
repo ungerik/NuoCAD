@@ -1,0 +1,135 @@
+name: deploy
+
+# The release of nuocad.com (docs/deploy.md). On every push to main: the app's full check lane, then
+# scripts/build-release.sh, one gzipped tar of public/ (the built app) for the commit, kept as a workflow artifact. Then,
+# while the repository variable NUOCAD_DEPLOY is "true", the upload to the host as the contract in ungerik/website's
+# README ("Hosting other projects") says:
+#
+#   tar -cz public | ssh deploy-nuocad@<server> release <40-char sha>
+#
+# The source archives of the LGPL libraries the app ships are too big for each release (about 69 MB): they live as the
+# assets of one GitHub release per version of licenses/sources.txt (scripts/lgpl-sources.sh), which the app's
+# licences.txt links, and which this workflow makes before the first upload that needs it. Rolling back is
+#   ssh deploy-nuocad@<server> rollback
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      sources-tag: ${{ steps.sources.outputs.tag }}
+      sources-published: ${{ steps.sources.outputs.published }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3"
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      # The app's own lane, as docs-check runs it: a release is never built from a commit whose app checks fail.
+      - name: Type check, vitest, doc checks, fixtures
+        run: scripts/test.sh --all
+      - name: Build the release
+        run: scripts/build-release.sh "$GITHUB_SHA" release.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: release.tar.gz
+          if-no-files-found: error
+      # The source archives' release: fetched (and their pinned hashes checked) only while it does not exist yet.
+      - name: Is the source archives' release published?
+        id: sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(scripts/lgpl-sources.sh tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "published=true" >> "$GITHUB_OUTPUT"; else echo "published=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Fetch the source archives
+        if: steps.sources.outputs.published != 'true'
+        run: scripts/lgpl-sources.sh fetch lgpl-sources
+      - if: steps.sources.outputs.published != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lgpl-sources
+          path: lgpl-sources/
+          if-no-files-found: error
+
+  # The only job that can write to the repository: it runs no repository code, it publishes the archives the build job
+  # fetched, after checking each against the hash licenses/sources.txt pins.
+  sources:
+    if: vars.NUOCAD_DEPLOY == 'true' && needs.build.outputs.sources-published != 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: lgpl-sources
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lgpl-sources
+      - name: Publish the source archives' release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.sources-tag }}
+        run: |
+          set -eu
+          [ "lgpl-sources-$(sha256sum sources.txt | cut -c1-12)" = "$TAG" ] || { echo "sources.txt is not the one $TAG names" >&2; exit 1; }
+          while read -r name sha _; do
+            [ -n "$name" ] && printf '%s  %s.tar.gz\n' "$sha" "$name"
+          done < sources.txt | sha256sum -c -
+          # Not the repository's latest release: that stays the newest version tag.
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --latest=false \
+            --title "Source archives ($TAG)" \
+            --notes "The source archives of the LGPL libraries NuoCAD's browser app ships (NOTICE, licenses/sources.txt), as nuocad.com offers them. sources.txt names each archive, its SHA-256 and the upstream it was fetched from."
+          gh release upload "$TAG" ./*.tar.gz sources.txt --clobber
+
+  # The only job that holds the deploy key: it runs no repository code, it sends the tar the build job made, once the
+  # source archives its licences.txt links are published.
+  deploy:
+    if: ${{ !cancelled() && vars.NUOCAD_DEPLOY == 'true' && needs.build.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') }}
+    needs: [build, sources]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    # One release at a time, in push order: a later push waits rather than overtaking or cancelling an upload.
+    concurrency:
+      group: deploy-nuocad
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+      - name: Upload the release
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          # The server's host key line(s), as `ssh-keygen -F <host>` prints them, checked against the server by hand.
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          for name in DEPLOY_HOST DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            eval "value=\${$name}"
+            [ -n "$value" ] || { echo "secret $name is not set" >&2; exit 1; }
+          done
+          install -m 700 -d "$HOME/.ssh"
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts_deploy"
+          # Host key checking stays on: an unknown or changed host key fails the upload.
+          ssh -i "$HOME/.ssh/deploy" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts_deploy" \
+            "deploy-nuocad@$DEPLOY_HOST" release "$GITHUB_SHA" < release.tar.gz

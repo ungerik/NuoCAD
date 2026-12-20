@@ -20,6 +20,7 @@ import { openPreferences } from "../dialogs/prefsPages";
 import { agentLinkText, useAgent } from "../agent/agent";
 import { useCompute } from "../compute";
 import { openDemos, useDemos } from "../demos";
+import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 
 /** The SolidCraft-style brand mark drawn in code (assets/icons/ui/source/glyphs.rs:105-112): an isometric cube. */
 function Brand() {
@@ -70,6 +71,7 @@ export function AppBar() {
   const doc = useStore((s) => s.doc);
   const dirty = useStore(unsaved);
   const demos = useDemos((d) => d.list.length > 0);
+  const legal = useAbout((a) => a.legal);
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
@@ -95,7 +97,11 @@ export function AppBar() {
     ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
       ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
       : []),
-    { label: "About NuoCAD", run: () => useStore.getState().say("NuoCAD (BSL 1.1): a browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT)") },
+    { label: "Source on GitHub", tip: REPOSITORY, run: () => openTab(REPOSITORY) },
+    // The hosted site's legal notice and privacy note (src/ui/about.ts): only the app's own entry sets them.
+    ...legalMenuItems(legal),
+    "sep",
+    { label: "About NuoCAD", tip: "The version, the copyright and licence, and the source", run: () => openAbout() },
   ];
   // A second click on the button that opened a menu closes it.
   const open = (e: React.MouseEvent, items: MenuItem[]) => {
@@ -139,7 +145,7 @@ export function AppBar() {
         <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark />
         </button>
-        <span className="version" title={`NuoCAD ${version}`}>v{version}</span>
+        <span className="version" title={`NuoCAD ${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>

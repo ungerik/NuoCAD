@@ -1127,5 +1127,27 @@ fi
 unset FAKE_APP_LOG
 if [ -n "$OLD_TMPDIR" ]; then export TMPDIR="$OLD_TMPDIR"; else unset TMPDIR; fi
 
+# --- the release of nuocad.com (scripts/build-release.sh, docs/deploy.md) --------------------------------------------
+expect "release: no arguments exit 2 with usage" 2 "usage: scripts/build-release.sh" -- "$S/build-release.sh"
+expect "release: a short sha is refused" 2 "not a full commit sha: abc1234" -- "$S/build-release.sh" abc1234 "$TMP/r.tar.gz"
+expect "release: an upper-case sha is refused" 2 "not a full commit sha" -- "$S/build-release.sh" 0123456789ABCDEF0123456789ABCDEF01234567 "$TMP/r.tar.gz"
+expect "release: --help prints the tar's layout" 0 "public/" -- "$S/build-release.sh" --help
+REL_SHA=0123456789abcdef0123456789abcdef01234567
+expect "release: builds the app into one tar" 0 "release $REL_SHA" -- "$S/build-release.sh" "$REL_SHA" "$TMP/release.tar.gz"
+expect "release: ... holding public/ alone: the app, its notices and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
+  ! grep -v '^public/' '$TMP/release.list' && grep -qx 'public/index.html' '$TMP/release.list' &&
+  grep -qx 'public/licences.txt' '$TMP/release.list' && ! grep -q '^public/sources/' '$TMP/release.list' &&
+  grep -q '^public/assets/replicad_single-.*\\.wasm\$' '$TMP/release.list'"
+expect "sources: the release tag carries the hash of licenses/sources.txt" 0 "lgpl-sources-" -- "$S/lgpl-sources.sh" tag
+expect "sources: verify refuses a folder without sources.txt" 1 "sources.txt is missing" -- "$S/lgpl-sources.sh" verify "$TMP"
+mkdir -p "$TMP/lgpl" && printf 'not the archive' > "$TMP/lgpl/one.tar.gz" &&
+  printf 'one %s https://example.invalid/one\n' "$(printf 'the archive' | shasum -a 256 | cut -c1-64)" > "$TMP/lgpl/sources.txt"
+expect "sources: verify refuses an archive whose hash is not the pinned one" 1 "SHA-256 mismatch for one" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl"
+printf 'the archive' > "$TMP/lgpl/one.tar.gz"
+expect "sources: verify takes the pinned archive" 0 "" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl"
+printf 'x' > "$TMP/lgpl/extra.tar.gz"
+expect "sources: verify refuses a file sources.txt does not name" 1 "does not name" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl"
+expect "sources: an unknown command exits 2 with usage" 2 "usage: scripts/lgpl-sources.sh" -- "$S/lgpl-sources.sh" bogus
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

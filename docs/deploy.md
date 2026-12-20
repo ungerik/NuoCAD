@@ -1,0 +1,91 @@
+# Deploy: nuocad.com
+
+nuocad.com serves the browser app from `main` as a static site, built to the hosting contract in ungerik/website's
+README ("Hosting other projects"): one gzipped tar of `public/` per commit, uploaded over SSH, served by Caddy as the
+files are. There is no sign-in and no server code: a visitor starts a design, saves it to a file on their own computer
+and opens it again from there (`src/ui/file.ts`: the File System Access API in Chromium, a download and a file input
+elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `static`).
+
+## What runs
+
+`.github/workflows/deploy.yml`, on every push to `main`:
+
+- **build**: `bun install --frozen-lockfile`, the full check lane (`scripts/test.sh --all`), then
+  `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which builds the app into `public/`, checks that
+  `index.html` and `licences.txt` are there, that `licences.txt` links the source archives' release, that `index.html`
+  loads nothing from outside `/assets/`, that the tar holds only plain files and directories and stays under the
+  host's 100 MB, and writes the tar. It is kept as the workflow artifact `release`.
+- **sources**, only while the source archives' release (below) does not exist yet: publishes it. It holds
+  `contents: write` and runs no repository code; it checks each archive against the hash `licenses/sources.txt` pins.
+- **deploy**, a separate job that holds the deploy key and runs no repository code:
+  `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA < release.tar.gz`, with host key checking on against
+  `DEPLOY_KNOWN_HOSTS`. One upload at a time, in push order (`concurrency: deploy-nuocad`).
+
+**sources** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
+`main` builds the release and stops there. The deploy secrets live in the GitHub environment `production`:
+
+| Secret | What |
+|---|---|
+| `DEPLOY_SSH_KEY` | The private half of the deploy key, ed25519 without passphrase, made for nuocad alone. Its public half is in `~deploy-nuocad/.ssh/authorized_keys` on the server, restricted to the forced command (ungerik/website's README, "Installing a project's deploy key"). |
+| `DEPLOY_HOST` | The server's address. |
+| `DEPLOY_KNOWN_HOSTS` | The server's host key line(s), as `ssh-keygen -F <host>` prints them, checked against the server by hand. |
+
+To build a release by hand: `scripts/build-release.sh "$(git rev-parse HEAD)" release.tar.gz` (offline, a few
+seconds). To check a build as a visitor gets it, serve the build directory with a static file server that has no
+fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 8765.
+
+## What the host serves
+
+- `/index.html` and `/licences.txt`, revalidated on every request.
+- `/assets/*`: every other file, its name carrying a hash of its content (the scripts, the worker, the stylesheet, the
+  fonts, `replicad_single-*.wasm` and `planegcs-*.wasm`, the demos' `.nuocad` files and pictures). The manifest's
+  `ImmutablePaths` is `["/assets/*"]`: cached for a year, and carried into the next release so a page opened before a
+  switch can still load them.
+- No cross-origin isolation headers are needed, and nothing is loaded from another site. The app reaches another
+  address only when the visitor turns it on: Agent access and the Local bridge (nuocad-bridge on `127.0.0.1`), or a
+  Hugging Face Space or Endpoint for Vectorize (Preferences › Compute).
+
+## The source archives
+
+The app ships OCCT (through replicad-opencascadejs) and planegcs under the LGPL 2.1, which asks for their source beside
+the program (NOTICE). The four archives `licenses/sources.txt` pins come to about 69 MB, most of the host's 100 MB per
+upload, so nuocad.com does not carry them in each release: they are the assets of one GitHub release of
+ungerik/NuoCAD per version of `licenses/sources.txt`, tagged `lgpl-sources-<first 12 hex of its SHA-256>`
+(`scripts/lgpl-sources.sh tag`), and the app's `licences.txt` (Help › Licences and source) links that release and
+each archive (`vite.config.ts`). The tag changes only when a library does, so the archives are uploaded once per
+library update, not per deploy. The release is not marked latest, so the repository's latest release stays the newest
+version tag. `scripts/lgpl-sources.sh fetch <dir>` and `verify <dir>` fetch and check them by hand.
+
+A host other than nuocad.com builds with `bun run build:distribution` (README, "Notices"), which puts the archives
+beside `licences.txt` in `sources/`.
+
+## Legal pages
+
+The app's Help menu has **Legal Notice** (`https://unger.software/en/legal-notice`, the operator's Impressum under § 5
+ECG and § 25 MedienG, which names nuocad.com) and **Privacy** (`https://unger.software/en/privacy#nuocad`, the
+nuocad.com section of the privacy policy), both published from ungerik/website; Help › About NuoCAD shows them too,
+with the copyright (© 2026 Erik Unger), a link to the licence and the source on GitHub. Only the app's own entry
+(`src/ui/main.tsx`) sets the legal pages (`src/ui/about.ts`); an embedding app has its own operator and shows none.
+
+The privacy section says what the app does: designs stay on the visitor's computer, preferences are in the browser's
+localStorage, voice notes are saved in the design, and nuocad-bridge on `127.0.0.1` is reached only when the visitor
+turns it on. A change to any of that (a new feature that sends data off the computer, a third-party resource, an
+account) changes that section in ungerik/website first.
+
+## Rollback
+
+```sh
+ssh deploy-nuocad@<server> rollback   # current ↔ previous; a second rollback switches forward again
+ssh deploy-nuocad@<server> status     # the releases kept: the last five, the current and the previous one
+```
+
+With the deploy key, by hand, as the contract has it. A rollback carries no files: a page opened on the release rolled
+back from can miss a hashed file it loads afterwards, and a reload fixes it. To pause deploys, set `NUOCAD_DEPLOY` to
+anything but `true`.
+
+## Later: the service release
+
+The account server (`server/`, its own branch) turns this into a service release: `scripts/build-release.sh` adds
+`bin/server` (linux/arm64, static, the commit stamped in) next to `public/` with its checks, the build job sets up Go
+and needs the server's tests, the tar is `public bin`, and the manifest's Kind becomes `service` with `/api/*`
+proxied. Everything else here stays.
