@@ -477,7 +477,9 @@ picture draws the user's frame again and copies it at once instead of hooking `a
 and V4: the grid and the wireframe silhouettes are built for the user's camera, and the grid and the origin show as
 the user's switches show them; the origin's size follows the user's zoom; sketch glyphs (dimensions, constraints) are
 HTML and so only in viewport pictures, which say so in a warning on model pictures while a sketch is open; HTML
-overlays (value boxes, dialogs, chips) are not in viewport pictures.
+overlays (value boxes, dialogs, chips) are not in viewport pictures. Not built yet in pane 3 (recorded at the ship of
+V0–V4, in `TODOS.md`): the label table beside the picture, the ring on a label while its row is hovered, and Look from
+a typed camera or a session's camera copied.
 
 **V3 built 2026-12-20:** in `src/mcp/view.ts`, the tab's side in `src/ui/agent/` (`view.ts`, `selection.ts`,
 `refs.ts`, `pick.ts`, `labels.ts`, `userView.ts`, `marks.ts`) and `src/ui/viewport/AgentMarks.tsx`:
@@ -513,6 +515,9 @@ Choices of the build, departing from the text above:
 - **Named views:** `view.save`, `view.list` and the other named-view commands are design data and undo steps upstream
   (`crates/engine/src/cmd/browser.rs`), so they wait for a port of their own with the Named Views folder.
 - **`agent_cursor`** (~930 lines upstream) waits for its own round too.
+- **No `view` effect class in the registry:** the view commands are not registry commands (they change no design), so
+  `list_commands` and `describe_command` do not list them; the `view` tool's description names each with its params,
+  and its `id` enum is the list. (Recorded 2026-12-20 at the ship of V0–V4.)
 
 **V4 built 2026-12-20:** the view core in `src/view/` (no DOM, no three.js, nothing of the app), which the tab's
 endpoint answers through too:

@@ -21,8 +21,10 @@ Not a port iteration, so the solidcraft pin is unchanged. Step V4 of `docs/plans
 
 ## Unreleased: the agent points at the design (2026-12-20)
 
-Not a port iteration, so the solidcraft pin is unchanged. Step V3 of `docs/plans/2026-12-18-agent-views.md`, without
-the named views and upstream's `agent_cursor`, which wait for ports of their own.
+Ports `view.apply`, `view.fit`, `view.home`, `view.pick` and `selection.get` from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (the pin, unchanged; the ledger rows say how each differs). Step V3 of
+`docs/plans/2026-12-18-agent-views.md`, without the named views and upstream's `agent_cursor`, which wait for ports
+of their own.
 
 - **The user's selection reaches the agent:** every reply carries what the user has selected, each item with the
   reference a command takes; `selection.get` gives it as JSON, and the `nuocad://selection` resource tells a

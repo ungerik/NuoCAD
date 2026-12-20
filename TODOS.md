@@ -284,9 +284,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   debug window), V2 (pictures: the agent canvas and `screenshot`) and V3 (pointing: cameras, the selection,
   `view.pick`, `view.highlight`, face, edge and sketch labels, `userView`) on 2026-12-20. Left from V3: upstream's
   named views (`view.save`, `view.list`…, design data and undo steps, a port of their own with the Named Views
-  folder) and `agent_cursor`. V4 (headless views: the software renderer, `screenshot` and `view` in `nuocad-mcp`,
+  folder) and `agent_cursor`. Left from V2: the debug window's agent canvas pane lacks the plan's label table beside
+  the picture, the ring on a label when its table row is hovered, and Look from a typed camera or a session's camera
+  copied. V4 (headless views: the software renderer, `screenshot` and `view` in `nuocad-mcp`,
   view reads in calls files, the debug window's Export as a calls file) on 2026-12-20 too. V5 (the sketch-plane
-  picture, the renderer parity test) is next.
+  picture, the renderer parity test) is next. Its parity test should cover the label pills: the tab sizes them from the
+  system font (`agentCanvas.ts`, `measureText`), the software renderer at 12 px a glyph (`src/view/font.ts`), so pills
+  collide differently and a faces or edges picture of a busy design exported from the debug window can label other
+  entities when recorded headless (found at the V0–V4 ship review, 2026-12-20).
 - **Added 2026-12-20** (the owner, after comparing upstream's `--control PORT` channel): V7 `pending` and `cancel`
   for long calls, V8 UI input for tests and debugging, V9 a port discovery file, V10 the move from a headless
   `nuocad-mcp` session to the live tab while no design work happened; MCP stays the whole way down, Electron too.
