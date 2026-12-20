@@ -4,6 +4,7 @@
 // bytes; and the MCP server reading the file for an agent. Ported from solidcraft crates/engine/src/cmd/file.rs
 // insert_step at b01cd9515700; NuoCAD's differences are listed in src/ops/commands/file.insert_step.ts.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +15,8 @@ import { nodeStepReader } from "../src/lib/mcp-server.js";
 import { MAX_GENERATED_STEPS, PilotCadOps } from "../src/ops/cadops.js";
 import { MAX_GENERATED_STEPS_IMPORT } from "../src/ops/step.js";
 import { STEP_PATH_COMMANDS } from "../src/mcp/tools.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { assetsOf, newProject, readDesignFile, writeProject } from "../src/project/container.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const cleanups: (() => void)[] = [];
@@ -199,6 +202,58 @@ describe("file.insert_step", () => {
     expect([sheet.measures.closed, sheet.measures.volume_mm3, Math.round(sheet.measures.area_mm2)]).toEqual([false, null, 50]);
   });
 
+  // Value: protects=an import while a sketch is being edited is refused, file.import_body as Disabled and file.insert_step
+  // as a whole unit, landing nothing and leaving the sketch open (the app disables Insert STEP then; an agent may still
+  // call it); fails_when=the import lands its component or a body in the middle of the sketch session, or closes the
+  // sketch; why_new=no test opens a sketch before an import; seam=none; no_claim=which generated step refuses first.
+  it("refuses an import while a sketch is being edited, landing nothing", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch left open")));
+    const before = ops.getState();
+    expect(refused(ops.file.importBody({ path: asset, solid: 1 }, meta(ops, "a body mid-sketch")), "Disabled").what).toContain("a sketch is being edited");
+    const r = ops.execute("file.insert_step", { path: asset }, meta(ops, "the file mid-sketch"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.sideEffects).toBe("none");
+    const after = ops.getState();
+    expect([after.revision, after.steps.length, after.bodies, after.components?.length]).toEqual([before.revision, before.steps.length, [], before.components?.length]);
+    expect(after.activeSketch).toBe(sketch.feature);
+  });
+
+  // Value: protects=the user's save and Open of a design with a STEP import: the runtime takes the file's bytes
+  // (asset.add), the log's assets hold it, the project file keeps it, Open rebuilds the bodies, and the imported faces
+  // are pickable in the view by their numbered roles; a bare log opens with a STEP-specific E_ASSET_MISSING warning and
+  // no bodies; fails_when=assetNames or writeProject drop the STEP asset, Open's missing-asset check ignores STEP
+  // imports, or file.import_body leaves NAMING_COMMANDS so a click on an imported face names nothing;
+  // why_new=step-import tests replay through PilotCadOps.fromEntries, never through the runtime and the project file;
+  // seam=none; no_claim=the browser's file picker (src/ui/stepFile.ts insertStep).
+  it("saves the STEP file with the design and opens it again through the runtime", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const added = rt.handle({ kind: "asset.add", bytes: new TextEncoder().encode(twoBoxesStep()) });
+    expect(added).toMatchObject({ kind: "asset.added", ok: true, asset: { format: "step", asset: expect.stringMatching(/^assets\/[0-9a-f]{64}\.step$/) } });
+    const name = added.kind === "asset.added" && added.ok ? added.asset.asset : "";
+    const m = rt.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "file.insert_step", params: { path: name, name: "Fixture" } }, intent: "bring the fixture in", expectedRevision: 0 } });
+    expect(m).toMatchObject({ kind: "mutated", ok: true });
+    const view = m.kind === "mutated" && m.ok ? m.snapshot.bodies : [];
+    expect(view.map((b) => b.name)).toEqual(["Box", "Peg"]);
+    // Each imported face is a reference a pick may name: its step and its number in the file.
+    expect(view[0]!.faces.map((f) => f.ref?.role)).toEqual(["f1", "f2", "f3", "f4", "f5", "f6"]);
+    expect(view[0]!.faces.every((f) => f.ref?.step === view[0]!.step)).toBe(true);
+    const saved = rt.handle({ kind: "log" });
+    if (saved.kind !== "log") throw new Error(saved.kind);
+    expect(Object.keys(saved.assets)).toEqual([name]);
+    const read = readDesignFile(writeProject({ ...newProject(saved.log), files: new Map(Object.entries(saved.assets)) }));
+    if (!read.ok) throw new Error(read.what);
+    expect(new TextDecoder().decode(assetsOf(read.project)[name])).toBe(twoBoxesStep());
+    const opened = new CadRuntime(kernel, solver).handle({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
+    expect(opened).toMatchObject({ kind: "opened", ok: true, warnings: [] });
+    const reopened = opened.kind === "opened" && opened.ok ? opened.snapshot.state.bodies : [];
+    expect(reopened.map((b) => [b.name, Math.round(b.measures.volume_mm3!)])).toEqual([["Box", 24000], ["Peg", 2000]]);
+    const bare = new CadRuntime(kernel, solver).handle({ kind: "open", log: saved.log });
+    expect(bare).toMatchObject({ kind: "opened", ok: true });
+    expect(bare.kind === "opened" && bare.ok && bare.warnings.join("\n")).toContain(`E_ASSET_MISSING: asset ${name} is not in the file, so the STEP import that names it builds no bodies`);
+    expect(bare.kind === "opened" && bare.ok && bare.snapshot.state.bodies).toEqual([]);
+  });
+
   // The builder refuses a file of more bodies than a builder may generate with its own count; the two limits agree.
   it("keeps its body limit at the builders' limit", () => {
     expect(MAX_GENERATED_STEPS_IMPORT).toBe(MAX_GENERATED_STEPS);
@@ -247,6 +302,17 @@ describe("the MCP server's STEP files", () => {
     expect((await amend({ path: "Gear Box.step", body_index: 0 }, "only the box")).structured).not.toHaveProperty("error");
     expect(await components()).toContain("Box Set");
     expect(await components()).not.toContain("Gear Box");
+    // Value: protects=a path already naming a STEP asset of the design goes through unread (no file of that name is
+    // looked for), and a file in a folder names the import by its last part's stem alone; fails_when=the asset pattern
+    // loses `.step` and an agent's asset name is refused as a missing file, or the stem keeps the folder or cuts at the
+    // first dot; why_new=the calls above name files by a bare file name only; seam=none; no_claim=Windows separators.
+    const asset = `assets/${createHash("sha256").update(twoBoxesStep()).digest("hex")}.step`;
+    const again = await callTool(tools, "execute", { id: "file.insert_step", params: { path: asset, body_index: 1, name: "Spare" }, intent: "the peg again, by its asset", expected_revision: await revision() }, ctx);
+    expect(again.structured).toMatchObject({ created_bodies: ["Peg"] });
+    fs.mkdirSync(path.join(dir, "parts"));
+    fs.writeFileSync(path.join(dir, "parts", "Pin.v2.step"), twoBoxesStep());
+    expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "parts/Pin.v2.step", body_index: 0 }, intent: "a file in a folder", expected_revision: await revision() }, ctx)).structured).not.toHaveProperty("error");
+    expect(await components()).toContain("Pin.v2");
     expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "../outside.step" }, intent: "outside", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { code: "BadParams", context: { pointer: "/params/path" } } });
     expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "note.step" }, intent: "not STEP", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { context: { pointer: "/params/path" } } });
     expect([...STEP_PATH_COMMANDS]).toEqual(["file.insert_step"]);

@@ -217,8 +217,12 @@ describe("requirements, surfaced", () => {
     must(ops.requirement.rationale({ prose: "keep the walls printable" }, meta(ops, "why")));
     expect(must(ops.file.saveMesh({ bodies: ["A"] })).requirements_unmet).toBeUndefined();
     expect(must(ops.sketch.exportDxf({ sketch: a.sketch.feature })).requirements_unmet).toBeUndefined();
+    // file.export_step rides the same gate (Value: protects=a STEP export is held back and then marked as save_mesh's is;
+    // fails_when=file.export_step drops its requirementsGate call or its requirements_unmet; why_new=the gate was tested
+    // for save_mesh and export_dxf only; seam=none; no_claim=the STEP file's content, tests/step-export.test.ts).
+    expect(must(ops.file.exportStep({ bodies: ["A"] })).requirements_unmet).toBeUndefined();
     must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B closer")));
-    for (const e of [refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled"), refused(ops.sketch.exportDxf({ sketch: a.sketch.feature }), "Disabled")]) {
+    for (const e of [refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled"), refused(ops.sketch.exportDxf({ sketch: a.sketch.feature }), "Disabled"), refused(ops.file.exportStep({ bodies: ["A"] }), "Disabled")]) {
       expect(e.what).toMatch(/requirements_not_met/);
       expect(e.context).toMatchObject({ reason: "requirements_not_met", satisfiedBy: "proceed: true", requirements: [{ step: r.feature, prose: PROSE, status: "fail", margin_mm: expect.any(Number) }] });
     }
@@ -226,6 +230,9 @@ describe("requirements, surfaced", () => {
     expect(mesh.requirements_unmet).toMatchObject([{ step: r.feature, status: "fail" }]);
     const dxf = must(ops.sketch.exportDxf({ sketch: a.sketch.feature, proceed: true }));
     expect(dxf.requirements_unmet).toMatchObject([{ step: r.feature, status: "fail" }]);
+    const stepFile = must(ops.file.exportStep({ bodies: ["A"], proceed: true }));
+    expect(stepFile.requirements_unmet).toMatchObject([{ step: r.feature, status: "fail" }]);
+    expect(stepFile.data).toContain("MANIFOLD_SOLID_BREP('A'");
     refused(ops.sketch.exportDxf({ sketch: a.sketch.feature, proceed: "yes" } as never), "BadParams");
     // A step that does not build: refused before the requirements, proceed or not.
     must(ops.solid.fillet({ edges: { all: a.extrude.feature }, radius: 50 }, meta(ops, "a radius that cannot fit")));

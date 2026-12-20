@@ -121,6 +121,14 @@ describe("file.export_step", () => {
     expect(refused(ops.read("file.export_step", { path: "out.step" }), "BadParams").context).toMatchObject({ pointer: "/path" });
     refused(ops.read("file.export_step", { bodies: ["Nope"] }), "UnresolvedReference");
     refused(new PilotCadOps(kernel, solver).read("file.export_step", {}), "Disabled");
+    // Value: protects=bodies asked out of order or twice go out once each in the design's order, and a name of white space
+    // alone is refused at /name; fails_when=a body asked twice is written as two solids of one name, the asked order
+    // replaces the design's, or the file is named " .step"; why_new=the checks above ask each body once, by a real
+    // name; seam=none; no_claim=none beyond protects.
+    const twice = must(ops.file.exportStep({ bodies: ["Peg", "Box", "Peg"] }));
+    expect(twice.bodies).toEqual([{ name: "Box", solid: true }, { name: "Peg", solid: true }]);
+    expect(readStepText(bytes(twice.data)).solidNames).toEqual(["Box", "Peg"]);
+    expect(refused(ops.read("file.export_step", { name: "   " }), "BadParams").context).toMatchObject({ pointer: "/name" });
   });
 
   // Value: protects=an export is refused while a step does not build, as every NuoCAD export is (docs/design.md, the
