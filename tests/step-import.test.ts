@@ -302,6 +302,46 @@ describe("file.insert_step", () => {
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box", "Peg"]);
   });
 
+  // Value: protects=a face look picked by a point on an imported body is bound to the face's role on that file: an amend
+  // of the import to a file whose faces come in another order makes the look step a conflict (no look on a wrong face), a
+  // rebind to the face meant puts the look there, and a retract takes the step away; fails_when=the look's role is not
+  // recorded as picked on the file (it moves to whatever face now has that number), or the look step ignores the
+  // resolution (a rebind refused, a retract leaving the look on the old number); why_new=the 2026-12-20 Codex review,
+  // findings 1 and 2; seam=cadops withSources and resolve (onLook), the appearance step's resolutions in Replayer.runStep;
+  // no_claim=matching faces by their shape.
+  it("asks again for a face look picked on another file the import now reads", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
+    const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
+    const block = r.generated!["body-1"]!;
+    const topNow = () => ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[2] === 1)!;
+    const top = topNow();
+    const painted = () => (must(ops.appearance.list({ body: "Box" })) as { body: { faces: { face: number; appearance: { name: string } }[] } }).body.faces.map((f) => [f.face, f.appearance.name]);
+    const look = must(ops.appearance.assign({ faces: [top.center], color: "#ffff00", name: "Signal" }, meta(ops, "paint the top")));
+    expect(painted()).toEqual([[top.index, "Signal"]]);
+
+    must(ops.amend(r.feature, { path: other }, meta(ops, "the supplier's new file")));
+    const newTop = topNow();
+    expect(newTop.index).not.toBe(top.index);
+    expect(ops.getState().steps.find((s) => s.stepId === look.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining(`face ${top.role} of step ${block} was picked on solid 1 of STEP file`) });
+    expect(painted()).toEqual([]);
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === look.feature)!;
+    expect(conflict.candidates).toContain(newTop.role);
+    expect(refused(ops.resolve(conflict.conflictKey, { rebind: { step: block, role: "f99" } }, meta(ops, "no such face")), "BadParams").what).toMatch(/a face of a body/);
+    must(ops.resolve(conflict.conflictKey, { rebind: { step: block, role: newTop.role } }, meta(ops, "the top, in the new file")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(painted()).toEqual([[newTop.index, "Signal"]]);
+
+    // Back on the old file it asks again; a retract takes the look away rather than leave it on a face by number.
+    must(ops.amend(r.feature, { path: asset }, meta(ops, "the old file after all")));
+    const again = ops.getState().conflicts.find((c) => c.ownerStep === look.feature)!;
+    must(ops.resolve(again.conflictKey, { retract: true }, meta(ops, "no look")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(ops.getState().steps.find((s) => s.stepId === look.feature)?.status).toBe("retracted");
+    expect(painted()).toEqual([]);
+  });
+
   // Value: protects=a reference to an imported face names the file it was picked on (owner, 2026-12-20: a hash for the
   // referenced file): an amend of the import to another file whose faces come in another order makes the sketch on the
   // old top face a conflict, rather than moving the pocket to whatever face now has that number, and a rebind to the

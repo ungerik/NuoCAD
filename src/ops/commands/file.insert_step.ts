@@ -26,8 +26,10 @@
 //   the file's text (src/ops/stepAssembly.ts) and is checked against the bodies OCCT placed: a tree it cannot follow,
 //   or that disagrees with them, comes in flat with a warning saying why. A file of several top products makes each a
 //   component in the import's own. `flatten: true` and `body_index` come in flat: one component, a body per placement.
-// - OCCT's reader (STEPControl_Reader), not upstream's: no IGES, FreeCAD or Rhino files, no `reader: cadmpeg`; no
-//   colours or PMI; a flat import's bodies take no product prefix.
+// - OCCT's reader (STEPControl_Reader), not upstream's: no IGES, FreeCAD or Rhino files, no `reader: cadmpeg`; no PMI; a
+//   flat import's bodies take no product prefix. Its colours are read from the file's text instead (extensions plan AP3,
+//   src/ops/step.ts stepPaint): each body's and face's, shown as the design's looks show them, outside the chain
+//   (Replayer.resolveLooks), in an assembly's parts as in a flat import.
 // - Not ported: `names` other than auto, `folder`, `split_to_files` and its options, `matrix` and `tolerance` (the
 //   plan wires them once both A1 and P1's expressions are on main), `envelope`, `link` (a copy is always kept), the
 //   rigid group (component.unlock is not ported), `history`, `reader`, `exporter` and `pmi`; the reply's step_import
@@ -66,7 +68,7 @@ export const fileInsertStep = defineCommand({
   result: BUILDER_RESULT,
   component: "own",
   componentName: "Import",
-  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten", "the top product's part number, description and revision as the component's part properties (NuoCAD's)"],
+  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten", "the top product's part number, description and revision as the component's part properties (NuoCAD's)", "the file's colours of each body and face, with their opacity and name"],
   rejected: [
     "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
     "names: solid|product|instance (auto only)",

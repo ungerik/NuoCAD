@@ -11,15 +11,15 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
-filtered by the ledger's `scope` block (555 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (565 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-six (`sketch`,
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-seven (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`, `canvas`, `assembly`; since 2026-12-04 the scope is one rule per namespace, porting
+  `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
-  `assembly.bom` too, with the bill of materials), method name = upstream id
+  `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
@@ -94,7 +94,9 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties` through `read(id, params)` or
+`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`, and the
+appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`, `appearance.pick_up`,
+`appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
@@ -258,10 +260,13 @@ Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
-at the `b01cd951` pin (no API key was available in the implementation session): 561 tools (555 catalogue
-+ 6 non-catalogue), 112 params schemas, 443 of 555 fell
-back to a draft from the params doc (742 params were opaque and carry only a description; every draft
-validates as JSON Schema), 647,225 bytes of serialised tool definitions (643,460 on 2026-12-19, before the bill of
+at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
++ 6 non-catalogue), 128 params schemas, 437 of 565 fell
+back to a draft from the params doc (724 params were opaque and carry only a description; every draft
+validates as JSON Schema), 665,393 bytes of serialised tool definitions (659,025 on 2026-12-20 before the occurrence
+schemas (A1); 657,678 earlier that day before the mesh
+import's schemas (`file.insert_mesh`, `file.stl_to_step`); 647,225 earlier that day before the
+`appearance.*` commands came into scope; 643,460 on 2026-12-19, before the bill of
 materials (`assembly.bom`, `component.metadata`, `component.metadata.set`), STEP export and import and the registry
 schemas since; 641,844 on 2026-12-18 before `solid.hole`'s
 authored schema; 637,288 earlier that day, before the clearance, interference and requirement schemas and upstream's

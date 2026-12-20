@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -49,8 +49,9 @@ import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyComponentMetadataStep } from "./partprops.js";
+import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
 import { canonical } from "../util/json.js";
-import { readStepText, stepPartProperties, type StepProduct as StepFileProduct, type StepText } from "./step.js";
+import { readStepText, stepPaints, stepPartProperties, type StepPaint, type StepProduct as StepFileProduct, type StepText } from "./step.js";
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
 import { parseSources, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
@@ -208,6 +209,11 @@ export interface ReplayState {
   readonly requirements: readonly RequirementVerdict[];
   /** Cosmetic threads recorded by tapped holes on live bodies (body name updated on rename, removed if body is gone). */
   readonly threads: readonly ThreadInfo[];
+  /** The looks the appearance steps on the path give (appearance.ts): bodies by maker, faces, components by id. They
+   *  build no geometry. */
+  readonly appearances: Readonly<Appearances>;
+  /** What each body shows, by its name (appearance.ts BodyLooks): only bodies that show a look of the design's. */
+  readonly looks: ReadonlyMap<string, BodyLooks>;
 }
 
 export interface SketchState {
@@ -233,6 +239,8 @@ interface Outcome {
   readonly primary?: string;
   readonly warning?: string;
   readonly threads?: readonly ThreadInfo[];
+  /** An import's: what the file paints the body it made with (appearance.ts ImportedPaint). */
+  readonly paint?: ImportedPaint;
 }
 
 interface Memo {
@@ -309,15 +317,20 @@ interface Ctx {
   metadata: Record<string, unknown>;
   /** ReplayState.contacts. */
   contacts: IntendedContact[];
+  /** ReplayState.appearances. */
+  appearances: Appearances;
+  /** What each import step's file paints its body with, by the step (the body's maker). */
+  importedPaint: Map<string, ImportedPaint>;
   /** Cosmetic threads recorded by tapped holes so far. */
   threads: ThreadInfo[];
 }
 
-/** What the replayer read of a STEP asset: the kernel's bodies, the names in its text (read once with it), how many
- *  solids the text names that the kernel did not bring (OCCT drops a solid it cannot read without a word), and its
+/** What the replayer read of a STEP asset: the kernel's bodies, the names in its text (read once with it), each body's
+ *  colours (`paints`, by the kernel's order), how many solids the text names that the kernel did not bring (OCCT drops a
+ *  solid it cannot read without a word), and its
  *  product tree with the plan an import brings it in by (stepAssemblyPlan): null for a file that places no product in
  *  another, `{error}` when the tree cannot be followed or disagrees with the kernel's bodies (the import comes in flat). */
-export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly plan: StepPlan | { readonly error: string } | null };
+export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly paints: readonly (StepPaint | null)[]; readonly plan: StepPlan | { readonly error: string } | null };
 
 /** The measures kept per body for its places (measurePlaced): a part placed this often in one design is read in full
  *  without measuring it again; a place moved since falls out last-read first. */
@@ -421,14 +434,18 @@ export class Replayer {
       const shapes = this.kernel.readStep(bytes, up, frame);
       // OCCT leaves out a solid it cannot read (a shell it cannot find, an entity it does not know) and says nothing: the
       // solids the text names and the reader did not bring are counted, so the import says so.
-      const text = readStepText(bytes);
+      const full = readStepText(bytes);
+      // Each body's colours are read now, and the instances they came from let go: a cached read keeps no copy of the
+      // file's styles (their texts would keep the whole decoded file alive).
+      const paints = stepPaints(full, shapes.shapes.map((x) => ({ entity: x.entity, faceCount: x.topology.faces.length })));
+      const { styling: _styling, ...text } = full;
       // The product tree, in the file frame (where the kernel's placements are the file's): the plan an import follows.
       let plan: StepFileRead["plan"] = null;
       if (frame === "file") {
         const tree = readStepAssembly(bytes);
         plan = tree && !("error" in tree) ? stepAssemblyPlan(tree, shapes.shapes.map((x) => x.entity), shapes.shapes.map((x) => x.location)) : tree;
       }
-      read = { ...shapes, text, plan, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
+      read = { ...shapes, text, paints, plan, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       read = { error: `the STEP file cannot be read: ${e.detail}` };
@@ -510,7 +527,7 @@ export class Replayer {
   replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -622,7 +639,8 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     // Requirements are evaluated against the end of the path, after every step (requirements.ts).
     const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
     return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
@@ -1235,7 +1253,7 @@ export class Replayer {
     // Every step belongs to one component (left out for root) and runs chronologically;
     // component.move_features transfers ownership at its own place in the log.
     // Design-wide metadata and intended-contact steps always run in root scope.
-    const ownComp = isContactCommand(step.command) || isMetadataCommand(step.command) ? ROOT_COMPONENT : (step.component ?? ROOT_COMPONENT);
+    const ownComp = isContactCommand(step.command) || isMetadataCommand(step.command) || isAppearanceStep(step.command) ? ROOT_COMPONENT : (step.component ?? ROOT_COMPONENT);
     if (step.command !== "component.create" && ownComp !== ROOT_COMPONENT && !ctx.components.has(ownComp)) {
       if (folded.retracted.has(ownComp) || ctx.deletedSteps.has(ownComp) || ctx.componentsOff.has(ownComp)) {
         ctx.onPath.delete(step.stepId);
@@ -1287,6 +1305,33 @@ export class Replayer {
     // it has no row in the timeline. (A requirement is an entry of its own, evaluated after the steps: requirements.ts.)
     if (isContactCommand(step.command)) {
       applyContactStep(step, ctx.contacts, (name) => ctx.bodies.get(name)?.maker);
+      return { result: { ...base, status: "ok", memoHit: false } };
+    }
+    // A look given, cleared or replaced (appearance.ts) changes the design's looks: it builds no geometry, waits for nothing
+    // and never fails on replay, as it has no row in the timeline. What it bound when it landed is its `decided`; a target
+    // gone keeps its look, unattached, until it is back.
+    if (isAppearanceStep(step.command)) {
+      // A `decided` of another shape (a file edited by hand) fails this step alone.
+      const malformed = appearanceDecidedError(step.command, step.decided);
+      if (malformed) return stepFailed(base, malformed);
+      // A conflict on a face it names (its file replaced) answered: a retract drops the step, as a fillet's does, and a
+      // rebind names the face meant in its place.
+      const faces = (step.decided?.["faces"] as { ref?: { step: string; role: string } | null }[] | undefined) ?? [];
+      let decided = step.decided;
+      for (const [i, f] of faces.entries()) {
+        const res = f.ref ? folded.resolutions.get(conflictKey(step.stepId, f.ref)) : undefined;
+        if (!res) continue;
+        if ("retract" in res) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        const rebound = res.rebind.role !== undefined ? { step: res.rebind.step, role: res.rebind.role } : null;
+        if (!rebound) continue;
+        const now = [...((decided!["faces"] as unknown[]) ?? [])];
+        now[i] = { ...(now[i] as object), ref: rebound };
+        decided = { ...decided, faces: now };
+      }
+      applyAppearanceStep(step.command, decided, ctx.appearances);
       return { result: { ...base, status: "ok", memoHit: false } };
     }
     if (isMetadataCommand(step.command)) {
@@ -1507,7 +1552,16 @@ export class Replayer {
             ...(frame === "file" && !flatOnPurpose && read.plan && "error" in read.plan ? [`the STEP file's assembly tree could not be followed (${read.plan.error}): it came in flat, a body per placement`] : []),
           ];
           const warning = warnings.length ? warnings.join("; ") : undefined;
-          return { changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) };
+          // The file's colours for the body and its faces (extensions plan AP3), each face by the role this step gives it.
+          const painted = read.paints[k - 1] ?? null;
+          const paint: ImportedPaint | null = painted && {
+            body: painted.body && importedLook(painted.body),
+            faces: painted.faces.flatMap(([k, c]) => {
+              const f = shape.topology.faces.find((x) => x.index === k);
+              return f ? [{ role: f.role, point: f.center, look: importedLook(c) }] : [];
+            }),
+          };
+          return { changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}), ...(paint ? { paint } : {}) };
         });
       }
       case "file.import_mesh": {
@@ -2347,6 +2401,7 @@ export class Replayer {
       }
       ctx.stepHash.set(step.stepId, key);
       if (outcome.threads?.length) ctx.threads.push(...outcome.threads);
+      if (outcome.paint) ctx.importedPaint.set(step.stepId, outcome.paint);
       const built = outcome.changes.filter((c) => c.body && c.topology);
       const primary = built.find((c) => c.name === outcome.primary);
       if (!primary) return {};
@@ -3865,7 +3920,7 @@ export class Replayer {
 
   /** STEP text of `bodies` as named solids of one product (the kernel's writeStep), its header OCCT's. A KernelFailure when
    *  the kernel cannot write them. */
-  stepText(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string {
+  stepText(product: string, bodies: readonly StepBody[]): string {
     return this.kernel.writeStep(product, bodies);
   }
 
@@ -3931,6 +3986,92 @@ export class Replayer {
     return this.pairRead(a, b, key, () => directionalGap((shift) => this.kernel.distance(a, b, aFaces, bFaces, shift), { a: this.measure(a).bbox, b: this.measure(b).bbox }, dir));
   }
 
+  /** What each body shows at the end of the path (appearance.ts BodyLooks): its own look or its component's, and each
+   *  face's own look, a later entry winning on a face two name. A body that shows none of the design's is left out. */
+  private resolveLooks(state: ReplayState, ctx: Ctx): Map<string, BodyLooks> {
+    const a = ctx.appearances;
+    const out = new Map<string, BodyLooks>();
+    if (!a.bodies.size && !a.faces.length && !a.components.size && !ctx.importedPaint.size) return out;
+    for (const [name, b] of ctx.bodies) {
+      const own = bodyLookOf(a, b.maker, b.component);
+      // The file's colours are a fallback (upstream display_look_with_look, imported_face_colors): the body's under any look
+      // the design gives the body or its component, its faces' unless the design gives the body a look of its own.
+      const paint = ctx.importedPaint.get(b.maker);
+      const { look, source } = own.look || !paint?.body ? own : { look: paint.body, source: "imported" as const };
+      const faces = new Map<number, Look>();
+      const importedFaces = new Set<number>();
+      if (paint?.faces.length && !a.bodies.has(b.maker)) {
+        // The body as the import made it: its faces are the file's, in order. Changed by a later step: each face found by
+        // its role, as a face look given to it would be.
+        const made = ctx.bodyOfStep.get(b.maker);
+        const asMade = made?.body === b.body ? new Map(made.topology.faces.map((x) => [x.role, x.index])) : null;
+        for (const f of paint.faces) {
+          const index = asMade?.get(f.role);
+          const at = asMade ? (index === undefined ? [] : [index]) : this.lookFaces(state, ctx, name, b.body, { maker: b.maker, body: name, ref: { step: b.maker, role: f.role }, point: f.point, look: f.look });
+          for (const k of at) {
+            faces.set(k, f.look);
+            importedFaces.add(k);
+          }
+        }
+      }
+      const entries = new Map<number, FaceLook>();
+      for (const f of a.faces) {
+        if (f.maker !== b.maker) continue;
+        for (const k of this.lookFaces(state, ctx, name, b.body, f)) {
+          faces.set(k, f.look);
+          entries.set(k, f);
+          importedFaces.delete(k);
+        }
+      }
+      if (look || faces.size) out.set(name, { body: look, source, faces, ...(importedFaces.size ? { importedFaces } : {}), ...(entries.size ? { faceEntries: entries } : {}) });
+    }
+    return out;
+  }
+
+  /** faceLookIndices, where a kernel read that fails leaves the look unattached: looks are resolved after the steps, so
+   *  a throw here would fail the whole replay rather than one look. */
+  private lookFaces(state: ReplayState, ctx: Ctx, name: string, body: Body, f: FaceLook): number[] {
+    try {
+      return this.faceLookIndices(state, ctx, name, body, f);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The faces of body `name` (`body`, as it stands) a face look is on: the face its `{step, role}` names now; where a
+   * later step split that face, each piece lying on it (upstream: a slot cut across a painted top leaves both halves
+   * painted); where the role is gone but its step stands, the face at the point the look was given at (upstream's
+   * fallback). None while the step that made the face is not on the path or did not build: the look waits, unattached,
+   * and never jumps to a neighbour (upstream #23861).
+   */
+  private faceLookIndices(state: ReplayState, ctx: Ctx, name: string, body: Body, f: FaceLook): number[] {
+    const at = (): number[] => this.reads.facesAt(body, f.point).slice(0, 1);
+    if (!f.ref) return at();
+    const made = state.steps.find((x) => x.stepId === f.ref!.step);
+    const producer = ctx.bodyOfStep.get(f.ref.step);
+    const info = producer?.topology.faces.find((x) => x.role === f.ref!.role);
+    if (made?.status === "ok" && producer && info) {
+      const part = partOf(producer, "faces", f.ref);
+      if (part.maker === f.maker) {
+        const was = info.index - part.faceOffset;
+        // The body as its step made it: the role's face as is.
+        if (part.body === body) return [was];
+        // Changed since: every face lying on the role's face, so each piece of one a later step split, wherever the cut
+        // ran (one off its centre leaves a piece the role's own place no longer names).
+        const pieces = this.topologyOf(body).faces.flatMap((nf) => {
+          const p = this.reads.faceInside(body, nf.index);
+          return p && this.reads.facesAt(part.body, p).includes(was) ? [nf.index] : [];
+        });
+        if (pieces.length) return pieces;
+      }
+    }
+    const r = this.faceIndexOn(state, name, f.ref);
+    if ("index" in r) return [r.index];
+    if (!made || made.status !== "ok") return [];
+    return at();
+  }
+
   /**
    * The face `ref` names (`{step, role}`: a role of that step's topology) as a face of body `name` now, by index in its
    * face order: the face of the body at the role's place. An error, with the roles the step exposes, when the step did
@@ -3956,6 +4097,16 @@ export class Replayer {
     const at = this.reads.facesAt(own, info.center);
     if (at.length === 1) return { index: at[0]! };
     return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
+  }
+
+  /** The faces of `body` at the point `at` (a pick: appearance.assign's face points). */
+  facesAtPoint(body: Body, at: Vec3): number[] {
+    return this.reads.facesAt(body, at);
+  }
+
+  /** A point inside face `index` of `body`, where a pick of it lands. */
+  pointInFace(body: Body, index: number): Vec3 | null {
+    return this.reads.faceInside(body, index);
   }
 
   /** The outward normal of flat face `index` of `body`; null for a curved face. */
@@ -4199,6 +4350,7 @@ function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string
     // Every warning names its bodies in backticks.
     ...(o.warning !== undefined ? { warning: o.warning.replace(/`([^`]*)`/g, (_m, n: string) => `\`${r(n)}\``) } : {}),
     ...(o.threads ? { threads: o.threads.map((t) => ({ ...t, body: r(t.body) })) } : {}),
+    ...(o.paint ? { paint: o.paint } : {}),
   };
 }
 

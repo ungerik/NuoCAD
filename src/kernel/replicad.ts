@@ -65,6 +65,8 @@ import {
   type Frame,
   type GeometryKernel,
   type Measures,
+  type StepBody,
+  type StepLook,
   type StepRead,
   type StepFrame,
   type StepProduct,
@@ -1570,7 +1572,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  writeStep(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string {
+  writeStep(product: string, bodies: readonly StepBody[]): string {
     refuseIfTrapped("writeStep");
     const summary = `${bodies.length} bodies as ${JSON.stringify(product)}`;
     if (!bodies.length) throw new KernelFailure("writeStep", "no body to write", summary);
@@ -1614,7 +1616,8 @@ export class ReplicadKernel implements GeometryKernel {
     });
   }
 
-  /** An XCAF document built by `fill` and written as STEP (AP242, mm, names kept, no colours or layers): its text. */
+  /** An XCAF document built by `fill` and written as STEP (AP242, mm, names kept, the bodies' and faces' looks as
+   *  colours, no layers): its text. */
   private writeXcaf(op: string, summary: string, fill: (w: XcafWriter, o: Occ, tool: Occ, keep: <T extends Occ>(x: T) => T) => void): string {
     const o = occ();
     const file = scratchFile("step");
@@ -1630,6 +1633,19 @@ export class ReplicadKernel implements GeometryKernel {
       // Two bodies may hold one shape (a STEP file imported twice shares the bodies the replayer read once): the second a
       // copy, so each is its own sub-shape and keeps its own name.
       const shapes: Occ[] = [];
+      // Looks (extensions plan AP3; upstream step_out.rs export_body): a body's on each of its solids' or shells' labels, a
+      // face's on the face's own label, as surface colours with their opacity. OCCT writes each as a STYLED_ITEM of the
+      // solid or the ADVANCED_FACE (COLOUR_RGB, and SURFACE_STYLE_TRANSPARENT when see-through). The colour tool is made
+      // for the first look, and the writer's colour mode is on only then.
+      let colors: Occ | null = null;
+      const paint = (label: Occ, l: StepLook) => {
+        colors ??= o.XCAFDoc_DocumentTool.ColorTool(doc.Main());
+        // OCCT's colours are linear RGB, and its writer turns them into sRGB for the file (measured 2026-12-20: 0x20/255 given
+        // as is came out 0.389): the look's sRGB is made linear first, so the file holds the look's own values (upstream's).
+        const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        const [r, g, bl] = [1, 3, 5].map((i) => linear(parseInt(l.color.slice(i, i + 2), 16) / 255)) as [number, number, number];
+        colors.SetColor(label, keep(new o.Quantity_ColorRGBA(r, g, bl, Math.min(1, Math.max(0, l.opacity)))), o.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
+      };
       const w: XcafWriter = {
         text,
         part: (name, bodies) => {
@@ -1637,6 +1653,8 @@ export class ReplicadKernel implements GeometryKernel {
           const compound = keep(new o.TopoDS_Compound());
           builder.MakeCompound(compound);
           const mine: Occ[] = [];
+          // Each body's replicad shape (null for a mesh body), whose faces in topology order are the indices a face look names.
+          const exact: (Shape3D | null)[] = [];
           for (const b of bodies) {
             // A mesh body goes in as tessellated geometry (step M5): a shape whose faces hold its triangles, which the
             // writer (write.step.tessellated 2, OCCT's default) writes as TESSELLATED_SOLID or TESSELLATED_SHELL beside
@@ -1647,6 +1665,7 @@ export class ReplicadKernel implements GeometryKernel {
               const t = tessellated.wrapped as unknown as Occ;
               shapes.push(t);
               mine.push(t);
+              exact.push(null);
               continue;
             }
             const shape = (b.body as ReplicadBody).shape;
@@ -1654,6 +1673,7 @@ export class ReplicadKernel implements GeometryKernel {
             if (!shapes.some((x) => x.IsSame(wrapped))) {
               shapes.push(wrapped);
               mine.push(wrapped);
+              exact.push(shape);
               continue;
             }
             // replicad's clone() wraps the same shape again; a transform that copies (translate) makes new topology.
@@ -1661,6 +1681,7 @@ export class ReplicadKernel implements GeometryKernel {
             copies.push(copy);
             shapes.push(copy.wrapped as unknown as Occ);
             mine.push(copy.wrapped as unknown as Occ);
+            exact.push(copy);
           }
           for (const x of mine) builder.Add(compound, x);
           // The compound is the part's shape, each body a named sub-shape, which OCCT writes as the name of its
@@ -1678,7 +1699,25 @@ export class ReplicadKernel implements GeometryKernel {
             if (!single) temp.push(...parts);
             for (const part of parts.length ? parts : [shape]) {
               const label = tool.AddSubShape(top, part);
-              if (!label.IsNull()) o.TDataStd_Name.Set(label, text(b.name));
+              if (!label.IsNull()) {
+                o.TDataStd_Name.Set(label, text(b.name));
+                if (b.look) paint(label, b.look);
+              }
+            }
+            const own = exact[k];
+            if (b.faces?.length && own) {
+              // The body's faces in topology order (the index a look names), each a sub-shape of the part it lies in.
+              const faces = own.faces;
+              try {
+                for (const [index, look] of b.faces) {
+                  const face = faces[index];
+                  if (!face) continue;
+                  const label = tool.AddSubShape(top, face.wrapped as unknown as Occ);
+                  if (!label.IsNull()) paint(label, look);
+                }
+              } finally {
+                free(...faces);
+              }
             }
           });
           return top;
@@ -1695,7 +1734,7 @@ export class ReplicadKernel implements GeometryKernel {
       const session = keep(new o.XSControl_WorkSession());
       const writer = keep(new o.STEPCAFControl_Writer(session, false));
       writer.SetNameMode(true);
-      writer.SetColorMode(false);
+      writer.SetColorMode(colors !== null);
       writer.SetLayerMode(false);
       // Set after the writer is made: making the first one sets the STEP controller's defaults (AP214, no sub-shape names).
       o.Interface_Static.SetIVal("write.step.schema", 5);
@@ -1801,7 +1840,7 @@ function locationOf(shape: Occ): readonly number[] | null {
  *  assembly under an instance name. */
 interface XcafWriter {
   text(t: string): Occ;
-  part(name: string, bodies: readonly { readonly name: string; readonly body: Body }[]): Occ;
+  part(name: string, bodies: readonly StepBody[]): Occ;
   place(assembly: Occ, child: Occ, placement: readonly number[], name: string): void;
 }
 
@@ -2748,7 +2787,7 @@ type OccMember =
   | "SolidFromShell" | "TopoDS_Builder" | "TopoDS_Compound" | "MakeCompound" | "TDocStd_Document" | "TCollection_ExtendedString"
   | "XCAFDoc_ShapeTool" | "XCAFDoc_DocumentTool" | "ShapeTool" | "Main" | "SetAutoNaming" | "AddShape" | "AddSubShape" | "TDataStd_Name"
   | "Set" | "Interface_Static" | "SetIVal" | "SetCVal" | "XSControl_WorkSession" | "STEPCAFControl_Writer" | "SetNameMode" | "SetColorMode"
-  | "SetLayerMode" | "writeFile" | "readFile" | "unlink"
+  | "SetLayerMode" | "writeFile" | "readFile" | "unlink" | "ColorTool" | "SetColor" | "Quantity_ColorRGBA" | "XCAFDoc_ColorType" | "XCAFDoc_ColorSurf"
   | "gp_Pln" | "gp_Dir"
   | "Triangulation" | "NbNodes" | "NbTriangles" | "Node" | "Triangle" | "Transformation" | "Transformed"
   | "TopLoc_Location" | "Orientation" | "TopAbs_Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull"

@@ -39,6 +39,7 @@ export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
 export const IMPLEMENTED: ReadonlySet<string> = new Set([
+  "appearance.assign",
   "sketch.create",
   "sketch.line",
   "sketch.rectangle.two_point",

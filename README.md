@@ -122,6 +122,12 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
   `.ground`, `.reparent`), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
   checked for clearance and exported where it stands; the browser's Placements and a Move dialog.
+- **Appearances** (`src/ops/appearance.ts`, `appearance.*`, "Appearances" in
+  [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): plain
+  looks (a colour and an opacity: one of upstream's twenty library looks, or a custom colour) on bodies, faces and
+  components, recorded as log steps without a timeline row; the Appearance dialog (SOLID › MODIFY › Appearance, A);
+  see-through faces in the viewport and in agent pictures; and the looks written into 3MF and STEP exports and read
+  back from STEP files.
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;

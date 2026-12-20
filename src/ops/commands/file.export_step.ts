@@ -10,8 +10,10 @@
 //   through its `file` tool (src/mcp/files.ts: nuocad-mcp writes the file inside its directory, the product's name from
 //   the file stem, as upstream). With no path to name the file, `name` gives the product's name and the header's file
 //   name (upstream: the path's file stem).
-// - OCCT writes the entities (STEPCAFControl_Writer), not upstream's own writer: no colours (NuoCAD's bodies have none),
-//   layers or materials, and the solid's order is the design's.
+// - OCCT writes the entities (STEPCAFControl_Writer), not upstream's own writer, and the solid's order is the design's. The
+//   looks the bodies show go out as upstream's do (extensions plan AP3; step_out.rs export_body): a body's colour on its
+//   solid, a face's own on its face, each a surface colour with its opacity and its look's name, in every product and
+//   placement the body is written in; no layers or materials.
 // - A design with components exports as an assembly when no `bodies` are listed (upstream step_assembly_with_options):
 //   a product per component, written once with its bodies in its own frame, and a NEXT_ASSEMBLY_USAGE_OCCURRENCE per
 //   placement (step A1), named `<component>:<n>` (`instance_suffix: false`: `<component>`). The design's own bodies are
@@ -33,7 +35,7 @@
 //   failure table; docs/plans/2026-12-16-clearance-requirements.md), as every NuoCAD export is.
 
 import { IDENTITY_MAT } from "../../geom/placement.js";
-import { KernelFailure, type Body, type StepProduct } from "../../kernel/types.js";
+import { KernelFailure, type Body, type StepBody, type StepProduct } from "../../kernel/types.js";
 import { componentInstances, componentNameOf, occurrenceName, placementLabel } from "../occurrences.js";
 import { exportGateError } from "../dxfops.js";
 import { unmetRow } from "../requirement-params.js";
@@ -43,8 +45,8 @@ import { ROOT_COMPONENT } from "../../log/document.js";
 import { AUTHOR, DESCRIPTION, ORGANIZATION, PART_NUMBER, PROJECT, REVISION, textOf, utcTime } from "../metadata.js";
 import { partText } from "../partprops.js";
 import { defineCommand } from "../registry.js";
-import { array, flag, integer, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
-import { withProductData, withStepHeader } from "../step.js";
+import { array, flag, integer, literal, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
+import { withColourNames, withProductData, withStepHeader, type StepLookNames } from "../step.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
 const ID = "file.export_step";
@@ -79,7 +81,7 @@ export const fileExportStep = defineCommand({
   summary: "The bodies as a STEP file (AP242, mm), each a named solid of one product, the header from the design properties, returned for the caller to save; refused while a step does not build.",
   params,
   result,
-  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)", "product data: part number, description and revision from the design's properties, each component's in an assembly, or the one component's (NuoCAD's)", "surface bodies as named surface models", "a design with components as an assembly (a product per component, a placement per occurrence)", "structure: products", "instance_suffix", "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"],
+  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)", "product data: part number, description and revision from the design's properties, each component's in an assembly, or the one component's (NuoCAD's)", "surface bodies as named surface models", "the looks the bodies and faces show, as named colours with their opacity", "a design with components as an assembly (a product per component, a placement per occurrence)", "structure: products", "instance_suffix", "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"],
   rejected: [
     "face_names, persistent_face_names (named faces)",
     "stamp (the provenance stamp waits for file.verify_export)",
@@ -134,13 +136,24 @@ export const fileExportStep = defineCommand({
       return list.map((at) => ({ body, world: at.world, placement: list.length > 1 ? placementLabel(doc.state.occurrences, nameOf, at.path) : undefined }));
     };
     const warnings: string[] = [];
+    // Each body's look and its faces' (extensions plan AP3): what the viewport shows, imported colours included. A body is
+    // written under its own name, or a placement's; each colour goes out with the name of the look of the item it styles
+    // (upstream: a COLOUR_RGB name), so an import calls it the same.
+    const lookNames: StepLookNames[] = [];
+    const styled = (n: string, as: string, body: Body): StepBody => {
+      const looks = doc.state.looks.get(n);
+      if (!looks) return { name: as, body };
+      const faces = [...looks.faces].sort((a, b) => a[0] - b[0]);
+      lookNames.push({ name: as, look: looks.body, faces });
+      return { name: as, body, ...(looks.body ? { look: { color: looks.body.color, opacity: looks.body.opacity } } : {}), ...(faces.length ? { faces: faces.map(([k, l]) => [k, { color: l.color, opacity: l.opacity }] as const) } : {}) };
+    };
     let written: string;
     let listed: { name: string; solid: boolean; placement?: string }[];
     try {
       if (assembly) {
         // A product per component, the root's the design's; each placement a child of its parent's product.
         const index = new Map<string, number>([[ROOT_COMPONENT, 0]]);
-        const list: { name: string; bodies: { name: string; body: Body }[]; children: StepProduct["children"][number][] }[] = [{ name, bodies: [], children: [] }];
+        const list: { name: string; bodies: StepBody[]; children: StepProduct["children"][number][] }[] = [{ name, bodies: [], children: [] }];
         for (const [id, c] of doc.state.components) {
           index.set(id, list.length);
           list.push({ name: c.name, bodies: [], children: [] });
@@ -152,7 +165,7 @@ export const fileExportStep = defineCommand({
           const at = index.get(component);
           if (at === undefined) continue;
           if (component !== ROOT_COMPONENT && !instances.has(component)) nowhere.add(component);
-          list[at]!.bodies.push({ name: n, body });
+          list[at]!.bodies.push(styled(n, n, body));
           listed.push({ name: n, solid: solidOf(body) });
         }
         for (const o of doc.state.occurrences.values()) {
@@ -173,24 +186,25 @@ export const fileExportStep = defineCommand({
         for (const n of names) {
           const at = places(n);
           const k = list.length + 1;
-          list.push({ name: n, bodies: [{ name: n, body: at[0]!.body }], children: [] });
+          list.push({ name: n, bodies: [styled(n, n, at[0]!.body)], children: [] });
           for (const x of at) root.push({ product: k, placement: x.world ?? IDENTITY_MAT, name: x.placement ? `${n} (${x.placement})` : n });
           listed.push({ name: n, solid: solidOf(at[0]!.body) });
         }
         written = doc.replayer.stepAssemblyText([{ name, bodies: [], children: root }, ...list], 0);
       } else {
-        const bodies: { name: string; body: Body }[] = [];
+        const bodies: StepBody[] = [];
         listed = [];
         for (const n of names) {
           const at = places(n);
           for (const x of at) {
             const body = x.world ? doc.replayer.placedBody(x.body, x.world, at.length) : x.body;
-            bodies.push({ name: x.placement ? `${n} (${x.placement})` : n, body });
+            bodies.push(styled(n, x.placement ? `${n} (${x.placement})` : n, body));
             listed.push({ name: n, solid: solidOf(x.body), ...(x.placement ? { placement: x.placement } : {}) });
           }
         }
         written = doc.replayer.stepText(name, bodies);
       }
+      if (lookNames.length) written = withColourNames(written, lookNames);
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       return fail(kernelFailed(ID, `the STEP writer refused the bodies: ${e.detail}`, "export fewer bodies to find the one it refuses", e.message));

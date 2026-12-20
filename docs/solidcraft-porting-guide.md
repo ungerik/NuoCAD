@@ -59,7 +59,7 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 555 of upstream's 1181
+scope, including the ones upstream adds later. That is 565 of upstream's 1181
 command ids at `b01cd951` and 75 of its 108 `FeatureKind`
 variants. In scope:
 
@@ -79,13 +79,14 @@ variants. In scope:
 | Intended contacts and the bill of materials, single ids from the otherwise excluded `assembly` namespace (owner, 2026-12-18: the clearance-requirements plan's Q1 takes upstream's saved contacts; 2026-12-20: plan step L5 takes `assembly.bom`) | `assembly` 4 |
 | Files, recovery and part metadata | `file` 21, `doc` 5, `document` 7, `engine` 3 |
 | Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
+| Appearances: plain looks (a colour and an opacity) on bodies, faces and components, and their library (owner, 2026-12-20: extensions plan decisions 58 to 60; the `library.*` namespace and PBR finishes stay out) | `appearance` 10 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
 exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, and the
 two fastener analyses. Out of scope by design (`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
 features and joints (after components), motion, explode, contact sets, configurations, drawings,
-render and appearances, point clouds and scans, libraries and standard parts, generators
+render, point clouds and scans, libraries and standard parts, generators
 (pulley, shaft spline), notes, plugins, tabs, and window chrome. Every upstream namespace is in
 one list or the other: `scripts/check-port-docs.sh` fails with `E_UNCLASSIFIED` on an id in
 neither, so a new namespace upstream gets a decision instead of falling out of scope unseen. A

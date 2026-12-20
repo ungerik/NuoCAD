@@ -248,6 +248,8 @@ const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   "file.insert_mesh",
   "file.import_mesh",
   "mesh.convert",
+  // Paste lands the look appearance.copy (a read) kept, and a demo holds no read: the appearances recording calls it.
+  "appearance.paste",
 ]);
 
 describe("demo coverage", () => {
