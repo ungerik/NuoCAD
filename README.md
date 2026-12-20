@@ -168,7 +168,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
 - **Assemblies, part libraries, parameters & mesh primitives**: references across components, linked designs,
-  part libraries, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
+  part libraries, linked STEP files and linked designs, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
