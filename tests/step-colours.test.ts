@@ -4,10 +4,12 @@
 // find_colour and dress_with, crates/doc/src/appearance.rs display_look_with_look and imported_face_colors, at
 // b01cd9515700).
 
+import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { LIBRARY, unnamedColour } from "../src/ops/appearance.js";
 import { colourName, readStepText, stepPaint, withColourNames } from "../src/ops/step.js";
+import { THREEMF_MODEL } from "../src/ops/threemf.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
 type Shown = { name: string; appearance: { name: string; color: string; opacity: number } | null; faces: { face: number; appearance: { name: string; color: string; opacity: number } }[] };
@@ -302,5 +304,63 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
     const a = must(back.addAsset(new TextEncoder().encode(merged)));
     const r = must(back.execute("file.insert_step", { path: a.asset }, meta(back, "bring it in")));
     expect(r.created_bodies!.map((b) => shown(back, b).faces.map((f) => f.appearance.name))).toEqual([["Red"], ["Blue"]]);
+  });
+});
+
+describe("looks on placed parts (AP2 and AP3 with A1's placements)", () => {
+  /** A design of a Base (the design's own, its top a see-through custom blue) and a component Bracket whose Block, in
+   *  red ABS, is placed twice: at (0, 0, 2) and at (100, 0, 2). */
+  function placedTwice(): PilotCadOps {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops, { name: "Base", distance: 2 });
+    must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#2040bf", opacity: 0.5 }, meta(ops, "a blue top")));
+    must(ops.component.create({ name: "Bracket", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "the bracket part")));
+    box(ops, { name: "Block", distance: 5 });
+    must(ops.appearance.assign({ bodies: ["Block"], appearance: "ABS - Red" }, meta(ops, "red")));
+    must(ops.component.activateParent({}, meta(ops, "back to the design")));
+    must(ops.occurrence.copy({ component: "Bracket", transform: [1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "a second bracket")));
+    return ops;
+  }
+  const exported = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("file.export_step", params)) as { data: string; structure: string };
+
+  // Value: protects=the looks reach every shape of the file A1 writes: the assembly (the part's colour once, on the
+  // product placed twice), structure: products and listed bodies flat (each placement its own solid, each in the
+  // colour); and an import of the assembly brings the looks back onto the part and the face; fails_when=the assembly
+  // writer drops the colour tool, a placement's solid goes out uncoloured, or the colour names are written for the flat
+  // names only; why_new=the merge of AP3 with A1's XCAF writer; seam=ReplicadKernel writeXcaf's part, file.export_step,
+  // withColourNames; no_claim=another reader's display of it.
+  it("writes the looks into an assembly, a product per body and a flat file of every placement", () => {
+    const ops = placedTwice();
+    const assembly = exported(ops);
+    expect(assembly.structure).toBe("assembly");
+    expect([...assembly.data.matchAll(/COLOUR_RGB\('([^']*)'/gu)].map((m) => m[1]).sort()).toEqual(["", "ABS - Red"]);
+    expect(assembly.data).toMatch(/SURFACE_STYLE_TRANSPARENT\(0\.5\)/u);
+    expect(exported(ops, { structure: "products" }).data).toMatch(/COLOUR_RGB\('ABS - Red'/u);
+
+    // Listed bodies go flat, a solid per placement: both Block solids styled red.
+    const flat = exported(ops, { bodies: ["Block"] }).data;
+    const t = readStepText(new TextEncoder().encode(flat));
+    const blocks = [...t.named].filter(([, n]) => n.startsWith("Block")).map(([id]) => id);
+    expect(blocks).toHaveLength(2);
+    for (const id of blocks) expect(stepPaint(t, id, 6)?.body).toMatchObject({ name: "ABS - Red", opacity: 1 });
+
+    const { ops: back } = imported(assembly.data);
+    expect(shown(back, "Block").appearance).toMatchObject({ name: "ABS - Red" });
+    expect(shown(back, "Base").faces.map((f) => f.appearance.opacity)).toEqual([0.5]);
+  });
+
+  // Value: protects=file.save_mesh's 3MF gives each placement's object its body's look; fails_when=only the first
+  // placement is coloured, or a placement takes the look of the body listed at its index (A1 writes more objects than
+  // bodies); why_new=the merge of AP2 with A1's object per placement; seam=file.save_mesh meshObject over the placed
+  // meshes; no_claim=none.
+  it("colours every placement's object in a 3MF", () => {
+    const ops = placedTwice();
+    const r = must(ops.read("file.save_mesh", { format: "3mf" })) as { data: string };
+    const xml = new TextDecoder().decode(unzipSync(Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)))[THREEMF_MODEL]!);
+    const red = LIBRARY.find((l) => l.name === "ABS - Red")!.color.toUpperCase();
+    const objects = [...xml.matchAll(/<object id="\d+" type="model" name="([^"]*)"( pid="1" pindex="(\d+)")?/gu)];
+    const bases = [...xml.matchAll(/<base name="[^"]*" displaycolor="([^"]*)"\/>/gu)].map((m) => m[1]);
+    const blockColours = objects.filter((o) => o[1]!.startsWith("Block")).map((o) => (o[3] === undefined ? null : bases[Number(o[3])]));
+    expect(blockColours).toEqual([red, red]);
   });
 });
