@@ -13,7 +13,7 @@ import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { linkHandlers, nodeLinkFiles, nodeStepReader } from "../src/lib/mcp-server.js";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import { mapRole } from "../src/ops/linkUpdate.js";
-import { matchFaces, type FaceDesc } from "../src/ops/linkMatch.js";
+import { matchBodies, matchFaces, type BodyDesc, type FaceDesc } from "../src/ops/linkMatch.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const cleanups: (() => void)[] = [];
@@ -196,6 +196,40 @@ describe("component.apply_link_update of a clearance on imported faces", () => {
   });
 });
 
+describe("component.apply_link_update of a look on an imported face", () => {
+  type Shown = { faces: { face: number; appearance: { name: string } }[] };
+  /** The faces of Box with a look of their own, as the z of each face's centre. */
+  const painted = (ops: PilotCadOps, block: string) => {
+    const faces = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces;
+    return (must(ops.appearance.list({ body: "Box" })) as { body: Shown }).body.faces.map((f) => [faces[f.face]!.center[2], f.appearance.name]);
+  };
+
+  // Value: protects=a look names its faces by role as any step does, so the matching rebinds it: Box's top keeps its
+  // colour when the file lists its faces the other way round, and a file the faces cannot be matched in leaves the
+  // look a conflict rather than painting whichever face holds the role now; fails_when=the colour lands on another face
+  // after the update, or a stale look paints silently.
+  it("keeps a face's look on its face, or asks", () => {
+    const first = stepOf(twoBoxes);
+    const turned = first.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const { ops, other, r } = linked(first, turned);
+    const block = r.generated!["body-1"]!;
+    const look = must(ops.appearance.assign({ faces: [{ step: block, role: topOf(ops, block) }], appearance: "Rubber - Black" }, meta(ops, "a black top")));
+    expect(painted(ops, block)).toEqual([[20, "Rubber - Black"]]);
+    const u = must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other, link: LINK }] }, meta(ops, "the supplier's new file")));
+    expect(u.link_update!.report[0]!.conflicts).toEqual([]);
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(painted(ops, block)).toEqual([[20, "Rubber - Black"]]);
+    // A box 25 mm tall with its faces turned: no face of it is the top picked (another height, another area).
+    const taller = must(ops.addAsset(new TextEncoder().encode(stepOf((o) => {
+      box(o, { distance: 25 });
+      box(o, { p0: [50, 0], p1: [60, 10], name: "Peg" });
+    }).replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`)))).asset;
+    const v = must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: taller, link: LINK }] }, meta(ops, "a taller box")));
+    expect(v.link_update!.report[0]!.conflicts).toContain(look.feature);
+    expect(ops.getState().conflicts.map((c) => c.ownerStep)).toContain(look.feature);
+  });
+});
+
 describe("component.apply_link_update of an assembly", () => {
   /** A box `name` of `size` on XY. */
   const block = (ops: PilotCadOps, name: string, size: [number, number, number]) => {
@@ -276,6 +310,63 @@ describe("mapRole", () => {
     expect(mapRole("side:l1", matches, () => false)).toEqual({ role: "side:l1", moved: false });
     expect(mapRole("f1|f2#2", matches, () => false)).toBeNull();
     expect(mapRole("f1", new Map([["a", m], ["b", m]]), () => false)).toBeNull();
+  });
+});
+
+describe("the matching's fixtures (decision 55)", () => {
+  type V = [number, number, number];
+  const plane = (role: string, center: V, area: number, neighbours: string[] = []): FaceDesc => ({ role, type: "plane", area, center, normal: [0, 0, 1], neighbours });
+  const tube = (role: string, radius: number, neighbours: string[]): FaceDesc => ({ role, type: "cylinder", area: 2 * Math.PI * radius * 10, center: [0, 0, 5], normal: [1, 0, 0], axis: [0, 0, 1], radius, neighbours });
+  const renamed = (faces: FaceDesc[], to: Record<string, string>) => faces.map((f) => ({ ...f, role: to[f.role]!, neighbours: f.neighbours.map((r) => to[r]!) }));
+
+  // Value: protects=two faces alike (two equal coaxial rings on one plane) never match on the exact tier, which would
+  // take either; their neighbours tell them apart on the moved tier, and without such neighbours they are ambiguous;
+  // fails_when=one ring is bound to the other's role, or a ring told apart by its tube is left unmatched.
+  it("tells two faces alike apart by their neighbours, or leaves them ambiguous", () => {
+    const rings = [plane("f1", [0, 0, 10], 50, ["f3"]), plane("f2", [0, 0, 10], 50, ["f4"]), tube("f3", 4, ["f1"]), tube("f4", 6, ["f2"])];
+    const m = matchFaces(rings, renamed(rings, { f1: "f9", f2: "f8", f3: "f7", f4: "f6" }), 20);
+    expect(Object.fromEntries(m.map)).toEqual({ f1: "f9", f2: "f8", f3: "f7", f4: "f6" });
+    expect([...m.moved].sort()).toEqual(["f1", "f2"]);
+    const bare = [plane("f1", [0, 0, 10], 50), plane("f2", [0, 0, 10], 50)];
+    const a = matchFaces(bare, renamed(bare, { f1: "f2", f2: "f1" }), 20);
+    expect([a.map.size, [...a.ambiguous].sort()]).toEqual([0, ["f1", "f2"]]);
+  });
+
+  // Value: protects=a face split in two is not found (neither piece is the face), and two faces merged into one are
+  // not either; fails_when=a reference to the split face lands on one of its pieces.
+  it("finds no face split in two or merged", () => {
+    const whole = [plane("f1", [0, 0, 0], 100)];
+    const halves = [plane("f1", [-2.5, 0, 0], 50), plane("f2", [2.5, 0, 0], 50)];
+    expect(matchFaces(whole, halves, 20)).toMatchObject({ map: new Map(), gone: ["f1"], added: ["f1", "f2"] });
+    expect(matchFaces(halves, whole, 20).map.size).toBe(0);
+  });
+
+  const body = (solid: number, kind: BodyDesc["kind"], center: V, o: Partial<BodyDesc> = {}): BodyDesc => ({ solid, kind, name: null, part: null, volume: kind === "solid" ? 1000 : null, area: 600, center: kind === "solid" ? center : null, bbox: { min: [center[0] - 5, center[1] - 5, center[2] - 5], max: [center[0] + 5, center[1] + 5, center[2] + 5] }, faces: 6, triangles: kind === "mesh" ? 12 : null, ...o });
+
+  // Value: protects=a mirrored pair (the same volume, area and size, unnamed) listed the other way round is matched by
+  // where each stands, and a surface body or a mesh body is matched only to its own kind (by face or triangle count);
+  // fails_when=the pair is swapped (each step's references land on the other half), or a solid takes a surface body's
+  // place.
+  it("matches a mirrored pair by place and bodies only to their own kind", () => {
+    expect(matchBodies([body(1, "solid", [-20, 0, 0]), body(2, "solid", [20, 0, 0])], [body(1, "solid", [20, 0, 0]), body(2, "solid", [-20, 0, 0])])).toEqual(new Map([[1, 2], [2, 1]]));
+    const old = [body(1, "surface", [0, 0, 0]), body(2, "mesh", [30, 0, 0]), body(3, "solid", [60, 0, 0])];
+    const neu = [body(1, "solid", [0, 0, 0]), body(2, "surface", [0, 0, 0], { faces: 7 }), body(3, "mesh", [30, 0, 0], { triangles: 14 })];
+    expect(matchBodies(old, neu)).toEqual(new Map([[1, 2], [2, 3], [3, 1]]));
+  });
+
+  // Value: protects=the plan's cost bound: candidates come from a grid by type and place, so a body of 4000 faces that
+  // moved as a whole (every face on the moved tier) matches in well under a second (43 ms measured on an M-series Mac,
+  // 750 ms before the grid; a denser body, its faces within reach of several others, took 0.35 s against 5.1 s);
+  // fails_when=the tiers score every pair of faces again.
+  it("matches 4000 moved faces quickly", () => {
+    const n = 4000, side = 64;
+    const faces: FaceDesc[] = Array.from({ length: n }, (_, i) => ({ ...plane(`f${i + 1}`, [(i % side) * 3, Math.floor(i / side) * 3, 0], 5 + (i % 7)), neighbours: [i - 1, i + 1, i - side, i + side].filter((k) => k >= 0 && k < n).map((k) => `f${k + 1}`) }));
+    const diag = side * 3 * Math.SQRT2;
+    const moved = faces.map((f) => ({ ...f, center: [f.center[0] + diag * 0.001, f.center[1], 0] as V }));
+    const t = performance.now();
+    const m = matchFaces(faces, moved, diag);
+    expect(performance.now() - t).toBeLessThan(3000);
+    expect(m.map.size).toBe(n);
   });
 });
 

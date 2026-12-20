@@ -88,21 +88,39 @@ const angleDeg = (a: Vec3, b: Vec3, eitherSense: boolean): number => {
 };
 
 /** Pairs keys of `a` with keys of `b` by score (lower is better, Infinity: no candidate), one to one: each taken pair is
- *  the mutual best and clearly ahead of the second on both sides. What has candidates but is not taken is ambiguous. */
-function pairUp<A, B>(as: readonly A[], bs: readonly B[], score: (a: A, b: B) => number): { pairs: [A, B][]; ambiguous: Set<A> } {
+ *  the mutual best and clearly ahead of the second on both sides. What has candidates but is not taken is ambiguous.
+ *  `near` names the only `b`s worth scoring for an `a` (a spatial grid's), all of them by default. */
+function pairUp<A, B>(as: readonly A[], bs: readonly B[], score: (a: A, b: B) => number, near?: (a: A) => Iterable<number>): { pairs: [A, B][]; ambiguous: Set<A> } {
   const pairs: [A, B][] = [];
   const ambiguous = new Set<A>();
-  const scores = as.map((a) => bs.map((b) => score(a, b)));
+  const all = bs.map((_, j) => j);
+  // Each row's finite scores, and each column's, so a sparse candidate list costs what it holds.
+  const rows = as.map((a) => {
+    const row = new Map<number, number>();
+    for (const j of near ? near(a) : all) {
+      const v = score(a, bs[j]!);
+      if (Number.isFinite(v)) row.set(j, v);
+    }
+    return row;
+  });
+  const columns = new Map<number, { i: number; v: number }[]>();
+  rows.forEach((row, i) =>
+    row.forEach((v, j) => {
+      const column = columns.get(j);
+      if (column) column.push({ i, v });
+      else columns.set(j, [{ i, v }]);
+    }),
+  );
   const clearly = (best: number, second: number) => second >= best * MATCH.clear + MATCH.margin;
   for (let i = 0; i < as.length; i++) {
-    const row = scores[i]!;
-    let j = -1;
-    for (let k = 0; k < row.length; k++) if (Number.isFinite(row[k]!) && (j < 0 || row[k]! < row[j]!)) j = k;
+    let j = -1, best = Infinity, second = Infinity;
+    for (const [k, v] of rows[i]!) {
+      if (v < best) (second = best), (best = v), (j = k);
+      else if (v < second) second = v;
+    }
     if (j < 0) continue;
-    const best = row[j]!;
-    const second = Math.min(...row.filter((_, k) => k !== j), Infinity);
-    const column = scores.map((r) => r[j]!);
-    const otherInColumn = Math.min(...column.filter((_, k) => k !== i), Infinity);
+    let otherInColumn = Infinity;
+    for (const c of columns.get(j)!) if (c.i !== i && c.v < otherInColumn) otherInColumn = c.v;
     if (otherInColumn < best || !clearly(best, second) || !clearly(best, otherInColumn)) {
       ambiguous.add(as[i]!);
       continue;
@@ -110,6 +128,29 @@ function pairUp<A, B>(as: readonly A[], bs: readonly B[], score: (a: A, b: B) =>
     pairs.push([as[i]!, bs[j]!]);
   }
   return { pairs, ambiguous };
+}
+
+/** Faces by surface type and a cube of space `cell` mm wide: the faces of the same type within `cell` of a point are in
+ *  its cube or the 26 around it. */
+class FaceGrid {
+  private readonly cells = new Map<string, number[]>();
+  constructor(
+    faces: readonly FaceDesc[],
+    private readonly cell: number,
+  ) {
+    faces.forEach((f, i) => {
+      const k = this.key(f.type, f.center, 0, 0, 0);
+      const list = this.cells.get(k);
+      if (list) list.push(i);
+      else this.cells.set(k, [i]);
+    });
+  }
+  private key(type: string, c: Vec3, dx: number, dy: number, dz: number): string {
+    return `${type}\u0000${Math.floor(c[0] / this.cell) + dx},${Math.floor(c[1] / this.cell) + dy},${Math.floor(c[2] / this.cell) + dz}`;
+  }
+  *near(f: FaceDesc): Iterable<number> {
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) yield* this.cells.get(this.key(f.type, f.center, dx, dy, dz)) ?? [];
+  }
 }
 
 /** How unlike two bodies are (0: alike), or Infinity when they are not of one kind or differ past the body band. */
@@ -257,10 +298,14 @@ export function matchFaces(old: readonly FaceDesc[], neu: readonly FaceDesc[], d
   const map = new Map<string, string>();
   const moved = new Set<string>();
   const d = Math.max(diag, 1e-9);
+  // Candidates come from a grid by type and place (the plan's "Cost"): the exact tier's reach is the kernel's tolerance,
+  // the moved tier's a fiftieth of the body's diagonal.
+  const exactCell = Math.max(d * MATCH.exact, MATCH.exactFloor);
+  const newExact = new FaceGrid(neu, exactCell), oldExact = new FaceGrid(old, exactCell);
   for (const o of old) {
-    const hits = neu.filter((n) => sameFace(o, n, d));
+    const hits = [...newExact.near(o)].map((j) => neu[j]!).filter((n) => sameFace(o, n, d));
     if (hits.length !== 1) continue;
-    const back = old.filter((x) => sameFace(x, hits[0]!, d));
+    const back = [...oldExact.near(hits[0]!)].map((j) => old[j]!).filter((x) => sameFace(x, hits[0]!, d));
     if (back.length === 1) map.set(o.role, hits[0]!.role);
   }
   let ambiguous = new Set<FaceDesc>();
@@ -269,7 +314,8 @@ export function matchFaces(old: readonly FaceDesc[], neu: readonly FaceDesc[], d
     const lo = old.filter((o) => !map.has(o.role));
     const ln = neu.filter((n) => !taken.has(n.role));
     if (!lo.length || !ln.length) break;
-    const { pairs, ambiguous: a } = pairUp(lo, ln, (o, n) => movedScore(o, n, d, map));
+    const grid = new FaceGrid(ln, d * MATCH.movedReach);
+    const { pairs, ambiguous: a } = pairUp(lo, ln, (o, n) => movedScore(o, n, d, map), (o) => grid.near(o));
     ambiguous = a;
     if (!pairs.length) break;
     for (const [o, n] of pairs) map.set(o.role, n.role), moved.add(o.role);
