@@ -57,6 +57,8 @@ import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind,
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
+import { feedWheelHint, sampleOf } from "./wheelHint";
+import { WheelHintNotice } from "./WheelHintNotice";
 import { setLineResolution } from "./lines";
 import { AgentViewHost } from "./agentCanvas";
 import { AgentMarks3D, AgentNote } from "./AgentMarks";
@@ -892,8 +894,11 @@ export function Viewport() {
     view.wheelAt = performance.now();
     const { x, y } = local(e);
     const c = camera.get();
-    // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446).
-    const action = wheelAction(e, e.timeStamp);
+    // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446), and
+    // every unmodified vertical step with Preferences › Navigation › Scroll wheel in the browser on Always zoom (#16464).
+    // A steady smooth-scrolling wheel is offered Always zoom once (wheelHint.ts).
+    feedWheelHint(sampleOf(e.nativeEvent));
+    const action = wheelAction(e, e.timeStamp, prefs().browser_scroll_wheel);
     if (action === "pan") return camera.set(pan(c, -e.deltaX, -e.deltaY, view.height));
     if (action === "orbit") {
       // The trackpad's orbit takes the Orbit style preference; the free-orbit key is a mouse drag's (navigation.rs orbit).
@@ -1002,6 +1007,7 @@ export function Viewport() {
       <DesignPropertiesWindow />
       <DemosLink />
       <DemoBanner />
+      <WheelHintNotice />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
     </div>

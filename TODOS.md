@@ -626,6 +626,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
     sketch's grid choice lasts for the session only (upstream saves it with `sketch.options`, which NuoCAD lacks);
     upstream's red tint for cut faces in previews; the construction-window half of e82b91ef5b.
+  - **Scroll wheel in the browser (0efc31d7, #16464, ported 2026-12-20):** no agent reaches the setting, because no
+    preference has an MCP route yet (upstream's `ui.prefs` control); it only decides how a person's wheel moves the
+    view, so it goes in with the first preferences tool. Not yet tried with a real smooth-scrolling mouse.
   - **Refused for now (overlay `rejectedModes` and `rejected`):** `sketch.move` `spatial`/`rotation`, 3D operands
     of Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `file.save_mesh`
     `curved_faces`.

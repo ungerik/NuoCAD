@@ -295,7 +295,9 @@ describe("the Preferences window", () => {
     // frame_images_in_sketch is set from the Insert Canvas card only (prefs/fields/unpaged.rs).
     // The save_mesh_* fields are set from the Save as mesh dialog only (unpaged.rs save_mesh_format, save_mesh_quality).
     // sketch_grid_hidden is set from the Sketch Palette's Sketch Grid and the Display menu's Grid in a sketch (unpaged.rs).
-    const unpaged = new Set(["frame_images_in_sketch", "sketch_grid_hidden"]);
+    // browser_wheel_hint_dismissed is the smooth-wheel notice's "Don't ask again": on the Navigation page, so its Restore
+    // page defaults asks again, but with no row (prefs.rs at b01cd951, upstream #16464).
+    const unpaged = new Set(["frame_images_in_sketch", "sketch_grid_hidden", "browser_wheel_hint_dismissed"]);
     expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS).filter((k) => !unpaged.has(k) && !k.startsWith("save_mesh_"))));
   });
 });
