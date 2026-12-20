@@ -89,3 +89,46 @@ describe("the viewport's orbit direction", () => {
     expect(turned().yaw).toBeCloseTo(8 * cam.ORBIT_RAD_PER_PX, 9);
   });
 });
+
+describe("Scroll wheel in the browser, in the mounted viewport", () => {
+  // Value: protects=upstream #16464's setting reaching the viewport's own wheel handler: on Always zoom a small bare
+  // step zooms, on Automatic the same step pans, and steady small steps on Automatic bring the smooth-wheel notice;
+  // fails_when=onWheel stops passing the preference (wheelAction's default compiles) or stops feeding the detector;
+  // why_new=no test ran the setting through the mounted viewport; seam=the mounted viewport's wheel handler.
+  it("zooms a small bare step on Always zoom, pans it on Automatic, and offers the notice", async () => {
+    const prefs = await import("../src/ui/prefs.js");
+    const hint = await import("../src/ui/viewport/wheelHint.js");
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const el = document.body.appendChild(document.createElement("div"));
+    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: null } });
+    live.push(m);
+    await m.ready;
+    const viewport = document.querySelector<HTMLElement>(".viewport")!;
+    // Each event carries its own time, as a browser's does: timers here are too uneven for a steady wheel's rhythm.
+    let t = 1_000_000;
+    const wheel = (dy: number, gap = 16) => {
+      const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 0, deltaY: dy, deltaMode: 0 });
+      Object.defineProperty(e, "timeStamp", { value: (t += gap) });
+      viewport.dispatchEvent(e);
+    };
+    const home = () => cam.camera.set({ ...cam.DEFAULT_CAMERA });
+
+    prefs.setPref("browser_scroll_wheel", "always_zoom");
+    home();
+    wheel(3);
+    expect(cam.camera.get().distance).not.toBeCloseTo(cam.DEFAULT_CAMERA.distance, 6);
+
+    prefs.setPref("browser_scroll_wheel", "automatic");
+    home();
+    wheel(3, 1000); // a new scroll: nothing under way
+    expect(cam.camera.get().distance).toBeCloseTo(cam.DEFAULT_CAMERA.distance, 9);
+    expect(cam.camera.get().target).not.toEqual(cam.DEFAULT_CAMERA.target);
+
+    hint.resetWheelHint();
+    expect(hint.wheelHintPending()).toBe(false);
+    wheel(3, 1000);
+    for (let i = 0; i < 5; i++) wheel(3);
+    expect(hint.wheelHintPending()).toBe(true);
+    vi.restoreAllMocks();
+  });
+});

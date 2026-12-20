@@ -568,7 +568,8 @@ describe("Also save as from the MCP server's file.save", () => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-outside-"));
     cleanups.push(() => fs.rmSync(outside, { recursive: true, force: true }));
     fs.mkdirSync(path.join(dir, "d"));
-    const past = new Date(Date.now() - 3_600_000);
+    // A whole second: a time in ms with a fraction comes back from Linux's stat as …348.999 for …349 (the CI flake).
+    const past = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000);
     fs.utimesSync(outside, past, past);
     let release = () => {};
     let held = false;
