@@ -10,7 +10,7 @@ import pkg from "./package.json" with { type: "json" };
 const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies), "node:"];
 
 export default defineConfig({
-  // Relative asset URLs (the UI's project-reading worker), resolved against the module that loads them in the host.
+  // Relative asset URLs (the UI's project worker, which reads and writes project files), resolved against the module that loads them in the host.
   base: "./",
   plugins: [react()],
   worker: { format: "es" },

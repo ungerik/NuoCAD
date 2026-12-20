@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "nuocad": {
+      "command": "node",
+      "args": [
+        "bin/nuocad-mcp.mjs"
+      ]
+    }
+  }
+}

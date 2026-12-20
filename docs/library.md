@@ -16,15 +16,15 @@ must ship their notices and corresponding source (`NOTICE`, `licenses/`).
 
 ## Install
 
-No version is tagged until the repository is public (owner, 2026-11-22). From then on each release tag `vX.Y.Z`
-attaches `nuocad-X.Y.Z.tgz` to its GitHub release (`.github/workflows/release.yml`):
+Each release tag `vX.Y.Z` attaches `nuocad-X.Y.Z.tgz` to its GitHub release (`.github/workflows/release.yml`); the
+first was `v0.1.0` (2026-12-20):
 
 ```
 npm install https://github.com/ungerik/NuoCAD/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
 ```
 
-Until then a host installs a tarball packed from a checkout: `npm pack` in the repository (it builds first), then
-`npm install ./nuocad-X.Y.Z.tgz` in the host.
+A host that needs a version between releases installs a tarball packed from a checkout: `npm pack` in the repository
+(it builds first), then `npm install ./nuocad-X.Y.Z.tgz` in the host.
 
 OCCT, planegcs, React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy, so
 the 23 MB OCCT WebAssembly loads once. The two `.wasm` files come with those peers, and the host's bundler emits them.
@@ -91,7 +91,8 @@ await app.ready; // the runtime answered its first snapshot, or the app shows wh
 
 Vite: set `worker.format: "es"` and add `nuocad`, `replicad-opencascadejs` and `@salusoft89/planegcs` to
 `optimizeDeps.exclude`; pre-bundling moves the files their `new URL(…, import.meta.url)` points at. (The app's
-project-reading worker reads on the page when its file is not found, so Open still works, only on the main thread.)
+project worker, which reads the file Open picks and writes the file Save writes, does that work on the page when its
+file is not found, so Open and Save still work, only on the main thread.)
 
 Today the app fills the page: its stylesheet sizes `html`, `body` and `#root`, and one NuoCAD is mounted per page (its
 state is one store; `mountNuoCAD` throws while another is mounted). It mounts again only on the runtime it was first

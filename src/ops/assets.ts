@@ -1,13 +1,16 @@
 // A design's assets (docs/solidcraft-porting-guide.md §3: imported assets are immutable and referenced by content hash):
 // binaries the log names by `assets/<sha256>.<ext>`, kept beside the log and saved with it in the project file
 // (src/project/container.ts). The core reads no files: the app and the MCP server put an image's, a STEP file's or a mesh
-// file's bytes in (add), and a canvas.insert, file.insert_step or file.insert_mesh names the asset it got. Each asset is held once, however often it is
-// added or named. A design whose log names no asset is saved as its log alone, as before.
+// file's bytes in (add), and a canvas.insert, file.insert_step or file.insert_mesh names the asset it got. Each asset is
+// held once, however often it is added or named, and each add is counted until its caller lets it go (release; the
+// runtime lets a client's adds go when it disconnects): the app and an agent share one runtime, so one client letting go
+// of a file must not take it from the other, and a file another call holds for a step not yet landed counts toward what
+// a later add may take (saveRefusal). A design whose log names no asset is saved as its log alone, as before.
 
 import { badParams, type ErrorBase, type Result } from "./errors.js";
 import { sha256Bytes } from "../util/sha256.js";
 import { canvasImage, type ImageFormat } from "./canvas.js";
-import { MAX_TOTAL_BYTES } from "../project/container.js";
+import { baseParts, fileRefusal, PROJECT_BOUNDS, partsRefusal, partZipBytes, partZipBytesAtMost, zipFramingBytes, type ProjectBounds } from "../project/container.js";
 import { sniffMeshFormat, type MeshFormat } from "../mesh/import.js";
 
 /** An asset's name as the project file stores it (container.ts reads and hash-checks it). */
@@ -76,13 +79,19 @@ export function isStepFile(bytes: Uint8Array): boolean {
 export class AssetStore {
   private readonly held = new Map<string, Uint8Array>();
   private readonly images = new Map<string, ImageAsset>();
+  /** The adds of each asset not yet let go (add, release): while one is, another caller's release keeps the bytes. */
+  private readonly adds = new Map<string, number>();
+  /** Each asset's bytes in the project file as a save writes it (container.ts partZipBytes), measured once: an asset's
+   *  bytes never change. */
+  private readonly zipped = new Map<string, number>();
 
-  /** `maxKept`: the most bytes the assets a save keeps may hold together (add); a test gives a smaller bound. */
-  constructor(private readonly maxKept = MAX_TOTAL_BYTES) {}
+  /** `bounds`: what a save refuses past (container.ts PROJECT_BOUNDS, writeProject's), checked by add; a test gives
+   *  smaller ones. */
+  constructor(private readonly bounds: ProjectBounds = PROJECT_BOUNDS) {}
 
   /** An image's bytes in, checked as a canvas image (PNG or JPEG, its bytes and declared pixels capped): its name, held
    *  once per hash, or why it is no canvas image. The bytes are copied, so the caller may reuse its buffer. */
-  addImage(bytes: unknown): Result<ImageAsset> {
+  private addImage(bytes: unknown): Result<ImageAsset> {
     if (!(bytes instanceof Uint8Array)) return { ok: false, error: badParams("asset.add", "/bytes", "the image file's bytes (a Uint8Array)", typeof bytes) };
     const image = canvasImage(bytes);
     if ("error" in image) return { ok: false, error: imageRefused(image.error) };
@@ -95,27 +104,54 @@ export class AssetStore {
 
   /** An image's, a STEP file's or a mesh file's bytes in (asset.add): a STEP file (ISO 10303-21 text, isStepFile) as a
    *  STEP asset, a PNG or JPEG checked as a canvas image (addImage), a file of a mesh format (sniffMeshFormat) as a mesh
-   *  asset, anything else refused as a canvas image. `kept` names the assets a save keeps now (the ones the log
-   *  names): one that would take them past what a project file holds (MAX_TOTAL_BYTES) is refused and not kept. */
-  add(bytes: unknown, kept: Iterable<string> = []): Result<Asset> {
+   *  asset, anything else refused as a canvas image. `kept` names the assets a save keeps now (the ones the log names)
+   *  and `log` is the log a save writes: a file a save of them, of the files other adds hold for a step not yet landed,
+   *  and of it would refuse (saveRefusal) is refused and not kept. Each add is counted until the caller lets it go
+   *  (release). */
+  add(bytes: unknown, kept: Iterable<string> = [], log = ""): Result<Asset> {
     const before = this.held.size;
     const mesh = bytes instanceof Uint8Array && !isStepFile(bytes) && !isImageFile(bytes) ? sniffMeshFormat(bytes) : null;
     const r: Result<Asset> = bytes instanceof Uint8Array && isStepFile(bytes) ? this.addStep(bytes) : mesh ? this.addMesh(bytes, mesh) : this.addImage(bytes);
     if (!r.ok) return r;
-    let total = this.held.get(r.value.asset)!.length;
-    for (const name of new Set(kept)) if (name !== r.value.asset) total += this.held.get(name)?.length ?? 0;
-    if (total <= this.maxKept) return r;
+    const refused = this.saveRefusal(r.value.asset, kept, log);
+    if (!refused) {
+      this.adds.set(r.value.asset, (this.adds.get(r.value.asset) ?? 0) + 1);
+      return r;
+    }
     if (this.held.size > before) this.drop(r.value.asset);
-    return {
-      ok: false,
-      error: imageRefused(
-        `with this file the design's files would be ${total} bytes together, more than the ${this.maxKept} a project file holds. A design keeps every file its log names, imports undone, deleted or amended to another file included: import this one into a design of its own`,
-      ),
-    };
+    return { ok: false, error: imageRefused(`with this file ${refused}`) };
+  }
+
+  /**
+   * Why a save would refuse the design with `asset` beside the assets `kept` names, the ones other adds hold (a batch's
+   * earlier steps, another client's call: a save keeps them once their steps land, and the log never lets a named
+   * asset go) and the log `log`, or null: the bounds
+   * writeProject checks (container.ts partsRefusal and fileRefusal), one bound for both, with the parts writeProject
+   * writes that the store knows (the least manifest, the log, the assets) and the zip's framing of them. The parts a
+   * save adds that the store does not know (session tracks, export evidence, voice notes, a fuller manifest) only add
+   * bytes, so a file refused here is one every save would refuse; one let through may still take a design with large
+   * tracks or notes past them, and the save says so. The project file's size is measured only near its bound: each
+   * asset deflated once, as a save deflates it.
+   */
+  private saveRefusal(asset: string, kept: Iterable<string>, log: string): string | null {
+    const base = baseParts(log);
+    const names = [...new Set([...kept, ...this.adds.keys(), asset])].filter((n) => this.held.has(n)).sort();
+    const parts: (readonly [string, number])[] = [...base.map(([n, b]) => [n, b.length] as const), ...names.map((n) => [n, this.held.get(n)!.length] as const)];
+    const refused = partsRefusal(parts, this.bounds);
+    if (refused) return refused;
+    const framing = zipFramingBytes(parts.map(([n]) => n));
+    if (parts.reduce((sum, [, bytes]) => sum + partZipBytesAtMost(bytes), framing) <= this.bounds.file) return null;
+    let size = base.reduce((sum, [n, b]) => sum + partZipBytes(n, b), framing);
+    for (const n of names) {
+      let z = this.zipped.get(n);
+      if (z === undefined) this.zipped.set(n, (z = partZipBytes(n, this.held.get(n)!)));
+      size += z;
+    }
+    return fileRefusal(size, this.bounds, true);
   }
 
   /** A STEP file's bytes in, its size capped (MAX_STEP_BYTES): its name. What it holds is read when a step names it. */
-  addStep(bytes: unknown): Result<StepAsset> {
+  private addStep(bytes: unknown): Result<StepAsset> {
     if (!(bytes instanceof Uint8Array)) return { ok: false, error: badParams("asset.add", "/bytes", "the STEP file's bytes (a Uint8Array)", typeof bytes) };
     if (!isStepFile(bytes)) return { ok: false, error: imageRefused("not a STEP file: it does not begin with ISO-10303-21;") };
     if (bytes.length > MAX_STEP_BYTES) return { ok: false, error: imageRefused(`the STEP file has ${bytes.length} bytes, more than the ${MAX_STEP_BYTES} a design keeps`) };
@@ -177,9 +213,23 @@ export class AssetStore {
     return this.held.has(name);
   }
 
+  /** Lets go of one add of an asset (a caller's whose call was refused): whether no add of it is left, so its bytes may
+   *  go (PilotCadOps.dropAsset). An asset added twice, by two clients of one runtime, stays until both let go. */
+  release(name: string): boolean {
+    const n = this.adds.get(name) ?? 0;
+    if (n > 1) {
+      this.adds.set(name, n - 1);
+      return false;
+    }
+    this.adds.delete(name);
+    return true;
+  }
+
   /** Lets an asset go (PilotCadOps.dropAsset decides whether it may): whether it was held. */
   drop(name: string): boolean {
     this.images.delete(name);
+    this.adds.delete(name);
+    this.zipped.delete(name);
     return this.held.delete(name);
   }
 

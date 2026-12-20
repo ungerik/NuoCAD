@@ -27,7 +27,7 @@ expect() {
 scratch() {
   local d="$TMP/scratch-$1"
   mkdir -p "$d"
-  cp -R "$ROOT/demos" "$ROOT/docs" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
+  cp -R "$ROOT/demos" "$ROOT/docs" "$ROOT/listings" "$ROOT/plugins" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
   ln -s "$ROOT/node_modules" "$d/node_modules"
   cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/CHANGELOG.md" "$ROOT/TODOS.md" "$ROOT/LICENSE" "$ROOT/NOTICE" \
     "$ROOT/CLA.md" "$ROOT/CONTRIBUTING.md" "$ROOT/AGENTS.md" "$ROOT/package.json" "$d/"
@@ -177,7 +177,7 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # Value: protects=the CLI contract of every script (--help never runs the script, a mistyped flag never runs it);
 # fails_when=an entrypoint finds flags by substring or ignores unknown ones; why_new=only the extractor's flags
 # were covered; seam=none; no_claim=the wording of each usage text.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts"; do
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help

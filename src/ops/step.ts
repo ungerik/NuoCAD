@@ -255,17 +255,14 @@ export function readStepString(wrapped: string): string {
 
 /** What NuoCAD reads of a STEP file's text beside the kernel's shapes. */
 export interface StepText {
-  /** The names of the solids (MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS, and AP242's TESSELLATED_SOLID, a mesh body) and
-   *  surface models (SHELL_BASED_SURFACE_MODEL, and TESSELLATED_SHELL, a mesh surface), each list in the file's order of
-   *  entity numbers. */
+  /** The names of the solids (MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS, and AP242's TESSELLATED_SOLID, a mesh body), in the
+   *  file's order of entity numbers: how many solids the file holds. */
   readonly solidNames: readonly string[];
-  readonly shellNames: readonly string[];
-  /** Each solid's and surface model's name by its entity number (`#n`). */
+  /** Each solid's and surface model's (SHELL_BASED_SURFACE_MODEL, and TESSELLATED_SHELL, a mesh surface) name by its
+   *  entity number (`#n`): what names a body. */
   readonly named: ReadonlyMap<number, string>;
   /** Each PRODUCT's name, in the file's order. */
   readonly products: readonly string[];
-  /** FILE_NAME's originating system, when the header names one. */
-  readonly system: string | null;
   /** The file's top product: its one product, or the one product an assembly places no other in (no
    *  NEXT_ASSEMBLY_USAGE_OCCURRENCE names it as placed); null when there is none or more than one. */
   readonly root: StepProduct | null;
@@ -286,7 +283,6 @@ export function readStepText(bytes: Uint8Array): StepText {
   const solids: [number, string][] = [];
   const shells: [number, string][] = [];
   const products: [number, string][] = [];
-  let system: string | null = null;
   // The product structure: each PRODUCT's strings, each formation's product, each definition's formation, and the
   // definitions an assembly places (a NEXT_ASSEMBLY_USAGE_OCCURRENCE's related one).
   const productData = new Map<number, { id: string; name: string; description: string }>();
@@ -354,12 +350,6 @@ export function readStepText(bytes: Uint8Array): StepText {
           if (type === "MANIFOLD_SOLID_BREP" || type === "BREP_WITH_VOIDS" || type === "TESSELLATED_SOLID") solids.push([id, readStepString(first)]);
           else if (type === "SHELL_BASED_SURFACE_MODEL" || type === "TESSELLATED_SHELL") shells.push([id, readStepString(first)]);
           else if (type === "PRODUCT") products.push([id, readStepString(strings[1] ?? first)]);
-          else if (type === "FILE_NAME" && system === null) {
-            // FILE_NAME(name, time_stamp, (author…), (organization…), preprocessor, originating system, authorization): the
-            // lists hold strings too, so the system is the second string from the end.
-            const s = strings.length >= 3 ? readStepString(strings[strings.length - 2]!) : "";
-            system = headerLine(s) || null;
-          }
         }
       }
       strings = [];
@@ -371,7 +361,7 @@ export function readStepText(bytes: Uint8Array): StepText {
   }
   const byId = (a: [number, string], b: [number, string]) => a[0] - b[0];
   const named = new Map([...solids, ...shells].filter(([id]) => id >= 0));
-  return { solidNames: solids.sort(byId).map((x) => x[1]), shellNames: shells.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), system, root: rootProduct(productData, formations, definitions, placed) };
+  return { solidNames: solids.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), root: rootProduct(productData, formations, definitions, placed) };
 }
 
 /** The entities whose references readStepText follows to find the top product. */

@@ -87,7 +87,11 @@ export async function placeCanvas(target: PlacementTarget): Promise<void> {
   if (image?.state !== "ready") return s.say(image?.state === "error" ? `${title}: ${image.error}` : `${title}: the image is still being drawn`, image?.state === "error");
   const gen = s.dialogGen;
   const added = await s.addAsset(image.bytes);
-  if (useStore.getState().dialogGen !== gen) return;
+  if (useStore.getState().dialogGen !== gen) {
+    // The card closed or changed while the image was added: its add is let go, as a refused call's is.
+    if (added.ok) await s.dropAsset(added.value.asset);
+    return;
+  }
   if (!added.ok) return s.setDialogError(added.error.what);
   forgetMissingAssets();
   const decal = d.decal === true;

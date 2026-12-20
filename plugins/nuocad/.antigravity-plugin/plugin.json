@@ -1,0 +1,31 @@
+{
+  "name": "nuocad",
+  "displayName": "NuoCAD",
+  "version": "0.1.0",
+  "description": "Design parts in NuoCAD, a parametric CAD whose history replays: sketch, constrain, extrude and fillet through MCP, look at the result, and record clearance requirements that are checked again after every change.",
+  "author": {
+    "name": "Erik Unger",
+    "url": "https://github.com/ungerik"
+  },
+  "homepage": "https://github.com/ungerik/NuoCAD/tree/main/plugins/nuocad",
+  "repository": "https://github.com/ungerik/NuoCAD",
+  "license": "BUSL-1.1",
+  "keywords": [
+    "cad",
+    "parametric-cad",
+    "mechanical-design",
+    "mcp",
+    "sketch",
+    "constraints",
+    "clearance",
+    "requirements",
+    "stl",
+    "3mf",
+    "opencascade"
+  ],
+  "suggestedPrompts": [
+    "Model a 60 x 40 x 5 mm mounting plate with four M3 clearance holes 5 mm from each corner, then show it from the top",
+    "Check that the two bodies keep at least 0.5 mm apart, and record that as a requirement"
+  ],
+  "logo": "assets/icon.png"
+}

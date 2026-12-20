@@ -54,6 +54,65 @@ with the owner's decisions 39 to 42 of 2026-12-20: the design stores the mesh fi
   `file.stl_to_step` and the `MeshImport` and `MeshConvert` feature kinds ported at b01cd951. Left: `TODOS.md`, "Mesh
   bodies: what the 2026-12-20 port left".
 
+## Unreleased: NuoCAD as a plugin for Claude Code, Codex and Antigravity (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans/2026-12-20-agent-plugin.md`.
+
+- **`plugins/nuocad/`** is a plugin for all three harnesses: a manifest each (`.claude-plugin/`, `.codex-plugin/`,
+  `.antigravity-plugin/`), an MCP configuration each, and the repository as its marketplace for Claude Code and Codex
+  (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`). `claude plugin validate` and
+  `agy plugin validate` pass.
+- **Its server is `nuocad-mcp`**, started by a launcher (`bin/nuocad-mcp.mjs`): `NUOCAD_MCP` when set (a checkout's
+  `src/lib/nuocad-mcp.ts` runs under bun), else the runtime the plugin's `package.json` and `package-lock.json` pin:
+  the release of the plugin's version and its 103 npm packages, each at an exact version with its sha512, installed
+  on the first start with `npm ci --ignore-scripts` into a cache folder outside the plugin
+  (`scripts/plugin-runtime-lock.sh` writes the lockfile after a release). Files are opened and saved in
+  `NUOCAD_WORKSPACE`, else the folder the harness started in, never in the plugin's own folder. With `v0.1.0`
+  released, the plugin runs without a checkout: the first start was checked against the release with empty caches.
+- **Two skills, `design-part` and `verify-design`**, each with a worked example that `tests/agent-plugin.test.ts`
+  runs call by call through the launcher: a filleted plate whose holes sit on a sketch on its top face and follow it
+  when the plate is made thicker, and a clearance requirement that fails after a change and stops the mesh export.
+  Writing them showed two things an agent must know: a batch moves the revision by one per step, and a hole placed at
+  a world `position` breaks (`steps_broke`) when its face moves, where one on a face sketch follows.
+- **Listings prepared, none submitted** (step G6, decision 3): `listings/README.md` says what each directory needs
+  and what is left for the owner. Anthropic's directory holds even a pinned npx launcher for a reviewer, so the
+  launcher now installs from the lockfile (above). `listings/community-plugins/` holds a `test:nuocad` suite in plain
+  `node --test` (end to end: the first-start install into an empty cache and both worked examples), its CI workflow
+  and its marketplace entry; `scripts/listing-community-plugins.sh` runs them with that repository's own checks in a
+  fresh clone. `scripts/listing-openai-zip.sh` builds the desktop-only ZIP for OpenAI's directory, with the runtime
+  bundled. `plugins/nuocad/PRIVACY.md` states what the plugin sends: nothing, after the first start's npm install.
+- **Found in review before landing:**
+  - *The next release would have failed its own check.* The test held the plugin to `package.json`'s version, but
+    the lockfile for a version can only be written once its tarball is published. The plugin now pins a released
+    version at or below the package's, and `scripts/plugin-runtime-lock.sh` moves the plugin to a new release in its
+    own commit, manifests included. The release workflow refuses to replace a published tarball whose bytes differ,
+    because the lockfile pins its sha512.
+  - *Under Codex the designs went to the home directory.* Codex starts an MCP server with a cleared environment, so
+    the launcher never saw `PWD`. `codex.mcp.json` now passes every variable the launcher reads, plus npm's proxy
+    variables, and gives the first start 300 s.
+  - *npm on Windows.* npm now runs as this Node's own `npm-cli.js`, without a shell, instead of `npm.cmd` through
+    `cmd`, which splits `C:\Program Files` at the space.
+  - *Killed installs.* A harness that gives up on a slow first start now stops npm with the launcher, and the half
+    install is removed; an `.install-*` folder left by a start killed outright is removed by a later start once it is
+    an hour old.
+  - *Windows virus scanners.* Moving the finished runtime into place is retried for up to 13 s when Windows refuses it
+    for a moment (EPERM, EACCES, EBUSY), as npm does.
+  - *Smaller ones:* a working folder that is the filesystem root (an app started from the desktop) counts as none; a
+    relative `NUOCAD_CACHE` counts from the home folder, not the plugin's; npm's failures no longer all read as a
+    network problem; `scripts/plugin-runtime-lock.sh` stops when `jq` fails instead of leaving manifests behind; the
+    listing scripts package only tracked files; CI's docs check sets up Node 22 for the listing suite, which
+    `tests/agent-plugin.test.ts` now runs, with checks of the community-plugins kit's marketplace entry and workflow.
+  - *Coverage audit:* tests for an npm that finishes without the server, an install stopped by a signal, the move
+    retried while Windows holds the files, and a signal passed on to the server with its exit code; the three new
+    scripts answer `--help` and refuse an unknown flag before any download, checked with every other entrypoint.
+  - *Ready for listing (final review):* with no project folder the server works in `~/NuoCAD`, created when missing,
+    never the home directory itself, where a save could replace any `.jsonl` (an agent's transcript); every start
+    names its folder and why on stderr. A runtime counts as installed only with the mark its install writes last, so
+    one a cache cleaner thinned out is moved aside and installed again; runtimes of other lockfiles unused for 30 days
+    are removed; an install in progress touches its folder every minute, so the hour-old sweep never takes a slow one.
+    A signal between npm's exit and the server's start stops the launcher instead of being lost, and on Windows a stop
+    ends the whole npm tree. The launcher tests restore their spies and kill their children when they fail.
+
 ## Unreleased: nuocad.com, the app as a static site (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
@@ -223,10 +282,42 @@ by later steps.
   it; an amend that moved a reference off an imported face (a canvas's, whose amend copies its decision) kept that
   face's file, and a later change of the file raised a conflict about a face the step no longer used; an import whose
   STEP file was missing stayed failed after the file was added, until the design was opened again.
+- **The final review's smaller issues, fixed after landing (PR #66's follow-up):**
+  - *Names by a hash:* `stepEntities` finds each solid's entity by a hash of its TShape (`partnerHash`: no location,
+    forward), `IsPartner` deciding within a bucket, instead of comparing each shape an entity makes with every solid:
+    N `IsPartner` calls where it made N(N+1)/2 (2,001,000 for a generated file of 2000 solids, measured), the names the
+    same. Its time is now the transfer of each entity, linear in the file.
+  - *One bound for `asset.add` and Save:* `AssetStore.add` checks what `writeProject` checks, through the same
+    `partsRefusal` and `fileRefusal` (`src/project/container.ts`): the log and the manifest counted, and near the 256 MiB
+    the project file may be, its size as Save writes it (images stored, STEP files deflated once each, the zip's
+    headers; past the bound's neighbourhood an upper bound, fflate's own, `partZipBytesAtMost`). It refused only past
+    the 512 MiB of the assets alone, so a design near the bound took an import every later save refused. Files other
+    calls hold for steps not yet landed (a batch's earlier steps, another client's call) count too, as a save will
+    write them once they land; parts the runtime does not hold (session tracks, evidence, voice notes) are left out.
+  - *Two clients, one file:* the asset store counts each `asset.add` until its caller lets it go
+    (`AssetStore.release`), so the app and an agent sharing one runtime no longer drop each other's file when one's call
+    is refused. The runtime keeps each client's adds: `asset.drop` lets go of the sender's own add in the open design
+    only, and a client that disconnects mid-call has its adds let go (a file a step names stays).
+  - *Review at ship time:* Insert Canvas lets its add go when the card closes while the image is added, and a project
+    that cannot be posted to the save worker (too large to copy) is written on the page.
+  - *Save off the page:* the app's Save and Save a Copy Without Sessions… write the project file in the worker Open
+    reads in (`src/project/worker.ts`, was `read-worker.ts`), the same bytes, and on the page where no worker starts; a
+    large STEP file no longer freezes the page while it deflates.
+  - *Unused fields:* `StepText.system` and `StepText.shellNames` are gone; upstream reports the originating system only
+    in the `step_import` reply header, which is not ported, and names surface bodies by entity as NuoCAD does.
+  - *Tests* for the MCP `file.save` refusals (a project past the bounds, a directory moved after it was checked): the old
+    file keeps its bytes; and for an XCAF assembly's names, a STEP file that does not compress, a refused batch's adds,
+    and the worker's paths. No recorded session: none of these changes a command or shows in a design's steps.
 - **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
   `tests/ui-step-import.test.ts`, sessions
   `tests/sessions/step-import`, `tests/sessions/step-import-changed-file` and `tests/sessions/step-import-swapped-names`; the session checks and `scripts/project.ts` now replay a recording with its project's
   assets.
+
+## v0.1.0 (2026-12-20): the first release
+
+The tag is on `3ee6a2a4` (#62). Everything below this heading is in it; the entries above came after. Its GitHub
+release carries `nuocad-0.1.0.tgz`, the package an embedding app installs by URL (`docs/library.md`) and the server the
+agent plugin runs (`plugins/nuocad/`).
 
 ## Unreleased: the package's type declarations check again (2026-12-20)
 

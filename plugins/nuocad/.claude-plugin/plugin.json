@@ -1,0 +1,26 @@
+{
+  "name": "nuocad",
+  "version": "0.1.0",
+  "description": "Design parts in NuoCAD, a parametric CAD whose history replays: sketch, constrain, extrude and fillet through MCP, look at the result, and record clearance requirements that are checked again after every change.",
+  "author": {
+    "name": "Erik Unger",
+    "url": "https://github.com/ungerik"
+  },
+  "homepage": "https://github.com/ungerik/NuoCAD/tree/main/plugins/nuocad",
+  "repository": "https://github.com/ungerik/NuoCAD",
+  "license": "BUSL-1.1",
+  "keywords": [
+    "cad",
+    "parametric-cad",
+    "mechanical-design",
+    "mcp",
+    "sketch",
+    "constraints",
+    "clearance",
+    "requirements",
+    "stl",
+    "3mf",
+    "opencascade"
+  ],
+  "icon": "assets/icon.png"
+}
