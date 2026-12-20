@@ -5,7 +5,7 @@
 
 import { contextBridge, ipcRenderer } from "electron";
 import { version } from "../../package.json";
-import { CHANNELS, MAX_TITLE, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type TokenState, type UpdateState } from "./api.js";
+import { CHANNELS, MAX_TITLE, type AgentDelivered, type AgentDown, type AgentServerState, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type TokenState, type UpdateState } from "./api.js";
 
 let readySent = false;
 /** The progress listener of each running job. */
@@ -22,6 +22,12 @@ ipcRenderer.on(CHANNELS.openFile, (_e, f: { name?: unknown; bytes?: unknown }) =
 /** The page's listener for the updates' state. */
 let updateListener: ((state: UpdateState) => void) | null = null;
 ipcRenderer.on(CHANNELS.updateState, (_e, state: UpdateState) => updateListener?.(state));
+
+/** The page's listeners for Agent access (EL6): the listener's state, and what comes down the window's link. */
+let agentStateListener: ((state: AgentServerState) => void) | null = null;
+ipcRenderer.on(CHANNELS.agentState, (_e, state: AgentServerState) => agentStateListener?.(state));
+let agentDown: ((m: AgentDown) => void) | null = null;
+ipcRenderer.on(CHANNELS.agentDown, (_e, m: AgentDown) => agentDown?.(m));
 
 const api: DesktopApi = {
   edition: "desktop",
@@ -79,6 +85,34 @@ const api: DesktopApi = {
     },
     install() {
       ipcRenderer.send(CHANNELS.updateInstall);
+    },
+  },
+  agent: {
+    configure(c) {
+      return ipcRenderer.invoke(CHANNELS.agentConfigure, { on: c?.on === true, port: Number(c?.port) }) as Promise<AgentServerState>;
+    },
+    onState(listener) {
+      agentStateListener = typeof listener === "function" ? listener : null;
+    },
+    link(down) {
+      agentDown = typeof down === "function" ? down : null;
+      ipcRenderer.send(CHANNELS.agentLink, agentDown !== null);
+    },
+    unlink() {
+      agentDown = null;
+      ipcRenderer.send(CHANNELS.agentLink, false);
+    },
+    answer(body) {
+      return ipcRenderer.invoke(CHANNELS.agentAnswer, body) as Promise<AgentDelivered>;
+    },
+    event(changed) {
+      ipcRenderer.send(CHANNELS.agentEvent, String(changed));
+    },
+    openDebugWindow() {
+      return ipcRenderer.invoke(CHANNELS.agentDebug) as Promise<string | null>;
+    },
+    setup(copy) {
+      return ipcRenderer.invoke(CHANNELS.agentSetup, copy === true) as Promise<string | null>;
     },
   },
 };

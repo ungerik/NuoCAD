@@ -1,11 +1,11 @@
 # Plan: NuoCAD's desktop edition on Electron
 
 Written 2026-12-20 from `main` at `0898bad2`, at the owner's request ("implement NuoCAD's Electron edition"). Status:
-**started**; EL1 (the window), EL2 (what the desktop does differently, the download link), EL3 (compute in the main
-process), EL4 (packaging and the release workflow) and EL5 (updates) built the same day. The owner chose the platforms, signing,
-updates and the first release's scope the same day (decisions 1 to 4), and the notices, legal links and wording of
-the release (decisions 5 to 7). EL6, the agent link (step V6 of the agent-views plan), waits for PR #69
-(`feat/agent-views-v10`: agent views V5 and V7 to V10) to reach `main`, since it builds on the relay that PR changes.
+**built**; EL1 (the window), EL2 (what the desktop does differently, the download link), EL3 (compute in the main
+process), EL4 (packaging and the release workflow) and EL5 (updates) built the same day, and EL6 (the agent link, step
+V6 of the agent-views plan) once PR #69 (agent views V5 and V7 to V10) reached `main` that evening. The owner chose the
+platforms, signing, updates and the first release's scope the same day (decisions 1 to 4), and the notices, legal
+links and wording of the release (decisions 5 to 7).
 
 ## Summary
 
@@ -16,10 +16,10 @@ the release (decisions 5 to 7). EL6, the agent link (step V6 of the agent-views 
   separately installed `nuocad-bridge` (design.md's ELECTRON-MCP, the agent-views plan's V6), run heavy compute jobs
   and local programs in the main process with the tokens held there (compute-bridge.md "Electron"), and install as an
   app.
-- Six steps. EL1 (the window, its security, a smoke test), EL2 (what works differently in the window, and a
+- Six steps, all built. EL1 (the window, its security, a smoke test), EL2 (what works differently in the window, and a
   download link in the web edition), EL3 (compute in the main process), EL4 (packaging and releases for macOS,
-  Windows and Linux) and EL5 (updates installed in place) are built: the first release. EL6, the agent link, comes
-  after #69, in the next one (decisions 1 to 4).
+  Windows and Linux), EL5 (updates installed in place) and EL6 (the agent link: Claude Code and Codex work in the
+  window with no bridge). Decision 4 let the first release go without EL6; none has gone yet, so it can carry EL6.
 - Builds come from GitHub Releases. The web app links straight to the file for the visitor's system through
   `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>`, with version-free asset names, and to the
   release page for all of them (owner, 2026-12-20).
@@ -68,8 +68,8 @@ No step here departs from a decided section.
   localStorage and the File System Access permissions persist in the app's user data, and the module worker and WASM
   load as on `https`. `file://` is never the page's origin.
 - **The policy.** The HTML is served with `script-src 'self' 'wasm-unsafe-eval'` (OCCT and planegcs compile WASM;
-  no `unsafe-eval`), no frames, no plugins, no form posts. `connect-src` keeps only loopback (a bridge for the agent link
-  until EL6): since EL3 the compute providers are reached from the main process, not the page.
+  no `unsafe-eval`), no frames, no plugins, no form posts, and `connect-src` reaches nothing past the app: since EL3 the
+  compute providers are reached from the main process, and since EL6 agents reach the window over IPC.
 - **Run.** `bun run electron` builds and opens the app; `bun run electron:dev` opens it on Vite's dev server, which only
   an unpackaged app follows (`NUOCAD_DEV_URL`). `--smoke` opens the window on a fresh profile and exits 0 once the
   CAD runtime answered, 1 with the reason otherwise.
@@ -85,7 +85,7 @@ No step here departs from a decided section.
 | EL3 Compute in main | compute-bridge.md "Electron": `ComputeHost` in main; `compute.run` / progress / cancel and the settings over IPC; tokens kept by main (`safeStorage`), never in the page's storage; the Local provider runs the bridge config's adapters (subprocess, openai-chat) in main; `connect-src` narrowed to the app | EL1 | ~1 week / ~1 day — **built 2026-12-20** (`src/electron/compute.ts`, compute-bridge.md "Electron") |
 | EL4 Packaging and releases | electron-builder; macOS (Apple silicon), Windows x64 and Linux x64 builds, macOS signed and notarized (decisions 1 and 2); version-free asset names; the release workflow builds on each version tag, uploads to a draft release and publishes it once every file is there; the LGPL notices and source archives as the static release has them; `.nuocad` files open the app | EL2 | ~1 week / ~1 day — **built 2026-12-20** (`scripts/electron-package.ts`, `.github/workflows/release.yml`); macOS signed ad hoc until the owner's Apple secrets are in the repository (decision 2) |
 | EL5 Updates | electron-updater from GitHub Releases, installing in place (decision 3): checked at start and daily, downloaded in the background, installed on quit or by Restart to Update; Help › Check for Updates; the app's own notice says what happens. macOS installs in place only into an app signed with a Developer ID (Squirrel.Mac): an ad hoc build (decision 2, until the secrets are set) says a new version is out and links its download instead | EL4 | ~3 days / ~0.5 day — **built 2026-12-20** (`src/electron/updates.ts`, `src/ui/updates.ts`; Preferences › General › Check for updates automatically turns the checks off). Not offered to agents: an update is the installed app's, not the design's or the view's, preferences have no MCP tool in either edition, and no agent reaches the desktop app before EL6 |
-| EL6 Agent link (agent-views V6) | the relay's forwarder split from its HTTP tab routes, so a tab port comes over the fetch stream or IPC; `/mcp` and `/debug` on 127.0.0.1 in main with the bridge's Host check and client credential; the IPC link in the renderer answering through `mcp/dispatch.ts`; Agent access without pairing; the occupied port named and another offered; V9's port file and V10's headless runtime while no window is linked; every forwarded request bounded; checked with Claude Code and Codex, close and reopen | EL1, #69 in `main` | ~1 week / ~1.5 days |
+| EL6 Agent link (agent-views V6) | the relay's forwarder split from its HTTP tab routes, so a tab port comes over the fetch stream or IPC; `/mcp` and `/debug` on 127.0.0.1 in main with the bridge's Host check and client credential; the IPC link in the renderer answering through `mcp/dispatch.ts`; Agent access without pairing; the occupied port named and another offered; V9's port file; every forwarded request bounded; checked with Claude Code and Codex, close and reopen | EL1, #69 in `main` | ~1 week / ~0.5 day — **built 2026-12-20** (`src/electron/agentServer.ts`, `src/ui/agent/windowLink.ts`, `answerer.ts`; the relay's `link` and `maxCallMs`). Not V10's headless runtime: design.md has a closed window answer an explicit MCP error (below). Claude Code and Codex checked against the real window; a reload is checked in Node, not in Electron |
 
 ### EL4 in more detail: hosting and licences
 
@@ -150,6 +150,39 @@ No step here departs from a decided section.
 - **The debug window** is the bridge's page, served by main; Open MCP Debug Window opens it in a window of its own
   (sandboxed, no preload, its origin `http://127.0.0.1:<port>`).
 - **Agent parity** holds as in the tab: the tools the agent gets are the tab's, and EL6 adds no design feature.
+
+**Built 2026-12-20**, after #69 reached `main`:
+
+- **The relay** (`src/bridge/relay.ts`) takes a tab as a port: `link(port)` answers a `TabLink` (`answer`, `event`,
+  `close`), which the bridge's `/v1/tab/` routes and the desktop's IPC both use. Its `peer` and `noLink` options word
+  its refusals for a window ("no NuoCAD window is linked (it is closed, or reloading) …").
+- **Every request has an upper bound** (`maxCallMs`, default a batch's hour and 15 minutes), the bridge's too: #69's
+  review leftover (a tab answer the relay never gets) is closed for both editions. The page's other half
+  (`src/ui/agent/answerer.ts`, which both links call): an answer the link refuses for its size goes back as a short
+  error for the same request.
+- **The listener** (`src/electron/agentServer.ts`, Node only): Host check, no Origin but the debug window's own,
+  `/v1/health` answering `nuocad-desktop`, `/mcp` and `/mcp/status` behind the bridge's client credential
+  (`bridge-mcp-token`), the port file `bridge-current.port`; a taken port names its holder (`nuocad-bridge` by its
+  `/v1/health`) and the next free port of the bridge's range, which Preferences offers. `nuocad-mcp`'s auto mode takes
+  the desktop as it takes the bridge.
+- **The window's link** (`src/ui/agent/windowLink.ts`, preload `agent`, main.ts's `agent.*` channels): a reload, a
+  crash or a closed window ends it, and its calls answer Unavailable, side effects unknown, at once.
+- **Preferences › Compute › Agent access** in the desktop: the port, the listener's state, Use Port N, Copy Setup
+  Commands (main copies the commands with the credential; the page shows them with `<credential>` in its place, so the
+  credential never enters the page), Open MCP Debug Window (a sandboxed window with no preload).
+- **The page's Content-Security-Policy** no longer reaches loopback: the window needs no port of its own.
+- **Departures from the row as written**, both for the owner to overrule:
+  - *No headless runtime while no window is linked* (the row named V10's). design.md "Local MCP in browser and
+    Electron" *(Decided 2026-10-15)* says a closed window answers an explicit MCP error, and a design no window shows
+    would be one the user never sees; on Windows and Linux the app quits with its window anyway.
+  - *Copy Setup Commands in place of showing them with the credential*: the credential stays out of the page, as the
+    HF token does since EL3.
+- **Checked**: `tests/electron-agent.test.ts` (the listener and the window's link in Node: a call lands, a reload
+  settles a running call at once, an answer too large, the bridge's checks, the shared credential and port file, a
+  taken port named); `tests/electron.test.ts` (the real window: an agent's sketch lands through Electron's IPC);
+  `tests/bridge-long-calls.test.ts` (the upper bound and the too-large answer through the bridge); by hand, Claude Code
+  (`claude -p` with the listener as its MCP server) made a sketch in the window and Codex (`codex exec`) read it there.
+- **Left**: the debug page still says "bridge" and "tab" where the desktop serves it (`src/bridge/debugPage.ts`).
 
 ## Decisions
 

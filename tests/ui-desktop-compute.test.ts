@@ -2,11 +2,17 @@
 // Preferences › Compute in the desktop edition (src/ui/compute.ts with the preload's `window.nuocadDesktop` stood in;
 // docs/plans/2026-12-20-electron-edition.md, step EL3): the page tells the main process the provider and its fields and
 // never a token, a token an earlier setting left in the page's storage moves to the main process and out of the page,
-// tasks and Test Connection go through the main process, and its errors and cancel arrive as the browser's do.
+// tasks and Test Connection go through the main process, and its errors and cancel arrive as the browser's do. And
+// Agent access as the desktop shows it (step EL6): its own listener's port, the program holding a taken one, and the
+// setup commands copied without the credential ever in the page.
 
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { configurePrefsStorage, PrefsStorage } from "../src/ui/prefs";
 import type { DesktopApi, DesktopComputeConfig, JobAnswer, JobProgress, TokenState } from "../src/electron/api";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const HF = ["hf", "DESKTOPtokenABCDEFGHIJKLMNOPQ"].join("_");
 
@@ -18,6 +24,7 @@ interface Fake {
   answer: (job: string, onProgress: (p: JobProgress) => void) => Promise<JobAnswer>;
 }
 
+const setupCalls: boolean[] = [];
 const fake: Fake = { configs: [], tokens: [], runs: [], cancelled: [], answer: async () => ({ ok: true, output: { svg: "<svg/>" } }) };
 let kept: TokenState = { hasToken: false, encrypted: true };
 const api: DesktopApi = {
@@ -36,6 +43,16 @@ const api: DesktopApi = {
   },
   onOpenFile: () => undefined,
   updates: { state: async () => ({ mode: "off", auto: false, phase: "idle" }), onState: () => undefined, setAuto: () => undefined, check: async () => ({ mode: "off", auto: false, phase: "idle" }), install: () => undefined },
+  agent: {
+    configure: async () => ({ state: "off" }),
+    onState: () => undefined,
+    link: () => undefined,
+    unlink: () => undefined,
+    answer: async () => ({ kind: "gone" }),
+    event: () => undefined,
+    openDebugWindow: async () => null,
+    setup: async (copy) => (setupCalls.push(copy), 'claude mcp add --transport http nuocad http://127.0.0.1:8766/mcp --header "Authorization: Bearer <credential>"'),
+  },
 };
 
 const data = new Map<string, string>();
@@ -108,5 +125,38 @@ describe("compute in the desktop edition", () => {
     await m.setDesktopToken("");
     expect(fake.tokens.at(-1)).toBeNull();
     expect(m.useCompute.getState().desktopToken?.hasToken).toBe(false);
+  });
+
+  // Value: protects=the desktop's Agent access names who holds a taken port and moves to the free one it offers, and
+  // the setup commands are copied by the main process with the credential left out of the page; fails_when=
+  // DesktopAgentAccess loses a row, or asks the page to hold the credential; why_new=EL6; seam=useAgent's server state,
+  // the preload's agent.setup; no_claim=the clipboard's content (main.ts writes it).
+  it("shows Agent access for the app's own listener: the port's holder, the free port, the setup commands", async () => {
+    const { ComputePage } = await import("../src/ui/dialogs/ComputePage");
+    const { useAgent } = await import("../src/ui/agent/agent");
+    m.setComputeSettings({ agentAccess: true, agentPort: 8765 });
+    useAgent.setState({ server: { state: "taken", port: 8765, holder: "nuocad-bridge", free: 8766 } });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(ComputePage)));
+    try {
+      expect(host.textContent).toContain("Let a local agent work in this window");
+      expect(host.textContent).toContain("Port 8765 is in use by nuocad-bridge");
+      expect(host.textContent).not.toContain("Pairing");
+      const use = [...host.querySelectorAll("button")].find((b) => b.textContent === "Use Port 8766")!;
+      act(() => use.click());
+      expect(m.useCompute.getState().settings.agentPort).toBe(8766);
+      act(() => useAgent.setState({ server: { state: "listening", port: 8766, linked: true, sessions: 1 }, link: { state: "linked" } }));
+      expect(host.textContent).toContain("Listening at http://127.0.0.1:8766/mcp · 1 agent session.");
+      expect(host.textContent).toContain("works in this window");
+      const copy = [...host.querySelectorAll("button")].find((b) => b.textContent === "Copy Setup Commands")!;
+      await act(async () => copy.click());
+      expect(setupCalls).toEqual([true]);
+      expect(host.querySelector("pre")?.textContent).toContain("Bearer <credential>");
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
   });
 });

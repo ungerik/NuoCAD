@@ -7,17 +7,24 @@
 //   electron dist/electron/main.js [--smoke]
 //
 //   NUOCAD_DEV_URL   an unpackaged app loads this dev server (bun run electron:dev) instead of dist/app
+//   XDG_CONFIG_HOME  where the MCP client credential and the port file are kept, shared with nuocad-bridge (EL6;
+//                    default ~/.config/nuocad)
 //   --smoke          opens the window on a fresh profile, waits for the CAD runtime's first snapshot, prints the web
 //                    APIs the app needs that the window has ("smoke: apis {…}"), then "smoke: ready" or
 //                    "smoke: failed: <why>", and exits 0 or 1 (tests/electron.test.ts)
+//   NUOCAD_SMOKE_AGENT_PORT   with --smoke: turns on Agent access on that port instead, reloads, prints
+//                    "smoke: agent ready" once the page is back, and runs on until stopped, for an agent to call
+//                    (tests/electron.test.ts)
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell, type IpcMainEvent, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell, type IpcMainEvent, type WebContents } from "electron";
 import { mkdtempSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE } from "./api.js";
+import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE, type AgentDelivered } from "./api.js";
+import { createAgentServer } from "./agentServer.js";
+import { configDir } from "../bridge/config.js";
 import { createDesktopCompute } from "./compute.js";
 import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { autoUpdater } from "electron-updater";
@@ -27,6 +34,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 /** The built browser app, beside this file in dist/ (and in the packaged app's resources). */
 const appRoot = path.join(here, "..", "app");
 const smoke = process.argv.includes("--smoke");
+const smokeAgentPort = smoke ? Number(process.env["NUOCAD_SMOKE_AGENT_PORT"] ?? "") || null : null;
+/** The smoke run with an agent: whether Agent access was turned on (the page reloaded since). */
+let smokeAgentOn = false;
+/** The smoke run's 60 s limit. */
+let smokeTimer: ReturnType<typeof setTimeout> | null = null;
 /** The dev server, for an unpackaged app only: a packaged one loads its own files and nothing else. */
 const devUrl = !app.isPackaged && process.env["NUOCAD_DEV_URL"] ? process.env["NUOCAD_DEV_URL"] : null;
 const devOrigin = devUrl ? new URL(devUrl).origin : null;
@@ -176,6 +188,8 @@ function createWindow(): BrowserWindow {
   // The page asks before it goes while the design has unsaved changes (keys.ts, beforeunload). A browser shows its own
   // prompt; Electron would cancel the close without a word, so the window asks here, and closing anyway goes on.
   w.webContents.on("will-prevent-unload", (e) => {
+    // A smoke run never asks: its design is a test's, and nobody is there to answer.
+    if (smoke) return e.preventDefault();
     const choice = dialog.showMessageBoxSync(w, {
       type: "warning",
       buttons: ["Discard Changes", "Cancel"],
@@ -187,12 +201,14 @@ function createWindow(): BrowserWindow {
     if (choice === 0) e.preventDefault();
   });
   w.on("closed", () => {
-    if (win === w) (win = null), (pageReady = false);
+    if (win === w) (win = null), (pageReady = false), unlinkWindow("the window closed");
   });
-  // A reload starts a page that has not taken given designs yet: they wait for its ready.
+  // A reload starts a page that has not taken given designs yet: they wait for its ready. Its agent link ends, and the
+  // calls it held answer Unavailable at once.
   w.webContents.on("did-start-navigation", (d) => {
-    if (d.isMainFrame && !d.isSameDocument) pageReady = false;
+    if (d.isMainFrame && !d.isSameDocument) (pageReady = false), unlinkWindow("the window reloaded");
   });
+  w.webContents.on("render-process-gone", (_e, d) => unlinkWindow(`the window's page ended (${d.reason})`));
   void w.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
   return w;
 }
@@ -255,6 +271,62 @@ ipcMain.handle(CHANNELS.updateCheck, (e) => (fromApp(e) ? updates.check() : null
 ipcMain.on(CHANNELS.updateInstall, (e) => fromApp(e) && updates.install());
 app.on("before-quit", () => updates.close());
 
+// Agent access (EL6): local agents reach the window through an MCP listener in this process, which forwards their
+// requests to the page over IPC; the page answers with NuoCAD's tools as a tab does.
+const agent = createAgentServer({
+  version: app.getVersion(),
+  stateDir: configDir(),
+  toolsFile: path.join(app.getPath("userData"), "mcp-tools.json"),
+  log: (line) => process.stderr.write(`${line}\n`),
+  onState: (state) => win && !win.isDestroyed() && win.webContents.send(CHANNELS.agentState, state),
+});
+const unlinkWindow = (why: string) => agent.unlinkWindow(why);
+/** The MCP debug window, while open: the listener's own page, sandboxed, with no preload. */
+let debugWin: BrowserWindow | null = null;
+
+ipcMain.handle(CHANNELS.agentConfigure, (e, c: unknown) => {
+  if (!fromApp(e) || typeof c !== "object" || c === null) return agent.state();
+  const { on, port } = c as { on?: unknown; port?: unknown };
+  const p = Number(port);
+  if (typeof on !== "boolean" || !Number.isInteger(p) || p < 1024 || p > 65535) return agent.state();
+  if (!on) unlinkWindow("Agent access was turned off");
+  return agent.configure({ on, port: p });
+});
+ipcMain.on(CHANNELS.agentLink, (e, on: unknown) => {
+  if (!fromApp(e)) return;
+  if (on !== true) return unlinkWindow("the window unlinked");
+  const target = e.sender;
+  agent.linkWindow((m) => !target.isDestroyed() && target.send(CHANNELS.agentDown, m));
+});
+ipcMain.handle(CHANNELS.agentAnswer, (e, body: unknown): AgentDelivered => (fromApp(e) ? agent.answer(body) : { kind: "gone" }));
+ipcMain.on(CHANNELS.agentEvent, (e, changed: unknown) => fromApp(e) && agent.event(changed));
+ipcMain.handle(CHANNELS.agentDebug, (e) => {
+  if (!fromApp(e)) return "not the app's own page";
+  const url = agent.debugLink();
+  if (!url) return "Agent access is not listening: turn it on first.";
+  if (debugWin && !debugWin.isDestroyed()) debugWin.close();
+  const w = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    title: "NuoCAD MCP Debug",
+    backgroundColor: "#1f2021",
+    autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  debugWin = w;
+  w.on("closed", () => debugWin === w && (debugWin = null));
+  void w.loadURL(url);
+  return null;
+});
+ipcMain.handle(CHANNELS.agentSetup, (e, copy: unknown) => {
+  if (!fromApp(e)) return null;
+  const text = agent.setupText();
+  if (text === null) return null;
+  if (copy === true) clipboard.writeText(text);
+  return text.split(agent.mcpToken).join("<credential>");
+});
+app.on("before-quit", () => void agent.close());
+
 function readText(file: string): string | null {
   try {
     return readFileSync(file, "utf8");
@@ -280,6 +352,14 @@ ipcMain.on(CHANNELS.ready, (e, problem: unknown) => {
   if (!smoke) {
     pageReady = true;
     void openGiven();
+    return;
+  }
+  if (problem === null && smokeAgentPort !== null) {
+    // The agent's smoke run goes on after ready: the test stops it.
+    if (smokeAgentOn) return void (smokeTimer && clearTimeout(smokeTimer), process.stdout.write("smoke: agent ready\n"));
+    smokeAgentOn = true;
+    const on = JSON.stringify({ agentAccess: true, agentPort: smokeAgentPort });
+    void e.sender.executeJavaScript(`localStorage.setItem("nuocad.compute", ${JSON.stringify(on)}); location.reload();`);
     return;
   }
   if (problem === null) {
@@ -324,10 +404,11 @@ void app.whenReady().then(() => {
     win.webContents.on("console-message", (e) => {
       if (e.level === "error") process.stderr.write(`page: ${e.message}\n`);
     });
-    setTimeout(() => {
+    smokeTimer = setTimeout(() => {
       process.stdout.write("smoke: failed: the CAD runtime did not answer within 60 s\n");
       app.exit(1);
-    }, 60_000).unref();
+    }, 60_000);
+    smokeTimer.unref();
   }
 });
 

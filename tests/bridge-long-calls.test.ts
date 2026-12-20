@@ -28,6 +28,37 @@ const sketch = (intent: string, expected_revision = 0) => ({ name: "execute", ar
 const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 
 describe("long calls", () => {
+  // Value: protects=a call whose answer never reaches the relay ends: Unavailable, side effects unknown, and the session
+  // changes the design again; fails_when=the relay's send loses its upper bound (#69's review: the session stayed Busy
+  // until the tab reloaded); why_new=the bound is new (EL6); seam=relayMaxCallMs; no_claim=the default's length.
+  it("settles a call the tab never answers once its upper bound passes, and the session's changes go on", async () => {
+    const never = gate();
+    const { url, token } = await bridge({ relayTimeoutMs: 100, relayMaxCallMs: 300 });
+    await tab(url, token, toolContext(await cad()), { tools: held("get_state", never) }).reach("linked");
+    const c = await agent(url);
+    const r = await c.callTool({ name: "get_state", arguments: {} });
+    expect(structured(r)["error"]).toMatchObject({ code: "Running" });
+    await settle(400);
+    const done = await c.callTool({ name: "pending", arguments: {} });
+    expect(structured(done)).toMatchObject({ tool: "get_state", done: true, isError: true });
+    expect(JSON.stringify(done.content)).toMatch(/did not answer within 300 ms/);
+    expect(structured(await c.callTool({ name: "running", arguments: {} }))).toEqual({ running: [] });
+    const made = await c.callTool(sketch("after the lost answer"));
+    expect(made.isError).toBeFalsy();
+  });
+
+  // Value: protects=an answer over the bridge's body cap reaches the agent as an error naming why, at once;
+  // fails_when=the tab ignores the 413 again (answerer.ts) and the call waits out its bound; why_new=the tab's link
+  // dropped it unseen (#69's review); seam=maxRequestBytes; no_claim=which tools can answer that much.
+  it("answers an error, not nothing, when the tab's answer is too large for the bridge", async () => {
+    const big = wrapTools(nuocadTools(), async (call, next) => (call.tool.name === "get_state" ? { structured: { blob: "x".repeat(200_000) }, text: "big" } : next(call)));
+    const { url, token } = await bridge({ maxRequestBytes: 64 * 1024 });
+    await tab(url, token, toolContext(await cad()), { tools: big }).reach("linked");
+    const c = await agent(url);
+    await expect(c.callTool({ name: "get_state", arguments: {} })).rejects.toThrow(/larger than the agent link takes/);
+    expect(structured(await c.callTool({ name: "running", arguments: {} }))).toEqual({ running: [] });
+  });
+
   it("answers Running past the wait, and pending gives the reply once it lands", async () => {
     const g = gate();
     const { url, token } = await bridge({ relayTimeoutMs: 100 });

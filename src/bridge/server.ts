@@ -126,6 +126,8 @@ export interface BridgeOptions {
   readonly relayBatchTimeoutMs?: number;
   /** How long a list waits for the tab before the kept list answers (tests); default 5 s. */
   readonly relayListTimeoutMs?: number;
+  /** The longest a request waits for the tab's answer at all (tests); default a batch's wait and 15 minutes. */
+  readonly relayMaxCallMs?: number;
   /** MCP sessions kept at once (tests); default 64. */
   readonly maxMcpSessions?: number;
   /** A headless runtime for agents while no tab is linked (V10); default on. Off: their calls answer Unavailable. A
@@ -435,7 +437,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       // a listen tried again on the next port (cli.ts) keeps it.
       if (!relay && !relayProblem) try {
         const { createRelay } = await import("./relay.js");
-        relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, stillPaired: (t) => pairing.accepts(t), toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.relayBatchTimeoutMs !== undefined ? { batchTimeoutMs: options.relayBatchTimeoutMs } : {}), ...(options.relayListTimeoutMs !== undefined ? { listTimeoutMs: options.relayListTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}), ...(options.headlessRuntime !== false ? { headless: typeof options.headlessRuntime === "function" ? options.headlessRuntime : async () => (await import("./headless.js")).headlessSurface() } : {}) });
+        relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, stillPaired: (t) => pairing.accepts(t), toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.relayBatchTimeoutMs !== undefined ? { batchTimeoutMs: options.relayBatchTimeoutMs } : {}), ...(options.relayListTimeoutMs !== undefined ? { listTimeoutMs: options.relayListTimeoutMs } : {}), ...(options.relayMaxCallMs !== undefined ? { maxCallMs: options.relayMaxCallMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}), ...(options.headlessRuntime !== false ? { headless: typeof options.headlessRuntime === "function" ? options.headlessRuntime : async () => (await import("./headless.js")).headlessSurface() } : {}) });
       } catch (e) {
         relayProblem = `the MCP relay needs @modelcontextprotocol/sdk installed beside NuoCAD (npm install @modelcontextprotocol/sdk): ${errorText(e)}`;
       }

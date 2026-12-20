@@ -35,6 +35,22 @@ export const CHANNELS = {
   updateCheck: "nuocad:updates.check",
   /** renderer → main: Help › Restart to Update. */
   updateInstall: "nuocad:updates.install",
+  /** renderer ⇄ main: Agent access on (listen on a port) or off (EL6); answers the listener's state. */
+  agentConfigure: "nuocad:agent.configure",
+  /** main → renderer: the listener's state, at each change. */
+  agentState: "nuocad:agent.state",
+  /** renderer → main: link this window to the relay (its agent surface is ready), or (false) unlink it. */
+  agentLink: "nuocad:agent.link",
+  /** main → renderer: what the relay sends down the window's link: `{event, data}`, hello, a request, unlinked. */
+  agentDown: "nuocad:agent.down",
+  /** renderer ⇄ main: the answer to a request; answers whether the relay took it. */
+  agentAnswer: "nuocad:agent.answer",
+  /** renderer → main: the window's runtime changed (revision, commands, selection). */
+  agentEvent: "nuocad:agent.event",
+  /** renderer ⇄ main: open the MCP debug window; answers why not, or null. */
+  agentDebug: "nuocad:agent.debug",
+  /** renderer ⇄ main: the client setup commands, the credential left out; with true, copied whole to the clipboard. */
+  agentSetup: "nuocad:agent.setup",
 } as const;
 
 /** What a build does about new versions (src/electron/updates.ts): install them in place, announce them with their
@@ -111,6 +127,42 @@ export interface DesktopCompute {
   check(): Promise<JobAnswer>;
 }
 
+/** The desktop's MCP listener (EL6): off, starting, listening (with whether the window is linked and how many agent
+ *  sessions are open), its port held by another program (named when it says who it is; the next free port of the
+ *  bridge's range), or failed. */
+export type AgentServerState =
+  | { readonly state: "off" }
+  | { readonly state: "starting"; readonly port: number }
+  | { readonly state: "listening"; readonly port: number; readonly linked: boolean; readonly sessions: number }
+  | { readonly state: "taken"; readonly port: number; readonly holder: string | null; readonly free: number | null }
+  | { readonly state: "failed"; readonly port: number; readonly message: string };
+
+/** What the relay sends down the window's link (src/bridge/relay.ts TabPort), and `ended` when the link ends. */
+export interface AgentDown {
+  readonly event: "hello" | "request" | "refused" | "unlinked" | "ended";
+  readonly data: unknown;
+}
+
+/** What became of an answer the window sent (src/ui/agent/answerer.ts Delivered). */
+export type AgentDelivered = { readonly kind: "ok" } | { readonly kind: "too_large"; readonly max: number | null } | { readonly kind: "gone" };
+
+/** Agent access in the desktop app (EL6): the main process listens for local agents and forwards their MCP requests
+ *  to this window, which answers them with NuoCAD's tools as a tab does. The client credential never enters the page. */
+export interface DesktopAgent {
+  configure(c: { readonly on: boolean; readonly port: number }): Promise<AgentServerState>;
+  onState(listener: (state: AgentServerState) => void): void;
+  /** Links this window: what the relay sends comes to `down`. Linking again replaces the listener. */
+  link(down: (m: AgentDown) => void): void;
+  unlink(): void;
+  answer(body: unknown): Promise<AgentDelivered>;
+  event(changed: "revision" | "commands" | "selection"): void;
+  /** Opens the MCP debug window: null, or why it did not open. */
+  openDebugWindow(): Promise<string | null>;
+  /** The commands that add NuoCAD to Claude Code and Codex, `<credential>` in place of the credential; with `copy`
+   *  they go to the clipboard whole. Null while nothing listens. */
+  setup(copy: boolean): Promise<string | null>;
+}
+
 /** The longest design name the window's title takes. */
 export const MAX_TITLE = 200;
 
@@ -128,6 +180,7 @@ export interface DesktopApi {
   /** Where the designs the system hands the app go: set before `ready`, which tells the main process to send them. */
   onOpenFile(open: (file: GivenFile) => void): void;
   readonly updates: DesktopUpdates;
+  readonly agent: DesktopAgent;
 }
 
 declare global {

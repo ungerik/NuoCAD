@@ -27,6 +27,12 @@
 // (and MCP's notifications/cancelled) to the tab, and lists every outstanding call in `running`. The relay answers
 // these three tools itself.
 //
+// The desktop edition (docs/plans/2026-12-20-electron-edition.md, step EL6, the agent-views plan's V6) runs this relay
+// in its main process: its window is the tab, linked over IPC instead of /v1/tab/ (`link`, which both take), and it has
+// no headless runtime (design.md: a closed window answers an explicit MCP error). Every request a link is sent has an
+// upper bound (`maxCallMs`): one whose answer never comes (lost, or refused for its size) settles Unavailable, side
+// effects unknown, instead of holding its session Busy for good.
+//
 // Step V10 (owner's decision 7) gives the relay a headless runtime of its own (`headless`, loaded on the first call that
 // needs it): a session that calls while no tab is linked works on that runtime's design instead of answering
 // Unavailable, and moves to the tab once one links, as long as it changed nothing there (no change landed, no file
@@ -95,6 +101,32 @@ export interface RelayOptions {
   /** A headless runtime's tools (V10), made on the first call with no tab linked; absent: such a call answers
    *  Unavailable. */
   readonly headless?: () => Promise<McpSurface>;
+  /** The longest a request sent to the tab waits for its answer at all, past which it answers Unavailable, side effects
+   *  unknown: longer than a batch's wait. Default `batchTimeoutMs` and 15 minutes. */
+  readonly maxCallMs?: number;
+  /** What the agent is told the linked peer is ("NuoCAD tab"; the desktop's "NuoCAD window"). */
+  readonly peer?: string;
+  /** Why a call answers Unavailable with nothing linked, and what to ask the user. */
+  readonly noLink?: string;
+}
+
+/** Where the tab's end of a link sends what the relay tells it: a request, `hello`, `refused`, `unlinked`. */
+export interface TabPort {
+  send(event: "hello" | "request" | "refused" | "unlinked", data: unknown): void;
+  /** Ends the link from the relay's side (the stream closes, the window is told). */
+  end(): void;
+}
+
+/** A tab's or window's link, while it holds it: what the tab answers and tells comes in here. */
+export interface TabLink {
+  readonly id: string;
+  /** The tab's answer to a request (`{id, result, revision?}` or `{id, error}`): whether one waited for it. */
+  answer(body: unknown): boolean;
+  /** The tab's runtime changed: "revision", "commands" or "selection"; false for anything else. */
+  event(changed: unknown): boolean;
+  /** The link ended on the tab's side (its stream closed, the window reloaded or closed): its requests answer
+   *  Unavailable at once. */
+  close(why: string): void;
 }
 
 export interface RelayStatus {
@@ -123,6 +155,9 @@ export type RelayEvent = { readonly kind: "status"; readonly status: RelayStatus
 export interface Relay {
   /** A request under /v1/tab/ from a paired tab (server.ts checked Host, Origin and the token). */
   tab(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void>;
+  /** Links a tab through `port` (the desktop's window): null, with `refused` sent down it, when another holds the link
+   *  and `takeover` is not asked. */
+  link(port: TabPort, o?: { readonly token?: string | null; readonly takeover?: boolean }): TabLink | null;
   /** A request to /mcp from an agent that sent the client credential. */
   mcp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void>;
   status(): RelayStatus;
@@ -213,6 +248,8 @@ class TabRefused extends Error {
 }
 
 const NO_TAB = "no NuoCAD tab is linked to the bridge: ask the user to open NuoCAD and turn on Agent access (Preferences › Compute)";
+/** A request's upper bound past a batch's wait: the leeway for the tab's answer to land. */
+const ANSWER_LEEWAY_MS = 15 * 60_000;
 
 /** The server instructions the relay sends on initialize (shared with debug.ts's transcript export). */
 export const RELAY_INSTRUCTIONS = `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}\n${LONG_CALL_INSTRUCTIONS}`;
@@ -311,6 +348,9 @@ export function createRelay(options: RelayOptions): Relay {
   const timeoutMs = options.timeoutMs ?? CALL_WAIT_MS;
   const batchTimeoutMs = options.batchTimeoutMs ?? BATCH_WAIT_MS;
   const listTimeoutMs = Math.min(options.listTimeoutMs ?? 5000, timeoutMs);
+  const maxCallMs = options.maxCallMs ?? batchTimeoutMs + ANSWER_LEEWAY_MS;
+  const peer = options.peer ?? "NuoCAD tab";
+  const noLink = options.noLink ?? NO_TAB;
   const maxSessions = options.maxSessions ?? 64;
   // The resources' URIs and what changes them are the package's own, the same in every tab: subscriptions are kept here.
   const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null)];
@@ -353,11 +393,11 @@ export function createRelay(options: RelayOptions): Relay {
   const unlink = (t: Tab, why: string) => {
     if (tab !== t) return;
     tab = null;
-    log(`agent access: the NuoCAD tab unlinked (${why})`);
+    log(`agent access: the ${peer} unlinked (${why})`);
     for (const [id, w] of waiting) {
       if (w.tabId !== t.id) continue;
       waiting.delete(id);
-      w.reject(new TabUnavailable(`the NuoCAD tab went away before it answered (${why})`, "unknown"));
+      w.reject(new TabUnavailable(`the ${peer} went away before it answered (${why})`, "unknown"));
     }
     toolsChanged();
     statusChanged();
@@ -367,16 +407,24 @@ export function createRelay(options: RelayOptions): Relay {
    *  answers, however long it takes (it rejects only when the tab goes). Throws TabUnavailable with no tab. */
   const send = (method: string, params: unknown, session?: string): { id: string; landed: Promise<Answer> } => {
     const t = tab;
-    if (!t) throw new TabUnavailable(NO_TAB, "none");
+    if (!t) throw new TabUnavailable(noLink, "none");
     if (options.stillPaired && !options.stillPaired(t.token)) {
       // Unpaired while linked: the link ends here, and the tab, connecting again, is told to pair.
       unlink(t, "its pairing was removed");
       t.end();
-      throw new TabUnavailable(NO_TAB, "none");
+      throw new TabUnavailable(noLink, "none");
     }
     const id = randomUUID();
     const landed = new Promise<Answer>((resolve, reject) => {
-      waiting.set(id, { tabId: t.id, method, resolve, reject });
+      // The upper bound: an answer that never comes (lost, or refused for its size) settles the request all the same.
+      const bound = setTimeout(() => {
+        if (waiting.get(id)?.tabId !== t.id) return;
+        waiting.delete(id);
+        reject(new TabUnavailable(`the ${peer} did not answer within ${formatWait(maxCallMs)}`, "unknown"));
+      }, maxCallMs);
+      bound.unref?.();
+      const settle = <T>(f: (v: T) => void) => (v: T) => (clearTimeout(bound), f(v));
+      waiting.set(id, { tabId: t.id, method, resolve: settle(resolve), reject: settle(reject) });
       t.send("request", { id, method, params, ...(session !== undefined ? { session } : {}) });
     });
     return { id, landed };
@@ -388,13 +436,18 @@ export function createRelay(options: RelayOptions): Relay {
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         waiting.delete(id);
-        reject(new TabUnavailable(`the NuoCAD tab did not answer within ${formatWait(waitMs)}`, "unknown"));
+        // Dropped here, so the upper bound's timer goes too.
+        const w = waiting.get(id);
+        waiting.delete(id);
+        w?.reject(new TabUnavailable(`the ${peer} did not answer within ${formatWait(waitMs)}`, "unknown"));
+        reject(new TabUnavailable(`the ${peer} did not answer within ${formatWait(waitMs)}`, "unknown"));
       }, waitMs);
     });
     try {
       return await Promise.race([landed, late]);
     } finally {
       clearTimeout(timer);
+      landed.catch(() => undefined);
     }
   };
   /** A list's answer from the tab, waiting listTimeoutMs at most. */
@@ -453,7 +506,7 @@ export function createRelay(options: RelayOptions): Relay {
       refusal({
         code: "Unavailable",
         what: e.message,
-        recovery: e.sideEffects === "none" ? "ask the user to open NuoCAD and turn on Agent access, then call again" : "read the state (get_state, or get_operation with the operationId) before calling again: the change may have landed",
+        recovery: e.sideEffects === "none" ? `ask the user to open NuoCAD${peer === "NuoCAD tab" ? "" : "'s window"} and turn on Agent access, then call again` : "read the state (get_state, or get_operation with the operationId) before calling again: the change may have landed",
         sideEffects: e.sideEffects,
         context: { tool: name },
       }),
@@ -529,7 +582,7 @@ export function createRelay(options: RelayOptions): Relay {
       (e: unknown): Answer => ({ result: relayRefusal({ code: "Internal", what: `${name}: ${errorText(e)}`, recovery: "read the state (get_state) before calling again", sideEffects: "unknown", context: { tool: name } }), revision: null }),
     );
     void later.then((r) => (p.reply = { result: r.result }));
-    return { result: callToolResult(runningRefusal(id, name, waitMs, changes(name))), revision: null, later };
+    return { result: callToolResult(runningRefusal(id, name, waitMs, changes(name), peer)), revision: null, later };
   };
 
   /** The relay's own tools (`pending`, `cancel`, `running`), for the session that asks. */
@@ -580,11 +633,11 @@ export function createRelay(options: RelayOptions): Relay {
       return done(relayAnswer({ cancelled: p.id, tool: p.tool, outcome, note }));
     }
     if (p.reply) return finished(p, { cancelled: null });
-    if (outcome === null) return done(relayRefusal({ code: "Unavailable", what: `the NuoCAD tab did not answer the cancel of ${p.tool} (id ${p.id})`, recovery: "call pending: the call may still finish", sideEffects: "unknown", context: { pending: p.id, tool: p.tool } }));
+    if (outcome === null) return done(relayRefusal({ code: "Unavailable", what: `the ${peer} did not answer the cancel of ${p.tool} (id ${p.id})`, recovery: "call pending: the call may still finish", sideEffects: "unknown", context: { pending: p.id, tool: p.tool } }));
     return done(
       relayRefusal({
         code: "Running",
-        what: `${p.tool} (id ${p.id}) is already running in the NuoCAD tab and cannot be cancelled: it will finish`,
+        what: `${p.tool} (id ${p.id}) is already running in the ${peer} and cannot be cancelled: it will finish`,
         recovery: "call pending for its reply",
         sideEffects: "unknown",
         context: { pending: p.id, tool: p.tool, cancellable: false },
@@ -719,35 +772,68 @@ export function createRelay(options: RelayOptions): Relay {
     });
   };
 
+  /** An answer the tab gave for request `body.id`, if that request waits for tab `tabId`. */
+  const settle = (tabId: string, body: unknown): boolean => {
+    const b = isRecord(body) ? body : {};
+    const w = typeof b["id"] === "string" ? waiting.get(b["id"]) : undefined;
+    if (!w || w.tabId !== tabId) return false;
+    waiting.delete(b["id"] as string);
+    const err = isRecord(b["error"]) ? b["error"] : null;
+    if (err) w.reject(new TabRefused(typeof err["message"] === "string" ? err["message"] : "the tab answered an error", typeof err["code"] === "number" ? err["code"] : null));
+    else {
+      const r = isRecord(b["revision"]) ? b["revision"] : null;
+      const revision = r && Number.isInteger(r["before"]) && Number.isInteger(r["after"]) ? { before: r["before"] as number, after: r["after"] as number } : null;
+      w.resolve({ result: b["result"], revision });
+    }
+    return true;
+  };
+
+  const link = (port: TabPort, o: { readonly token?: string | null; readonly takeover?: boolean } = {}): TabLink | null => {
+    if (tab && !o.takeover) {
+      port.send("refused", { reason: `another ${peer} holds the agent link: take over to move it here` });
+      port.end();
+      return null;
+    }
+    const t: Tab = { id: randomUUID(), token: o.token ?? null, send: (e, d) => port.send(e as "request", d), end: () => port.end() };
+    if (tab) {
+      const old = tab;
+      old.send("unlinked", { reason: `another ${peer} took over the agent link` });
+      unlink(old, `another ${peer} took over`);
+      old.end();
+    }
+    tab = t;
+    log(`agent access: a ${peer} linked`);
+    statusChanged();
+    port.send("hello", { tabId: t.id });
+    toolsChanged();
+    return {
+      id: t.id,
+      answer: (body) => settle(t.id, body),
+      event: (what) => {
+        if (tab !== t || (what !== "revision" && what !== "commands" && what !== "selection")) return false;
+        changed(what);
+        return true;
+      },
+      close: (why) => unlink(t, why),
+    };
+  };
+
   return {
+    link,
+
     async tab(req, res, url) {
       const route = `${req.method} ${url.pathname}`;
       if (route === "GET /v1/tab/requests") {
         const takeover = url.searchParams.get("takeover") === "1";
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-        const write = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-        if (tab && !takeover) {
-          write("refused", { reason: "another NuoCAD tab holds the agent link: take over to move it here" });
-          return void res.end();
-        }
         const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null;
-        const t: Tab = { id: randomUUID(), token, send: write, end: () => res.end() };
-        if (tab) {
-          const old = tab;
-          old.send("unlinked", { reason: "another NuoCAD tab took over the agent link" });
-          unlink(old, "another tab took over");
-          old.end();
-        }
-        tab = t;
-        log("agent access: a NuoCAD tab linked");
-        statusChanged();
-        write("hello", { tabId: t.id });
+        const l = link({ send: (event, data) => void res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`), end: () => res.end() }, { token, takeover });
+        if (!l) return;
         const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
         res.on("close", () => {
           clearInterval(beat);
-          unlink(t, "its link closed");
+          l.close("its link closed");
         });
-        toolsChanged();
         return;
       }
       if (route === "POST /v1/tab/answers") {
@@ -758,16 +844,7 @@ export function createRelay(options: RelayOptions): Relay {
           return sendJson(res, 413, { error: { code: "too_large", message: errorText(e) } });
         }
         const b = isRecord(body) ? body : {};
-        const w = typeof b["id"] === "string" ? waiting.get(b["id"]) : undefined;
-        if (!w || w.tabId !== b["tabId"]) return sendJson(res, 409, { error: { code: "malformed", message: "no request with that id waits for this tab (it timed out, or another tab took over)" } });
-        waiting.delete(b["id"] as string);
-        const err = isRecord(b["error"]) ? b["error"] : null;
-        if (err) w.reject(new TabRefused(typeof err["message"] === "string" ? err["message"] : "the tab answered an error", typeof err["code"] === "number" ? err["code"] : null));
-        else {
-          const r = isRecord(b["revision"]) ? b["revision"] : null;
-          const revision = r && Number.isInteger(r["before"]) && Number.isInteger(r["after"]) ? { before: r["before"] as number, after: r["after"] as number } : null;
-          w.resolve({ result: b["result"], revision });
-        }
+        if (typeof b["tabId"] !== "string" || !settle(b["tabId"], b)) return sendJson(res, 409, { error: { code: "malformed", message: "no request with that id waits for this tab (it timed out, or another tab took over)" } });
         return sendJson(res, 200, { ok: true });
       }
       if (route === "POST /v1/tab/events") {
@@ -826,7 +903,7 @@ export function createRelay(options: RelayOptions): Relay {
     async agentView() {
       const tools = await agentTools();
       const read = async (name: string, args: Record<string, unknown>): Promise<ReadNow> => {
-        if (!tab) return { unavailable: NO_TAB };
+        if (!tab) return { unavailable: noLink };
         try {
           return { result: (await callAnswer(name, args)).result };
         } catch (e) {

@@ -4,12 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: the desktop edition (Electron, steps EL1 to EL5) (2026-12-20)
+## Unreleased: the desktop edition (Electron, steps EL1 to EL6) (2026-12-20)
 
-Steps **EL1** to **EL5** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
+Steps **EL1** to **EL6** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
 (macOS, Windows and Linux builds from GitHub Releases, macOS signed, updates installed in place, the first release
-without the agent link, a written offer for Electron's LGPL libraries, nuocad.com's legal links in the app). Not a port
-iteration: no solidcraft commit.
+free to go without the agent link, a written offer for Electron's LGPL libraries, nuocad.com's legal links in the
+app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port iteration: no solidcraft commit.
 
 - **The window (`src/electron/main.ts`):** the browser app's build (`dist/app`) in an Electron 45.8.2 window, served
   from `app://nuocad/`, a standard and secure scheme, so storage, the module worker and WASM behave as on https. Node
@@ -69,6 +69,25 @@ iteration: no solidcraft commit.
 - **The release's wording:** the build for GitHub Releases (`--release`) words what is not ported yet for users, as
   nuocad.com does (`VISITOR_WORDING`); a local package keeps the developer wording. The package script refuses a
   build with the wrong one, and `scripts/test.sh` gets a stage that builds both ("desktop release build").
+- **Agents in the desktop app (EL6, agent views V6; `src/electron/agentServer.ts`, `src/ui/agent/windowLink.ts`):**
+  with Preferences › Compute › Agent access on, the main process serves MCP on 127.0.0.1 (port 8765 by default,
+  nuocad-bridge's) with the bridge's relay, and the window answers its requests over IPC with the same tools a tab
+  uses: Claude Code and Codex work in the window with no bridge installed and no pairing. The bridge's checks hold
+  (the Host name, no web page, the client credential, which is the bridge's own file, so one `claude mcp add` reaches
+  either), the port goes in `bridge-current.port`, and `nuocad-mcp`'s auto mode relays to the window as it does to a
+  tab. A reload, a crash or a closed window answers the calls it held Unavailable at once. A port nuocad-bridge (or
+  another program) holds is named, with Use Port N for the next free one; Copy Setup Commands puts the commands for
+  Claude Code and Codex, credential included, on the clipboard without the credential entering the page; Open MCP
+  Debug Window opens the bridge's debug page in a window of its own. The page's Content-Security-Policy no longer
+  reaches loopback.
+- **The relay, both editions (`src/bridge/relay.ts`):** a tab is a port (`link`), which the bridge's `/v1/tab/` routes
+  and the desktop's IPC both use, and every request it forwards has an upper bound (a batch's hour and 15 minutes),
+  past which it answers Unavailable, side effects unknown. An answer too large for the link goes back as an error for
+  the same request (`src/ui/agent/answerer.ts`, the answering code both links share). Before, either left the call
+  Running and its session's changes refused Busy until the tab reloaded (PR #69's review).
+- **Checks:** `tests/electron-agent.test.ts` (the listener and the window's link), a smoke run of the real window with
+  an agent's call (`tests/electron.test.ts`, `NUOCAD_SMOKE_AGENT_PORT`), and the bridge's upper bound and too-large
+  answer (`tests/bridge-long-calls.test.ts`); by hand, Claude Code and Codex against the window.
 
 ## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 

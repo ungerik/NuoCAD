@@ -7,7 +7,7 @@
 // project file, and every message shown passes through compute/errors.ts `redact` with them.
 
 import { create } from "zustand";
-import { DEFAULT_BRIDGE_URL } from "../compute/bridgeProtocol.js";
+import { DEFAULT_BRIDGE_PORT, DEFAULT_BRIDGE_URL } from "../compute/bridgeProtocol.js";
 import { pairBridge } from "../compute/bridgeClient.js";
 import { isComputeError, redact } from "../compute/errors.js";
 import { DEFAULT_SPACE } from "../compute/hfSpace.js";
@@ -43,6 +43,9 @@ export interface ComputeSettings {
   /** The agent may use the mouse and keyboard in this tab (the `ui` tool; V8): clicks, drags, keys and typed text, as
    *  a person's. Off by default; development mode allows it regardless. */
   readonly agentInput: boolean;
+  /** The desktop app's: the port its MCP listener takes on 127.0.0.1 (EL6), the bridge's by default, so one agent
+   *  configuration reaches either. */
+  readonly agentPort: number;
 }
 
 export const DEFAULT_COMPUTE: ComputeSettings = {
@@ -57,6 +60,7 @@ export const DEFAULT_COMPUTE: ComputeSettings = {
   agentAccess: false,
   agentMovesView: true,
   agentInput: false,
+  agentPort: DEFAULT_BRIDGE_PORT,
 };
 
 export const COMPUTE_KEY = "nuocad.compute";
@@ -85,6 +89,7 @@ export function parseComputeSettings(text: string | null): ComputeSettings {
     agentAccess: o["agentAccess"] === true,
     agentMovesView: o["agentMovesView"] !== false,
     agentInput: o["agentInput"] === true,
+    agentPort: Number.isInteger(o["agentPort"]) && (o["agentPort"] as number) >= 1024 && (o["agentPort"] as number) <= 65535 ? (o["agentPort"] as number) : DEFAULT_COMPUTE.agentPort,
   };
 }
 

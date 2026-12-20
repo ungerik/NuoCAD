@@ -1,7 +1,8 @@
 // The desktop edition (docs/plans/2026-12-20-electron-edition.md, step EL1): what the window may load and open
 // (src/electron/appFiles.ts, under Node), and a smoke run of the real app: the browser app and the main process built
 // into a temp folder, Electron opened on it with --smoke, which exits 0 once the CAD runtime answered its first snapshot
-// in the window. The smoke run skips where the Electron binary was not downloaded, or on Linux without a display.
+// in the window; and with Agent access on (EL6), an agent's MCP calls landing in that window. The smoke runs skip where
+// the Electron binary was not downloaded, or on Linux without a display.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -9,7 +10,11 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { build } from "vite";
-import { describe, expect, it } from "vitest";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside } from "../src/electron/appFiles.js";
 import { electronNotice, lgplSources } from "../vite.config.js";
 import { desktop, desktopDownload, downloadUrl, visitorSystem } from "../src/ui/desktop.js";
@@ -82,6 +87,8 @@ describe("app files", () => {
     expect(CONTENT_SECURITY_POLICY).toContain("frame-ancestors 'none'");
     // Compute runs in the main process: the page reaches no web server.
     expect(CONTENT_SECURITY_POLICY).not.toMatch(/https:/);
+    // Agents reach the window over IPC (EL6): the page reaches no local port either.
+    expect(CONTENT_SECURITY_POLICY).not.toMatch(/127\.0\.0\.1|localhost/);
   });
 });
 
@@ -147,32 +154,87 @@ function electronBinary(): string | null {
 const binary = electronBinary();
 const display = process.platform !== "linux" || !!process.env["DISPLAY"] || !!process.env["WAYLAND_DISPLAY"];
 
+/** Electron as itself, not as Node (a test runner started from an Electron app may pass the variable on). */
+function electronEnv(over: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env, ...over };
+  delete env["ELECTRON_RUN_AS_NODE"];
+  return env;
+}
+
+/** A port nothing listens on now. */
+async function freePort(): Promise<number> {
+  const s = http.createServer();
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
+  const port = (s.address() as AddressInfo).port;
+  await new Promise<void>((r) => s.close(() => r()));
+  return port;
+}
+
 describe.skipIf(!binary || !display)("the desktop app", () => {
+  let out = "";
+  beforeAll(async () => {
+    out = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-electron-"));
+    await build({ configFile: "vite.config.ts", logLevel: "error", build: { outDir: path.join(out, "app"), emptyOutDir: true } });
+    await build({ configFile: "vite.electron.config.ts", logLevel: "error", build: { outDir: path.join(out, "electron") } });
+    await build({ configFile: "vite.electron.config.ts", mode: "preload", logLevel: "error", build: { outDir: path.join(out, "electron") } });
+  }, 120_000);
+  afterAll(() => fs.rmSync(out, { recursive: true, force: true }));
+
   it("opens its window and the CAD runtime answers there", async () => {
-    const out = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-electron-"));
+    const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+      const child = spawn(binary!, [path.join(out, "electron", "main.js"), "--smoke"], { env: electronEnv() });
+      let stdout = "", stderr = "";
+      child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+      child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+      child.on("exit", (code) => resolve({ code, stdout, stderr }));
+    });
+    expect(stdout, stderr).toContain("smoke: ready");
+    // The web APIs File › Open and Save, Also save as, voice notes and Copy use are there.
+    const apis = JSON.parse(/^smoke: apis (.*)$/m.exec(stdout)?.[1] ?? "{}") as Record<string, boolean>;
+    expect(apis).toMatchObject({ showOpenFilePicker: true, showSaveFilePicker: true, showDirectoryPicker: true, getUserMedia: true, MediaRecorder: true, clipboardWrite: true, localStorage: true, secureContext: true });
+    expect(code).toBe(0);
+    // The page logged no error (a refused script or WASM under the Content-Security-Policy would).
+    expect(stderr).not.toMatch(/^page: /m);
+  }, 120_000);
+
+  // Value: protects=design.md success criterion 13 in the real app: with Agent access on, an agent's MCP edit lands in
+  // the window, with no bridge, through the main process's listener, Electron's IPC and the preload; fails_when=any of
+  // main.ts's agent channels, the preload's agent API, agent.ts's desktop branch or the page's CSP breaks the link;
+  // why_new=EL6; seam=NUOCAD_SMOKE_AGENT_PORT and XDG_CONFIG_HOME (the credential's folder); no_claim=Claude Code or
+  // Codex themselves, or the Preferences page.
+  it("lets an agent work in its window through its own MCP listener", async () => {
+    const config = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-electron-config-"));
+    const port = await freePort();
+    const child = spawn(binary!, [path.join(out, "electron", "main.js"), "--smoke"], { env: electronEnv({ NUOCAD_SMOKE_AGENT_PORT: String(port), XDG_CONFIG_HOME: config }) });
+    let stdout = "", stderr = "";
+    child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+    const exited = new Promise<void>((r) => child.on("exit", () => r()));
+    const client = new Client({ name: "electron-test", version: "0" });
     try {
-      await build({ configFile: "vite.config.ts", logLevel: "error", build: { outDir: path.join(out, "app"), emptyOutDir: true } });
-      await build({ configFile: "vite.electron.config.ts", logLevel: "error", build: { outDir: path.join(out, "electron") } });
-      await build({ configFile: "vite.electron.config.ts", mode: "preload", logLevel: "error", build: { outDir: path.join(out, "electron") } });
-      const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-        // Electron as itself, not as Node (a test runner started from an Electron app may pass the variable on).
-        const env = { ...process.env };
-        delete env["ELECTRON_RUN_AS_NODE"];
-        const child = spawn(binary!, [path.join(out, "electron", "main.js"), "--smoke"], { env });
-        let stdout = "", stderr = "";
-        child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
-        child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
-        child.on("exit", (code) => resolve({ code, stdout, stderr }));
-      });
-      expect(stdout, stderr).toContain("smoke: ready");
-      // The web APIs File › Open and Save, Also save as, voice notes and Copy use are there.
-      const apis = JSON.parse(/^smoke: apis (.*)$/m.exec(stdout)?.[1] ?? "{}") as Record<string, boolean>;
-      expect(apis).toMatchObject({ showOpenFilePicker: true, showSaveFilePicker: true, showDirectoryPicker: true, getUserMedia: true, MediaRecorder: true, clipboardWrite: true, localStorage: true, secureContext: true });
-      expect(code).toBe(0);
-      // The page logged no error (a refused script or WASM under the Content-Security-Policy would).
+      for (let i = 0; i < 900 && !stdout.includes("smoke: agent ready") && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 100));
+      expect(stdout, stderr).toContain("smoke: agent ready");
+      const token = fs.readFileSync(path.join(config, "nuocad", "bridge-mcp-token"), "utf8").trim();
+      expect(fs.readFileSync(path.join(config, "nuocad", "bridge-current.port"), "utf8").trim()).toBe(String(port));
+      const url = `http://127.0.0.1:${port}`;
+      let linked = false;
+      for (let i = 0; i < 100 && !linked; i++) {
+        const r = await fetch(`${url}/mcp/status`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+        linked = r?.ok === true && ((await r.json()) as { linked?: unknown }).linked === true;
+        if (!linked) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(linked, stderr).toBe(true);
+      await client.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+      const made = await client.callTool({ name: "execute", arguments: { id: "sketch.create", params: { plane: "XY" }, intent: "a sketch from the smoke test", expected_revision: 0 } });
+      expect(made.isError, JSON.stringify(made)).toBeFalsy();
+      const state = (await client.callTool({ name: "get_state", arguments: {} })) as { structuredContent?: { revision?: unknown } };
+      expect(state.structuredContent?.revision).toBe(1);
       expect(stderr).not.toMatch(/^page: /m);
     } finally {
-      fs.rmSync(out, { recursive: true, force: true });
+      await client.close().catch(() => undefined);
+      child.kill();
+      await exited;
+      fs.rmSync(config, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 150_000);
 });

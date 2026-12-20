@@ -14,6 +14,9 @@ import type { ComputeErrorCode } from "./errors.js";
 import type { Progress } from "./types.js";
 
 export const BRIDGE_NAME = "nuocad-bridge";
+/** The name the desktop app's MCP listener answers with (/v1/health, /mcp/status; step EL6 of the electron-edition
+ *  plan): the bridge's /mcp and /mcp/status, served by the app itself, with no pairing and no compute jobs. */
+export const DESKTOP_NAME = "nuocad-desktop";
 /** A header an MCP client sends with its initialize: `no` keeps the session off the bridge's own CAD runtime (V10 of
  *  the agent-views plan), so with no tab linked it answers Unavailable. nuocad-mcp sends it: it has a design of its own. */
 export const HEADLESS_HEADER = "X-NuoCAD-Headless";

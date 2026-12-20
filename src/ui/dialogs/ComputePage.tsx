@@ -1,6 +1,7 @@
 // Preferences › Compute (src/ui/compute.ts): the provider Unlimited-SVG runs on and its fields, pairing with the local
 // bridge, Test connection, and Agent access (src/ui/agent/agent.ts: a local agent working in this tab through the
-// bridge). Tokens are typed into password fields and kept in this browser's storage only.
+// bridge, or in the desktop app's window through the app's own listener, EL6). Tokens are typed into password fields
+// and kept in this browser's storage only; the desktop app keeps its own outside the page.
 
 import { useState } from "react";
 import { DEFAULT_BRIDGE_URL } from "../../compute/bridgeProtocol";
@@ -8,6 +9,7 @@ import { DEFAULT_SPACE } from "../../compute/hfSpace";
 import { agentLinkText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
 import { desktopProviders, forgetToken, pairWithBridge, setComputeSettings, setDesktopToken, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
 import { desktop } from "../desktop";
+import type { AgentServerState } from "../../electron/api";
 
 const CHOICES: readonly { value: ProviderChoice; label: string; sub?: string }[] = [
   { value: "none", label: "None" },
@@ -187,7 +189,139 @@ function BridgeRows() {
   );
 }
 
+/** What the desktop's MCP listener says to the user. */
+function serverText(v: AgentServerState): { readonly text: string; readonly good: boolean } {
+  switch (v.state) {
+    case "off":
+      return { text: "Not listening.", good: false };
+    case "starting":
+      return { text: `Starting on port ${v.port}…`, good: false };
+    case "listening":
+      return { text: `Listening at http://127.0.0.1:${v.port}/mcp · ${v.sessions} agent session${v.sessions === 1 ? "" : "s"}.`, good: true };
+    case "taken":
+      return {
+        text: `Port ${v.port} is in use by ${v.holder === "nuocad-bridge" ? "nuocad-bridge (agents set up for it reach the bridge, not this window): stop it, or" : v.holder ? `${v.holder}: stop it, or` : "another program:"} use another port.`,
+        good: false,
+      };
+    case "failed":
+      return { text: `NuoCAD could not listen on port ${v.port}: ${v.message}`, good: false };
+  }
+}
+
+/** Agent access in the desktop app (EL6): the app listens for agents itself, no bridge, no pairing. */
+function DesktopAgentAccess() {
+  const { settings: s } = useCompute();
+  const link = useAgent((a) => a.link);
+  const server = useAgent((a) => a.server);
+  const debugProblem = useAgent((a) => a.debugProblem);
+  const [port, setPort] = useState(String(s.agentPort));
+  const [setup, setSetup] = useState<{ text: string; copied: boolean } | null>(null);
+  const said = agentLinkText(link);
+  const heard = server ? serverText(server) : null;
+  const usePort = (p: number) => (setPort(String(p)), setComputeSettings({ agentPort: p }));
+  const copy = async () => {
+    const text = await window.nuocadDesktop?.agent.setup(true);
+    setSetup(text ? { text, copied: true } : null);
+  };
+  return (
+    <section className="prefs-section">
+      <h3>Agent access</h3>
+      <div className="prow" title="An agent on this computer (Claude Code, Codex) reads and changes the design open in this window. Its changes land in the history like yours, and Undo undoes them.">
+        <label className="pcheck">
+          <input type="checkbox" checked={s.agentAccess} onChange={(e) => setComputeSettings({ agentAccess: e.target.checked })} />
+          <span>Let a local agent work in this window</span>
+        </label>
+      </div>
+      <div className="prow pnote">
+        <span>
+          An agent on this computer (Claude Code, Codex) connects to NuoCAD itself, on this computer only: no bridge to install. Copy Setup Commands gives the commands that add NuoCAD to Claude Code
+          and Codex, with the credential they need; <code>nuocad-bridge</code>, if you use it too, takes the same ones.
+        </span>
+      </div>
+      {s.agentAccess && (
+        <div className="prow" title="An agent looks through a camera of its own and never moves your view to look. To show you its work (a new body outside your view, a feature on the back) it may move your view, animated, and the Agent chip says why; never while you are moving it.">
+          <label className="pcheck">
+            <input type="checkbox" checked={s.agentMovesView} onChange={(e) => setComputeSettings({ agentMovesView: e.target.checked })} />
+            <span>Let the agent move my view to show its work</span>
+          </label>
+        </div>
+      )}
+      {s.agentAccess && (
+        <div className="prow" title="For tests and debugging: the agent clicks, drags, presses keys and types in this window as you would, to check what a person's input does. It moves your pointer focus and types into whatever has focus. Development builds allow it regardless.">
+          <label className="pcheck">
+            <input type="checkbox" checked={s.agentInput} onChange={(e) => setComputeSettings({ agentInput: e.target.checked })} />
+            <span>Let the agent use the mouse and keyboard</span>
+          </label>
+        </div>
+      )}
+      {s.agentAccess && (
+        <div className="prow" title="The port NuoCAD listens on, at 127.0.0.1 only. nuocad-bridge's by default, so an agent set up for one reaches the other; only one of them can listen on a port.">
+          <span className="plabel">Port</span>
+          <input
+            className="pcode"
+            type="text"
+            inputMode="numeric"
+            aria-label="Port"
+            spellCheck={false}
+            value={port}
+            onChange={(e) => setPort(e.target.value)}
+            onBlur={() => {
+              const p = Number(port);
+              if (Number.isInteger(p) && p >= 1024 && p <= 65535) setComputeSettings({ agentPort: p });
+              else setPort(String(s.agentPort));
+            }}
+          />
+        </div>
+      )}
+      {s.agentAccess && heard && (
+        <div className={`prow pnote ${heard.good ? "good" : server?.state === "starting" ? "" : "bad"}`} role="status">
+          {heard.text}
+          {server?.state === "taken" && server.free !== null && (
+            <button className="btn" onClick={() => usePort(server.free!)}>
+              Use Port {server.free}
+            </button>
+          )}
+        </div>
+      )}
+      {s.agentAccess && server?.state === "listening" && (
+        <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
+          {said.text}
+        </div>
+      )}
+      {s.agentAccess && server?.state === "listening" && (
+        <div className="prow" title="Copies the commands that add NuoCAD to Claude Code and Codex, with the client credential, to the clipboard. The credential never shows here.">
+          <span className="plabel">Setup</span>
+          <button className="btn" onClick={() => void copy()}>
+            Copy Setup Commands
+          </button>
+          <button className="btn" title="Every call agents made, with its arguments and reply, and what an agent sees now, in a window of its own." onClick={() => void openDebugWindow()}>
+            Open MCP Debug Window
+          </button>
+        </div>
+      )}
+      {s.agentAccess && setup && (
+        <div className="prow pnote" role="status">
+          <span>
+            Copied, with the credential where <code>&lt;credential&gt;</code> stands:
+            <pre className="psetup">{setup.text}</pre>
+          </span>
+        </div>
+      )}
+      {debugProblem && (
+        <div className="prow pnote bad" role="alert">
+          {debugProblem}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function AgentAccess() {
+  if (desktop()) return <DesktopAgentAccess />;
+  return <BrowserAgentAccess />;
+}
+
+function BrowserAgentAccess() {
   const { settings: s } = useCompute();
   const link = useAgent((a) => a.link);
   const debugProblem = useAgent((a) => a.debugProblem);

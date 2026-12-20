@@ -15,11 +15,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   release workflow's desktop jobs and draft-then-publish, `.nuocad` files opening the app, the desktop's notices with
   the written offer for Electron's LGPL libraries, nuocad.com's legal links) and EL5 (electron-updater: checks at the
   start and daily, installs on quit or by Help › Restart to Update; Preferences › General turns the checks off; the
-  policy's paragraph on them) built 2026-12-20. Not offered to agents: Check for Updates and the update setting are the
-  installed app's, preferences have no MCP tool in either edition, and agents reach the desktop app only with EL6.
-  Left for the first release: the owner's Apple secrets (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a
-  signed, notarized macOS build; review of the privacy policy's desktop section. Next release: EL6, the agent link
-  (agent views V6).
+  policy's paragraph on them) and EL6 (the agent link, agent views V6: the bridge's relay in the main process,
+  `src/electron/agentServer.ts`, its window linked over IPC, `src/ui/agent/windowLink.ts`; the bridge's credential and
+  port file; Preferences' port, Use Port N and Copy Setup Commands) built 2026-12-20. Not offered to agents: Check for
+  Updates and the update setting are the installed app's, and preferences (Agent access and its port among them) have
+  no MCP tool in either edition. Left for the first release: the owner's Apple secrets (`MAC_CSC_LINK`,
+  `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a signed, notarized macOS
+  build; review of the privacy policy's desktop section. Left, not blocking: the MCP debug page says "bridge" and
+  "tab" where the desktop serves it (`src/bridge/debugPage.ts`); the packaged macOS app ignores a first SIGTERM (it
+  quits on a second, and on ⌘Q), as it did before EL6.
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's
@@ -665,20 +669,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sessions (a worker thread); a session counts as having reached the tab when its call is sent, so a tab that lost its
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
   server's instructions.
-- **Left: V6 (Electron).** design.md's ELECTRON-MCP: a local MCP server in Electron's main process (the bridge's
-  forwarder, `/mcp` and `/debug` on loopback) and the link to the renderer over preload IPC carrying MCP's requests, so
-  the tab and Electron keep one tool implementation (`src/mcp/dispatch.ts`) and V7 to V10 work in both (the plan's
-  "V6 and the control channel"). It waits for the Electron edition, which a separate thread started building on
-  2026-12-20 (its own plan and PR); PR #69 lands without it, and V6 goes in on that thread once #69 is in `main`. Its
-  forwarder needs a timer for a tab answer that never comes (the first item below).
+- **V6 (Electron) built 2026-12-20** as the electron-edition plan's EL6 (PR #83): the bridge's relay in Electron's
+  main process (`src/electron/agentServer.ts`: `/mcp`, `/mcp/status` and `/debug` on loopback, the bridge's client
+  credential and port file), and the window linked over preload IPC (`src/ui/agent/windowLink.ts`), answering through
+  the same code as the tab (`src/ui/agent/answerer.ts`, `src/mcp/dispatch.ts`). The relay takes either link as a port
+  (`link`), and every request it forwards has an upper bound (`maxCallMs`), which closed the review item below on a
+  tab answer that never comes.
 - **Left from the V5–V10 final review (2026-12-20, PR #69), none blocking:**
-  - A tab answer the relay never gets leaves its call pending for good. V7 dropped the relay's 60 s timer for tool
-    calls, and the tab drops an answer the relay refuses: `answer()` in `src/ui/agent/link.ts` ignores the POST's
-    status, so an answer over `maxRequestBytes` (48 MiB: a large `file.export_step` or `file.save_mesh` through `read`)
-    gets a 413 nobody sees. The call then answers `Running`, every later change of that session is refused `Busy`,
-    `cancel` says it will finish, and only a tab reload ends it. Fix: the tab checks `res.ok` and posts a small error
-    for the same id, and the relay gives a waited-out call a long upper bound (`batchTimeoutMs` and a margin) that
-    settles it `Unavailable` with side effects unknown. Two reviewers found it (red team and adversarial).
+  - ~~A tab answer the relay never gets leaves its call pending for good~~ — fixed with V6 (EL6, 2026-12-20): an
+    answer refused for its size goes back as a short error for the same request (`src/ui/agent/answerer.ts`), and
+    every forwarded request settles `Unavailable`, side effects unknown, past `maxCallMs` (a batch's hour and 15
+    minutes); `tests/bridge-long-calls.test.ts` holds both.
   - `sketch.picture` loops forever on a region a picometre wide far from the origin (the grid's `k++` stops moving
     past 2^53): refuse a side below `MIN_LENGTH_MM`, or cap the loop at the region's width over the step.
   - A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever

@@ -468,5 +468,12 @@ main process holds the tokens, which the renderer then never sees:
   file (above, "Config"; without a file, the README's local `vllm serve`) with the bridge's own code
   (`src/bridge/adapters.ts`), so there is no port, no pairing and no CORS. The file is read at each job. A program
   started there is stopped when its job is cancelled and when the app quits.
-- **The page's policy** lets it reach no web server any more (`connect-src` keeps loopback only, for the agent link
-  through nuocad-bridge until EL6).
+- **The page's policy** lets it reach no web server any more, and no local port either: since EL6 agents reach the
+  window over IPC from the main process's own MCP listener (`src/electron/agentServer.ts`), not through nuocad-bridge.
+- **Agents** (EL6): the main process serves the MCP relay itself (above, "MCP relay": `/mcp`, `/mcp/status`, `/debug`,
+  the Host check and the client credential), on the port Preferences › Compute › Agent access names (8765 by default),
+  and its window answers over IPC as a linked tab does. No pairing and no `/v1/tab/` or `/v1/jobs` routes;
+  `/v1/health` answers `nuocad-desktop`. It keeps its client credential and port file where nuocad-bridge does
+  (`bridge-mcp-token`, `bridge-current.port`), so an agent set up for one reaches the other; only one can listen on a
+  port, and the app names the program that holds its port and offers the next free one. Copy Setup Commands copies
+  what `--mcp-setup` prints. With no window linked a call answers Unavailable: the app has no headless design.

@@ -443,6 +443,7 @@ input, select, textarea { font: inherit; }
 .prow .pwide, .prow .pcode { height: 24px; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; }
 .prow .pwide { flex: 1; min-width: 0; max-width: 420px; }
 .prow .pcode { width: 110px; text-transform: uppercase; letter-spacing: 0.08em; }
+.prow .psetup { margin: 4px 0 0; padding: 6px; max-width: 100%; overflow-x: auto; white-space: pre-wrap; word-break: break-all; font-size: 11px; background: var(--field); border: 1px solid var(--border); border-radius: 4px; }
 .prow.pnote { color: var(--text_dim); font-size: 12px; line-height: 16px; padding: 2px 4px 2px 184px; }
 .prow.pnote.good { color: var(--text); }
 .prow.pnote.bad { color: var(--error); }
