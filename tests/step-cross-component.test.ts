@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { box, expectClose, kernel, meta, must, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A STEP file of a motor: Housing 40 × 40 × `h` (faces f1 to f6, f6 on top) and a Shaft 10 × 10 × 10 on its top. */
 function motorStep(h: number): string {
@@ -130,6 +130,27 @@ describe("a part built on an imported STEP body from another component (A2)", ()
   // nothing, while the import an earlier delete kept stays (its file.insert_step lies in the root, outside that tree),
   // through a cold replay; fails_when=a later delete counts the earlier delete's kept owner step as its own again;
   // why_new=the tests above delete once; seam=none; no_claim=a later delete that releases the import.
+  // Value: protects=an amend of an import that a component delete kept (its component gone, the bracket still using it)
+  // to a file with a third body is refused, naming the body it would add, and changes nothing, while an amend that only
+  // changes its steps still lands; fails_when=rebuildExtension lands the new file.import_body in the root, where it
+  // outlives its owner once the bracket goes and can be neither retracted nor deleted; why_new=the tests above amend a
+  // kept import without adding a body; seam=none; no_claim=an extension step with a component of its own.
+  it("refuses an amend that would add a body to an import a delete kept", () => {
+    const { ops, r } = motorWithBracket();
+    const plug = new PilotCadOps(kernel, solver);
+    box(plug, { p0: [0, 0], p1: [40, 40], distance: 30, name: "Housing" });
+    box(plug, { p0: [15, 15], p1: [25, 25], distance: 10, name: "Shaft", plane: { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } as never });
+    box(plug, { p0: [60, 0], p1: [70, 10], distance: 5, name: "Plug" });
+    const three = must(ops.addAsset(new TextEncoder().encode(must(plug.file.exportStep({ name: "Motor" })).data))).asset;
+    must(ops.execute("component.delete", { component: r.component }, meta(ops, "delete the motor")));
+    const revision = ops.getState().revision;
+    const no = refused(ops.amend(r.feature, { path: three }, meta(ops, "a motor with a plug")), "Disabled");
+    expect(no.what).toMatch(/belongs to a deleted component.*not add body-3/u);
+    expect(ops.getState().revision).toBe(revision);
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Bracket"]);
+    must(ops.amend(r.feature, { up: "y" }, meta(ops, "Y up, through the history")));
+  });
+
   it("does not report a kept import again on a later, unrelated delete", () => {
     const { ops, r } = motorWithBracket();
     const other = must(ops.component.create({ name: "Other", parent: "root" }, meta(ops, "other"))).component!;

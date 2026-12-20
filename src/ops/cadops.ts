@@ -4075,6 +4075,19 @@ export class PilotCadOps implements CadOps {
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
+    // An owner whose component a delete removed stays in the history only for the steps another component uses
+    // (decision 41): its steps can change, but a new one would land outside every component, owned by a step the
+    // delete takes once nothing uses it.
+    if (ownCompStep && !this.state.components.has(ownCompStep.stepId)) {
+      const adds = built.value.filter((g) => {
+        const id = before[g.local];
+        const cur = this.folded.steps.find((s) => s.stepId === id && s.owner === stepId && s.local === g.local);
+        return !(cur && cur.command === g.command && this.state.steps.some((s) => s.stepId === cur.stepId && s.status !== "retracted"));
+      });
+      if (adds.length) {
+        return fail(disabled("amend", `${def.id} \`${String(step.params["name"] ?? stepId)}\` belongs to a deleted component, kept in the history because another component uses it, so an amend can change its steps but not add ${adds.map((g) => g.local).join(", ")}`, "undo the component delete"));
+      }
+    }
     // The same list as the steps it landed: a placement key a step holds otherwise was amended since by
     // occurrence.move, .ground or .reparent, which the builder does not own.
     const landedBefore = new Map((was.ok ? was.value : []).map((g) => [g.local, withLocals(def, g, before, ownComp).params]));

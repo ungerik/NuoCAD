@@ -916,7 +916,9 @@ move's `translate`/`origin` as typed), which old logs simply lack.
     the bracket was sketched on it goes, one before stays). An owner step (an import's
     `file.insert_step`, an extension step) whose generated steps all lie in the tree goes or stays
     with all of them, so an import is never half deleted; where an owner also generated steps
-    outside the tree, the delete is refused. Undoing the delete restores everything. Retracting a
+    outside the tree, the delete is refused. A kept owner can be amended through the history, but
+    an amend that would add a generated step is refused, since the new step would land outside
+    every component. Undoing the delete restores everything. Retracting a
     step another component uses is unchanged: its users become orphan conflicts.
   - **The STEP case** (built 2026-12-20): a bracket modelled in the root on an imported motor's
     top face `f6`, the motor's edge `f1|f2` filleted from the root, and the import amended: an

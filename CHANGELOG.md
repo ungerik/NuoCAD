@@ -34,7 +34,8 @@ and the resolved transforms wait for A1 (occurrences). The STEP case is built on
   amend to another file asks for the faces again (X2's per-file sources) and the part follows once they are picked.
   `component.delete` of a component an import made now deletes the import with it, its `file.insert_step` and every
   `file.import_body` (an owner step goes or stays with all it generated, `ownersWithin` in `src/ops/replay.ts`); while
-  another component builds on it, the import stays in the history whole, with the warning. The app's Delete on that
+  another component builds on it, the import stays in the history whole, with the warning; an amend of it can change
+  its bodies but not add one (refused, naming the body: undo the delete first). The app's Delete on that
   component sends `component.delete` (it retracted the import, which left the part a conflict); `ownerOfComponent` is
   gone. The delete is still refused where an owner also generated steps outside the tree.
 - **Tests:** `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
