@@ -18,7 +18,12 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 die() { printf 'plugin-runtime-lock: %s\n' "$2" >&2; exit "$1"; }
 
-[ $# -le 1 ] || die 2 "usage: scripts/plugin-runtime-lock.sh [<version>]"
+USAGE="usage: scripts/plugin-runtime-lock.sh [<version>]"
+case "${1:-}" in
+  -h|--help) printf '%s\n' "$USAGE"; exit 0 ;;
+  -*) die 2 "$USAGE" ;;
+esac
+[ $# -le 1 ] || die 2 "$USAGE"
 command -v jq >/dev/null || die 3 "missing prerequisite: jq (brew install jq)"
 command -v npm >/dev/null || die 3 "missing prerequisite: npm (install Node.js ≥ 20)"
 [ -d "$ROOT/node_modules" ] || die 3 "missing prerequisite: node_modules (run: bun install --frozen-lockfile)"

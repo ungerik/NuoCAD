@@ -16,12 +16,14 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 die() { printf 'listing-community-plugins: %s\n' "$2" >&2; exit "$1"; }
 
+USAGE="usage: scripts/listing-community-plugins.sh [--keep] [--ref <ref>]"
 KEEP=no REF=main
 while [ $# -gt 0 ]; do
   case "$1" in
+    -h|--help) printf '%s\n' "$USAGE"; exit 0 ;;
     --keep) KEEP=yes; shift ;;
-    --ref) [ $# -ge 2 ] || die 2 "usage: scripts/listing-community-plugins.sh [--keep] [--ref <ref>]"; REF=$2; shift 2 ;;
-    *) die 2 "usage: scripts/listing-community-plugins.sh [--keep] [--ref <ref>]" ;;
+    --ref) [ $# -ge 2 ] || die 2 "$USAGE"; REF=$2; shift 2 ;;
+    *) die 2 "$USAGE" ;;
   esac
 done
 for tool in git jq node npm; do command -v "$tool" >/dev/null || die 3 "missing prerequisite: $tool"; done

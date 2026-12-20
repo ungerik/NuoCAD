@@ -17,7 +17,12 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 die() { printf 'listing-openai-zip: %s\n' "$2" >&2; exit "$1"; }
 
-[ $# -le 1 ] || die 2 "usage: scripts/listing-openai-zip.sh [<out.zip>]"
+USAGE="usage: scripts/listing-openai-zip.sh [<out.zip>]"
+case "${1:-}" in
+  -h|--help) printf '%s\n' "$USAGE"; exit 0 ;;
+  -*) die 2 "$USAGE" ;;
+esac
+[ $# -le 1 ] || die 2 "$USAGE"
 for tool in git jq npm zip; do command -v "$tool" >/dev/null || die 3 "missing prerequisite: $tool"; done
 
 PLUGIN="$ROOT/plugins/nuocad"

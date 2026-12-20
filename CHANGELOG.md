@@ -52,6 +52,9 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
     network problem; `scripts/plugin-runtime-lock.sh` stops when `jq` fails instead of leaving manifests behind; the
     listing scripts package only tracked files; CI's docs check sets up Node 22 for the listing suite, which
     `tests/agent-plugin.test.ts` now runs, with checks of the community-plugins kit's marketplace entry and workflow.
+  - *Coverage audit:* tests for an npm that finishes without the server, an install stopped by a signal, the move
+    retried while Windows holds the files, and a signal passed on to the server with its exit code; the three new
+    scripts answer `--help` and refuse an unknown flag before any download, checked with every other entrypoint.
 
 ## Unreleased: nuocad.com, the app as a static site (2026-12-20)
 

@@ -7,10 +7,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PLUGIN = path.join(ROOT, "plugins/nuocad");
@@ -32,7 +32,7 @@ interface Launcher {
   resolveServer(o: { env: Record<string, string | undefined>; args: string[]; platform: string; nodePath: string; pluginRoot: string; cache: string }):
     | { ok: true; command: string; args: string[]; from: string; install?: string }
     | { ok: false; error: string };
-  installRuntime(o: { pluginRoot: string; dir: string; npm: { command: string; prefixArgs?: string[]; shell?: boolean }; now?: number }): Promise<string | null>;
+  installRuntime(o: { pluginRoot: string; dir: string; npm: { command: string; prefixArgs?: string[]; shell?: boolean }; now?: number; onChild?: (c: import("node:child_process").ChildProcess) => void }): Promise<string | null>;
   npmCommand(o: { nodePath: string; platform: string }): { command: string; prefixArgs: string[]; shell?: boolean };
   STALE_INSTALL_MS: number;
 }
@@ -282,6 +282,82 @@ fs.mkdirSync(path.dirname(entry), { recursive: true }); fs.writeFileSync(entry, 
     // A second start that installed at the same time finds the folder taken and uses it.
     expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: fakeNpm(false) })).toBeNull();
     expect(fs.readdirSync(cache)).toEqual([path.basename(dir)]);
+  });
+
+  // Value: protects=the two ways an install ends early: npm exits 0 without the server (a broken lockfile or registry),
+  // and a harness that gives up on a slow first start stops npm through the launcher; both leave no runtime and no
+  // .install-* folder; fails_when=the entry check goes (an empty folder blocks every later install), `onChild` is no
+  // longer called, or the cleanup moves out of `finally`; why_new=adversarial review 2026-12-20; seam=installRuntime's
+  // `npm` and `onChild`; no_claim=Windows signal semantics.
+  it("keeps nothing from an install that ends without the server or is stopped", async () => {
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "9.8.7" }));
+    fs.writeFileSync(path.join(plugin, "package-lock.json"), "{}");
+    const cache = path.join(tmp, "early-cache");
+    const dir = launcher.runtimeDir({ pluginRoot: plugin, cache });
+    const script = (name: string, body: string) => {
+      const file = path.join(tmp, name);
+      fs.writeFileSync(file, `#!/usr/bin/env node\n${body}\n`);
+      fs.chmodSync(file, 0o755);
+      return { command: file };
+    };
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: script("npm-empty.mjs", "") })).toMatch(/is missing/);
+    expect(fs.readdirSync(cache)).toEqual([]);
+
+    const slow = script("npm-slow.mjs", "setTimeout(() => {}, 30_000);");
+    const stopped = await launcher.installRuntime({ pluginRoot: plugin, dir, npm: slow, onChild: (c) => setTimeout(() => c.kill("SIGTERM"), 200) });
+    expect(stopped).toMatch(/install was stopped \(SIGTERM\)/);
+    expect(fs.readdirSync(cache)).toEqual([]);
+  });
+
+  // Value: protects=first starts on Windows, where a virus scanner or the indexer holds the new files for a moment:
+  // the move into place is tried again on EPERM, EACCES and EBUSY, and any other error is reported at once;
+  // fails_when=the retried codes, the count or the loop's exit change; why_new=adversarial review 2026-12-20;
+  // seam=none (fs.renameSync is spied on in the test); no_claim=a real Windows file lock.
+  it("tries the move into place again while the system holds the files", async () => {
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "9.8.7" }));
+    fs.writeFileSync(path.join(plugin, "package-lock.json"), "{}");
+    const npm = path.join(tmp, "npm-entry.mjs");
+    fs.writeFileSync(npm, `#!/usr/bin/env node\nimport fs from "node:fs"; import path from "node:path";\nfs.mkdirSync(path.dirname(${JSON.stringify(launcher.SERVER_ENTRY)}), { recursive: true }); fs.writeFileSync(${JSON.stringify(launcher.SERVER_ENTRY)}, "");\n`);
+    fs.chmodSync(npm, 0o755);
+    const fail = (code: string) => Object.assign(new Error(`${code}: held`), { code });
+    const real = fs.renameSync.bind(fs);
+
+    const held = vi.spyOn(fs, "renameSync");
+    held.mockImplementationOnce(() => { throw fail("EPERM"); }).mockImplementationOnce(() => { throw fail("EBUSY"); }).mockImplementation(real);
+    const dir = launcher.runtimeDir({ pluginRoot: plugin, cache: path.join(tmp, "retry-cache") });
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: { command: npm } })).toBeNull();
+    expect(held).toHaveBeenCalledTimes(3);
+    expect(fs.existsSync(path.join(dir, launcher.SERVER_ENTRY))).toBe(true);
+    held.mockRestore();
+
+    const other = vi.spyOn(fs, "renameSync").mockImplementation(() => { throw fail("EXDEV"); });
+    const cache = path.join(tmp, "exdev-cache");
+    const dir2 = launcher.runtimeDir({ pluginRoot: plugin, cache });
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir: dir2, npm: { command: npm } })).toMatch(/could not move the runtime/);
+    expect(other).toHaveBeenCalledTimes(1);
+    other.mockRestore();
+    expect(fs.readdirSync(cache)).toEqual([]);
+  });
+
+  // Value: protects=a harness that stops the launcher stops what it runs, and the server's exit code reaches the
+  // harness; fails_when=the signal handlers go, `current` stops naming the server, or the exit code is replaced;
+  // why_new=adversarial review 2026-12-20; seam=none (the real launcher process with NUOCAD_MCP); no_claim=the same
+  // during npm (the previous test stops npm through `onChild`), or Windows, which has no SIGTERM to forward.
+  it.skipIf(process.platform === "win32")("passes a signal on to the server and returns its exit code", async () => {
+    const mark = path.join(tmp, "signal-mark");
+    const server = path.join(tmp, "server-signal.mjs");
+    fs.writeFileSync(server, `import fs from "node:fs";
+process.on("SIGTERM", () => { fs.writeFileSync(${JSON.stringify(mark)}, "SIGTERM"); process.exit(143); });
+fs.writeFileSync(${JSON.stringify(mark + ".ready")}, "");
+setInterval(() => {}, 1000);
+`);
+    const child = spawn("node", [LAUNCHER], { env: { ...process.env, NUOCAD_MCP: server, NUOCAD_WORKSPACE: project }, stdio: "ignore" });
+    const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+    for (let i = 0; i < 100 && !fs.existsSync(mark + ".ready"); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(fs.existsSync(mark + ".ready")).toBe(true);
+    child.kill("SIGTERM");
+    expect(await exited).toBe(143);
+    expect(fs.readFileSync(mark, "utf8")).toBe("SIGTERM");
   });
 
   // Value: protects=how npm is started: npm's own npm-cli.js beside this Node (a Unix prefix's lib/, Windows'
