@@ -110,5 +110,12 @@ describe("the Sketch Grid and the sketch's own option", () => {
     await useStore.getState().settled();
     expect(activeSketch()!.options?.hide_grid).toBeUndefined();
     expect(sketchGridShown(id)).toBe(true);
+    // Turning the grid off in the UI persists `sketch.options { grid: false }` on the sketch too (plan D9).
+    chooseSketchGrid(false);
+    await useStore.getState().settled();
+    expect(activeSketch()!.options?.hide_grid).toBe(true);
+    expect(sketchGridShown(id)).toBe(false);
+    chooseSketchGrid(true);
+    await useStore.getState().settled();
   });
 });

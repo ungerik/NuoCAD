@@ -7,6 +7,7 @@ import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { consumedSketches } from "../ops/views";
 import { applyGridChoice } from "./sketch/grid";
 import { activeSketch, endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
@@ -59,7 +60,7 @@ export function pendingToolAfterSketch(): string | null {
 /** The sketch an extrude takes by default: the last finished sketch in the active component no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
   const active = snap.state.activeComponent ?? ROOT_COMPONENT;
-  const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.sweep") && !s.retracted).map((s) => String(s.params["sketch"])));
+  const used = consumedSketches(snap.steps);
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? ROOT_COMPONENT) === active);
   return free.at(-1)?.stepId ?? null;
 }

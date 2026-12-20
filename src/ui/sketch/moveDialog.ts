@@ -10,7 +10,8 @@ import { anchorOnGrid, anchorOnLine, anchorStep, pickIntoMove, placeAnchor, pose
 import { anchorOnLine3, placeAnchor3, pose3Of, shownSegments3, sketchWorld } from "../dialogs/sketchMove3d";
 import { useStore, type Sel } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
-import { rayAt, toScreen } from "../viewport/view";
+import { toScreen, viewRay } from "../viewport/view";
+export { viewRay };
 import { sketchSelAt } from "./SketchOverlay";
 import { projector, toSketch } from "./tools";
 
@@ -49,12 +50,6 @@ export function anchorUnder(sk: SketchView, x: number, y: number, free: boolean,
   const step = anchorStepNow(free);
   const screen = projector(sk);
   return anchorOnLine(shownLines(d, sk, pose), { x, y }, on, (q) => screen(q), step) ?? (grid ? anchorOnGrid(on, step) : null);
-}
-
-/** The view ray through (x, y), as arrays. */
-export function viewRay(x: number, y: number): { origin: Vec3; direction: Vec3 } {
-  const r = rayAt(x, y);
-  return { origin: [r.origin.x, r.origin.y, r.origin.z], direction: [r.direction.x, r.direction.y, r.direction.z] };
 }
 
 /** Where a press at (x, y) puts the 3D Manipulator's anchor on a line the sketch shows (anchor_on_line), or else on the

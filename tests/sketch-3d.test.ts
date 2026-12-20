@@ -25,7 +25,7 @@ describe("wire geometry", () => {
     const a = arcFrom3Points([10, 0, 0], [s, s, 0], [0, 10, 0])!;
     expect(a.radius).toBeCloseTo(10, 9);
     expectClose(a.center, [0, 0, 0], 1e-9);
-    expect(arcSweep(a)).toBeCloseTo(Math.PI / 2, 9);
+    expect(arcSweep(a)).toBeCloseTo(90, 9);
     const pts = arcPolyline(a);
     expect(pts).toHaveLength(57);
     expect(pts.at(-1)).toEqual([0, 10, 0]);
@@ -71,7 +71,7 @@ describe("wire geometry", () => {
   it("counts the points of a promoted curve's exact pieces as exactPolyline makes them", () => {
     const arc = (radius: number, a1: number): WireExact => ({ type: "circle", origin: [1, 2, 3], x: [1, 0, 0], y: [0, 0, 1], radius, interval: [0, a1] });
     const bezier: WireExact = { type: "bezier", points: [[0, 0, 0], [5, 5, 0], [10, 0, 2]], weights: [1, 0.5, 1] };
-    for (const exact of [[arc(4, 2 * Math.PI)], [bezier], [arc(10, 1), bezier, arc(0.01, 0.2)], [bezier, bezier, arc(500, 3)]]) {
+    for (const exact of [[arc(4, 360)], [bezier], [arc(10, 60), bezier, arc(0.01, 12)], [bezier, bezier, arc(500, 180)]]) {
       expect(exactPointCount(exact)).toBe(exactPolyline(exact).length);
     }
   });
@@ -82,7 +82,7 @@ describe("wire geometry", () => {
   it("refuses a recorded wire of more than MAX_WIRE_POINTS samples before sampling it", () => {
     const sampled = vi.spyOn(wireGeom, "exactPolyline");
     try {
-      const ring: WireExact = { type: "circle", origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 1e6, interval: [0, 2 * Math.PI] };
+      const ring: WireExact = { type: "circle", origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 1e6, interval: [0, 360] };
       expect(exactPointCount([ring, ring])).toBeGreaterThan(MAX_WIRE_POINTS);
       const w = { id: "w1", space: "component", fit: [], pts: [], exact: [ring, ring] } as unknown as SketchWire;
       expect(() => placeWire({ points: [], curves: [], constraints: [], counters: {} }, w, () => false)).toThrow(/3D curve arrays/);

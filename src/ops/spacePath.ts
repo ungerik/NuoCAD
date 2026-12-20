@@ -1,13 +1,17 @@
+// Adapted from solidcraft crates/doc/src/eval.rs (path_points, path_segments_at, chain_order,
+// from_profile_on_closed_path) at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0, taken under MIT; see
+// NOTICE and ATTRIBUTION.md).
+//
 // The path a sweep or a pipe follows, from sketch curves and 3D wires: each curve as pieces in space, then the curves
-// chained end to end (upstream path_points and path_segments_at in crates/doc/src/eval.rs at
-// b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md). A path
-// with any 3D wire in it chains greedily within 1e-3 mm from its first free end; an all-planar one keeps the order it was
-// listed in (chain_order) and chains within 1e-5 mm.
+// chained end to end. A path with any 3D wire in it chains greedily within 1e-3 mm from its first free end; an
+// all-planar one keeps the order it was listed in (chain_order) and chains within 1e-5 mm.
 
+import { splitRationalBezier } from "../geom/bezier.js";
 import { framePoint, frameDir, toWorld } from "../geom/frame.js";
+import { cross } from "../geom/vec3.js";
 import { dist3, pieceEnd, pieceFrom, pieceLength, piecePoint, pieceStart, pieceTo, reversePiece } from "../kernel/spacePath.js";
-import type { Frame, ProfileSegment, SpacePiece, Vec3 } from "../kernel/types.js";
-import type { SketchModel } from "../sketch/model.js";
+import type { Frame, ProfileSegment, SpacePiece, SweepOrientation, Vec3 } from "../kernel/types.js";
+import { MODEL_RANGE_MM, type SketchModel } from "../sketch/model.js";
 import { wireById, type SketchWire } from "../sketch/wire.js";
 import { curvePieces } from "./engrave.js";
 import { arcSweep, controlBeziers, fitBeziers } from "../sketch/wireGeom.js";
@@ -32,21 +36,20 @@ export interface PathCurve {
  *  frame, exactly: lines, arcs and circles on their circle, free-form pieces as their Bézier pieces. */
 export function planarPieces(segs: readonly ProfileSegment[], frame: Frame): SpacePiece[] {
   const n = frame.normal;
-  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   return segs.flatMap((s): SpacePiece[] => {
     switch (s.kind) {
       case "line": return [{ kind: "line", from: toWorld(frame, s.from), to: toWorld(frame, s.to), curveId: s.curveId }];
       case "circle": {
         const y: Vec3 = s.cw ? [-frame.yDir[0], -frame.yDir[1], -frame.yDir[2]] : frame.yDir;
-        return [{ kind: "arc", center: toWorld(frame, s.center), x: frame.xDir, y, radius: s.r, start: 0, end: 2 * Math.PI, curveId: s.curveId }];
+        return [{ kind: "arc", center: toWorld(frame, s.center), x: frame.xDir, y, radius: s.r, start: 0, end: 360, curveId: s.curveId }];
       }
       case "arc": {
         const r = Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]);
         const u: [number, number] = [(s.from[0] - s.center[0]) / r, (s.from[1] - s.center[1]) / r];
         const v: [number, number] = [(s.to[0] - s.center[0]) / r, (s.to[1] - s.center[1]) / r];
-        // The angle from `from` to `to` the way the arc runs, in (0, 2π].
-        const turn = Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * (s.ccw ? 1 : -1);
-        const sweep = turn <= 0 ? turn + 2 * Math.PI : turn;
+        // The angle from `from` to `to` the way the arc runs, in (0, 360] degrees.
+        const turn = (Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * (s.ccw ? 1 : -1) * 180) / Math.PI;
+        const sweep = turn <= 0 ? turn + 360 : turn;
         const x: Vec3 = [u[0] * frame.xDir[0] + u[1] * frame.yDir[0], u[0] * frame.xDir[1] + u[1] * frame.yDir[1], u[0] * frame.xDir[2] + u[1] * frame.yDir[2]];
         const y = cross(s.ccw ? n : [-n[0], -n[1], -n[2]], x);
         return [{ kind: "arc", center: toWorld(frame, s.center), x, y, radius: r, start: 0, end: sweep, curveId: s.curveId }];
@@ -293,9 +296,9 @@ function closestParam(p: SpacePiece, q: Vec3): number {
   }
   if (p.kind === "arc") {
     const r: Vec3 = [q[0] - p.center[0], q[1] - p.center[1], q[2] - p.center[2]];
-    let a = Math.atan2(r[0] * p.y[0] + r[1] * p.y[1] + r[2] * p.y[2], r[0] * p.x[0] + r[1] * p.x[1] + r[2] * p.x[2]);
-    while (a < p.start) a += 2 * Math.PI;
-    while (a > p.start + 2 * Math.PI) a -= 2 * Math.PI;
+    let a = (Math.atan2(r[0] * p.y[0] + r[1] * p.y[1] + r[2] * p.y[2], r[0] * p.x[0] + r[1] * p.x[1] + r[2] * p.x[2]) * 180) / Math.PI;
+    while (a < p.start) a += 360;
+    while (a > p.start + 360) a -= 360;
     if (a <= p.end) return (a - p.start) / (p.end - p.start);
     // Past the arc's end: the nearer of its ends.
     return dist3(piecePoint(p, 0), q) < dist3(piecePoint(p, 1), q) ? 0 : 1;
@@ -325,22 +328,38 @@ function splitPiece(p: SpacePiece, t: number): [SpacePiece, SpacePiece] {
     const a = p.start + (p.end - p.start) * t;
     return [{ ...p, end: a }, { ...p, start: a }];
   }
-  // de Casteljau on homogeneous points: the left and right control polygons.
-  let h = p.points.map((q, i) => {
-    const w = p.weights?.[i] ?? 1;
-    return [q[0] * w, q[1] * w, q[2] * w, w];
-  });
-  const left = [h[0]!], right = [h[h.length - 1]!];
-  while (h.length > 1) {
-    h = h.slice(1).map((b, i) => b.map((v, k) => h[i]![k]! * (1 - t) + v * t));
-    left.push(h[0]!);
-    right.unshift(h[h.length - 1]!);
+  const { left, right } = splitRationalBezier(p.points, p.weights, t);
+  return [
+    { kind: "bezier", ...left, curveId: p.curveId },
+    { kind: "bezier", ...right, curveId: p.curveId },
+  ];
+}
+
+/** A sweep's `orientation` as recorded (upstream sweep_orientation): "perpendicular" or "parallel" (any case), or a
+ *  non-zero direction from [x, y, z], {x, y, z} or {direction: …} as [x, y, z]; a string says what is wrong otherwise.
+ *  Absent is perpendicular. */
+export function sweepOrientationParam(v: unknown): "perpendicular" | "parallel" | [number, number, number] | string {
+  if (v === undefined) return "perpendicular";
+  if (typeof v === "string") {
+    const l = v.toLowerCase();
+    if (l === "perpendicular" || l === "parallel") return l;
   }
-  const back = (hs: number[][]): SpacePiece => ({
-    kind: "bezier",
-    points: hs.map(([x, y, z, w]) => [x! / w!, y! / w!, z! / w!] as Vec3),
-    ...(p.weights ? { weights: hs.map((x) => x[3]!) } : {}),
-    curveId: p.curveId,
-  });
-  return [back(left), back(right)];
+  const vec = (x: unknown): [number, number, number] | null => {
+    if (Array.isArray(x) && x.length === 3 && x.every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= MODEL_RANGE_MM)) return [x[0], x[1], x[2]];
+    if (typeof x === "object" && x !== null && !Array.isArray(x)) {
+      const o = x as Record<string, unknown>;
+      if (Object.keys(o).length === 3 && [o["x"], o["y"], o["z"]].every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= MODEL_RANGE_MM)) return [o["x"] as number, o["y"] as number, o["z"] as number];
+    }
+    return null;
+  };
+  const d = vec(v) ?? (typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 1 ? vec((v as Record<string, unknown>)["direction"]) : null);
+  if (!d) return "`orientation` must be perpendicular, parallel or a direction [x, y, z]";
+  if (!(Math.hypot(d[0], d[1], d[2]) > 1e-9)) return "the `orientation` direction must not be zero";
+  return d;
+}
+
+/** A sweep's recorded `orientation` for the kernel (sweepOrientationParam); a string says what is wrong. */
+export function sweepOrientationOf(v: unknown): SweepOrientation | string {
+  const o = sweepOrientationParam(v);
+  return Array.isArray(o) ? { direction: o } : o;
 }

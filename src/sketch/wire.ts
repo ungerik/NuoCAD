@@ -59,6 +59,19 @@ export const NEEDS_3D = "turn on 3D Sketch (sketch.options sketch_3d: true) to d
 export const wiresOf = (m: SketchModel): SketchWire[] => m.wires ?? [];
 export const wireConstraintsOf = (m: SketchModel): WireConstraint[] => m.wireConstraints ?? [];
 
+/** Structural shape shared by `SketchWire` and `WireView` for kind predicates. */
+export type WireLike = { readonly fit: readonly unknown[]; readonly arc?: unknown; readonly control?: unknown; readonly exact?: readonly unknown[] };
+
+/** Whether a wire is a drawn 3D point (`q<n>`): one fit point, not an arc, control spline or promoted exact curve. */
+export function isPointWire(w: WireLike | undefined): boolean {
+  return w !== undefined && w.fit.length === 1 && !w.arc && w.control === undefined && !w.exact?.length;
+}
+
+/** Whether a wire is a drawn 3D line: two fit points, not an arc, control spline or promoted exact curve. */
+export function isLineWire(w: WireLike | undefined): boolean {
+  return w !== undefined && w.fit.length === 2 && !w.arc && w.control === undefined && !w.exact?.length;
+}
+
 export function wireById(m: SketchModel, id: string): SketchWire | undefined {
   return m.wires?.find((w) => w.id === id);
 }
@@ -94,7 +107,7 @@ export function drawnControl(ctrl: readonly Vec3[], degree: number): Vec3[] {
 /** A new wire under a fresh id (`q` for a point, `w` otherwise). */
 function pushWire(m: SketchModel, fresh: (prefix: string) => string, w: Omit<SketchWire, "id">): SketchWire {
   checkBudget(m, w.pts.length + w.fit.length);
-  const wire: SketchWire = { id: fresh(w.fit.length === 1 && !w.arc && !w.control ? "q" : "w"), ...w };
+  const wire: SketchWire = { id: fresh(isPointWire(w) ? "q" : "w"), ...w };
   (m.wires ??= []).push(wire);
   return wire;
 }
@@ -205,9 +218,16 @@ export function mapWire(w: SketchWire, f: Motion): SketchWire {
 }
 
 /** A wire a spatial move placed (sketch.move `spatial`): a promoted line or point by its fit points, any other promoted
- *  curve by its exact pieces, a copied 3D curve as its source was; its polyline made again. */
+ *  curve by its exact pieces, a copied 3D curve as its source was; its arc (when any) and polyline made again from `fit`. */
 export function addMovedWire(m: SketchModel, w: SketchWire): SketchWire {
-  const placed: SketchWire = { id: w.id, pts: [], space: "component", fit: w.fit.map((p) => [p[0], p[1], p[2]] as Vec3), ...(w.arc ? { arc: w.arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}), ...(w.exact?.length ? { exact: structuredClone(w.exact) } : {}) };
+  const fit = w.fit.map((p) => [p[0], p[1], p[2]] as Vec3);
+  let arc: WireArc | undefined;
+  if (w.arc) {
+    const a = arcFrom3Points(fit[0]!, fit[1]!, fit[2]!);
+    if (!a) throw new RangeError("invalid value: the three points of a 3D arc must differ and not be collinear");
+    arc = a;
+  }
+  const placed: SketchWire = { id: w.id, pts: [], space: "component", fit, ...(arc ? { arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}), ...(w.exact?.length ? { exact: structuredClone(w.exact) } : {}) };
   placed.pts = wirePolyline(placed);
   if (!placed.pts.every(inRange3) || !placed.fit.every(inRange3)) throw new RangeError("invalid value: 3D point out of range");
   checkBudget(m, placed.pts.length + placed.fit.length);

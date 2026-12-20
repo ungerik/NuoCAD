@@ -40,10 +40,10 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, sweepOrientationParam, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
-import { MAX_PATH_CURVES } from "./spacePath.js";
+import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
@@ -92,7 +92,8 @@ import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceSt
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
 import { MAX_FIT_POINTS, MIN_CONTROL_POINTS, type WireExact } from "../sketch/wireGeom.js";
-import { NEEDS_3D, wireById, type SketchWire, type WireConstraint } from "../sketch/wire.js";
+import { isPointWire, NEEDS_3D, wireById, type SketchWire, type WireConstraint } from "../sketch/wire.js";
+import { spatialParamsError } from "../sketch/spatialMove.js";
 
 /** The commands that draw 3D curves: available only in a sketch with 3D on (upstream in_sketch_3d). */
 const DRAWS_3D: ReadonlySet<string> = new Set(["sketch.point3d", "sketch.line3d", "sketch.arc3d", "sketch.spline3d", "sketch.spline3d.control_point"]);
@@ -486,7 +487,7 @@ export interface SketchEditParams {
   "sketch.mirror": { entities: string[]; line: string; sketch?: string };
   /** Turn by `angle` degrees about `center` ([x, y] or a point id; the origin by default), then move by `translate`;
    *  `copy` adds the moved copies instead. */
-  "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean; rotate_constraints?: boolean; spatial?: { center?: Vec3; rotation?: Vec3; translate?: Vec3 }; sketch?: string };
+  "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; z?: number; copy?: boolean; rotate_constraints?: boolean; spatial?: { center?: Vec3; rotation?: Vec3; translate?: Vec3 }; sketch?: string };
   /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
   "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
   /** `refs`: what to project (links.ts LinkRef): "origin", "X"|"Y"|"Z" or {axis}, {plane: XY|XZ|YZ}, {edge|face|vertex:
@@ -1516,25 +1517,13 @@ export class PilotCadOps implements CadOps {
         if (unusable) return fail(unusable);
         const unknown = this.pathCurvesError(id, sketch, params.path);
         if (unknown) return fail(unknown);
-        const operation = params.operation ?? "new";
-        const targets = this.targetsError(id, "/targets", params.targets);
-        if (targets) return fail(targets);
-        if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return fail(disabled(id, `no body to ${operation}`, "solid.pipe with operation new"));
-        if (operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled(id, "no solid body to intersect: the design has only surface bodies", "operation new"));
-        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
-        if (params.name !== undefined && !makes) return fail(badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
-        const name = params.name ?? (makes ? this.freshBodyName() : undefined);
-        const taken = this.namesHeld();
-        if (name !== undefined && taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
-        const p: Record<string, unknown> = { path_sketch: sketch, path: [...params.path], diameter: params.diameter, ...(name !== undefined ? { name } : {}) };
+        const body = this.solidToolTarget(id, params.operation, params.targets, params.name);
+        if ("error" in body) return fail(body.error);
+        const p: Record<string, unknown> = { path_sketch: sketch, path: [...params.path], diameter: params.diameter, ...(body.name !== undefined ? { name: body.name } : {}) };
         if (params.wall !== undefined) p["wall"] = params.wall;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        const decided = composeDecided(undefined, this.targetsDecision(p));
-        const stepId = this.mintStep();
-        const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
-        if ("error" in tried) return fail(tried.error);
-        return this.appendOp(id, p, meta, stepId, decided);
+        return this.commitSolidTool(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
       }),
     /**
      * Upstream solid.sweep: the sketch's profiles (as an extrude picks them; default every profile by the nesting rule)
@@ -1574,27 +1563,15 @@ export class PilotCadOps implements CadOps {
         }
         const unknown = this.sweepPathError(id, pathSketch, path);
         if (unknown) return fail(unknown);
-        const operation = params.operation ?? "new";
-        const targets = this.targetsError(id, "/targets", params.targets);
-        if (targets) return fail(targets);
-        if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return fail(disabled(id, `no body to ${operation}`, "solid.sweep with operation new"));
-        if (operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled(id, "no solid body to intersect: the design has only surface bodies", "operation new"));
-        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
-        if (params.name !== undefined && !makes) return fail(badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
-        const name = params.name ?? (makes ? this.freshBodyName() : undefined);
-        const taken = this.namesHeld();
-        if (name !== undefined && taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
-        const p: Record<string, unknown> = { sketch, path_sketch: pathSketch, path, ...(name !== undefined ? { name } : {}) };
+        const body = this.solidToolTarget(id, params.operation, params.targets, params.name);
+        if ("error" in body) return fail(body.error);
+        const p: Record<string, unknown> = { sketch, path_sketch: pathSketch, path, ...(body.name !== undefined ? { name: body.name } : {}) };
         if (params.profiles !== undefined) p["profiles"] = params.profiles;
         const orientation = sweepOrientationParam(params.orientation);
         if (orientation !== "perpendicular") p["orientation"] = orientation;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
-        const decided = composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p));
-        const stepId = this.mintStep();
-        const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
-        if ("error" in tried) return fail(tried.error);
-        return this.appendOp(id, p, meta, stepId, decided);
+        return this.commitSolidTool(id, p, meta, composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
       }),
   };
 
@@ -5168,12 +5145,35 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
+  /** Shared target/body/name validation for solid tool builders (`solid.pipe`, `solid.sweep`). */
+  private solidToolTarget(id: "solid.pipe" | "solid.sweep", op: "new" | "join" | "cut" | "intersect" | undefined, targets: readonly string[] | undefined, givenName: string | undefined): { readonly name: string | undefined } | { readonly error: ErrorBase } {
+    const operation = op ?? "new";
+    const targetErr = this.targetsError(id, "/targets", targets);
+    if (targetErr) return { error: targetErr };
+    if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return { error: disabled(id, `no body to ${operation}`, `${id} with operation new`) };
+    if (operation === "intersect" && !targets && !this.hasSolidBody()) return { error: disabled(id, "no solid body to intersect: the design has only surface bodies", "operation new") };
+    const makes = operation === "new" || (operation === "join" && !targets && !this.hasSolidBody());
+    if (givenName !== undefined && !makes) return { error: badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", givenName) };
+    const name = givenName ?? (makes ? this.freshBodyName() : undefined);
+    const taken = this.namesHeld();
+    if (name !== undefined && taken.has(name)) return { error: badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name) };
+    return { name };
+  }
+
+  /** Trial-then-append helper shared by `solid.pipe` and `solid.sweep`. */
+  private commitSolidTool(id: "solid.pipe" | "solid.sweep", p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
+    const stepId = this.mintStep();
+    const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
+    if ("error" in tried) return fail(tried.error);
+    return this.appendOp(id, p, meta, stepId, decided);
+  }
+
   /** A path curve the sketch has neither as a curve nor as a 3D wire, refused before anything lands (upstream's
    *  "unknown path curve" on the timeline, here at once). */
   private pathCurvesError(id: string, sketch: string, path: readonly string[]): ErrorBase | null {
     const sk = this.state.sketches.get(sketch);
     if (!sk) return null;
-    const point = path.findIndex((c) => isWirePoint(wireById(sk.model, c)));
+    const point = path.findIndex((c) => isPointWire(wireById(sk.model, c)));
     if (point >= 0) return badParams(id, `/path/${point}`, `a curve: \`${path[point]}\` is a 3D point, which a path cannot follow`, path[point]);
     const i = path.findIndex((c) => !sk.model.curves.some((x) => x.id === c) && !wireById(sk.model, c));
     if (i < 0) return null;
@@ -5196,7 +5196,7 @@ export class PilotCadOps implements CadOps {
       listed.add(key);
       const sk = this.state.sketches.get(sketch);
       const at = typeof e === "string" ? `/path/${i}` : `/path/${i}/curve`;
-      if (sk && isWirePoint(wireById(sk.model, curve))) return badParams(id, at, `a curve: \`${curve}\` is a 3D point, which a path cannot follow`, curve);
+      if (sk && isPointWire(wireById(sk.model, curve))) return badParams(id, at, `a curve: \`${curve}\` is a 3D point, which a path cannot follow`, curve);
       if (!sk || sk.model.curves.some((x) => x.id === curve) || wireById(sk.model, curve)) continue;
       const have = [...sk.model.curves.map((x) => x.id), ...(sk.model.wires ?? []).map((w) => w.id)];
       return badParams(id, at, `unknown path curve \`${curve}\`: a curve or 3D wire of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"})`, curve);
@@ -6579,9 +6579,6 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
 }
 
-/** Whether a sketch's 3D entry is a drawn point (one fit point, no curve through it), which no path follows. */
-const isWirePoint = (w: SketchWire | undefined): boolean => w !== undefined && w.fit.length === 1 && !w.arc && !w.control && !w.exact?.length;
-
 const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "file.import_mesh", "mesh.convert"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
@@ -6973,13 +6970,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       if (bodies.length > 1) return badParams(id, "/bodies", "one body (thickening several in one step is not ported yet)", `${bodies.length} bodies`);
       if (!(typeof t === "number" && Number.isFinite(t) && Math.abs(t) >= MIN_LENGTH_MM && Math.abs(t) <= MODEL_RANGE_MM)) return badParams(id, "/thickness", `a number in mm, ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} either way (negative: against the faces' normals; expressions are not ported yet)`, t);
       if (p["symmetric"] !== undefined && typeof p["symmetric"] !== "boolean") return badParams(id, "/symmetric", "true or false", p["symmetric"]);
-      return (
-        oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
-        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
-        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
-        optionalString(id, p, "name") ??
-        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null)
-      );
+      return solidOpParamsError(id, p);
     }
     case "file.import_body":
       return (
@@ -7015,11 +7006,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (new Set(path as string[]).size === (path as string[]).length ? null : badParams(id, "/path", "each curve once", brief(path))) ??
         (typeof p["diameter"] === "number" && Number.isFinite(p["diameter"]) && p["diameter"] / 2 > MIN_LENGTH_MM && p["diameter"] <= MODEL_RANGE_MM ? null : badParams(id, "/diameter", `the outside diameter: a number in mm above ${2 * MIN_LENGTH_MM}, at most ${MODEL_RANGE_MM} (pipe diameter must be positive; expressions are not ported yet)`, p["diameter"])) ??
         (p["wall"] === undefined || (typeof p["wall"] === "number" && Number.isFinite(p["wall"]) && p["wall"] > 0 && typeof p["diameter"] === "number" && p["wall"] < p["diameter"] / 2) ? null : badParams(id, "/wall", "the wall must be thinner than the radius: a thickness in mm above 0 and below half the diameter (absent: a solid pipe)", p["wall"])) ??
-        oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
-        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
-        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
-        optionalString(id, p, "name") ??
-        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null)
+        solidOpParamsError(id, p)
       );
     }
     case "solid.sweep": {
@@ -7027,6 +7014,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const path = typeof raw === "string" ? [raw] : raw;
       const entryOk = (e: unknown) => (typeof e === "string" && e.length > 0 && e.length <= MAX_ID_CHARS) || (typeof e === "object" && e !== null && !Array.isArray(e) && Object.keys(e).every((k) => k === "sketch" || k === "curve") && typeof (e as Record<string, unknown>)["sketch"] === "string" && ((e as Record<string, unknown>)["sketch"] as string).length > 0 && ((e as Record<string, unknown>)["sketch"] as string).length <= MAX_ID_CHARS && typeof (e as Record<string, unknown>)["curve"] === "string" && ((e as Record<string, unknown>)["curve"] as string).length > 0 && ((e as Record<string, unknown>)["curve"] as string).length <= MAX_ID_CHARS);
       const keyOf = (e: unknown) => (typeof e === "string" ? `\u0000${e}` : canonical(e));
+      const orient = p["orientation"] === undefined ? null : sweepOrientationParam(p["orientation"]);
+      const orientErr = typeof orient === "string" && orient !== "perpendicular" && orient !== "parallel" ? badParams(id, "/orientation", orient, brief(p["orientation"])) : null;
       return (
         optionalString(id, p, "sketch") ??
         (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ??
@@ -7037,12 +7026,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         ((path as unknown[]).every(entryOk) ? null : badParams(id, `/path/${(path as unknown[]).findIndex((e) => !entryOk(e))}`, "each `path` entry must be a curve id or {sketch, curve}", brief((path as unknown[]).find((e) => !entryOk(e))))) ??
         ((path as unknown[]).length >= 1 && (path as unknown[]).length <= MAX_PATH_CURVES ? null : badParams(id, "/path", `the path needs 1…${MAX_PATH_CURVES} curves`, brief(raw))) ??
         (new Set((path as unknown[]).map(keyOf)).size === (path as unknown[]).length ? null : badParams(id, "/path", "each curve once", brief(raw))) ??
-        (p["orientation"] === undefined || typeof sweepOrientationParam(p["orientation"]) !== "string" || sweepOrientationParam(p["orientation"]) === "perpendicular" || sweepOrientationParam(p["orientation"]) === "parallel" ? null : badParams(id, "/orientation", sweepOrientationParam(p["orientation"]) as string, brief(p["orientation"]))) ??
-        oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
-        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
-        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
-        optionalString(id, p, "name") ??
-        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null)
+        orientErr ??
+        solidOpParamsError(id, p)
       );
     }
     case "inspect.measure":
@@ -7213,6 +7198,17 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
     if (bad) return bad;
   }
   return null;
+}
+
+/** Shared operation/targets/name validation for solid builders (`solid.pipe`, `solid.sweep`, `surface.thicken`). */
+function solidOpParamsError(id: string, p: Record<string, unknown>): ErrorBase | null {
+  return (
+    oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
+    (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+    (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
+    optionalString(id, p, "name") ??
+    (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null)
+  );
 }
 
 /** The required keys and value kinds of the sketch edits; what the ids name is the evaluator's to check. */
@@ -7389,11 +7385,15 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.chamfer.two_distance": return corners() ?? length("distance") ?? length("distance2");
     case "sketch.chamfer.distance_angle": return corners() ?? length("distance") ?? (typeof p["angle"] === "number" && p["angle"] > 0 && p["angle"] < 180 ? null : badParams(id, "/angle", "degrees between 0 and 180", p["angle"]));
     case "sketch.mirror": return ids("entities") ?? ref("line");
-    case "sketch.move":
+    case "sketch.move": {
+      const sp = spatialParamsError(p);
+      if (sp) return badParams(id, sp.path, sp.expected, brief(sp.value));
       if (p["translate"] !== undefined && !inRangeVec(p["translate"], 2)) return badParams(id, "/translate", `[dx, dy] in mm within ±${MODEL_RANGE_MM}`, p["translate"]);
       if (p["angle"] !== undefined && !(typeof p["angle"] === "number" && Number.isFinite(p["angle"]))) return badParams(id, "/angle", "degrees", p["angle"]);
       if (p["center"] !== undefined && !(inRangeVec(p["center"], 2) || typeof p["center"] === "string")) return badParams(id, "/center", "[x, y] in mm or a point id", p["center"]);
+      if (p["z"] !== undefined && !(typeof p["z"] === "number" && Number.isFinite(p["z"]) && Math.abs(p["z"]) <= MODEL_RANGE_MM)) return badParams(id, "/z", `a distance in mm within ±${MODEL_RANGE_MM}`, p["z"]);
       return ids("entities") ?? flags("copy", "rotate_constraints");
+    }
     case "sketch.rectangle.rounded": return vec("p0") ?? vec("p1") ?? length("radius") ?? flags("construction", "connect");
     case "sketch.project":
     case "sketch.intersect":

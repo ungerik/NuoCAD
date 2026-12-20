@@ -48,7 +48,7 @@ import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
-import { chainPath, fromProfileOnClosedPath, pathCurves, type PathCurve } from "./spacePath.js";
+import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyComponentMetadataStep } from "./partprops.js";
@@ -4977,35 +4977,6 @@ export function hash(value: unknown): string {
 function trimmedBefore(t: TrimmedPath, before: SketchModel): string[] {
   const was = new Set(before.curves.map((c) => c.id));
   return [...new Set(t.trimmed.map((x) => ("trimmed" in x ? x.trimmed : x.deleted)))].filter((id) => was.has(id));
-}
-
-/** A sweep's `orientation` as recorded (upstream sweep_orientation): "perpendicular" or "parallel" (any case), or a
- *  non-zero direction from [x, y, z], {x, y, z} or {direction: …} as [x, y, z]; a string says what is wrong otherwise.
- *  Absent is perpendicular. */
-export function sweepOrientationParam(v: unknown): "perpendicular" | "parallel" | [number, number, number] | string {
-  if (v === undefined) return "perpendicular";
-  if (typeof v === "string") {
-    const l = v.toLowerCase();
-    if (l === "perpendicular" || l === "parallel") return l;
-  }
-  const vec = (x: unknown): [number, number, number] | null => {
-    if (Array.isArray(x) && x.length === 3 && x.every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= MODEL_RANGE_MM)) return [x[0], x[1], x[2]];
-    if (typeof x === "object" && x !== null && !Array.isArray(x)) {
-      const o = x as Record<string, unknown>;
-      if (Object.keys(o).length === 3 && [o["x"], o["y"], o["z"]].every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= MODEL_RANGE_MM)) return [o["x"] as number, o["y"] as number, o["z"] as number];
-    }
-    return null;
-  };
-  const d = vec(v) ?? (typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 1 ? vec((v as Record<string, unknown>)["direction"]) : null);
-  if (!d) return "`orientation` must be perpendicular, parallel or a direction [x, y, z]";
-  if (!(Math.hypot(d[0], d[1], d[2]) > 1e-9)) return "the `orientation` direction must not be zero";
-  return d;
-}
-
-/** A sweep's recorded `orientation` for the kernel (sweepOrientationParam); a string says what is wrong. */
-export function sweepOrientationOf(v: unknown): SweepOrientation | string {
-  const o = sweepOrientationParam(v);
-  return Array.isArray(o) ? { direction: o } : o;
 }
 
 /** A surface extrude's or engrave's result with the curves it followed (StepResult.followed) when a cut changed its list. */

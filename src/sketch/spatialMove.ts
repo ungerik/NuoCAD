@@ -11,10 +11,11 @@
 
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
+import { cross, dot, len3 as norm, sub } from "../geom/vec3.js";
 import { ellipseQuarters } from "./ellipse.js";
 import { curvePoints, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
 import { splinePieces } from "./spline.js";
-import { addDrawnArc, addDrawnWire, addMovedWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire } from "./wire.js";
+import { addDrawnArc, addDrawnWire, addMovedWire, isPointWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire } from "./wire.js";
 import type { Motion, WireExact } from "./wireGeom.js";
 
 /** sketch.move's `spatial` object, read. */
@@ -52,36 +53,50 @@ export interface SpatialHooks {
 
 const LEGACY = ["translate", "angle", "center", "z"] as const;
 const KEYS = ["center", "rotation", "translate"] as const;
-/** Coordinates of the world form are below this (upstream params.rs move3). */
-const COORD_LIMIT = 1e9;
 /** How far (mm) the moved plane may leave its height and stay the plane (upstream sketch_modify TOL). */
 const PLANE_TOL = 1e-7;
+const RAD_TO_DEG = 180 / Math.PI;
 
-function vec3Of(v: unknown, what: string, kind: "move" | "point"): Vec3 {
-  const xyz = Array.isArray(v) ? v : v !== null && typeof v === "object" ? [(v as Record<string, unknown>)["x"], (v as Record<string, unknown>)["y"], (v as Record<string, unknown>)["z"]] : null;
-  if (!xyz || xyz.length !== 3 || !xyz.every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) < COORD_LIMIT)) {
-    throw new RangeError(`\`spatial.${what}\` must be a ${kind} [x, y, z] of numbers`);
+/** Validates `spatial` on `sketch.move` params for both live execution and saved-file loading (cadops.ts). */
+export function spatialParamsError(p: Record<string, unknown>): { path: string; expected: string; value: unknown } | null {
+  if (!Object.hasOwn(p, "spatial")) return null;
+  const s = p["spatial"];
+  if (s === null || typeof s !== "object" || Array.isArray(s)) {
+    return { path: "/spatial", expected: "an object { center?, rotation?, translate? }", value: s };
   }
-  return [xyz[0] as number, xyz[1] as number, xyz[2] as number];
+  const mixed = LEGACY.find((k) => Object.hasOwn(p, k));
+  if (mixed) {
+    return { path: `/${mixed}`, expected: "absent when `spatial` is given (give world movement in `spatial`, without `translate`, `angle`, `center` or `z` at the top level)", value: p[mixed] };
+  }
+  const o = s as Record<string, unknown>;
+  for (const k of Object.keys(o)) {
+    if (!(KEYS as readonly string[]).includes(k)) {
+      return { path: `/spatial/${k}`, expected: "one of `center`, `rotation`, `translate`", value: o[k] };
+    }
+  }
+  for (const [k, kind] of [["center", "point"], ["rotation", "point"], ["translate", "move"]] as const) {
+    if (!Object.hasOwn(o, k)) continue;
+    const v = o[k];
+    const ok = Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= MODEL_RANGE_MM);
+    if (!ok) return { path: `/spatial/${k}`, expected: `a ${kind} [x, y, z] of numbers within ±${MODEL_RANGE_MM}`, value: v };
+  }
+  return null;
 }
 
 /** Upstream SpatialMoveParams::read: null when `spatial` is absent (the planar form), else the world motion, refused when
  *  it is not an object, sits beside the planar form's keys, or has a key it does not know or a null. */
 export function readSpatial(p: Record<string, unknown>): SpatialParams | null {
   if (!Object.hasOwn(p, "spatial")) return null;
-  const s = p["spatial"];
-  if (s === null || typeof s !== "object" || Array.isArray(s)) throw new RangeError("`spatial` must be an object");
-  if (LEGACY.some((k) => Object.hasOwn(p, k))) throw new RangeError("give world movement in `spatial`, without `translate`, `angle`, `center` or `z` at the top level");
-  const o = s as Record<string, unknown>;
-  for (const k of Object.keys(o)) if (!(KEYS as readonly string[]).includes(k)) throw new RangeError(`unknown field \`${k}\` in \`spatial\`, expected one of \`center\`, \`rotation\`, \`translate\``);
-  const read = (k: (typeof KEYS)[number], kind: "move" | "point"): Vec3 => (Object.hasOwn(o, k) ? vec3Of(o[k], k, kind) : [0, 0, 0]);
-  return { center: read("center", "point"), rotation: read("rotation", "point"), translate: read("translate", "move") };
+  const err = spatialParamsError(p);
+  if (err) throw new RangeError(`${err.path}: ${err.expected}`);
+  const o = p["spatial"] as Record<string, unknown>;
+  const read = (k: (typeof KEYS)[number]): Vec3 => {
+    if (!Object.hasOwn(o, k)) return [0, 0, 0];
+    const v = o[k] as [number, number, number];
+    return [v[0], v[1], v[2]];
+  };
+  return { center: read("center"), rotation: read("rotation"), translate: read("translate") };
 }
-
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = (a: Vec3): number => Math.sqrt(dot(a, a));
 
 /** Upstream in_plane: the planar move (`offset` in sketch coordinates, `turn` in degrees about the sketch origin) the
  *  motion is on the sketch plane, or null when it takes the plane off itself (a half turn about a line in the plane
@@ -141,18 +156,18 @@ function associated(m: SketchModel, id: string): boolean {
 
 const NO_EXACT = "the selected curve has no exact spatial representation";
 
-/** A planar curve's exact pieces on the plane (upstream sketch_record_curve over exact_segs or segs). */
+/** A planar curve's exact pieces on the plane (upstream sketch_record_curve over exact_segs or segs), circle intervals in degrees. */
 function exactOf(m: SketchModel, c: SketchCurve, on: (p: Vec2) => Vec3, plane: Frame): WireExact[] {
   const pos = (id: string) => pointById(m, id).pos;
   switch (c.type) {
     case "circle":
-      return [{ type: "circle", origin: on(pos(c.center)), x: [...plane.xDir], y: [...plane.yDir], radius: c.r, interval: [0, 2 * Math.PI] }];
+      return [{ type: "circle", origin: on(pos(c.center)), x: [...plane.xDir], y: [...plane.yDir], radius: c.r, interval: [0, 360] }];
     case "arc": {
       const ctr = pos(c.center), s = pos(c.start), e = pos(c.end);
       const r = Math.hypot(s[0] - ctr[0], s[1] - ctr[1]);
-      const a0 = Math.atan2(s[1] - ctr[1], s[0] - ctr[0]);
-      let sweep = Math.atan2(e[1] - ctr[1], e[0] - ctr[0]) - a0;
-      while (sweep <= 0) sweep += 2 * Math.PI;
+      const a0 = Math.atan2(s[1] - ctr[1], s[0] - ctr[0]) * RAD_TO_DEG;
+      let sweep = Math.atan2(e[1] - ctr[1], e[0] - ctr[0]) * RAD_TO_DEG - a0;
+      while (sweep <= 0) sweep += 360;
       if (!(r > 0)) throw new RangeError(NO_EXACT);
       return [{ type: "circle", origin: on(ctr), x: [...plane.xDir], y: [...plane.yDir], radius: r, interval: [a0, a0 + sweep] }];
     }
@@ -267,6 +282,7 @@ export function spatialMove(m: SketchModel, p: Record<string, unknown>, hooks: S
     }
     const released = copy ? [] : releasedSince(m, before);
     const moved = rest.length ? applyPicks(m, readPicks(m, rest, copy, hooks.plane), copy, hooks) : null;
+    if (rest.length) m.view = { ...m.view, three_d: true };
     return { curves: [...planar, ...(moved?.curves ?? [])], promoted: [], released };
   }
   const picks = readPicks(m, names, copy, hooks.plane);
@@ -307,7 +323,7 @@ function applyPicks(m: SketchModel, picks: Picks, copy: boolean, hooks: SpatialH
   const promoted: string[] = [];
   const joined: string[] = [];
   const place = (w: SketchWire, became3d: boolean) => {
-    const id = copy ? hooks.fresh(w.fit.length === 1 && !w.exact?.length ? "q" : "w") : w.id;
+    const id = copy ? hooks.fresh(isPointWire(w) ? "q" : "w") : w.id;
     const placed = addMovedWire(m, mapWire({ ...w, id }, f));
     if (became3d) promoted.push(id);
     out.push(id);
@@ -332,7 +348,21 @@ export interface LiftHooks {
   readonly fresh: (prefix: string) => string;
   /** The planar motion in sketch coordinates (turn and shift). */
   readonly f: (q: Vec2) => Vec2;
+  /** Whether the planar motion (translate and angle) moves nothing. */
+  readonly still: boolean;
   readonly threeD: boolean;
+}
+
+/** Whether any entry in `ids` names a 3D wire or one of its drawn points (rather than a planar curve or point). */
+export function hasWirePick(m: SketchModel, ids: readonly unknown[]): boolean {
+  for (const raw of ids) {
+    if (typeof raw !== "string") continue;
+    if (m.curves.some((c) => c.id === raw) || resolvePoint(m, raw) !== null) continue;
+    if (wireById(m, raw)) return true;
+    const at = raw.lastIndexOf("@") >= 0 ? raw.lastIndexOf("@") : raw.lastIndexOf(".");
+    if (at > 0 && wireById(m, raw.slice(0, at))) return true;
+  }
+  return false;
 }
 
 /** Upstream lift's 3D gate. */
@@ -363,6 +393,7 @@ export function liftMove(m: SketchModel, p: Record<string, unknown>, z: number, 
   const raw = p["entities"];
   const ids = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : null;
   if (!ids || !ids.length || !ids.every((x) => typeof x === "string")) throw new RangeError("entities must list sketch curves or points");
+  if (Math.abs(z) < 1e-12 && hooks.still) throw new RangeError("give a move (translate) or a turn (angle)");
   const copy = p["copy"] === true;
   const plane = hooks.plane, n = plane.normal;
   const drawn = new Map<string, { wire: string; index?: number }>();
@@ -396,13 +427,13 @@ export function liftMove(m: SketchModel, p: Record<string, unknown>, z: number, 
     for (const d of drawn.values()) {
       const w = wireById(m, d.wire)!;
       if (!w.fit.length) throw new RangeError("Copy supports drawn 3D curves; reference wires cannot be copied");
-      const id = hooks.fresh(w.fit.length === 1 && !w.arc && !w.control ? "q" : "w");
+      const id = hooks.fresh(isPointWire(w) ? "q" : "w");
       const fit = w.fit.map(map);
       addMovedWire(m, { id, pts: [], space: "component", fit, ...(w.arc ? { arc: w.arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}) });
       made.push(id);
     }
   }
-  if (z !== 0) made.unshift(...lift(m, moved.curves, moved.points, [n[0] * z, n[1] * z, n[2] * z], hooks));
+  if (z !== 0 && (moved.curves.length > 0 || moved.points.length > 0)) made.unshift(...lift(m, moved.curves, moved.points, [n[0] * z, n[1] * z, n[2] * z], hooks));
   if (made.length) joinDrawnEnds(m, hooks.fresh, made);
   return [...made, ...out];
 }
@@ -450,6 +481,7 @@ function lift(m: SketchModel, curves: readonly string[], points: readonly string
   const bent: Vec2[] = [];
   const lone: string[] = [];
   for (const r of points) {
+    if (r === ORIGIN) throw new RangeError("the sketch origin and fixed or projected points cannot move");
     if (!m.points.some((q) => q.id === r)) throw new RangeError(`no point \`${r}\``);
     const on = m.curves.filter((c) => curvePoints(c).includes(r));
     if (!on.length) {

@@ -165,7 +165,7 @@ export function SketchMoveHandles() {
     const step = snapStep(halfHeight(camera.get()));
     const f = sk.frame;
     const change = (st: DragStart, h: TriadHandle, ch: TriadChange, _p: P, free: boolean) => {
-      if (ch.kind === "rotate") return patch(turnDrag(st, ch.angle, free));
+      if (ch.kind === "rotate") return patch(turnDrag(st, (ch.angle * Math.PI) / 180, free));
       const moved = h.kind === "axis" ? [h.i === 0, h.i === 1, h.i === 2] : [true, true, true];
       patch(translateDrag(st, moved, [dot(ch.delta, f.xDir), dot(ch.delta, f.yDir), dot(ch.delta, f.normal)], step, free));
     };

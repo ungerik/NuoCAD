@@ -4,7 +4,7 @@
 // upstream's tests' (sketch_modify_tests.rs, sketch_3d_frame_tests.rs, schema/sketch_modify_tests.rs).
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult, type WireView } from "../src/ops/cadops.js";
+import { loadedParamsError, PilotCadOps, type OpResult, type WireView } from "../src/ops/cadops.js";
 import type { Vec3 } from "../src/geom/types.js";
 import { inPlane } from "../src/sketch/spatialMove.js";
 import { spatialMotion } from "../src/sketch/wireGeom.js";
@@ -163,6 +163,7 @@ describe("sketch.move spatial", () => {
       { entities: [constr], spatial: { translate: [0, 0] } },
       { entities: [constr], spatial: { center: null } },
       { entities: [constr], spatial: { translate: [0, 0, 1e100] } },
+      { entities: [constr], spatial: { translate: { x: 0, y: 0, z: 1 } } },
       { entities: [constr], spatial: { translat: [0, 0, 1] } },
       { entities: ["origin"], spatial: { translate: [0, 0, 1] } },
       { entities: ["nothing"], spatial: { translate: [0, 0, 1] } },
@@ -233,7 +234,7 @@ describe("sketch.move spatial", () => {
     const e = wire(ops, copy).exact![0]!;
     if (e.type !== "circle" || src.type !== "circle") throw new Error("circle records");
     expectClose([...e.interval], [...src.interval], 1e-12);
-    expectClose([e.interval[0], e.interval[1]], [0, Math.PI], 1e-9);
+    expectClose([e.interval[0], e.interval[1]], [0, 180], 1e-9);
     expect(e.radius).toBeCloseTo(4, 9);
     expectClose(e.origin, [0, 0, 5], 1e-9);
     expect(Math.abs(e.y[2])).toBeGreaterThan(0.9999999);
@@ -363,5 +364,64 @@ describe("sketch.move z in a 3D sketch", () => {
     expect(wire(ops2, w2!).fit).toEqual([[10, 0, 2], [10, 10, 2]]);
     move(ops2, { entities: [`${w1}@0`], translate: [3, 0], z: 2 });
     expect(wire(ops2, w1!).fit[0]).toEqual([3, 0, 4]);
+  });
+
+  // Regressions from the code review of PR #82:
+  // 1) Copying a drawn 3D arc by z updates `w.arc` to the moved position (matching inspect, pipe and cold replay).
+  // 2) Planar sketch.move without `z` still moves 3D wires; `z: 0` with no translate/angle is refused.
+  // 3) `origin` on a line is refused by `z` lift; existing 3D wires move by `z` even if `sketch_3d` was toggled off.
+  // 4) In-plane spatial copy of a 3D wire when `sketch_3d` was off agrees between live and cold replay.
+  // 5) Saved-file `loadedParamsError` rejects malformed `z` and `spatial` params on open.
+  it("updates a copied 3D arc, moves 3D wires without z, guards origin and validates loaded params", () => {
+    // 1) Copied 3D arc keeps moved `w.arc`, matches inspect and cold replay, and pipes at the new z.
+    const ops = open3d();
+    const a1 = run(ops, "sketch.arc3d", { start: [10, 0, 0], through: [0, 10, 0], end: [-10, 0, 0] }).created!.wires![0]!;
+    const copied = must(ops.sketch.move({ entities: [a1], copy: true, z: 8 }, meta(ops, "copy 3D arc up"))).created!.wires![0]!;
+    const inspected = must(ops.read("sketch.inspect", {})) as { wires: { id: string; arc: { center: Vec3; start: Vec3; end: Vec3; sweep_deg: number } | null }[] };
+    const arcInfo = inspected.wires.find((x) => x.id === copied)!.arc!;
+    expectClose(arcInfo.center, [0, 0, 8], 1e-9);
+    expectClose(arcInfo.start, [10, 0, 8], 1e-9);
+    expectClose(arcInfo.end, [-10, 0, 8], 1e-9);
+    expect(arcInfo.sweep_deg).toBeCloseTo(180, 9);
+    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry));
+    expect(cold.sketches().at(-1)!.wires).toEqual(view(ops).wires);
+
+    // 2) Planar move of a 3D wire with `z` omitted; no-op `z: 0` refused.
+    move(ops, { entities: [copied], translate: [5, 0] });
+    const inspected2 = must(ops.read("sketch.inspect", {})) as { wires: { id: string; arc: { center: Vec3 } | null }[] };
+    expectClose(inspected2.wires.find((x) => x.id === copied)!.arc!.center, [5, 0, 8], 1e-9);
+    refused(ops.execute("sketch.move", { entities: [copied], z: 0 }, meta(ops, "no-op z: 0")), "BadParams");
+
+    // 3a) `origin` on a line is refused by lift instead of lifting the line off the origin.
+    const ops2 = open3d();
+    const lOrigin = newCurves(run(ops2, "sketch.line", { points: [[0, 0], [10, 0]] }))[0]!;
+    refused(ops2.execute("sketch.move", { entities: ["origin"], z: 5 }, meta(ops2, "lift origin")), "BadParams");
+    expect(view(ops2).curves.some((c) => c.id === lOrigin)).toBe(true);
+    expect(view(ops2).wires).toBeUndefined();
+
+    // 3b) Existing 3D wire still moves by `z` after `sketch_3d` is turned off.
+    const w3 = run(ops2, "sketch.line3d", { points: [[0, 5, 1], [10, 5, 1]] }).created!.wires![0]!;
+    run(ops2, "sketch.options", { sketch_3d: false });
+    move(ops2, { entities: [w3], z: 4 });
+    expectClose(wire(ops2, w3).fit[0]!, [0, 5, 5], 1e-9);
+
+    // 4) In-plane spatial copy of a 3D wire when `sketch_3d` was off matches cold replay (`three_d: true`).
+    move(ops2, { entities: [w3], copy: true, spatial: { translate: [2, 0, 0] } });
+    expect(view(ops2).options?.three_d).toBe(true);
+    const cold2 = PilotCadOps.fromEntries(kernel, solver, ops2.entries().map((x) => x.entry));
+    expect(cold2.sketches().at(-1)!.options?.three_d).toBe(true);
+
+    // 5) Loaded log validation rejects bad `z` and `spatial` on open (loadedParamsError), and accepts valid ones.
+    expect(loadedParamsError("sketch.move", { entities: [a1], z: 8 })).toBeNull();
+    expect(loadedParamsError("sketch.move", { entities: [a1], spatial: { translate: [0, 0, 5] } })).toBeNull();
+    for (const badParams of [
+      { entities: [a1], z: "bad" },
+      { entities: [a1], spatial: "bad" },
+      { entities: [a1], spatial: { unknown: [0, 0, 1] } },
+      { entities: [a1], spatial: { translate: { x: 0, y: 0, z: 1 } } },
+      { entities: [a1], translate: [1, 0], spatial: { translate: [0, 0, 1] } },
+    ]) {
+      expect(loadedParamsError("sketch.move", badParams)).toBeTruthy();
+    }
   });
 });

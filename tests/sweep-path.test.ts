@@ -41,14 +41,14 @@ describe("sweepPath", () => {
   });
 
   it("follows an exact arc (4π·10π for a quarter of radius 20, upstream sketch_3d_frame_tests.rs:495)", () => {
-    const arc: SpacePiece = { kind: "arc", center: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 20, start: 0, end: Math.PI / 2, curveId: "a" };
+    const arc: SpacePiece = { kind: "arc", center: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 20, start: 0, end: 90, curveId: "a" };
     const frame: Frame = { origin: [20, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
     const made = kernel.sweepPath(on(frame, circle(2)), { pieces: [arc] }, "perpendicular");
     expect(rel(volume(made), 4 * Math.PI * 10 * Math.PI)).toBeLessThan(1e-6);
   });
 
   it("closes round a closed path with no caps (a torus, upstream tests.rs:5400)", () => {
-    const ring: SpacePiece = { kind: "arc", center: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 10, start: 0, end: 2 * Math.PI, curveId: "r" };
+    const ring: SpacePiece = { kind: "arc", center: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 10, start: 0, end: 360, curveId: "r" };
     const frame: Frame = { origin: [10, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, 1], normal: [0, -1, 0] };
     const made = kernel.sweepPath(on(frame, circle(2)), { pieces: [ring] }, "perpendicular");
     expect(rel(volume(made), 2 * Math.PI ** 2 * 10 * 4)).toBeLessThan(1e-6);
@@ -96,15 +96,15 @@ describe("sweepPath", () => {
   });
 
   it("refuses a parallel sweep along a path that turns into the section's plane (SP:557)", () => {
-    const quarter: SpacePiece = { kind: "arc", center: [30, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius: 30, start: 0, end: Math.PI / 2, curveId: "a" };
+    const quarter: SpacePiece = { kind: "arc", center: [30, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius: 30, start: 0, end: 90, curveId: "a" };
     expect(() => kernel.sweepPath(on(XY, square(3)), { pieces: [quarter] }, "parallel")).toThrow(/kept parallel, the profile would lie along the sweep path/);
-    const eighth: SpacePiece = { ...quarter, end: Math.PI / 4 };
+    const eighth: SpacePiece = { ...quarter, end: 45 };
     const made = kernel.sweepPath(on(XY, square(3)), { pieces: [eighth] }, "parallel");
     expect(rel(volume(made), 36 * 30 * Math.sin(Math.PI / 4))).toBeLessThan(5e-3);
   });
 
   it("follows a direction along a quarter circle (SP:590 direction_orientation_follows_the_vector)", () => {
-    const quarter: SpacePiece = { kind: "arc", center: [30, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius: 30, start: 0, end: Math.PI / 2, curveId: "a" };
+    const quarter: SpacePiece = { kind: "arc", center: [30, 0, 0], x: [-1, 0, 0], y: [0, 0, 1], radius: 30, start: 0, end: 90, curveId: "a" };
     const made = kernel.sweepPath(on(XY, square(3)), { pieces: [quarter] }, { direction: [0, 1, 0] });
     expect(rel(volume(made), 36 * ((30 * Math.PI) / 2))).toBeLessThan(5e-3);
     const m = kernel.measure(made.body);
@@ -149,8 +149,8 @@ describe("chainPath", () => {
   // left inexact.
   it("joins two arcs 5e-4 apart with a line across the gap, so every joint is exact", () => {
     const curves: PathCurve[] = [
-      { id: "w1", pieces: [arc([0, 0, 0], 0, Math.PI / 2, "w1")], wire: true },
-      { id: "c2", pieces: [arc([-10, 10.0005, 0], 0, Math.PI / 2, "c2")], wire: false },
+      { id: "w1", pieces: [arc([0, 0, 0], 0, 90, "w1")], wire: true },
+      { id: "c2", pieces: [arc([-10, 10.0005, 0], 0, 90, "c2")], wire: false },
     ];
     const out = chainPath(curves, null);
     exactJoints(out, false);
@@ -161,8 +161,8 @@ describe("chainPath", () => {
   // closing gap stays open, and the path is neither closed exactly nor open.
   it("closes a path of two arcs 5e-4 apart at both ends with a line across each gap", () => {
     const curves: PathCurve[] = [
-      { id: "w1", pieces: [arc([0, 0, 0], 0, Math.PI, "w1")], wire: true },
-      { id: "w2", pieces: [arc([0, 0, 5e-4], Math.PI, 2 * Math.PI, "w2")], wire: true },
+      { id: "w1", pieces: [arc([0, 0, 0], 0, 180, "w1")], wire: true },
+      { id: "w2", pieces: [arc([0, 0, 5e-4], 180, 360, "w2")], wire: true },
     ];
     const out = chainPath(curves, null);
     exactJoints(out, true);

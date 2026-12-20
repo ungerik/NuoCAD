@@ -14,6 +14,14 @@ import type { WireExact } from "../sketch/wireGeom.js";
 import type { Vec3 } from "../geom/types.js";
 import { componentFrame } from "./components.js";
 
+/** The feature commands whose sketch is consumed (hidden from the view and not offered as a default profile). */
+export const CONSUMING_SKETCH_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss", "solid.engrave", "solid.sweep"]);
+
+/** The sketch step ids consumed by any active feature step. */
+export function consumedSketches(steps: readonly { readonly command: string; readonly retracted?: boolean; readonly params: Readonly<Record<string, unknown>> }[]): Set<string> {
+  return new Set(steps.filter((s) => CONSUMING_SKETCH_COMMANDS.has(s.command) && !s.retracted).map((s) => String(s.params["sketch"])));
+}
+
 /** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
 /** What a sketch view shows of its profiles beside their curves (polylines, the picks naming each, the default rule's
  *  regions), kept per profile result: the replayer caches that by the sketch's hash, so a sketch that did not change

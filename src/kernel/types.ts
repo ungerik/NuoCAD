@@ -223,7 +223,7 @@ export interface PlanarPath {
 /** A piece of a path in space, in world coordinates, with the id of the curve it came from (upstream PathSpan):
  *  - `line` from `from` to `to`;
  *  - `arc` on the circle about `center` of `radius` in the plane of the unit axes `x` and `y`, from angle `start` to
- *    `end` (radians, `start` < `end` ≤ `start` + 2π) counter-clockwise about x × y;
+ *    `end` (degrees, `start` < `end` ≤ `start` + 360) counter-clockwise about x × y;
  *  - `bezier`: one (rational with `weights`) Bézier piece of 2 to 10 points. */
 export type SpacePiece =
   | { readonly kind: "line"; readonly from: Vec3; readonly to: Vec3; readonly curveId: string }

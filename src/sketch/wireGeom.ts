@@ -7,7 +7,11 @@
 // positions, so the model, the viewport and (later) the kernel's paths read the same curve.
 
 import type { Vec3 } from "../geom/types.js";
+import { bezierPoint } from "../geom/bezier.js";
+import { add as addv, cross, dist3, dot, len2, scale as mul, sub } from "../geom/vec3.js";
 import { MODEL_RANGE_MM, radiusInRange } from "./model.js";
+
+export { dist3 };
 
 /** Most points one wire's polyline may have (upstream MAX_WIRE_POINTS). */
 export const MAX_WIRE_POINTS = 100_000;
@@ -30,15 +34,9 @@ export interface WireArc {
   readonly end: Vec3;
 }
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const addv = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const mul = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const len2 = (a: Vec3): number => dot(a, a);
-/** Distance between points; Math.sqrt rather than Math.hypot, which may round differently between engines. */
-export const dist3 = (a: Vec3, b: Vec3): number => Math.sqrt(len2(sub(a, b)));
 const finite3 = (a: Vec3): boolean => Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2]);
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
 
 /** A point within the modelling range (upstream in_range3). */
 export function inRange3(p: unknown): p is Vec3 {
@@ -64,16 +62,16 @@ export function arcFrom3Points(start: Vec3, through: Vec3, end: Vec3): WireArc |
   return { center, normal, radius, start, end };
 }
 
-/** The sweep of an exact 3D arc: the angle in (0, 2π] from `start` to `end` counter-clockwise about `normal`. */
+/** The sweep of an exact 3D arc: the angle in (0, 360] degrees from `start` to `end` counter-clockwise about `normal`. */
 export function arcSweep(arc: WireArc): number {
   const u = sub(arc.start, arc.center), v = sub(arc.end, arc.center);
   const a = Math.atan2(dot(cross(u, v), arc.normal), dot(u, v));
-  return a <= 0 ? a + 2 * Math.PI : a;
+  return (a <= 0 ? a + 2 * Math.PI : a) * RAD_TO_DEG;
 }
 
 /** The polyline of an exact 3D arc, sampled so every chord's sagitta stays within `tol` (upstream arc_polyline). */
 export function arcPolyline(arc: WireArc, tol = ARC_TOL): Vec3[] {
-  const sweep = arcSweep(arc);
+  const sweep = arcSweep(arc) * DEG_TO_RAD;
   if (!(arc.radius > 0) || !Number.isFinite(arc.radius) || !Number.isFinite(sweep)) return [arc.start, arc.end];
   // Sagitta of a chord spanning Δ on a circle of radius r: r(1 − cos(Δ/2)) ≤ tol.
   const maxStep = Math.max(2 * Math.acos(1 - Math.min(Math.max(tol / arc.radius, 0), 1)), 1e-4);
@@ -145,14 +143,9 @@ function fitClosed(fit: readonly Vec3[]): boolean {
   return fit.length > 3 && dist3(fit[0]!, fit[fit.length - 1]!) < 1e-9;
 }
 
-/**
- * The polyline of a drawn 3D curve through `fit` (upstream fit_polyline, catmull_rom::samples): the point itself or the
- * line for one or two points; else the centripetal Catmull–Rom spline through them (alpha ½, Barry–Goldman), sampled
- * `FIT_SPAN_SAMPLES` to a span from the first point. The ends are mirrored (an open curve) or wrap round (a closed one).
- */
-export function fitPolyline(fit: readonly Vec3[]): Vec3[] {
+/** Shared centripetal Catmull–Rom span setup (alpha ½, mirrored open ends or wrapped closed ends). */
+function catmullRomSpans(fit: readonly Vec3[]): { readonly p0: Vec3; readonly p1: Vec3; readonly p2: Vec3; readonly p3: Vec3; readonly t0: number; readonly t1: number; readonly t2: number; readonly t3: number }[] {
   const n = fit.length;
-  if (n <= 2) return fit.slice();
   const closed = fitClosed(fit);
   const at = (i: number): Vec3 => {
     if (i >= 0 && i < n) return fit[i]!;
@@ -160,11 +153,25 @@ export function fitPolyline(fit: readonly Vec3[]): Vec3[] {
     return closed ? fit[n - 2]! : sub(mul(fit[0]!, 2), fit[1]!);
   };
   const tj = (a: Vec3, b: Vec3) => Math.max(Math.sqrt(dist3(a, b)), 1e-9);
-  const lerp2 = (a: Vec3, wa: number, b: Vec3, wb: number): Vec3 => addv(mul(a, wa), mul(b, wb));
-  const out: Vec3[] = [fit[0]!];
+  const spans = [];
   for (let k = 0; k + 1 < n; k++) {
     const p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2);
     const t0 = 0, t1 = t0 + tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
+    spans.push({ p0, p1, p2, p3, t0, t1, t2, t3 });
+  }
+  return spans;
+}
+
+/**
+ * The polyline of a drawn 3D curve through `fit` (upstream fit_polyline, catmull_rom::samples): the point itself or the
+ * line for one or two points; else the centripetal Catmull–Rom spline through them (alpha ½, Barry–Goldman), sampled
+ * `FIT_SPAN_SAMPLES` to a span from the first point. The ends are mirrored (an open curve) or wrap round (a closed one).
+ */
+export function fitPolyline(fit: readonly Vec3[]): Vec3[] {
+  if (fit.length <= 2) return fit.slice();
+  const lerp2 = (a: Vec3, wa: number, b: Vec3, wb: number): Vec3 => addv(mul(a, wa), mul(b, wb));
+  const out: Vec3[] = [fit[0]!];
+  for (const { p0, p1, p2, p3, t0, t1, t2, t3 } of catmullRomSpans(fit)) {
     for (let s = 1; s <= FIT_SPAN_SAMPLES; s++) {
       const t = t1 + ((t2 - t1) * s) / FIT_SPAN_SAMPLES;
       const a1 = lerp2(p0, (t1 - t) / (t1 - t0), p1, (t - t0) / (t1 - t0));
@@ -184,19 +191,9 @@ export function fitPolyline(fit: readonly Vec3[]): Vec3[] {
  * Barry–Goldman derivatives at the span's ends. Empty for fewer than three points; null when it does not come out finite.
  */
 export function fitBeziers(fit: readonly Vec3[]): Vec3[][] | null {
-  const n = fit.length;
-  if (n < 3) return [];
-  const closed = fitClosed(fit);
-  const at = (i: number): Vec3 => {
-    if (i >= 0 && i < n) return fit[i]!;
-    if (i >= n) return closed ? fit[1]! : sub(mul(fit[n - 1]!, 2), fit[n - 2]!);
-    return closed ? fit[n - 2]! : sub(mul(fit[0]!, 2), fit[1]!);
-  };
-  const tj = (a: Vec3, b: Vec3) => Math.max(Math.sqrt(dist3(a, b)), 1e-9);
+  if (fit.length < 3) return [];
   const out: Vec3[][] = [];
-  for (let k = 0; k + 1 < n; k++) {
-    const p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2);
-    const t0 = 0, t1 = t0 + tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
+  for (const { p0, p1, p2, p3, t0, t1, t2, t3 } of catmullRomSpans(fit)) {
     const h = t2 - t1;
     const m1 = addv(sub(mul(sub(p1, p0), 1 / (t1 - t0)), mul(sub(p2, p0), 1 / (t2 - t0))), mul(sub(p2, p1), 1 / h));
     const m2 = addv(sub(mul(sub(p2, p1), 1 / h), mul(sub(p3, p1), 1 / (t3 - t1))), mul(sub(p3, p2), 1 / (t3 - t2)));
@@ -241,8 +238,8 @@ export function controlBeziers(ctrl: readonly Vec3[], degree: number): Vec3[][] 
 // ---- exact records of curves promoted off the plane (plan D4) and world motions (sketch_spatial_move.rs) -------------
 
 /** A promoted curve's exact shape (plan 2026-12-18-3d-sketches D4: NuoCAD's own descriptors with upstream's semantics):
- *  a circle or arc as its frame, radius and angle interval, or a (rational, with `weights`) Bézier piece. Upstream keeps
- *  kernel records (WireCurve); these say the same thing in the terms NuoCAD builds in OCCT. */
+ *  a circle or arc as its frame, radius and angle interval in degrees, or a (rational, with `weights`) Bézier piece.
+ *  Upstream keeps kernel records (WireCurve); these say the same thing in the terms NuoCAD builds in OCCT. */
 export type WireExact =
   | { readonly type: "circle"; readonly origin: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly interval: readonly [number, number] }
   | { readonly type: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[] };
@@ -253,12 +250,13 @@ const BEZIER_SAMPLES = 24;
 /** How many steps a circle piece's polyline takes (its sagitta `tol`). */
 function circleSteps(e: Extract<WireExact, { type: "circle" }>, tol = ARC_TOL): number {
   const maxStep = Math.max(2 * Math.acos(1 - Math.min(Math.max(tol / e.radius, 0), 1)), 1e-4);
-  return Math.min(Math.max(Math.ceil(Math.abs(e.interval[1] - e.interval[0]) / maxStep), 2), MAX_WIRE_POINTS);
+  const sweepRad = Math.abs(e.interval[1] - e.interval[0]) * DEG_TO_RAD;
+  return Math.min(Math.max(Math.ceil(sweepRad / maxStep), 2), MAX_WIRE_POINTS);
 }
 
 function circleSamples(e: Extract<WireExact, { type: "circle" }>, tol = ARC_TOL): Vec3[] {
-  const [a0] = e.interval;
-  const sweep = e.interval[1] - a0;
+  const a0 = e.interval[0] * DEG_TO_RAD;
+  const sweep = (e.interval[1] - e.interval[0]) * DEG_TO_RAD;
   const n = circleSteps(e, tol);
   const out: Vec3[] = [];
   for (let k = 0; k <= n; k++) {
@@ -268,23 +266,12 @@ function circleSamples(e: Extract<WireExact, { type: "circle" }>, tol = ARC_TOL)
   return out;
 }
 
-/** A point of a (rational) Bézier piece at `t`, by de Casteljau on homogeneous points. */
-function bezierAt(points: readonly Vec3[], weights: readonly number[] | undefined, t: number): Vec3 {
-  let h = points.map((p, i) => {
-    const w = weights?.[i] ?? 1;
-    return [p[0] * w, p[1] * w, p[2] * w, w] as [number, number, number, number];
-  });
-  while (h.length > 1) h = h.slice(1).map((b, i) => b.map((v, k) => h[i]![k]! * (1 - t) + v * t) as [number, number, number, number]);
-  const [x, y, z, w] = h[0]!;
-  return [x / w, y / w, z / w];
-}
-
 /** The polyline of a promoted curve's exact pieces, in order: an arc's sagitta ARC_TOL, BEZIER_SAMPLES a Bézier piece,
  *  each piece's last sample its exact end and a join sampled once. */
 export function exactPolyline(exact: readonly WireExact[]): Vec3[] {
   const out: Vec3[] = [];
   for (const e of exact) {
-    const piece = e.type === "circle" ? circleSamples(e) : Array.from({ length: BEZIER_SAMPLES + 1 }, (_, k) => (k === BEZIER_SAMPLES ? e.points[e.points.length - 1]! : bezierAt(e.points, e.weights, k / BEZIER_SAMPLES)));
+    const piece = e.type === "circle" ? circleSamples(e) : Array.from({ length: BEZIER_SAMPLES + 1 }, (_, k) => (k === BEZIER_SAMPLES ? e.points[e.points.length - 1]! : bezierPoint(e.points, e.weights, k / BEZIER_SAMPLES)));
     out.push(...(out.length ? piece.slice(1) : piece));
   }
   return out;
@@ -296,14 +283,14 @@ export function exactPointCount(exact: readonly WireExact[]): number {
   return exact.reduce((n, e, i) => n + (e.type === "circle" ? circleSteps(e) : BEZIER_SAMPLES) + (i === 0 ? 1 : 0), 0);
 }
 
-/** Whether an exact record is well formed: finite, in range, a positive radius and unit, perpendicular axes, a
- *  Bézier piece of 2 to 10 points with positive weights. */
+/** Whether an exact record is well formed: finite, in range, a positive radius and unit, perpendicular axes, an angle
+ *  interval in degrees up to 360°, a Bézier piece of 2 to 10 points with positive weights. */
 export function exactValid(e: WireExact): boolean {
   if (e === null || typeof e !== "object") return false;
   if (e.type === "circle") {
     const ok = [e.origin, e.x, e.y].every((v) => Array.isArray(v) && v.length === 3 && inRange3(v));
     const [a0, a1] = Array.isArray(e.interval) ? e.interval : [NaN, NaN];
-    return ok && radiusInRange(e.radius) && Math.abs(len2(e.x) - 1) < 1e-9 && Math.abs(len2(e.y) - 1) < 1e-9 && Math.abs(dot(e.x, e.y)) < 1e-9 && Number.isFinite(a0) && Number.isFinite(a1) && a1 > a0 && a1 - a0 <= 2 * Math.PI + 1e-9;
+    return ok && radiusInRange(e.radius) && Math.abs(len2(e.x) - 1) < 1e-9 && Math.abs(len2(e.y) - 1) < 1e-9 && Math.abs(dot(e.x, e.y)) < 1e-9 && Number.isFinite(a0) && Number.isFinite(a1) && a1 > a0 && a1 - a0 <= 360 + 1e-9;
   }
   if (e.type === "bezier") {
     if (!Array.isArray(e.points) || e.points.length < 2 || e.points.length > 10 || !e.points.every((p) => Array.isArray(p) && p.length === 3 && inRange3(p))) return false;

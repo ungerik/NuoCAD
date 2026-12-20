@@ -6,6 +6,7 @@
 
 import { MAX_LABELS, type PictureEntity, type PictureLabel } from "../mcp/view.js";
 import { toWorld } from "../geom/frame.js";
+import { consumedSketches } from "../ops/views.js";
 import { curvePolyline, standalonePoints } from "../sketch/geom.js";
 import type { Screen } from "./project.js";
 import type { ViewScene } from "./scene.js";
@@ -97,7 +98,7 @@ export function labelledSketches(s: ViewScene): SketchView[] {
   if (!snap) return [];
   const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
   if (open) return [open];
-  const consumed = new Set((snap.steps ?? []).filter((x) => (x.command === "solid.extrude" || x.command === "solid.emboss" || x.command === "solid.engrave" || x.command === "solid.sweep") && !x.retracted).map((x) => String(x.params["sketch"])));
+  const consumed = consumedSketches(snap.steps ?? []);
   return snap.sketches.filter((k) => k.finished && !consumed.has(k.stepId));
 }
 

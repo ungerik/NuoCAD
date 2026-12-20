@@ -97,7 +97,7 @@ import {
 import { errorText } from "../util/error.js";
 import type { Frame, Vec3 } from "../geom/types.js";
 import { frameLocal, framePoint } from "../geom/frame.js";
-import { liftMove, readSpatial, spatialMove, type SpatialMoved } from "../sketch/spatialMove.js";
+import { hasWirePick, liftMove, readSpatial, spatialMove, type SpatialMoved } from "../sketch/spatialMove.js";
 import { spatialMotion, type Motion } from "../sketch/wireGeom.js";
 import { addDrawnArc, addDrawnControl, addDrawnWire, joinDrawnEnds, NEEDS_3D, placeWire, placeWireConstraint, removeWires, wireById, wireConstraintsOf, wiresOf, type SketchWire, type WireConstraint } from "../sketch/wire.js";
 import { inRange3, MAX_FIT_POINTS, MIN_CONTROL_POINTS } from "../sketch/wireGeom.js";
@@ -1500,8 +1500,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     }
     case "sketch.move": {
       // The world form (sketch.move `spatial`, spatialMove.ts): its planar shortcut runs the planar move below.
-      if (readSpatial(p)) {
-        const s = readSpatial(p)!;
+      const s = readSpatial(p);
+      if (s) {
         const at = plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
         const world = spatialMotion(s.center, s.rotation, s.translate);
         // Wires are kept in the component's coordinates: the world motion is taken there (upstream inverse_owner_frame).
@@ -1520,9 +1520,12 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         });
         return { created: created(), strict: false, spatial: moved };
       }
-      if (p["z"] !== undefined) {
-        // In a 3D sketch the planar form also moves along the sketch normal (upstream move_copy_in_plane's `z`).
-        const z = p["z"];
+      const rawEntities = p["entities"];
+      const wirePicks = hasWirePick(m, typeof rawEntities === "string" ? [rawEntities] : Array.isArray(rawEntities) ? rawEntities : []);
+      if (p["z"] !== undefined || wirePicks) {
+        // In a 3D sketch (or when 3D wires are picked), the planar form also moves along the sketch normal
+        // (upstream move_copy_in_plane's `z`, defaulting to 0 when omitted).
+        const z = p["z"] === undefined ? 0 : p["z"];
         if (typeof z !== "number" || !Number.isFinite(z) || Math.abs(z) > 1e6) throw new RangeError("`z` must be a distance in mm");
         const at = plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
         const motion = planarMotion(m, p);
@@ -1531,6 +1534,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         liftMove(m, p, z, {
           plane: owner ? componentPlane(owner, at) : at,
           f: motion.f,
+          still: motion.still,
           threeD: isThreeD(m),
           fresh: (prefix) => fresh(m, prefix),
           remove: (ids) => {

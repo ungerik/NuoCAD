@@ -80,13 +80,13 @@ export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
   return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
 }
 
-/** What an extrude runs to (solid.extrude `to`): a face or a corner of a body, by its step and role. */
 /** A Pipe's or a Sweep's path curve: a curve or 3D wire, by its sketch's step id and its id. */
 export interface PathPick {
   readonly sketch: string;
   readonly curve: string;
 }
 
+/** What an extrude runs to (solid.extrude `to`): a face or a corner of a body, by its step and role. */
 export type ExtrudeTo = { readonly face: { readonly step: string; readonly role: string } } | { readonly vertex: { readonly step: string; readonly role: string } };
 
 export type Dialog =

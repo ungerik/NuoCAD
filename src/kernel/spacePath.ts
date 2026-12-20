@@ -1,22 +1,27 @@
-// The pieces of a path in space (SpacePiece, upstream PathSpan in solidcore crates/cad-geom/src/path.rs at
-// b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): their
-// ends, points and tangents along them, and the piece run the other way. Plain arithmetic, no OCCT: the path resolver
-// (src/ops/spacePath.ts) chains with it and the kernel checks a sweep's path with it.
+// Adapted from solidcraft solidcore/crates/cad-geom/src/path.rs (PathSpan) at
+// b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+//
+// The pieces of a path in space (SpacePiece): their ends, points and tangents along them, and the piece run the other
+// way. Plain arithmetic, no OCCT: the path resolver (src/ops/spacePath.ts) chains with it and the kernel checks a
+// sweep's path with it. Arc angles on SpacePiece are degrees; trig converts to radians inside this boundary.
 
+import { bezierPoint } from "../geom/bezier.js";
+import { add as addv, dist3, len3, scale as mul, sub as sub3, unit3 } from "../geom/vec3.js";
 import type { SpacePiece, Vec3 } from "./types.js";
 
-const addv = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const mul = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+export { dist3 };
 
-/** The point at `t` in [0, 1] along a piece (a Bézier piece by its parameter, an arc by its angle). */
+const DEG_TO_RAD = Math.PI / 180;
+
+/** The point at `t` in [0, 1] along a piece (a Bézier piece by its parameter, an arc by its angle in degrees). */
 export function piecePoint(p: SpacePiece, t: number): Vec3 {
   switch (p.kind) {
     case "line": return addv(mul(p.from, 1 - t), mul(p.to, t));
     case "arc": {
-      const a = p.start + (p.end - p.start) * t;
+      const a = (p.start + (p.end - p.start) * t) * DEG_TO_RAD;
       return addv(p.center, addv(mul(p.x, p.radius * Math.cos(a)), mul(p.y, p.radius * Math.sin(a))));
     }
-    case "bezier": return homogeneousPoint(p.points, p.weights, t);
+    case "bezier": return bezierPoint(p.points, p.weights, t);
   }
 }
 
@@ -30,19 +35,19 @@ export const pieceEnd = (p: SpacePiece): Vec3 => (p.kind === "line" ? p.to : p.k
  *  points coincide falls back to its second derivative's direction at its ends). */
 export function pieceTangent(p: SpacePiece, t: number): Vec3 {
   switch (p.kind) {
-    case "line": return unit3([p.to[0] - p.from[0], p.to[1] - p.from[1], p.to[2] - p.from[2]]);
+    case "line": return unit3(sub3(p.to, p.from));
     case "arc": {
-      const a = p.start + (p.end - p.start) * t;
+      const a = (p.start + (p.end - p.start) * t) * DEG_TO_RAD;
       return unit3(addv(mul(p.x, -Math.sin(a)), mul(p.y, Math.cos(a))));
     }
     case "bezier": {
       // A difference quotient over the curve itself: exact enough for a direction, and the same for rational pieces.
       const h = 1e-6;
       const a = Math.max(0, t - h), b = Math.min(1, t + h);
-      const d = unit3(sub3(homogeneousPoint(p.points, p.weights, b), homogeneousPoint(p.points, p.weights, a)));
+      const d = unit3(sub3(bezierPoint(p.points, p.weights, b), bezierPoint(p.points, p.weights, a)));
       if (len3(d) > 0) return d;
       const far = t < 0.5 ? 1e-3 : 1 - 1e-3;
-      return unit3(t < 0.5 ? sub3(homogeneousPoint(p.points, p.weights, far), pieceStart(p)) : sub3(pieceEnd(p), homogeneousPoint(p.points, p.weights, far)));
+      return unit3(t < 0.5 ? sub3(bezierPoint(p.points, p.weights, far), pieceStart(p)) : sub3(pieceEnd(p), bezierPoint(p.points, p.weights, far)));
     }
   }
 }
@@ -89,37 +94,9 @@ export function pieceNumbers(p: SpacePiece): number[] {
 /** The piece's length along its curve (a Bézier piece's by 64 chords). */
 export function pieceLength(p: SpacePiece): number {
   if (p.kind === "line") return dist3(p.from, p.to);
-  if (p.kind === "arc") return p.radius * (p.end - p.start);
+  if (p.kind === "arc") return p.radius * (p.end - p.start) * DEG_TO_RAD;
   const s = pieceSamples(p, 64);
   let sum = 0;
   for (let i = 1; i < s.length; i++) sum += dist3(s[i - 1]!, s[i]!);
   return sum;
-}
-
-export function dist3(a: Vec3, b: Vec3): number {
-  return Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
-}
-
-function sub3(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
-function len3(a: Vec3): number {
-  return Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-}
-
-function unit3(a: Vec3): Vec3 {
-  const l = len3(a);
-  return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
-}
-
-/** A point of a (rational) Bézier piece at `t`, by de Casteljau on homogeneous points. */
-function homogeneousPoint(points: readonly Vec3[], weights: readonly number[] | undefined, t: number): Vec3 {
-  let h = points.map((q, i) => {
-    const w = weights?.[i] ?? 1;
-    return [q[0] * w, q[1] * w, q[2] * w, w];
-  });
-  while (h.length > 1) h = h.slice(1).map((b, i) => b.map((v, k) => h[i]![k]! * (1 - t) + v * t));
-  const [x, y, z, w] = h[0]!;
-  return [x! / w!, y! / w!, z! / w!];
 }

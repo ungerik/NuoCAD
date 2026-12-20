@@ -5,19 +5,13 @@
 import { pickSketch, profileAt } from "../../sketch/geom";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import type { SketchView } from "../../ops/cadops";
+export { consumedSketches } from "../../ops/views";
 import { pickWire } from "../sketch/wires";
 import { projector, toSketch } from "../sketch/tools";
 import { toScreen } from "../viewport/view";
 import type { Dialog, PathPick } from "../store";
 
 type PathDialog = Extract<Dialog, { kind: "pipe" | "sweep" }>;
-
-/** The steps whose sketch a feature has used up: hidden from the view and not offered by default. */
-const CONSUMING = new Set(["solid.extrude", "solid.emboss", "solid.engrave", "solid.sweep"]);
-
-export function consumedSketches(steps: readonly { readonly command: string; readonly retracted?: boolean; readonly params: Readonly<Record<string, unknown>> }[]): Set<string> {
-  return new Set(steps.filter((s) => CONSUMING.has(s.command) && !s.retracted).map((s) => String(s.params["sketch"])));
-}
 
 /** The sketches a Pipe or a Sweep dialog picks from, as the view shows them: its own first (the sweep's profile sketch,
  *  the path's sketches), then every finished sketch no feature has used up. */

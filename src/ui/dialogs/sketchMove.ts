@@ -31,8 +31,10 @@
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
 import type { Vec3 } from "../../geom/types";
+import { toLocal } from "../../geom/frame";
 import { curvePoints, ORIGIN } from "../../sketch/model";
 import { formatLength, parseAngle, parseLength } from "../sketch/snap";
+import { isPointWire, segmentDistance } from "../sketch/wires";
 import { formatDragLength } from "./extrudeArrow";
 import { placeAnchor3, spatialCall, sketchWorld } from "./sketchMove3d";
 
@@ -147,22 +149,39 @@ function entityPoints(sk: SketchView, entities: readonly string[]): Set<string> 
 }
 
 const pos = (sk: SketchView, id: string): Vec2 | null => sk.points.find((q) => q.id === id)?.pos ?? null;
+const wirePointWorld = (sk: SketchView, id: string): Vec3 | null => {
+  const w = (sk.wires ?? []).find((x) => x.id === id);
+  return w && isPointWire(w) ? w.fit[0]! : null;
+};
 
-/** The middle of the box round the entities' points (sketch_move_ui.rs default_center); null with none. */
+/** The middle of the box round the entities' points (including 3D wires projected onto the sketch plane); null with none. */
 export function defaultCenter(sk: SketchView, entities: readonly string[]): Vec2 | null {
   let lo: [number, number] | null = null, hi: [number, number] | null = null;
-  for (const id of entityPoints(sk, entities)) {
-    const p = pos(sk, id);
-    if (!p) continue;
+  const include = (p: Vec2) => {
     lo = lo ? [Math.min(lo[0], p[0]), Math.min(lo[1], p[1])] : [p[0], p[1]];
     hi = hi ? [Math.max(hi[0], p[0]), Math.max(hi[1], p[1])] : [p[0], p[1]];
+  };
+  for (const id of entityPoints(sk, entities)) {
+    const p = pos(sk, id);
+    if (p) include(p);
+  }
+  for (const id of entities) {
+    const w = (sk.wires ?? []).find((x) => x.id === id);
+    if (!w) continue;
+    const pts = w.fit.length ? w.fit : (w.exact ?? []).map((e) => (e.type === "circle" ? e.origin : e.points[0]!));
+    for (const q of pts) include(toLocal(sk.frame, q));
   }
   return lo && hi ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2] : null;
 }
 
-/** The pivot: the Center point, the place given or the entities' middle. */
+/** The pivot: the Center point (planar or 3D point projected onto the plane), the place given or the entities' middle. */
 export function pivot(d: Pick<SketchMoveDialogState, "center" | "entities">, sk: SketchView): Vec2 | null {
-  if (d.center && "point" in d.center) return pos(sk, d.center.point);
+  if (d.center && "point" in d.center) {
+    const p = pos(sk, d.center.point);
+    if (p) return p;
+    const w = wirePointWorld(sk, d.center.point);
+    return w ? toLocal(sk.frame, w) : null;
+  }
   if (d.center) return d.center.at;
   return defaultCenter(sk, d.entities);
 }
@@ -195,7 +214,7 @@ export function moveCall(d: SketchMoveDialogState, sk: SketchView): OpCall | str
   if (Math.abs(z) >= 1e-9) params.z = z;
   if (Math.abs(p.a) >= 1e-9) {
     params.angle = p.a;
-    params.center = d.center && "point" in d.center ? d.center.point : [p.c[0], p.c[1]];
+    params.center = d.center && "point" in d.center && pos(sk, d.center.point) ? d.center.point : [p.c[0], p.c[1]];
   }
   if (d.copy) params.copy = true;
   return { op: "sketch.edit", command: "sketch.move", params };
@@ -250,12 +269,17 @@ export function pickIntoMove(d: SketchMoveDialogState, sk: SketchView, hit: { ki
   if (hit.kind !== "skpoint") return `${name}: pick a sketch point (an end, a centre, the origin or a point)`;
   if (d.input === 1) {
     if (d.center && "point" in d.center && d.center.point === hit.id) return d.spatial ? { center: null } : clearCenter(d, sk);
-    const at = pos(sk, hit.id);
+    const flatAt = pos(sk, hit.id);
+    const w3 = wirePointWorld(sk, hit.id);
     // The 3D Manipulator: the handles go to the point, the staged geometry stays (sketch_move_ui.rs refresh, save_anchor).
-    if (d.spatial) return { center: { point: hit.id }, ...(at ? placeAnchor3(d, sk, sketchWorld(sk, at)) ?? {} : {}) };
+    if (d.spatial) {
+      const worldAt = flatAt ? sketchWorld(sk, flatAt) : w3;
+      return { center: { point: hit.id }, ...(worldAt ? placeAnchor3(d, sk, worldAt) ?? {} : {}) };
+    }
+    const planarAt = flatAt ?? (w3 ? toLocal(sk.frame, w3) : null);
     const p = poseOf(d, sk);
-    if (!at || typeof p === "string") return { center: { point: hit.id } };
-    return { center: { point: hit.id }, ...poseFields(aboutPivot(p, at)) };
+    if (!planarAt || typeof p === "string") return { center: { point: hit.id } };
+    return { center: { point: hit.id }, ...poseFields(aboutPivot(p, planarAt)) };
   }
   const key = d.input === 2 ? "from" : "to";
   const value = d[key] === hit.id ? null : hit.id;
@@ -376,25 +400,12 @@ export function shownLines(d: SketchMoveDialogState, sk: SketchView, p: Pose): [
   return out;
 }
 
-/** Distance on screen from `q` to the segment a–b. */
-function segDist(q: Px, a: Px, b: Px): number {
-  const abx = b.x - a.x, aby = b.y - a.y;
-  const t = Math.min(1, Math.max(0, ((q.x - a.x) * abx + (q.y - a.y) * aby) / Math.max(abx * abx + aby * aby, 1e-12)));
-  return Math.hypot(a.x + abx * t - q.x, a.y + aby * t - q.y);
-}
-
-/**
- * Where a press at `px` puts the anchor on a line the sketch shows (sketch_move_ui.rs anchor_on_line): the nearest line
- * within LINE_REACH_PX; on it, an end or the middle within that reach, else the point nearest the pointer rounded along
- * the line to `step` from its start (as it lies, with no step). `on` is the pointer on the sketch plane, `screen`
- * where a sketch point is drawn. Null with no line there.
- */
 export function anchorOnLine(lines: readonly (readonly [Vec2, Vec2])[], px: Px, on: Vec2, screen: (q: Vec2) => Px | null, step: number): Vec2 | null {
   let best: { d: number; a: Vec2; b: Vec2 } | null = null;
   for (const [a, b] of lines) {
     const sa = screen(a), sb = screen(b);
     if (!sa || !sb) continue;
-    const d = segDist(px, sa, sb);
+    const d = segmentDistance(sa, sb, px.x, px.y);
     if (d <= LINE_REACH_PX && (!best || d < best.d)) best = { d, a, b };
   }
   if (!best) return null;

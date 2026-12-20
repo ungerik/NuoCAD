@@ -22,8 +22,10 @@ import type { OpCall } from "../../runtime/protocol";
 import type { Vec3 } from "../../geom/types";
 import { add, dot, sub } from "../../geom/vec3";
 import { curvePoints } from "../../sketch/model";
+import { isLineWire } from "../../sketch/wire";
 import { spatialMotion } from "../../sketch/wireGeom";
 import { formatLength, parseAngle, parseLength } from "../sketch/snap";
+import { isPointWire, segmentDistance } from "../sketch/wires";
 import { formatDragLength } from "./extrudeArrow";
 import type { SketchMoveDialogState } from "./sketchMove";
 
@@ -83,9 +85,9 @@ export function anglesOf(m: Mat): Vec3 {
   return [deg(Math.atan2(m[2][1], m[2][2])), deg(ry), deg(Math.atan2(m[1][0], m[0][0]))];
 }
 
-/** The angles after a ring turns `angle` radians about world axis `ring` on top of the turn `r` (rotated_angles). */
-export function rotatedAngles(r: Vec3, ring: 0 | 1 | 2, angle: number): Vec3 {
-  return anglesOf(mul(about(ring, angle), turnOf(r)));
+/** The angles (degrees) after a ring turns `angleDeg` degrees about world axis `ring` on top of the turn `r` (rotated_angles). */
+export function rotatedAngles(r: Vec3, ring: 0 | 1 | 2, angleDeg: number): Vec3 {
+  return anglesOf(mul(about(ring, rad(angleDeg)), turnOf(r)));
 }
 
 /** The same placement with its handles at `target` (Pose::with_anchor): the pivot becomes the point the pose takes to
@@ -141,12 +143,15 @@ export function defaultCenter3(sk: SketchView, entities: readonly string[]): Vec
   return [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2];
 }
 
-/** The pivot: the one kept, the Center point, the plane form's anchor, or the entities' middle. */
+/** The pivot: the one kept, the Center point (planar or 3D), the plane form's anchor, or the entities' middle. */
 export function pivot3(d: Pick<SketchMoveDialogState, "pivot3" | "center" | "entities">, sk: SketchView): Vec3 | null {
   if (d.pivot3) return d.pivot3;
   if (d.center && "point" in d.center) {
-    const p = pointPos(sk, d.center.point);
+    const id = d.center.point;
+    const p = pointPos(sk, id);
     if (p) return sketchWorld(sk, p);
+    const w = (sk.wires ?? []).find((x) => x.id === id);
+    if (w && isPointWire(w)) return w.fit[0]!;
   }
   if (d.center && "at" in d.center) return sketchWorld(sk, d.center.at);
   return defaultCenter3(sk, d.entities);
@@ -266,10 +271,10 @@ export function translateDrag3(start: DragStart3, delta: Vec3, step: number, fre
   return { pivot3: start.pose.c, move3: [write(0), write(1), write(2)], ...(axis !== null ? { field3: axis } : {}) };
 }
 
-/** The rotations after ring `ring` turned `angle` radians since the press (snapped by the caller): the angles that make
- *  the press's turn and the ring's together; the canvas box shows the ring's rotation. */
-export function ringDrag3(start: DragStart3, ring: 0 | 1 | 2, angle: number): Partial<SketchMoveDialogState> {
-  const r = rotatedAngles(start.pose.r, ring, angle);
+/** The rotations after ring `ring` turned `angleDeg` degrees since the press (snapped by the caller): the angles that
+ *  make the press's turn and the ring's together; the canvas box shows the ring's rotation. */
+export function ringDrag3(start: DragStart3, ring: 0 | 1 | 2, angleDeg: number): Partial<SketchMoveDialogState> {
+  const r = rotatedAngles(start.pose.r, ring, angleDeg);
   return { pivot3: start.pose.c, turn3: [exactAngle(r[0]), exactAngle(r[1]), exactAngle(r[2])], field3: (3 + ring) as 3 | 4 | 5 };
 }
 
@@ -289,18 +294,12 @@ export function shownSegments3(d: SketchMoveDialogState, sk: SketchView, p: Pose
     const a = pointPos(sk, c.start), b = pointPos(sk, c.end);
     if (a && b) line(c.id, sketchWorld(sk, a), sketchWorld(sk, b));
   }
-  for (const w of sk.wires ?? []) if (!w.arc && w.control === undefined && !w.exact?.length && w.fit.length === 2) line(w.id, w.fit[0]!, w.fit[1]!);
+  for (const w of sk.wires ?? []) if (isLineWire(w)) line(w.id, w.fit[0]!, w.fit[1]!);
   return out;
 }
 
 /** How far from a line a press still takes it, and from an end or the middle, px. */
 const REACH_PX = 10;
-
-function segDist(q: Px, a: Px, b: Px): number {
-  const abx = b.x - a.x, aby = b.y - a.y;
-  const t = Math.min(1, Math.max(0, ((q.x - a.x) * abx + (q.y - a.y) * aby) / Math.max(abx * abx + aby * aby, 1e-12)));
-  return Math.hypot(a.x + abx * t - q.x, a.y + aby * t - q.y);
-}
 
 /** The point of segment a–b nearest the view ray (viewport.rs ray_segment_closest). */
 export function raySegmentClosest(ray: { readonly origin: Vec3; readonly direction: Vec3 }, a: Vec3, b: Vec3): Vec3 {
@@ -324,7 +323,7 @@ export function anchorOnLine3(lines: readonly (readonly [Vec3, Vec3])[], px: Px,
   for (const [a, b] of lines) {
     const sa = screen(a), sb = screen(b);
     if (!sa || !sb) continue;
-    const d = segDist(px, sa, sb);
+    const d = segmentDistance(sa, sb, px.x, px.y);
     if (d <= REACH_PX && (!best || d < best.d)) best = { d, a, b };
   }
   if (!best) return null;

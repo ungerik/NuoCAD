@@ -6,6 +6,7 @@
 import type { Vec3 } from "../../kernel/types";
 import type { SketchView, WireView } from "../../ops/cadops";
 import { ACTIVE_PICK_BONUS_PX, POINT_PICK_PX, type SketchHit } from "../../sketch/geom";
+import { isPointWire as isPointWireModel } from "../../sketch/wire";
 
 /** A world point's screen position (view.ts project), null when it is behind the camera. */
 export type WorldProjector = (p: Vec3) => { x: number; y: number } | null;
@@ -24,7 +25,7 @@ export function isWireId(sk: SketchView, id: string): boolean {
 
 /** A 3D point (`q<n>`): one fit point, no line. */
 export function isPointWire(w: WireView): boolean {
-  return w.fit.length === 1;
+  return isPointWireModel(w);
 }
 
 /** The control polygon of each control point spline (sketch3d.rs control_polygons). */
@@ -42,7 +43,8 @@ export function wireBounds(sk: SketchView): Vec3[] {
   return wiresOf(sk).flatMap((w) => [...w.pts]);
 }
 
-function segmentDistance(a: { x: number; y: number }, b: { x: number; y: number }, x: number, y: number): number {
+/** Screen-space distance from (x, y) to the segment a–b. */
+export function segmentDistance(a: { readonly x: number; readonly y: number }, b: { readonly x: number; readonly y: number }, x: number, y: number): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const len2 = dx * dx + dy * dy;
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len2)) : 0;

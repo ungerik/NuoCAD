@@ -57,15 +57,15 @@ describe("the 3D Manipulator's turns", () => {
   // order the angles hold; fails_when=a second ring's turn is added to its own angle (correct only when it is the last
   // in the product) or applied before the turn so far; seam=sketchMove3d.ts rotatedAngles, ringDrag3.
   it("puts a ring's turn on top of the turn so far", () => {
-    expectClose(rotatedAngles([0, 0, 0], 0, Math.PI / 4), [45, 0, 0]);
+    expectClose(rotatedAngles([0, 0, 0], 0, 45), [45, 0, 0]);
     // Z after X: the angles keep X and add Z.
-    expectClose(rotatedAngles([90, 0, 0], 2, Math.PI / 2), [90, 0, 90]);
+    expectClose(rotatedAngles([90, 0, 0], 2, 90), [90, 0, 90]);
     // X after Z: about world X on top of a quarter turn about Z.
-    const r = rotatedAngles([0, 0, 90], 0, Math.PI / 2);
+    const r = rotatedAngles([0, 0, 90], 0, 90);
     const want = [[1, 0, 0], [0, 0, -1], [0, 1, 0]].map((row) => [0, 1, 2].map((j) => row[0]! * turnOf([0, 0, 90])[0][j]! + row[1]! * turnOf([0, 0, 90])[1][j]! + row[2]! * turnOf([0, 0, 90])[2][j]!));
     expect(turnOf(r).flat().every((v, i) => Math.abs(v - want.flat()[i]!) < 1e-12)).toBe(true);
     const start = { pose: { c: [1, 2, 3] as Vec3, t: [0, 0, 0] as Vec3, r: [0, 0, 0] as Vec3 }, text: ["0 mm", "0 mm", "0 mm"] as const };
-    expect(ringDrag3(start, 1, (30 * Math.PI) / 180)).toEqual({ pivot3: [1, 2, 3], turn3: ["0 deg", "30 deg", "0 deg"], field3: 4 });
+    expect(ringDrag3(start, 1, 30)).toEqual({ pivot3: [1, 2, 3], turn3: ["0 deg", "30 deg", "0 deg"], field3: 4 });
   });
 
   // Value: protects=Pose::with_anchor: the handles go anywhere while the staged geometry stays where it is, a turn
@@ -208,5 +208,34 @@ describe("Z Distance in a 3D sketch", () => {
     expectClose(w.fit[1]!, [10, 0, 4]);
     patch({ z: "four" });
     expect(moveCall(dialog(), sk)).toMatch(/^Z Distance must be a length/);
+  });
+
+  // Regression: picking only 3D curves/points in planar mode of a 3D sketch still produces a pivot and valid call,
+  // and picking a 3D point (`q1`) as Center moves pivot3 in 3D mode and emits [x, y] in planar mode.
+  it("handles 3D-only picks in planar mode and 3D point Center picks", async () => {
+    await sketchOnXY();
+    await mutated({ op: "execute", id: "sketch.options", params: { sketch_3d: true } }, "3D on");
+    const wId = (await mutated({ op: "sketch.edit", command: "sketch.line3d", params: { points: [[0, 10, 5], [10, 10, 5]] } }, "3D line")).created!.wires![0]!;
+    const qId = (await mutated({ op: "sketch.edit", command: "sketch.point3d", params: { point: [2, 4, 6] } }, "3D point")).created!.wires![0]!;
+    useStore.setState({ selection: [{ kind: "skcurve", id: wId }] });
+    await start("sketch.move");
+    const sk = activeSketch()!;
+    // Planar mode with only a 3D wire picked: pivot comes from wire points projected onto plane.
+    patch({ x: "5 mm" });
+    const call = moveCall(dialog(), sk);
+    expect(call).toEqual({ op: "sketch.edit", command: "sketch.move", params: { entities: [wId], translate: [5, 0] } });
+    if (typeof call === "string") throw new Error(call);
+    await mutated(call, "move 3D line in plane");
+    expectClose(wire(wId)!.fit[0]!, [5, 10, 5], 1e-9);
+
+    // Center picked as 3D point q1: planar mode sends projected [2, 4] (not invalid id q1); 3D mode moves pivot3 to [2, 4, 6].
+    patch({ x: "0 mm", angle: "90 deg", input: 1 });
+    const sk2 = activeSketch()!;
+    patch(pickIntoMove(dialog(), sk2, { kind: "skpoint", id: qId }) as Partial<SketchMoveDialogState>);
+    const planarRot = moveCall(dialog(), sk2);
+    expect(planarRot).toMatchObject({ params: { entities: [wId], angle: 90, center: [2, 4] } });
+    patch({ spatial: true, center: null, pivot3: null, move3: ["0 mm", "0 mm", "0 mm"], turn3: ["0 deg", "0 deg", "0 deg"], input: 1 });
+    patch(pickIntoMove(dialog(), sk2, { kind: "skpoint", id: qId }) as Partial<SketchMoveDialogState>);
+    expect(dialog().pivot3).toEqual([2, 4, 6]);
   });
 });

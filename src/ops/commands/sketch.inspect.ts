@@ -170,7 +170,7 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
       start: w.pts[0] ? [...w.pts[0]] : null,
       end: w.pts.at(-1) ? [...w.pts.at(-1)!] : null,
       link: null,
-      arc: w.arc ? { center: [...w.arc.center], radius: w.arc.radius, start: [...w.arc.start], end: [...w.arc.end], sweep_deg: (arcSweep(w.arc) * 180) / Math.PI } : null,
+      arc: w.arc ? { center: [...w.arc.center], radius: w.arc.radius, start: [...w.arc.start], end: [...w.arc.end], sweep_deg: arcSweep(w.arc) } : null,
       ...(w.control ? { control: { degree: w.control.degree, points: w.fit.map((q) => [...q] as [number, number, number]) } } : {}),
       ...(w.exact?.length ? { exact: w.exact.length } : {}),
     })),

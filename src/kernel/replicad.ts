@@ -2342,7 +2342,7 @@ function spaceEdge(p: SpacePiece): Edge {
     const pnt = new o.gp_Pnt(...p.center), dir = new o.gp_Dir(...normal), x = new o.gp_Dir(...p.x);
     const ax = new o.gp_Ax2(pnt, dir, x);
     const circ = new o.gp_Circ(ax, p.radius);
-    const maker = new o.BRepBuilderAPI_MakeEdge(circ, p.start, p.end);
+    const maker = new o.BRepBuilderAPI_MakeEdge(circ, (p.start * Math.PI) / 180, (p.end * Math.PI) / 180);
     try {
       return new Edge(maker.Edge() as never);
     } finally {

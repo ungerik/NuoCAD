@@ -17,10 +17,11 @@ import { FIXED } from "../theme";
 import { add, axes, camera, dot, sub, type V3 } from "./camera";
 import { Arrow } from "./ExtrudeArrow";
 import { Grab, type P } from "./Grab";
-import { project, rayAt } from "./view";
+import { project, viewRay } from "./view";
 
 export type Axis = 0 | 1 | 2;
 export type TriadHandle = { readonly kind: "axis" | "plane" | "ring"; readonly i: Axis } | { readonly kind: "ball" };
+/** `angle` on `rotate` is in degrees. */
 export type TriadChange = { readonly kind: "translate"; readonly delta: Vec3 } | { readonly kind: "rotate"; readonly axis: Axis; readonly angle: number };
 
 /** Where the triad is and which handles it shows (gizmo.rs Triad). */
@@ -40,7 +41,7 @@ export const LEN_PX = 110;
 const STEM = 0.18;
 const SQUARE: readonly [number, number] = [0.25, 0.45];
 export const RING_SHARE = 0.62;
-const TURN_STEP = (5 * Math.PI) / 180;
+const TURN_STEP_DEG = 5;
 /** Where an arrow pointing at the viewer is drawn: up and to the left (gizmo.rs HEAD_ON). */
 const HEAD_ON: P = { x: -Math.SQRT1_2, y: -Math.SQRT1_2 };
 const AXIS_COLOURS = [FIXED.axis_x, FIXED.axis_y, FIXED.axis_z] as const;
@@ -61,14 +62,9 @@ export function ringBasis(t: TriadSpec, i: Axis): [V3, V3] {
 /** The two arrows a square across axis `i` lies between (Triad::plane_axes). */
 const planeAxes = (i: Axis): [Axis, Axis] => (i === 0 ? [1, 2] : i === 1 ? [2, 0] : [0, 1]);
 
-function viewRay(p: P): { origin: Vec3; direction: Vec3 } {
-  const r = rayAt(p.x, p.y);
-  return { origin: [r.origin.x, r.origin.y, r.origin.z], direction: [r.direction.x, r.direction.y, r.direction.z] };
-}
-
 /** Where the view ray through `p` meets the plane through `o` with normal `n` (gizmo.rs on_plane). */
 function onPlane(p: P, o: V3, n: V3): V3 | null {
-  const r = viewRay(p);
+  const r = viewRay(p.x, p.y);
   const den = dot(r.direction, n);
   if (Math.abs(den) < 1e-9) return null;
   return add(r.origin, r.direction, dot(sub(o, r.origin), n) / den);
@@ -142,7 +138,7 @@ export function Triad<S>({ spec, snap, tip, start, onChange }: {
     if (s === null) return null;
     if (h.kind === "axis") {
       if (arrows.find((x) => x.i === h.i)?.headOn) return { start: s, center: c, grab: c, t0: 0, headOn: { from: p, scale: perPx }, last: 0, turned: 0 };
-      const t0 = alongLine(viewRay(p), c, spec.frame[h.i]);
+      const t0 = alongLine(viewRay(p.x, p.y), c, spec.frame[h.i]);
       return t0 === null ? null : { start: s, center: c, grab: c, t0, headOn: null, last: 0, turned: 0 };
     }
     const q = onPlane(p, c, normalOf(h));
@@ -159,7 +155,7 @@ export function Triad<S>({ spec, snap, tip, start, onChange }: {
     const step = snap ?? 0;
     let change: TriadChange | null = null;
     if (h.kind === "axis") {
-      const v = st.headOn ? ((p.x - st.headOn.from.x) * HEAD_ON.x + (p.y - st.headOn.from.y) * HEAD_ON.y) * st.headOn.scale : (alongLine(viewRay(p), st.center, spec.frame[h.i]) ?? st.t0) - st.t0;
+      const v = st.headOn ? ((p.x - st.headOn.from.x) * HEAD_ON.x + (p.y - st.headOn.from.y) * HEAD_ON.y) * st.headOn.scale : (alongLine(viewRay(p.x, p.y), st.center, spec.frame[h.i]) ?? st.t0) - st.t0;
       change = { kind: "translate", delta: add([0, 0, 0], spec.frame[h.i], snapTo(v, step, free)) };
     } else if (h.kind === "ring") {
       const q = onPlane(p, st.center, spec.frame[h.i]);
@@ -172,7 +168,7 @@ export function Triad<S>({ spec, snap, tip, start, onChange }: {
         st.turned += d;
         st.last = th;
       }
-      change = { kind: "rotate", axis: h.i, angle: snapTo(st.turned, TURN_STEP, free) };
+      change = { kind: "rotate", axis: h.i, angle: snapTo((st.turned * 180) / Math.PI, TURN_STEP_DEG, free) };
     } else {
       const q = onPlane(p, st.center, normalOf(h));
       const d: V3 = q ? sub(q, st.grab) : [0, 0, 0];
