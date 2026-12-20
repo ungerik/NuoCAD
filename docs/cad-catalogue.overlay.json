@@ -1361,14 +1361,14 @@
       "batchable": true,
       "supportedVariants": [
         "path (an image asset of the design: PNG or JPEG)",
-        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}} for a flat face of a body, recorded by its role, the canvas following the face, {face: [x, y, z]} for the flat face at a point, recorded as that face's step and role and centring the image there, or {origin?, x_dir, y_dir}), offset",
+        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}, path?} for a flat face of a body (`path`: the placement of a part placed more than once), recorded by its role, the canvas following the face, {face: [x, y, z]} for the flat face at a point, recorded as that face's step and role and centring the image there, or {origin?, x_dir, y_dir}), offset",
         "center, at, width, angle, flip, name, opacity",
         "frame: true, false or \"auto\""
       ],
       "rejectedModes": [
         "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
         "resolution and SVG images (the app draws an SVG into a PNG first)",
-        "a construction plane, a fixed copy of a face ({face: {body, path, fixed}}) or a face picked by its body and index, or an expression as the plane or offset",
+        "a construction plane, a fixed copy of a face ({face: {body, fixed}}) or a face picked by its body and index, or an expression as the plane or offset",
         "finishing the open sketch on a free insert (the sketch stays open)",
         "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
@@ -1437,6 +1437,17 @@
                       }
                     ],
                     "description": "a flat face of a body (as sketch.create takes it); the canvas moves with the face"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
                   }
                 }
               },
@@ -14334,12 +14345,12 @@
       "supportedVariants": [
         "plane: XY|XZ|YZ",
         "plane: {origin, x_dir, y_dir}",
-        "plane: {face: {step, role|index}} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face)",
+        "plane: {face: {step, role|index}, path?} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face; `path` names the placement of a part placed more than once, refused when it names none of the face's part)",
         "flip: true|false|x|y (origin and explicit planes only: a face already faces outward)",
         "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)"
       ],
       "rejectedModes": [
-        "plane: {face: {body, path, fixed}} and a face of a step other than an extrude (a fillet numbers its faces by position)",
+        "plane: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point; NuoCAD names the face by its step and role, with `path` beside it) and a face of a step other than an extrude (a fillet numbers its faces by position)",
         "offset",
         "project_edges",
         "construction plane by name or id (needs construct.* first)",
@@ -14393,6 +14404,17 @@
                   "face": {
                     "$ref": "#/$defs/entity",
                     "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
                   }
                 }
               }
@@ -16873,6 +16895,17 @@
               "edge": {
                 "$ref": "#/$defs/entity",
                 "description": "a model edge"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -16886,6 +16919,17 @@
               "face": {
                 "$ref": "#/$defs/entity",
                 "description": "a model face: its loops"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -16899,6 +16943,17 @@
               "vertex": {
                 "$ref": "#/$defs/entity",
                 "description": "a model corner, named by the faces that meet there"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -16924,6 +16979,17 @@
                   }
                 },
                 "description": "a body: its outline seen along the sketch normal"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -16943,6 +17009,17 @@
               },
               "curve": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -16962,6 +17039,17 @@
               },
               "point": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           }
@@ -19215,6 +19303,17 @@
               "edge": {
                 "$ref": "#/$defs/entity",
                 "description": "a model edge"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -19228,6 +19327,17 @@
               "face": {
                 "$ref": "#/$defs/entity",
                 "description": "a model face: its loops"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -19253,6 +19363,17 @@
                   }
                 },
                 "description": "a body: its outline seen along the sketch normal"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -19272,6 +19393,17 @@
               },
               "curve": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -19299,6 +19431,17 @@
               },
               "point": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           }
@@ -20754,6 +20897,17 @@
               "edge": {
                 "$ref": "#/$defs/entity",
                 "description": "a model edge"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -20767,6 +20921,17 @@
               "face": {
                 "$ref": "#/$defs/entity",
                 "description": "a model face: its loops"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -20780,6 +20945,17 @@
               "vertex": {
                 "$ref": "#/$defs/entity",
                 "description": "a model corner, named by the faces that meet there"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -20805,6 +20981,17 @@
                   }
                 },
                 "description": "a body: its outline seen along the sketch normal"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -20824,6 +21011,17 @@
               },
               "curve": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -20843,6 +21041,17 @@
               },
               "point": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           }
@@ -22431,7 +22640,7 @@
         "target (a body's name)",
         "tools (body names, at least one, not the target)",
         "operation: join|cut|intersect (default join)",
-        "keep_tools (default false: the tools are removed)"
+        "keep_tools (default false: the tools are removed; as upstream, a tool of another part placed more than once is refused unless kept, since removing it would remove every placement)"
       ],
       "rejectedModes": [
         "offset / offset_edges / offset_faces / offset_radius (a cut's clearance round the tools, #3774)",

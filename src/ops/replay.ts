@@ -35,7 +35,7 @@ import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPS
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
-import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
+import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
@@ -56,9 +56,9 @@ import { parseSources, recordedSources, type RefSource, sourceText, staleSource 
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
-import { componentInstances, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
+import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
-import { capturedProfileRel, commonAncestor, recordedFrame } from "./frames.js";
+import { capturedProfileRel, commonAncestor, recordedFrame, sourceWorld } from "./frames.js";
 import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -273,6 +273,12 @@ interface Ctx {
   occurrences: Map<string, OccurrenceState>;
   /** The placements a mirror derives from their source (occurrences.ts MirrorSpec), resolved after every step. */
   mirrored: Map<string, MirrorSpec>;
+  /** Where each mirrored placement stands while this pass runs: where the pass before put it (none on the first pass:
+   *  the identity), as upstream's occurrence holds the transform its last follow_mirrors gave it. */
+  mirrorSeeds: ReadonlyMap<string, Mat34>;
+  /** Whether a step of this pass read one component's geometry from another's frame (relativeFrame, a recorded profile
+   *  frame): only then can a mirrored placement that moved at the end change what the pass built. */
+  placementsRead: boolean;
   stepComponent: Map<string, string>;
   /** Components whose parent was retracted/deleted on this pass: their descendants and steps retract transitively. */
   componentsOff: Set<string>;
@@ -515,9 +521,30 @@ export class Replayer {
   /** `keep`: the requirements' verdicts to carry instead of evaluating them (a preview or a trial keeps the committed
    *  ones, so requirements settle when the change lands, never per frame of a drag). */
   replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
+    // Upstream follows the mirrors after an evaluation and evaluates again while one moved (component_mirror.rs place,
+    // up to one more time than there are mirrors), so a feature that reads where a mirrored part stands sees where the
+    // mirror puts it. NuoCAD replays again with each mirrored placement where the pass before resolved it, when a step
+    // read across components and a mirrored placement moved.
+    let seeds: ReadonlyMap<string, Mat34> = new Map();
+    for (let pass = 0; ; pass++) {
+      const { state, resolved } = this.replayPass(folded, seeds);
+      const moved = resolved !== null && [...resolved].some(([id, m]) => !sameMat(m, seeds.get(id) ?? IDENTITY_MAT));
+      if (!moved || pass > resolved.size) {
+        // Requirements are evaluated against the end of the path, after every step (requirements.ts).
+        const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
+        return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
+      }
+      seeds = resolved;
+    }
+  }
+
+  /** One pass of replay with the mirrored placements standing at `seeds` while it runs; `resolved`, where the mirrors put
+   *  them at its end, only when a step of the pass read across components (else null: nothing it built can depend on
+   *  them). */
+  private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -630,9 +657,8 @@ export class Replayer {
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
     const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads };
-    // Requirements are evaluated against the end of the path, after every step (requirements.ts).
-    const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
-    return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
+    const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
+    return { state, resolved };
   }
 
   /** Whether a component's bodies as a whole are their own image under the reflection `m` (upstream symmetric_about):
@@ -987,7 +1013,7 @@ export class Replayer {
     if (wouldContainItself(ctx.occurrences, component, parent)) return stepFailed(base, "a component can't contain itself");
     if (ctx.occurrences.size >= MAX_OCCURRENCES) return stepFailed(base, "too many occurrences");
     const mirror = mirrorSpecOf(p);
-    const transform = mirror ? IDENTITY_MAT : placementOf(p);
+    const transform = mirror ? (ctx.mirrorSeeds.get(step.stepId) ?? IDENTITY_MAT) : placementOf(p);
     if (!transform) return stepFailed(base, "`transform` must be a rigid placement (12 numbers, a rotation and a translation within 1e9 mm)");
     if (mirror) ctx.mirrored.set(step.stepId, mirror);
     ctx.occurrences.set(step.stepId, { id: step.stepId, component, parent, transform, grounded: p["grounded"] === true, number: nextOccurrenceNumber(ctx.occurrences, component) });
@@ -1040,7 +1066,7 @@ export class Replayer {
         if (ctx.components.size >= MAX_COMPONENTS) return stepFailed(base, "too many components");
         if (componentDepth(ctx.components, parent) >= MAX_COMPONENT_DEPTH) return stepFailed(base, "new component exceeds occurrence depth limit");
         const mirror = mirrorSpecOf(p);
-        const transform = mirror ? IDENTITY_MAT : placementOf(p);
+        const transform = mirror ? (ctx.mirrorSeeds.get(step.stepId) ?? IDENTITY_MAT) : placementOf(p);
         if (!transform) return stepFailed(base, "`transform` must be a rigid placement (12 numbers, a rotation and a translation within 1e9 mm)");
         if (mirror) ctx.mirrored.set(step.stepId, mirror);
         if (ctx.occurrences.size >= MAX_OCCURRENCES) return stepFailed(base, "too many occurrences");
@@ -1334,7 +1360,7 @@ export class Replayer {
         const { info, geometry, at } = located;
         if (!geometry.plane) return stepFailed(base, `face ${info.role} of step ${located.ref.step} is curved: a canvas goes on a flat face or a plane`);
         // On another component's face: where its placement puts the face, seen from the canvas's component (A2).
-        const rel = relativeFrame(ctx, ownComp, located.component);
+        const rel = relativeFrame(ctx, ownComp, located.component, facePlanePath(p["plane"]));
         const own = faceFrame(geometry.plane.origin, geometry.plane.normal);
         face = rel ? { frame: placeFrame(rel, own), at: applyPoint(rel, at), ref: located.ref } : { frame: own, at, ref: located.ref };
       }
@@ -1475,6 +1501,15 @@ export class Replayer {
         const open = operation === "join" ? [target, ...toolBodies].find((b) => this.isSurface(b.body)) : toolBodies.find((b) => this.isSurface(b.body)) ?? (this.isSurface(target.body) ? target : undefined);
         if (open) return stepFailed(base, open === target || operation === "join" || isMeshBody(open.body) ? surfaceRefusal(open, operation) : `"${open.name}" isn't a closed solid (it has open edges), so it can't ${operation}. Thicken it first, or use a closed body as the tool`);
         const keep = p["keep_tools"] === true;
+        // Upstream (eval.rs Combine): consuming a part's first placement would delete every other placement silently.
+        if (!keep) {
+          for (const t of toolBodies) {
+            if (t.component === target.component) continue;
+            let placed = 0;
+            for (const o of ctx.occurrences.values()) if (o.component === t.component) placed++;
+            if (placed > 1) return stepFailed(base, `\`${t.name}\` is placed more than once, and combining it would remove all of its placements: keep the tools`);
+          }
+        }
         const key = hash([step.stepId, operation, keep, [target, ...toolBodies].map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, toolBodies)]);
         return this.buildBodies(step, ctx, key, [target, ...toolBodies].map((t) => t.name), () => {
           // A tool of another component is moved into the target's (A2, upstream ToolFrames::install): where its placement
@@ -2050,7 +2085,7 @@ export class Replayer {
       // upstream FaceAnchor.placement): moving either part leaves it where it was in its own part, while the face's own
       // shape stays live.
       const own = faceFrame(geometry.plane.origin, geometry.plane.normal);
-      const rel = this.pickedFrame(ctx, step.decided?.["placement"], comp, located.component);
+      const rel = this.pickedFrame(ctx, step.decided?.["placement"], comp, located.component, facePlanePath(p["plane"]));
       frame = rel ? placeFrame(rel, own) : own;
     } else {
       const local = resolveFrame(p["plane"]);
@@ -2132,7 +2167,7 @@ export class Replayer {
     const pinned = Array.isArray(step.decided?.["placements"]) ? (step.decided["placements"] as unknown[]) : [];
     const worldOf = (r: LinkRef, i: number): LinkWorld => {
       const source = sourceOf(r);
-      const rel = source === null ? null : this.pickedFrame(ctx, pinned[i], target.component, source);
+      const rel = source === null ? null : this.pickedFrame(ctx, pinned[i], target.component, source, "path" in r ? r.path : undefined);
       return rel ? { ...world, frame: placeFrame(invertRigid(rel), target.frame) } : world;
     };
     const refs: LinkRef[] = [];
@@ -2159,8 +2194,10 @@ export class Replayer {
       const resolution = named ? folded.resolutions.get(conflictKey(step.stepId, named)) : undefined;
       const effective = resolution && "rebind" in resolution ? rebound(parsed, resolution.rebind) : parsed;
       refs.push(effective);
+      // Where the source is read from: a placement it names that is not there fails the step (upstream's reason).
+      const seenFrom = worldOf(effective, refs.length - 1);
       try {
-        geom.push(readLink(worldOf(effective, refs.length - 1), effective, stepLinkKind(command)));
+        geom.push(readLink(seenFrom, effective, stepLinkKind(command)));
       } catch (e) {
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
@@ -2647,10 +2684,12 @@ export class Replayer {
   /** The placement a read by a step of `reader` of `source`'s geometry goes through: the one the step recorded when it
    *  was made (`recorded`, frozen at the pick: frames.ts pickFrame and toPickFrame), else the live one (relativeFrame);
    *  null for the identity, or for a read within one component. */
-  private pickedFrame(ctx: Ctx, recorded: unknown, reader: string, source: string): Mat34 | null {
-    if (reader === source) return null;
+  private pickedFrame(ctx: Ctx, recorded: unknown, reader: string, source: string, path?: readonly string[]): Mat34 | null {
     const pinned = recordedFrame(recorded);
-    if (!pinned) return relativeFrame(ctx, reader, source);
+    if (reader === source || !pinned) return relativeFrame(ctx, reader, source, path);
+    // As upstream source_to_author: the placement a frozen read names must still be there (a missing or reparented
+    // source fails rather than silently reading another).
+    if (path) sourceWorld(ctx.occurrences, source, path);
     return isIdentityMat(pinned) ? null : pinned;
   }
 
@@ -2663,9 +2702,10 @@ export class Replayer {
     if (consumer === owner) return null;
     const captured = recordedFrame(step.decided?.["profile_frame"]);
     if (!captured) return relativeFrame(ctx, consumer, owner);
-    const ancestor = commonAncestor(ctx.components, consumer, owner);
+    const ancestor = commonAncestor(ctx.occurrences, consumer, owner);
     const to = step.command === "solid.extrude" ? this.toBody(step, folded, ctx) : null;
-    if (to && to.component !== consumer && commonAncestor(ctx.components, consumer, to.component) !== ancestor) return relativeFrame(ctx, consumer, owner);
+    if (to && to.component !== consumer && commonAncestor(ctx.occurrences, consumer, to.component) !== ancestor) return relativeFrame(ctx, consumer, owner);
+    ctx.placementsRead = true;
     const m = capturedProfileRel(ctx, captured, consumer, owner);
     return isIdentityMat(m) ? null : m;
   }
@@ -3938,10 +3978,24 @@ export class Replayer {
    * What an extrude's `to` point names, as it lands (upstream To Object picks by a point): a corner of a body there, else
    * the flat face there parallel to the sketch (`normal`; on an edge, the one of its two faces that is), else the point
    * itself when it is on no body. A face there that is slanted or curved is upstream's refusal; two parallel faces of two
-   * bodies are ambiguous.
+   * bodies are ambiguous. `reader`: the component the step reads for (its sketch's); a body of another component is
+   * picked where its placement puts it (A2, as upstream's pickers look at the world): the point, a point in the world,
+   * and the normal, in the reader's frame, are taken into that component's own. A body of the reader's own component is
+   * picked by the point as it is.
    */
-  toAtPoint(state: ReplayState, at: Vec3, normal: Vec3, component?: string, exactTol?: number): { readonly to: { face: EntityRef } | { vertex: EntityRef } | { point: Vec3 } } | { readonly error: string } {
-    const where = `[${at.join(", ")}]`;
+  toAtPoint(state: ReplayState, world: Vec3, worldNormal: Vec3, component?: string, exactTol?: number, reader?: string): { readonly to: { face: EntityRef } | { vertex: EntityRef } | { point: Vec3 } } | { readonly error: string } {
+    const where = `[${world.join(", ")}]`;
+    const readerWorld = reader === undefined ? IDENTITY_MAT : componentWorld(state.occurrences, reader);
+    const seen = new Map<string, { at: Vec3; normal: Vec3 }>();
+    const inFrame = (c: string): { at: Vec3; normal: Vec3 } => {
+      if (reader === undefined || c === reader) return { at: world, normal: worldNormal };
+      let hit = seen.get(c);
+      if (!hit) {
+        const back = invertRigid(componentWorld(state.occurrences, c));
+        seen.set(c, (hit = { at: applyPoint(back, world), normal: applyDir(mulMat(back, readerWorld), worldNormal) }));
+      }
+      return hit;
+    };
     const steps = new Map(state.steps.map((s) => [s.stepId, s]));
     const near = (a: Vec3, b: Vec3, tol: number) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= tol;
     const partTopology = (step: string, name: string) => {
@@ -3950,6 +4004,7 @@ export class Replayer {
     };
     for (const [name, b] of state.bodies) {
       if (component !== undefined && b.component !== component) continue;
+      const { at } = inFrame(b.component);
       const m = this.measure(b.body).bbox;
       const diagTol = Math.max(Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) * 1e-4, 1e-5);
       const tol = exactTol !== undefined ? Math.min(diagTol, exactTol) : diagTol;
@@ -3963,6 +4018,7 @@ export class Replayer {
     let other = false;
     for (const [name, b] of state.bodies) {
       if (component !== undefined && b.component !== component) continue;
+      const { at, normal } = inFrame(b.component);
       for (const index of this.reads.facesAt(b.body, at)) {
         const surface = this.reads.faceSurfaces(b.body)[index];
         if (exactTol !== undefined && surface) {
@@ -3976,7 +4032,7 @@ export class Replayer {
     }
     const [first, second] = parallel;
     if (second) return { error: `the To pick ${where} is ambiguous: it is on a face of ${first!.name} and a face of ${second.name}; name the face as {face: {step, role}} instead` };
-    if (!first) return other ? { error: TO_NOT_PARALLEL } : { to: { point: at } };
+    if (!first) return other ? { error: TO_NOT_PARALLEL } : { to: { point: world } };
     const center = this.kernel.topology(first.body).faces[first.index]?.center;
     const named = center && partTopology(first.step, first.name)?.faces.find((f) => near(f.center, center, 1e-6));
     if (!named) return { error: `the face at ${where} on ${first.name} has no name a step can follow; name a face as {face: {step, role}} (get_state lists them)` };
@@ -5189,16 +5245,22 @@ function componentOfBody(ctx: Ctx, name: string, at: string): string {
 /**
  * The placement that carries geometry from `source`'s own coordinates into `reader`'s (step A2, upstream
  * `component_transform_in` read live, `profile_in_frame` and `state_in_frame` at b01cd951): inv(W(reader)) · W(source),
- * W(c) being c's world transform through its first placement and its parents' first placements (componentInstances;
- * the root and a component placed nowhere stand at the identity). Taken again at every replay, so a read follows both
- * placements. Null when it is the identity (one component, or two at the same place): such a read is not moved, and its
- * memo key and result are what they were before placements were read.
+ * W(c) being c's world transform through its first placement and its parents' first placements (occurrences.ts
+ * componentWorld, upstream component_transform; the root and a component placed nowhere stand at the identity). A
+ * reference's `path` names the source's placement instead of its first (frames.ts sourceWorld, upstream
+ * EmbossFace::component_frame): a path that names none throws upstream's reason, which fails the step. Taken again at
+ * every replay, so a read follows both placements. Null when it is the identity (one component, or two at the same
+ * place): such a read is not moved, and its memo key and result are what they were before placements were read.
  */
-function relativeFrame(ctx: Ctx, reader: string, source: string): Mat34 | null {
-  if (reader === source) return null;
-  const instances = componentInstances(ctx.occurrences);
-  const world = (c: string): Mat34 => (c === ROOT_COMPONENT ? IDENTITY_MAT : (instances.get(c)?.[0]?.world ?? IDENTITY_MAT));
-  const m = mulMat(invertRigid(world(reader)), world(source));
+function relativeFrame(ctx: Ctx, reader: string, source: string, path?: readonly string[]): Mat34 | null {
+  if (reader === source) {
+    // Upstream's default (strict_occurrence_references off): a read of the reader's own component stays an ordinary
+    // one, whatever placement it names; the placement must still be there.
+    if (path) sourceWorld(ctx.occurrences, source, path);
+    return null;
+  }
+  ctx.placementsRead = true;
+  const m = mulMat(invertRigid(componentWorld(ctx.occurrences, reader)), sourceWorld(ctx.occurrences, source, path));
   return isIdentityMat(m) ? null : m;
 }
 
@@ -5221,4 +5283,9 @@ function crossKeys(ctx: Ctx, from: string, bodies: readonly ResolvedBody[]): unk
     if (m) out.push([b.maker, placementKey(m)]);
   }
   return out.length ? [["frames", out]] : [];
+}
+
+/** Whether two placements are the same, as upstream's follow_mirrors judges a mirrored placement unmoved (1e-12). */
+function sameMat(a: Mat34, b: Mat34): boolean {
+  return a.every((v, i) => Math.abs(v - b[i]!) < 1e-12);
 }

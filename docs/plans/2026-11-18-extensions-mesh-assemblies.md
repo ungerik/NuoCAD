@@ -905,7 +905,13 @@ move's `translate`/`origin` as typed), which old logs simply lack.
   - **Frames, as upstream at `b01cd951`** (`crates/doc/src/assembly.rs` `component_transform`,
     `common_ancestor`, `component_transform_in`; `crates/doc/src/eval.rs`). `W(c)` is a
     component's world transform through its first placement and its parents' first placements
-    (the root and a component placed nowhere: the identity). Bodies stay in their component's own
+    (the root and a component placed nowhere: the identity). The first placement is upstream's
+    `occurrence_of`: the component's first occurrence in the design's order (the log's), then that
+    occurrence's parent's first, not the shallowest placement, so a later copy into the root never
+    becomes the frame of a part made inside another; the common ancestor walks the same chain.
+    Upstream's occurrences are document state, so a step reads the placements as they stand, not
+    as they stood at its place in the history; in NuoCAD a component's first placement is its
+    `component.create`, which always comes before its readers, so the two agree. Bodies stay in their component's own
     coordinates; what a step reads from another component is moved into the reading step's
     component. Each kind of read keeps upstream's rule:
     - **Live** (`profile_in_frame`, `state_in_frame`): `inv(W(reader)) · W(source)` at every
@@ -951,6 +957,32 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       tool bodies are moved into each target body's component (`ToolFrames::install`,
       `inv(W(target)) · W(tool)`), live; a hole at sketch points and an emboss with no face build
       their tool in the sketch's component. A fillet's edges are its body's own, untransformed.
+    - **A placement named by its path** (`FaceAnchor.path`, `LinkPlacement.source`,
+      `EmbossFace::component_frame` over `placement_frame`, document.rs 1119 and 1141): a
+      reference into a part placed more than once may name the placement it reads by `path`, the
+      occurrence ids from the design down, beside the reference as upstream's agent params put it:
+      a sketch plane's `{face: {step, role}, path}` (sketch.create, canvas.insert) and a
+      projection's `{edge|face|vertex|body: …, path}` or `{sketch, curve|point, path}`
+      (sketch.project, .intersect, .include_3d). Without one the reference reads the first
+      placement. The read and a frozen frame use that placement's world transform; a path that
+      names no placement of the reference's part is refused with BadParams naming it (upstream's
+      "the placement no longer exists", "belongs to another component"), and a replay whose path
+      no longer names one fails the step. As upstream's default (`strict_occurrence_references`
+      off), a path into the reader's own part reads it as an ordinary reference. Upstream takes
+      the reader's own placement from the activated occurrence (`author_path`); NuoCAD reads from
+      the reader's first placement and has no `author_path` (TODOS.md). An extrude's To object has
+      no path, as upstream's `PickedPlacement` has none; a constraint's model operand has none.
+    - **Mirrored placements** (`follow_mirrors`, component_mirror.rs 247): upstream re-places a
+      mirrored occurrence after an evaluation and evaluates again while one moved, up to one more
+      time than there are mirrors. NuoCAD replays again with each mirrored placement where the
+      pass before resolved it, when a step of the pass read across components and a mirrored
+      placement moved, so a read of a mirrored part after its mirror sees where the mirror puts it.
+    - **Combine** (eval.rs 34879): a combine that consumes a tool of another part placed more than
+      once is refused with upstream's reason ("`<tool>` is placed more than once, and combining it
+      would remove all of its placements: keep the tools"); `keep_tools` makes it.
+    - **Picks by a point** (an extrude's or a hole's To point): a body of another component is
+      picked where its placement puts it, the point taken from the world into that component's
+      frame; a body of the reading step's own component is picked by the point as it is.
     - The memo keys of steps that read across components include the transforms (upstream
       `hash_placement` on a quantised grid), so a move rebuilds what depends on it.
   - **A feature's own frame:** upstream captures the frame of the reading step's component when

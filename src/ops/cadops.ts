@@ -46,7 +46,7 @@ import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
-import { flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
+import { facePlanePath, flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
@@ -82,7 +82,7 @@ import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
-import { componentInstances, componentNameOf as componentNameIn, instanceAt, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
+import { componentInstances, componentNameOf as componentNameIn, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
 import { determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, orthogonalityError, orthonormalised, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
 import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js";
 import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
@@ -4269,13 +4269,14 @@ export class PilotCadOps implements CadOps {
       const v = capture();
       if (v !== undefined && v !== null) frames[key] = v;
     };
-    const pick = (src: string | null, from: string = reader, rule = pickFrame) => {
-      const m = src === null ? null : rule(this.state, from, src);
+    // A reference that names a placement (`path`) is frozen where that placement stands, not the first.
+    const pick = (src: string | null, from: string = reader, rule: (state: ReplayState, reader: string, source: string, path?: readonly string[]) => Mat34 | null = pickFrame, path?: readonly string[]) => {
+      const m = src === null ? null : rule(this.state, from, src, path);
       return m ? tidyMat(m) : null;
     };
     if (command === "sketch.create") {
       const face = parseFacePlane(params["plane"]);
-      record("placement", held !== undefined && "plane" in entry.params, () => (face ? pick(this.refComponent(face, "faces")) : null));
+      record("placement", held !== undefined && "plane" in entry.params, () => (face ? pick(this.refComponent(face, "faces"), reader, pickFrame, facePlanePath(params["plane"])) : null));
     }
     if (command === "solid.extrude") {
       const to = parseToObject(params["to"]);
@@ -4300,7 +4301,7 @@ export class PilotCadOps implements CadOps {
           // reference to another component's sketch keeps the placement it was picked at (Link.sketch_placements).
           if (r.kind !== "sketch") return null;
           const sk = this.state.sketches.get(r.sketch) ?? [...this.state.sketches.values()].find((k) => this.folded.steps.some((s) => s.stepId === k.stepId && s.params["name"] === r.sketch));
-          return sk ? pick(sk.component, into) : null;
+          return sk ? pick(sk.component, into, pickFrame, r.path) : null;
         });
         return list.some((m) => m !== null) ? list : null;
       });
@@ -4312,6 +4313,39 @@ export class PilotCadOps implements CadOps {
     const { decided: _was, ...bare } = entry;
     void _was;
     return bare as Entry;
+  }
+
+  /**
+   * Upstream's refusal of a reference whose `path` names no placement of what it reads (EmbossFace::component_frame and
+   * placement_frame: "the placement no longer exists", "belongs to another component"), as BadParams naming the path: a
+   * sketch plane's `{face, path}` (sketch.create, canvas.insert) and a projection's references. Null when every path names
+   * a placement of the reference's component, or the entry sends none.
+   */
+  private wrongPath(entry: Entry): ErrorBase | null {
+    if (entry.kind !== "op" && entry.kind !== "amend") return null;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    const command = entry.kind === "op" ? entry.command : held?.command;
+    if (!command) return null;
+    const check = (pointer: string, path: readonly string[], component: string): ErrorBase | null => {
+      const at = pathWorld(this.state.occurrences, component, path);
+      return "error" in at ? badParams(command, pointer, `occurrence ids from the design down to a placement of ${this.componentNameOf(component)}, which the reference reads (${at.error})`, path) : null;
+    };
+    const plane = entry.params["plane"];
+    const face = (command === "sketch.create" || command === "canvas.insert") ? parseFacePlane(plane) : null;
+    const facePath = facePlanePath(plane);
+    if (face && facePath) {
+      const bad = check("/plane/path", facePath, this.refComponent(face, "faces"));
+      if (bad) return bad;
+    }
+    const refs = "refs" in entry.params ? stepRefs(command, entry.params) : null;
+    for (const [i, v] of (refs ?? []).entries()) {
+      const r = parseLinkRef(v);
+      if (typeof r === "string" || !("path" in r) || !r.path) continue;
+      const component = r.kind === "sketch" ? (this.state.sketches.get(r.sketch)?.component ?? ROOT_COMPONENT) : this.refComponent(r.ref, r.kind === "edge" ? "edges" : r.kind === "vertex" ? "vertices" : "faces");
+      const bad = check(`/refs/${i}/path`, r.path, component);
+      if (bad) return bad;
+    }
+    return null;
   }
 
   /** The component of the body a reference `{step, role|index}` names, as the design stands: the body of the step's that
@@ -4446,7 +4480,8 @@ export class PilotCadOps implements CadOps {
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(face.step) > order.indexOf(sketch)) return fail(badParams(id, "/plane/face", `a face of a body built before sketch ${sketch}: a sketch may only sit on geometry before it`, plane));
       }
-      return ok({ plane: { face: { step: face.step, role: hit.role } } });
+      const path = facePlanePath(plane);
+      return ok({ plane: { face: { step: face.step, role: hit.role }, ...(path ? { path: [...path] } : {}) } });
     }
     const frame = resolveFrame(plane);
     if (!frame) return fail(badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} or {face: {step, role}}", plane));
@@ -4492,7 +4527,7 @@ export class PilotCadOps implements CadOps {
       if (!hit) return fail(unresolvedReference(r.ref, r.ref.step, items.map((x) => x.role)));
       const numbered = numberedRole(id, `${path}/${r.kind}`, hit.role, r.kind, r.ref.step);
       if (numbered) return fail(numbered);
-      return ok({ kind: r.kind, ref: { step: r.ref.step, role: hit.role } });
+      return ok({ kind: r.kind, ref: { step: r.ref.step, role: hit.role }, ...(r.path ? { path: r.path } : {}) });
     }
     if (r.kind === "sketch") {
       const sk = this.sketchByKey(r.sketch, comp);
@@ -5514,9 +5549,11 @@ export class PilotCadOps implements CadOps {
       id,
       value,
       (point) => {
-        const frame = this.state.sketches.get(sketch)?.frame;
+        const sk = this.state.sketches.get(sketch);
+        const frame = sk?.frame;
         if (!frame) return ok({ point: [...point] });
-        const found = this.replayer.toAtPoint(this.state, point, frame.normal);
+        // A corner or face of another component's body is picked where its placement puts it (A2).
+        const found = this.replayer.toAtPoint(this.state, point, frame.normal, undefined, undefined, sk.component);
         if ("error" in found) return fail(sketchRefused(id, found.error));
         return ok(found.to as Record<string, unknown>);
       },
@@ -5593,7 +5630,7 @@ export class PilotCadOps implements CadOps {
         if (!axis && pos) axis = this.replayer.holeDirectionAt(evalState, pos, targets, comp) ?? undefined;
         if (!axis && useSketch && sk) axis = sk.frame.normal;
         if (!axis) return ok({ point: [...point] });
-        const found = this.replayer.toAtPoint(evalState, point, axis, undefined, 1e-4);
+        const found = this.replayer.toAtPoint(evalState, point, axis, undefined, 1e-4, comp);
         if ("error" in found) return fail(sketchRefused(id, found.error));
         return ok(found.to as Record<string, unknown>);
       },
@@ -5712,6 +5749,8 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
+    const wrongPath = this.wrongPath(entry);
+    if (wrongPath) return fail(wrongPath);
     entry = this.withSources(entry);
     entry = this.withFrames(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
@@ -6698,7 +6737,7 @@ const isFacePlane = (plane: unknown): boolean => plane !== null && typeof plane 
 /** What is wrong with a sketch plane as sketch.create takes it (an origin plane, {origin, x_dir, y_dir}, or a face by
  *  {face: {step, role}}), or null. Whether the face exists is the create's to check (placedPlane). */
 function planeError(id: string, plane: unknown): ErrorBase | null {
-  if (isFacePlane(plane)) return parseFacePlane(plane) ? null : badParams(id, "/plane/face", "{face: {step, role}}: a flat face of a body built before the sketch", plane);
+  if (isFacePlane(plane)) return parseFacePlane(plane) ? null : badParams(id, "/plane/face", "{face: {step, role}, path?}: a flat face of a body built before the sketch, and the occurrence ids from the design down to the placement of its part to sketch on (absent: its first)", plane);
   if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
     for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
     const origin = (plane as Record<string, unknown>)["origin"];

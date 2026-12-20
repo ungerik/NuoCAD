@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { ComponentPropertiesResult } from "../src/ops/commands/component.properties.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function box(ops: PilotCadOps, x0: number, y0: number, w: number, d: number, h: number, name: string): { sketch: string; extrude: string } {
   const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, `${name} sketch`))).feature;
@@ -330,5 +330,139 @@ describe("frames across components (A2 stage 2, frozen and captured)", () => {
     expectBox(ops, "Copy", [100, 0, 30], [120, 20, 33]);
     expectBox(ops, "Post", [130, 0, 0], [140, 10, 10]);
     expectBox(cold(ops), "Post", [130, 0, 0], [140, 10, 10]);
+  });
+});
+
+/** The motor of movedMotor placed a second time, by occurrence.copy 50 mm along y from the first: Motor:2 at
+ *  [100, 50, 0]. */
+function twoMotors() {
+  const { ops, motor, housing } = movedMotor();
+  const copy = must(ops.occurrence.copy({ component: "Motor", translate: [0, 50, 0] }, meta(ops, "a second motor"))).occurrence!;
+  return { ops, motor, housing, copy };
+}
+
+/** A root sketch on the housing's top face (`path`: which motor), a 6 × 6 bracket on it, extruded 4. */
+function bracketOn(ops: PilotCadOps, housing: { extrude: string }, path?: string[]) {
+  const sk = must(ops.sketch.create({ plane: { face: { step: housing.extrude, role: "top" }, ...(path ? { path } : {}) } }, meta(ops, "bracket on a motor"))).feature;
+  must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(ops, "bracket outline")));
+  must(ops.sketch.finish({}, meta(ops, "bracket finish")));
+  must(ops.solid.extrude({ sketch: sk, distance: 4, name: "Bracket" }, meta(ops, "bracket")));
+  return sk;
+}
+
+describe("frames across components (A2 stage 3: placements, paths, picks)", () => {
+  it("sketches on the placement a face plane's path names, and on the first placement without one", () => {
+    // Value: upstream FaceAnchor.path: a face of a part placed twice is read at the placement the path names, so a
+    // bracket on the second motor lands on that motor (y 52..58), and one without a path on the first (y 2..8).
+    const { ops, housing, copy } = twoMotors();
+    bracketOn(ops, housing, [copy]);
+    expectBox(ops, "Bracket", [102, 52, 10], [108, 58, 14]);
+    // The second motor moves: the root's bracket follows it, live, and on reopening.
+    must(ops.occurrence.move({ occurrence: "Motor:2", translate: [0, 0, 5] }, meta(ops, "lift the second motor")));
+    expectBox(ops, "Bracket", [102, 52, 15], [108, 58, 19]);
+    expectBox(cold(ops), "Bracket", [102, 52, 15], [108, 58, 19]);
+
+    const first = twoMotors();
+    bracketOn(first.ops, first.housing);
+    expectBox(first.ops, "Bracket", [102, 2, 10], [108, 8, 14]);
+  });
+
+  it("projects the placement a reference's path names", () => {
+    // Value: upstream's `path` beside a Project reference (LinkPlacement.source): the footprint of the second motor.
+    const { ops, housing, copy } = twoMotors();
+    const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "root sketch"))).feature;
+    must(ops.sketch.project({ refs: [{ face: { step: housing.extrude, role: "bottom" }, path: [copy] }] }, meta(ops, "the second motor's footprint")));
+    must(ops.sketch.finish({}, meta(ops, "finish")));
+    must(ops.solid.extrude({ sketch: sk, distance: 3, name: "Footprint" }, meta(ops, "footprint")));
+    expectBox(ops, "Footprint", [100, 50, 0], [120, 70, 3]);
+  });
+
+  it("freezes a component's pick at the placement its path names", () => {
+    // Value: the frame a sketch outside the root records (stage 2's `placement`) is taken from the placement the path
+    // names: the holder (at [0, 50, 0]) on the second motor (at [100, 50, 0]) records [100, 0, 0], on the first
+    // [100, -50, 0].
+    const { ops, housing, copy } = twoMotors();
+    const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder component"))).component!;
+    must(ops.occurrence.move({ occurrence: "Holder:1", translate: [0, 50, 0], move_grounded: true }, meta(ops, "the holder beside the motors")));
+    must(ops.component.activate({ component: holder }, meta(ops, "into the holder")));
+    const second = must(ops.sketch.create({ plane: { face: { step: housing.extrude, role: "top" }, path: [copy] } }, meta(ops, "clip on the second motor"))).feature;
+    expect(decidedOf(ops, second)?.["placement"]).toEqual([1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0]);
+    must(ops.sketch.finish({}, meta(ops, "finish")));
+    const first = must(ops.sketch.create({ plane: { face: { step: housing.extrude, role: "top" } } }, meta(ops, "clip on the first motor"))).feature;
+    expect(decidedOf(ops, first)?.["placement"]).toEqual([1, 0, 0, 100, 0, 1, 0, -50, 0, 0, 1, 0]);
+  });
+
+  it("refuses a path that names no placement of the face's part, with BadParams naming it", () => {
+    // Value: upstream placement_frame and component_frame refuse a placement that is not there and one of another
+    // component; nothing lands.
+    const { ops, housing } = twoMotors();
+    const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder component"))).component!;
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    const rev = ops.getState().revision;
+    const plane = (path: string[]) => ({ plane: { face: { step: housing.extrude, role: "top" }, path } });
+    const gone = refused(ops.sketch.create(plane(["nowhere"]), meta(ops, "an unknown placement")), "BadParams");
+    expect(gone.what).toMatch(/\/plane\/path/);
+    expect(gone.what).toMatch(/no longer exists/);
+    expect(refused(ops.sketch.create(plane([holder]), meta(ops, "the holder's placement")), "BadParams").what).toMatch(/belongs to another component/);
+    expect(refused(ops.sketch.create({ plane: { face: { step: housing.extrude, role: "top" }, path: [] } }, meta(ops, "an empty path")), "BadParams").what).toMatch(/\/plane\/face/);
+    expect(ops.getState().revision).toBe(rev);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "root sketch")));
+    expect(refused(ops.sketch.project({ refs: [{ face: { step: housing.extrude, role: "bottom" }, path: [holder] }] }, meta(ops, "the holder's footprint")), "BadParams").what).toMatch(/\/refs\/0\/path/);
+  });
+
+  it("refuses a combine that would consume a part placed more than once, as upstream", () => {
+    // Value: upstream Combine: consuming the first placement's body deletes every other placement silently, so it is
+    // refused with upstream's reason; keeping the tools is fine.
+    const { ops } = twoMotors();
+    box(ops, 90, -10, 40, 40, 5, "Plate");
+    // As other combines NuoCAD cannot build, the step lands unbuildable, with upstream's evaluation error.
+    const r = must(ops.solid.combine({ target: "Plate", tools: ["Housing"], operation: "join" }, meta(ops, "join the motor into the plate")));
+    expect(r.evaluation?.status).toBe("failed");
+    expect(ops.getState().steps.find((s) => s.stepId === r.feature)?.error).toMatch(/`Housing` is placed more than once, and combining it would remove all of its placements: keep the tools/);
+    const kept = must(ops.solid.combine({ target: "Plate", tools: ["Housing"], operation: "join", keep_tools: true }, meta(ops, "join a copy of the motor")));
+    expect(kept.evaluation?.status).toBe("ok");
+  });
+
+  it("reads a mirrored placement where the mirror puts it", () => {
+    // Value: upstream re-places a mirrored occurrence after an evaluation and evaluates again (follow_mirrors), so a
+    // bracket on the mirrored motor's face lands on the mirror image (x -118..-112), not where the mirror stood
+    // before it was resolved (the identity: x 2..8).
+    const { ops, housing } = movedMotor();
+    const mirror = must(ops.component.mirror({ components: ["Motor:1"], plane: "YZ" }, meta(ops, "a mirrored motor"))).placements![0]!.occurrence;
+    const placed = (must(ops.read("component.properties", { component: "root" })) as ComponentPropertiesResult).bodies.filter((b) => b.name.startsWith("Housing"));
+    expect(placed.map((b) => b.bbox.min[0])).toEqual([100, -120]);
+    bracketOn(ops, housing, [mirror]);
+    expectBox(ops, "Bracket", [-118, 2, 10], [-112, 8, 14]);
+    expectBox(cold(ops), "Bracket", [-118, 2, 10], [-112, 8, 14]);
+    // The source moves: the mirror follows it, and the bracket follows the mirror.
+    must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 30, 0], move_grounded: true }, meta(ops, "move the source motor")));
+    expectBox(ops, "Bracket", [-118, 32, 10], [-112, 38, 14]);
+  });
+
+  it("takes a component's first placement in the log, not the shallowest", () => {
+    // Value: upstream component_transform goes through the component's first occurrence in the design's order: a later
+    // copy into the root does not become the motor's frame, so a root bracket on the motor stays on the one in the frame.
+    const ops = new PilotCadOps(kernel, solver);
+    const frame = must(ops.component.create({ name: "Frame" }, meta(ops, "frame component"))).component!;
+    must(ops.occurrence.move({ occurrence: "Frame:1", translate: [0, 0, 50], move_grounded: true }, meta(ops, "lift the frame")));
+    must(ops.component.create({ name: "Motor", parent: frame }, meta(ops, "a motor in the frame")));
+    const housing = box(ops, 0, 0, 20, 20, 10, "Housing");
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    must(ops.occurrence.copy({ component: "Motor", parent: "root", translate: [200, 0, 0] }, meta(ops, "a motor in the root")));
+    bracketOn(ops, housing);
+    expectBox(ops, "Bracket", [2, 2, 60], [8, 8, 64]);
+  });
+
+  it("picks a To point on a moved component's body where its placement puts it", () => {
+    // Value: an extrude's To point on another component's body is found on that body where it stands in the world,
+    // and recorded as its face (upstream's pickers look at the world), not as a bare point beside the part.
+    const { ops, housing } = movedMotor();
+    const base = must(ops.sketch.create({ plane: "XY" }, meta(ops, "root base"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [130, 0], p1: [140, 10] }, meta(ops, "post outline")));
+    must(ops.sketch.finish({}, meta(ops, "base finish")));
+    const post = must(ops.solid.extrude({ sketch: base, to: [110, 10, 10], name: "Post" }, meta(ops, "a post up to the motor's top"))).feature;
+    const made = ops.entries().map((e) => e.entry as { stepId?: string; params?: Record<string, unknown> }).find((e) => e.stepId === post)!;
+    expect(made.params?.["to"]).toEqual({ face: { step: housing.extrude, role: "top" } });
+    expectBox(ops, "Post", [130, 0, 0], [140, 10, 10]);
   });
 });

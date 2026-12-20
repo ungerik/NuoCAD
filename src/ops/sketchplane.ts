@@ -4,14 +4,26 @@
 // keep_facing, #12705). Plane geometry only: replay finds the face (replay.ts sketchPlane), cadops.ts the redefine.
 
 import type { Frame, Vec3 } from "../kernel/types.js";
-import type { EntityRef } from "../log/document.js";
+import { isRefPath, type EntityRef } from "../log/document.js";
 import { cross, dot, unit } from "../geom/vec3.js";
 
-/** A sketch.create plane that names a face: `{face: {step, role}}` (or `{step, index}`); null for any other plane. */
+/** A sketch.create plane that names a face: `{face: {step, role}}` (or `{step, index}`), with an optional `path` beside
+ *  it (facePlanePath); null for any other plane. */
 export function parseFacePlane(plane: unknown): EntityRef | null {
   if (plane === null || typeof plane !== "object" || Array.isArray(plane) || !("face" in plane)) return null;
-  if (Object.keys(plane).length !== 1) return null;
+  const keys = Object.keys(plane);
+  if (keys.some((k) => k !== "face" && k !== "path")) return null;
+  if ("path" in plane && !isRefPath((plane as { path?: unknown }).path)) return null;
   return parseFaceRef((plane as { face?: unknown }).face);
+}
+
+/** The placement a face plane names (upstream's `{face, body?, index?, path?}`, FaceAnchor.path): occurrence ids from the
+ *  design down to the placement of the face's component the sketch is attached at; undefined (its first placement)
+ *  without one, or for a plane that names no face. */
+export function facePlanePath(plane: unknown): readonly string[] | undefined {
+  if (!parseFacePlane(plane)) return undefined;
+  const path = (plane as { path?: unknown }).path;
+  return isRefPath(path) ? path : undefined;
 }
 
 /** A face reference `{step, role}` (or `{step, index}`), as a sketch's face plane and an emboss's `face` take it; null for
