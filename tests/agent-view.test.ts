@@ -144,6 +144,13 @@ describe("the entities an agent names", () => {
     expect(resolveRef({ step: "s4", role: "bottom" }, s)).toEqual([]);
   });
 
+  it("names a face of a body placed twice once, from its first place", () => {
+    const s = store() as { snapshot: { bodies: { name: string; placement?: number }[] } };
+    s.snapshot.bodies.push({ ...s.snapshot.bodies[0]!, meshId: "m2", placement: 1 } as never);
+    expect(resolveRef({ step: "s4", role: "top" }, s as never)).toEqual([{ kind: "face", body: "Plate", index: 0 }]);
+    expect(resolveRef("Plate", s as never)).toEqual([{ kind: "body", body: "Plate" }]);
+  });
+
   it("bounds what refs name from the meshes, and lists what it found nothing for", () => {
     const s = store();
     expect(refsBounds([{ step: "s4", role: "top" }], s)).toEqual({ box: { min: [10, 10, 12], max: [20, 20, 12] }, found: 1, missing: [] });

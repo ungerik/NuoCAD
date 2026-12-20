@@ -37,7 +37,10 @@ export function resolveRef(ref: unknown, s: ViewScene): Found[] {
   const out: Found[] = [];
   const scan = (b: BodyView, kind: "face" | "edge" | "vertex", list: readonly PickRef[] | undefined) =>
     list?.forEach((p, index) => names(p, ref) && out.push({ kind, body: b.name, index }));
+  // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and
+  // edges: a reference names them once, from the first place.
   for (const b of snap.bodies) {
+    if (b.placement !== undefined) continue;
     scan(b, "face", b.faces);
     scan(b, "edge", b.edges);
     scan(b, "vertex", b.vertices);
