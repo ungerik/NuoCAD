@@ -55,6 +55,13 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
   - *Coverage audit:* tests for an npm that finishes without the server, an install stopped by a signal, the move
     retried while Windows holds the files, and a signal passed on to the server with its exit code; the three new
     scripts answer `--help` and refuse an unknown flag before any download, checked with every other entrypoint.
+  - *Ready for listing (final review):* with no project folder the server works in `~/NuoCAD`, created when missing,
+    never the home directory itself, where a save could replace any `.jsonl` (an agent's transcript); every start
+    names its folder and why on stderr. A runtime counts as installed only with the mark its install writes last, so
+    one a cache cleaner thinned out is moved aside and installed again; runtimes of other lockfiles unused for 30 days
+    are removed; an install in progress touches its folder every minute, so the hour-old sweep never takes a slow one.
+    A signal between npm's exit and the server's start stops the launcher instead of being lost, and on Windows a stop
+    ends the whole npm tree. The launcher tests restore their spies and kill their children when they fail.
 
 ## Unreleased: nuocad.com, the app as a static site (2026-12-20)
 

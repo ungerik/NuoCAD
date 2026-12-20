@@ -55,8 +55,10 @@ None. The plugin asks for no credentials and stores none.
     23 MB), planegcs, and the packages they depend on: 103 packages, 104 with the release tarball.
 
   The cache folder is `NUOCAD_CACHE` when set (a relative path counts from the home folder), else `~/Library/Caches/nuocad` (macOS), `%LOCALAPPDATA%\nuocad\Cache`
-  (Windows) or `~/.cache/nuocad` (elsewhere). Each lockfile gets its own `runtime-<version>-<hash>` folder there; an
-  old one can be deleted at any time.
+  (Windows) or `~/.cache/nuocad` (elsewhere). Each lockfile gets its own `runtime-<version>-<hash>` folder there,
+  which every start marks as used; an install removes runtimes of other lockfiles unused for 30 days, and any old one
+  can be deleted by hand at any time. A runtime counts as installed only with the mark its install writes last, so a
+  runtime a cache cleaner thinned out is moved aside and installed again.
 - **While it runs:** nothing over the network. The design stays on the machine; files are read and written only in
   the folder below. `PRIVACY.md` says the same as a privacy notice.
 
@@ -67,7 +69,8 @@ None. The plugin asks for no credentials and stores none.
   above. The first start downloads from registry.npmjs.org and github.com". Nothing half-installed is used: the
   runtime is moved into place only when npm finished, and the next start tries again. A harness that gives up on a
   slow first start stops npm with the launcher, and the install folder is removed; if the launcher is killed outright,
-  its `.install-*` folder stays in the cache until a later start removes it, once it is an hour old. A start that
+  its `.install-*` folder stays in the cache until a later start removes it, once it has gone untouched for an hour
+  (an install in progress touches its folder every minute). A start that
   keeps timing out on a slow connection needs a longer start timeout: Codex's file asks for 300 s; in Claude Code set
   `MCP_TIMEOUT` (milliseconds) before starting it.
 - **`NUOCAD_WORKSPACE` names no folder:** the launcher exits with code 2 and says so on stderr, before starting
@@ -97,9 +100,15 @@ reads the image files an agent names for a canvas there. The folder is:
 1. `NUOCAD_WORKSPACE`, when it is set;
 2. else the folder the harness was started in (Claude Code gives it directly; Codex starts the server with a cleared
    environment, so `codex.mcp.json` passes `PWD` through and the launcher reads it);
-3. else the home directory, with a note on the server's stderr. The ChatGPT desktop app gives no project folder, so
-   there the files go to the home directory unless `NUOCAD_WORKSPACE` is set, until the server takes its folder from
-   the client (MCP roots, step G3 of the plan).
+3. else a `NuoCAD` folder in the home directory, created when missing, with a note on the server's stderr; never
+   the home directory itself, where a save could replace other files. The ChatGPT desktop app and Antigravity give no
+   project folder, so there the files go to `~/NuoCAD` unless `NUOCAD_WORKSPACE` is set, until the server takes its
+   folder from the client (MCP roots, step G3 of the plan).
+
+Every start names the folder and where it came from on stderr (`nuocad plugin: working in … (from PWD)`), which the
+harness shows in its MCP server log. Under Codex, `PWD` is the folder the shell was in when Codex started: right for
+`cd project && codex`, wrong for `codex -C project` started elsewhere and often wrong in the IDE extension or the
+desktop app. There, set `NUOCAD_WORKSPACE`.
 
 ## Not yet
 

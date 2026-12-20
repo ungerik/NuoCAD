@@ -311,23 +311,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   2026-12-20 (`listings/README.md`): the lockfile install, the community-plugins suite and rehearsal script, the
   OpenAI desktop ZIP. Left for the owner per listing: the plugin folder's licence and the CLA (community-plugins),
   allowlisting and a verified identity (OpenAI), the portal's Validate and submit (Anthropic).
-- **Launcher follow-ups from review (2026-12-20, none blocking):** with no working folder the server roots itself in
-  the home folder, which widens where the agent may read and save; G3's MCP roots settle that, else refuse to start
-  or say so in the server's instructions (owner's call). A runtime counts as installed when its server file exists, so
-  a cache cleaner that removes other files breaks every start until the folder is deleted; move an incomplete runtime
-  aside before installing. Old `runtime-*` folders (about 90 MB each) are never removed. The stale-install sweep goes
-  by the folder's age, so an install that takes over an hour can be removed under itself; a heartbeat file fixes it.
-  Antigravity's `mcp_config.json` gives the launcher as a relative path without `cwd`: one manual start under
-  Antigravity confirms it.
-- **More from the final review (2026-12-20, none blocking):** the home-folder fallback also lets `file.save`
-  overwrite any `.jsonl` under home (an agent transcript, say); fall back to a folder the launcher creates, such as
-  `~/NuoCAD`, before any listing. Under Codex, `PWD` is the shell's folder, not the session's (`codex -C`, the IDE
-  and desktop app): print the chosen folder on every start and point those users at `NUOCAD_WORKSPACE` until G3.
-  A signal between npm's exit and the server's start is lost (up to 13 s on Windows while the move is retried); a
-  Windows start through the `npm.cmd` fallback kills only `cmd`. Re-lock the plugin at the next release: v0.1.0's
-  `file.open` lacks #66's size cap and `O_NOFOLLOW` read. The offline lane runs the skills against this checkout's
-  source, not the pinned runtime, so a skill using a newer command passes CI. Two new launcher tests restore their
-  `renameSync` spy and kill their child only on success; use `try`/`finally`.
+- **The listing step (for later; nothing is submitted until the owner asks per listing):** the plugin is ready for it
+  since 2026-12-20: the final review's launcher findings are fixed (`~/NuoCAD` instead of the home directory as the
+  fallback folder, the folder named at every start, damaged runtimes replaced, old ones removed, slow installs kept,
+  signals never lost, Windows stops the whole npm tree). Before submitting a listing:
+  1. Cut the next release and re-lock the plugin to it (`scripts/plugin-runtime-lock.sh <version>`, its own commit):
+     `v0.1.0`'s `file.open` lacks #66's size cap and `O_NOFOLLOW` read, and STEP comes with it.
+  2. Run `scripts/listing-community-plugins.sh` (network): it runs both skills' worked examples against the runtime
+     users install; the offline lane runs them against this checkout's source, so only this catches a skill naming a
+     command newer than the pinned release.
+  3. Start the server once under Antigravity: `mcp_config.json` names the launcher relative to the plugin, without a
+     `cwd`, which `agy plugin validate` does not exercise.
+  4. The owner's part, per listing (`listings/README.md`): the plugin folder's licence and OpenAI's CLA
+     (community-plugins), allowlisting and a verified identity (OpenAI), the portal's Validate and submit (Anthropic);
+     a read of `plugins/nuocad/PRIVACY.md`; whether decision 1 in the plan, which still says the launcher runs the
+     release "through npx", gets a note that it installs from the lockfile since G6.
+  Not blocking: under Codex the folder comes from `PWD`, which is wrong for `codex -C` and often in the IDE or the
+  desktop app (the start message names it; `NUOCAD_WORKSPACE` overrides); G3's MCP roots replace that guess.
 - **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)

@@ -76,8 +76,11 @@ three manifests carry the same name, version, description and licence; the test 
   folder that pins every package"; npx also resolved NuoCAD's peers to whatever was newest within their ranges.
 - **The folder.** `nuocad-mcp` opens and saves files in its working directory only. The launcher takes
   `NUOCAD_WORKSPACE`, else its own working directory when that is outside the plugin (Claude Code), else `PWD` when
-  that is (Codex starts it inside the plugin), else the home directory with a note on stderr. It never takes the
-  plugin's folder, a cache the harness replaces on update.
+  that is (Codex starts it inside the plugin), else `~/NuoCAD`, created when missing, with a note on stderr. It never
+  takes the plugin's folder, a cache the harness replaces on update, a filesystem root, or the home directory itself
+  (a save there could replace any `.jsonl` under home, an agent's transcript among them; final review 2026-12-20). It
+  names the folder and its source on stderr at every start, since Codex's `PWD` can be the wrong folder
+  (`codex -C`, the IDE extension, the desktop app) until G3 takes the folder from MCP roots.
 
 ## Steps
 

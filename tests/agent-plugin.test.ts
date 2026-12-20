@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PLUGIN = path.join(ROOT, "plugins/nuocad");
@@ -27,14 +27,17 @@ interface Launcher {
   cacheRoot(o: { env: Record<string, string | undefined>; platform: string; home: string }): string;
   runtimeDir(o: { pluginRoot: string; cache: string }): string;
   resolveWorkspace(o: { env: Record<string, string | undefined>; cwd: string; pluginRoot: string; home: string }):
-    | { ok: true; dir: string; from: string; note?: string }
+    | { ok: true; dir: string; from: string; note?: string; create?: boolean }
     | { ok: false; error: string };
   resolveServer(o: { env: Record<string, string | undefined>; args: string[]; platform: string; nodePath: string; pluginRoot: string; cache: string }):
-    | { ok: true; command: string; args: string[]; from: string; install?: string }
+    | { ok: true; command: string; args: string[]; from: string; runtime?: string; install?: string }
     | { ok: false; error: string };
   installRuntime(o: { pluginRoot: string; dir: string; npm: { command: string; prefixArgs?: string[]; shell?: boolean }; now?: number; onChild?: (c: import("node:child_process").ChildProcess) => void }): Promise<string | null>;
   npmCommand(o: { nodePath: string; platform: string }): { command: string; prefixArgs: string[]; shell?: boolean };
   STALE_INSTALL_MS: number;
+  OLD_RUNTIME_MS: number;
+  COMPLETE_MARK: string;
+  stopChild(child: import("node:child_process").ChildProcess, signal: NodeJS.Signals, platform?: string): boolean;
 }
 const launcher = (await import(LAUNCHER)) as Launcher;
 
@@ -195,6 +198,8 @@ describe("the launcher", () => {
   const home = path.join(tmp, "home");
   for (const d of [plugin, path.join(plugin, "bin"), project, home]) fs.mkdirSync(d, { recursive: true });
   afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  // A spied fs.renameSync is restored even when its test fails, so a failure does not spread to the next test.
+  afterEach(() => vi.restoreAllMocks());
 
   // Value: protects=where the design's files are read and written: Claude Code starts the server in the project,
   // Codex in the plugin's folder with the project in PWD, NUOCAD_WORKSPACE overrides both, and the plugin's own folder
@@ -204,9 +209,12 @@ describe("the launcher", () => {
     const ws = (env: Record<string, string | undefined>, cwd: string) => launcher.resolveWorkspace({ env, cwd, pluginRoot: plugin, home });
     expect(ws({}, project)).toEqual({ ok: true, dir: project, from: "the working directory" });
     expect(ws({ PWD: project }, plugin)).toEqual({ ok: true, dir: project, from: "PWD" });
-    expect(ws({ PWD: path.join(plugin, "bin") }, plugin)).toMatchObject({ ok: true, dir: home, from: "the home directory", note: expect.stringContaining("NUOCAD_WORKSPACE") });
+    // With no folder outside the plugin, a NuoCAD folder in home, never home itself: a save there could replace any
+    // .jsonl under home, an agent's transcript among them.
+    const fallback = { ok: true, dir: path.join(home, "NuoCAD"), from: "the NuoCAD folder in the home directory", create: true };
+    expect(ws({ PWD: path.join(plugin, "bin") }, plugin)).toMatchObject({ ...fallback, note: expect.stringContaining("NUOCAD_WORKSPACE") });
     // An app started from the desktop has the filesystem root as its folder, which is no project.
-    expect(ws({ PWD: path.parse(project).root }, plugin)).toMatchObject({ ok: true, dir: home, from: "the home directory" });
+    expect(ws({ PWD: path.parse(project).root }, plugin)).toMatchObject(fallback);
     expect(ws({ NUOCAD_WORKSPACE: home, PWD: project }, project)).toEqual({ ok: true, dir: home, from: "NUOCAD_WORKSPACE" });
     expect(ws({ NUOCAD_WORKSPACE: path.join(tmp, "missing") }, project)).toMatchObject({ ok: false, error: expect.stringContaining("is not a folder") });
   });
@@ -234,9 +242,12 @@ describe("the launcher", () => {
     const dir = launcher.runtimeDir({ pluginRoot: plugin, cache });
     expect(path.basename(dir)).toMatch(/^runtime-9\.8\.7-[0-9a-f]{12}$/);
     const entry = path.join(dir, launcher.SERVER_ENTRY);
-    expect(server({})).toEqual({ ok: true, command: "/usr/bin/node", args: [entry, "--tools", "read"], from: "the runtime the plugin's lockfile pins", install: dir });
+    expect(server({})).toEqual({ ok: true, command: "/usr/bin/node", args: [entry, "--tools", "read"], from: "the runtime the plugin's lockfile pins", runtime: dir, install: dir });
+    // The server file alone is not a runtime (a cache cleaner may have taken the rest): only the install's mark is.
     fs.mkdirSync(path.dirname(entry), { recursive: true });
     fs.writeFileSync(entry, "");
+    expect(server({})).toMatchObject({ install: dir });
+    fs.writeFileSync(path.join(dir, launcher.COMPLETE_MARK), "");
     expect(server({})).toMatchObject({ args: [entry, "--tools", "read"], install: undefined });
     fs.writeFileSync(path.join(plugin, "package-lock.json"), "lock two");
     expect(launcher.runtimeDir({ pluginRoot: plugin, cache })).not.toBe(dir);
@@ -351,13 +362,73 @@ process.on("SIGTERM", () => { fs.writeFileSync(${JSON.stringify(mark)}, "SIGTERM
 fs.writeFileSync(${JSON.stringify(mark + ".ready")}, "");
 setInterval(() => {}, 1000);
 `);
-    const child = spawn("node", [LAUNCHER], { env: { ...process.env, NUOCAD_MCP: server, NUOCAD_WORKSPACE: project }, stdio: "ignore" });
+    const child = spawn("node", [LAUNCHER], { env: { ...process.env, NUOCAD_MCP: server, NUOCAD_WORKSPACE: project }, stdio: ["ignore", "ignore", "pipe"] });
+    onTestFinished(() => void child.kill("SIGKILL"));
+    let stderr = "";
+    child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
     const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
     for (let i = 0; i < 100 && !fs.existsSync(mark + ".ready"); i++) await new Promise((r) => setTimeout(r, 50));
     expect(fs.existsSync(mark + ".ready")).toBe(true);
     child.kill("SIGTERM");
     expect(await exited).toBe(143);
     expect(fs.readFileSync(mark, "utf8")).toBe("SIGTERM");
+    // Every start names its folder and why, so a wrong guess (Codex's PWD) shows in the harness's server log.
+    expect(stderr).toContain(`working in ${fs.realpathSync(project)} (from NUOCAD_WORKSPACE)`);
+  });
+
+  // Value: protects=a cache that lost files repairs itself: a runtime counts only with the install's mark, a damaged one
+  // is moved aside and replaced, and the next sweep removes the moved folder; runtimes of other lockfiles go once unused
+  // for OLD_RUNTIME_MS; fails_when=a half-cleaned runtime crashes every start, or blocks the move with ENOTEMPTY until a
+  // user deletes it, or old 90 MB runtimes pile up; why_new=final review 2026-12-20; seam=installRuntime's `now`;
+  // no_claim=a real cache cleaner, or a runtime still in use by another session's server.
+  it("replaces a damaged runtime and removes old ones", async () => {
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "9.8.7" }));
+    fs.writeFileSync(path.join(plugin, "package-lock.json"), "{}");
+    const cache = path.join(tmp, "repair-cache");
+    const dir = launcher.runtimeDir({ pluginRoot: plugin, cache });
+    // Damaged: the server file is there, the rest and the mark are not.
+    fs.mkdirSync(path.dirname(path.join(dir, launcher.SERVER_ENTRY)), { recursive: true });
+    fs.writeFileSync(path.join(dir, launcher.SERVER_ENTRY), "");
+    const now = Date.now();
+    const old = path.join(cache, "runtime-0.0.9-000000000000");
+    const recent = path.join(cache, "runtime-0.0.8-111111111111");
+    for (const d of [old, recent]) fs.mkdirSync(d);
+    const longAgo = new Date(now - 2 * launcher.OLD_RUNTIME_MS);
+    fs.utimesSync(old, longAgo, longAgo);
+    const npm = path.join(tmp, "npm-full.mjs");
+    fs.writeFileSync(npm, `#!/usr/bin/env node
+import fs from "node:fs"; import path from "node:path";
+fs.mkdirSync(path.dirname(${JSON.stringify(launcher.SERVER_ENTRY)}), { recursive: true }); fs.writeFileSync(${JSON.stringify(launcher.SERVER_ENTRY)}, "");
+fs.writeFileSync("dependency.js", "");
+`);
+    fs.chmodSync(npm, 0o755);
+
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: { command: npm }, now })).toBeNull();
+    expect(fs.existsSync(path.join(dir, launcher.COMPLETE_MARK))).toBe(true);
+    expect(fs.existsSync(path.join(dir, "dependency.js"))).toBe(true);
+    const names = fs.readdirSync(cache);
+    expect(names).not.toContain(path.basename(old));
+    expect(names).toContain(path.basename(recent));
+    const aside = names.filter((n) => n.endsWith("-damaged"));
+    expect(aside).toHaveLength(1);
+    // The next install's sweep removes the moved-aside folder (its time is set long past).
+    fs.rmSync(path.join(dir, launcher.COMPLETE_MARK));
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: { command: npm }, now })).toBeNull();
+    expect(fs.readdirSync(cache)).not.toContain(aside[0]);
+  });
+
+  // Value: protects=a signal after a child has exited stops the launcher instead of being lost (the gap between npm's
+  // exit and the server's start); fails_when=stopChild reports an exited child as stopped; why_new=final review
+  // 2026-12-20; seam=stopChild; no_claim=Windows' taskkill branch, which runs only on Windows.
+  it("does not count an exited child as stopped", async () => {
+    const child = spawn("node", ["-e", ""], { stdio: "ignore" });
+    await new Promise((r) => child.on("exit", r));
+    expect(launcher.stopChild(child, "SIGTERM", "linux")).toBe(false);
+    const live = spawn("node", ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    onTestFinished(() => void live.kill("SIGKILL"));
+    const gone = new Promise((r) => live.on("exit", r));
+    expect(launcher.stopChild(live, "SIGTERM", "linux")).toBe(true);
+    await gone;
   });
 
   // Value: protects=how npm is started: npm's own npm-cli.js beside this Node (a Unix prefix's lib/, Windows'

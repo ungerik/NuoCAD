@@ -30,7 +30,7 @@ describe("the launcher's working folder", () => {
     const ws = (env, cwd) => launcher.resolveWorkspace({ env, cwd, pluginRoot: plugin, home });
     assert.deepEqual(ws({}, project), { ok: true, dir: project, from: "the working directory" });
     assert.deepEqual(ws({ PWD: project }, plugin), { ok: true, dir: project, from: "PWD" });
-    assert.equal(ws({ PWD: path.join(plugin, "bin") }, plugin).dir, home, "never the plugin's own folder");
+    assert.equal(ws({ PWD: path.join(plugin, "bin") }, plugin).dir, path.join(home, "NuoCAD"), "never the plugin's own folder, nor home itself");
     assert.deepEqual(ws({ NUOCAD_WORKSPACE: home }, project), { ok: true, dir: home, from: "NUOCAD_WORKSPACE" });
     assert.equal(ws({ NUOCAD_WORKSPACE: path.join(tmp, "missing") }, project).ok, false);
   });
@@ -53,6 +53,7 @@ describe("the launcher's server", () => {
       command: "/n",
       args: [path.join(dir, launcher.SERVER_ENTRY), "x"],
       from: "the runtime the plugin's lockfile pins",
+      runtime: dir,
       install: dir,
     });
     const bundled = path.join(plugin, "runtime", launcher.SERVER_ENTRY);
