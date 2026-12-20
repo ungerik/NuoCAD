@@ -59,6 +59,7 @@ import {
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
+  type FaceDescriptor,
   type FaceSurface,
   type Extent,
   type FaceInfo,
@@ -1127,6 +1128,21 @@ export class ReplicadKernel implements GeometryKernel {
       }
     } catch (e) {
       throw explain("faceSurfaces", e, "body faces");
+    }
+  }
+
+  faceDescriptors(body: Body): FaceDescriptor[] {
+    refuseIfTrapped("faceDescriptors");
+    const shape = brep(body, "faceDescriptors");
+    try {
+      const faces = shape.faces;
+      try {
+        return faces.map((f) => descriptorOf(f));
+      } finally {
+        free(...faces);
+      }
+    } catch (e) {
+      throw explain("faceDescriptors", e, "body faces");
     }
   }
 
@@ -2209,6 +2225,49 @@ interface OcXYZ {
   Y(): number;
   Z(): number;
   delete(): void;
+}
+
+/** The OCCT surface adaptor faceDescriptors reads a surface of revolution with. */
+interface OcRevolution {
+  BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => {
+    Cylinder(): { Position(): OcAxes; Radius(): number; delete(): void };
+    Cone(): { Position(): OcAxes; RefRadius(): number; delete(): void };
+    Sphere(): { Position(): OcAxes; Radius(): number; delete(): void };
+    Torus(): { Position(): OcAxes; MajorRadius(): number; delete(): void };
+    delete(): void;
+  };
+}
+interface OcAxes {
+  Location(): OcXYZ;
+  Direction(): OcXYZ;
+  delete(): void;
+}
+
+/** The surface types a FaceDescriptor names, by replicad's names for them. */
+const DESCRIBED_TYPES: Readonly<Record<string, FaceDescriptor["type"]>> = { PLANE: "plane", CYLINDRE: "cylinder", CONE: "cone", SPHERE: "sphere", TORUS: "torus", BSPLINE_SURFACE: "bspline" };
+
+/** A face as faceDescriptors describes it: its surface type, its area, and the axis and radius of a cylinder, cone or
+ *  torus (a sphere's radius alone). */
+function descriptorOf(f: ReplicadFace): FaceDescriptor {
+  const type = DESCRIBED_TYPES[f.geomType] ?? "other";
+  const area = measureArea(f as never);
+  if (type !== "cylinder" && type !== "cone" && type !== "sphere" && type !== "torus") return { type, area };
+  const o = getOC() as unknown as OcRevolution;
+  const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
+  try {
+    const surface = type === "cylinder" ? adaptor.Cylinder() : type === "cone" ? adaptor.Cone() : type === "sphere" ? adaptor.Sphere() : adaptor.Torus();
+    const pos = surface.Position();
+    const loc = pos.Location(), dir = pos.Direction();
+    try {
+      const radius = "Radius" in surface ? surface.Radius() : "RefRadius" in surface ? surface.RefRadius() : surface.MajorRadius();
+      const origin: Vec3 = [loc.X(), loc.Y(), loc.Z()];
+      return type === "sphere" ? { type, area, radius } : { type, area, radius, axis: { origin, direction: unit([dir.X(), dir.Y(), dir.Z()]) } };
+    } finally {
+      loc.delete(), dir.delete(), pos.delete(), surface.delete();
+    }
+  } finally {
+    adaptor.delete();
+  }
 }
 
 /** A face's surface (FaceSurface): a plane by its centre and outward normal, a cylinder by its axis, radius and side, the

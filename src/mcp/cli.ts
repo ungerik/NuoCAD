@@ -22,7 +22,8 @@ import fs from "node:fs";
 import { version } from "../../package.json";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
-import { nodeFileHandlers, nodeImageReader, nodeMeshReader, nodeStepReader } from "./files.js";
+import { nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
+import { linkHandlers } from "./links.js";
 import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
 import { nuocadResources } from "./resources.js";
@@ -137,11 +138,13 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
     const own = file !== null ? path.resolve(file) : null;
     const root = own !== null ? path.dirname(own) : process.cwd();
-    const files = nodeFileHandlers({ root, file: own, project });
-    // A canvas.insert names an image file by its path, read in the same directory as the design's files.
-    const images = nodeImageReader({ root });
-    // A file.insert_step names a STEP file by its path, read there too.
+    // A file.insert_step names a STEP file by its path, read in the same directory as the design's files.
     const stepFiles = nodeStepReader({ root });
+    // Linked STEP files (step A3a) are looked for below root too: `relative` against the design file's folder.
+    const linkFiles = nodeLinkFiles({ root, projectDir: own !== null ? root : null });
+    const files = { ...nodeFileHandlers({ root, file: own, project }), ...linkHandlers(linkFiles, stepFiles) };
+    // A canvas.insert names an image file by its path, read there too.
+    const images = nodeImageReader({ root });
     // A file.insert_mesh names a mesh file by its path, read there too.
     const meshFiles = nodeMeshReader({ root });
     return {
@@ -151,7 +154,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       // Files are read and written in the design file's directory (else the working directory), and nowhere else.
       // In auto mode the list names the tab's tools and view resources too (ui, pending, cancel, running,
       // nuocad://selection), so a move changes no name.
-      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles }), ...views, ...(auto ? [...uiTools(null), ...localLongCallTools()] : [])],
+      tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles, linkFiles }), ...views, ...(auto ? [...uiTools(null), ...localLongCallTools()] : [])],
       resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(auto ? viewResources(viewEndpoint) : [])],
       instructions: views.length ? `${defaultInstructions()}\n${HEADLESS_VIEW_INSTRUCTIONS}` : defaultInstructions(),
     };

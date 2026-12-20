@@ -9,6 +9,7 @@
 import type { ResolutionChoice } from "../log/document.js";
 import { badParams, unknownCommand, type ErrorBase, type Result } from "../ops/errors.js";
 import { sha256Bytes } from "../util/sha256.js";
+import { withLinkStates, type LinkEntry, type LinkFiles } from "./links.js";
 import { matchesCommand, nearestId } from "../ops/ids.js";
 import type { CommandSummary, OpCall } from "../runtime/protocol.js";
 import type { BatchStep } from "../ops/cadops.js";
@@ -47,7 +48,7 @@ export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext)
 
 /** Reads an image file a canvas.insert or canvas.decal names by its path (nodeImageReader in files.ts): its bytes, or
  *  why not. */
-export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array } | { readonly error: ErrorBase }>;
+export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array; /** The file read, an absolute path (links followed), when the reader knows it. */ readonly file?: string; /** The same file relative to the folder the reader reads (the design file's), when it lies below it. */ readonly relative?: string } | { readonly error: ErrorBase }>;
 
 /** A canvas image's, a STEP file's or a mesh file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts
  *  STEP_ASSET and MESH_ASSET have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already
@@ -105,6 +106,10 @@ export interface NuocadToolsOptions {
   /** Reads the mesh file a file.insert_mesh names by a file path (nodeMeshReader in files.ts), as `images` reads a canvas
    *  image. Without it, `path` must name a mesh asset already in the design. */
   readonly meshFiles?: ImageReader;
+  /** Looks for linked STEP files (nodeLinkFiles in files.ts; step A3a): component.links then answers whether each is
+   *  found and changed, and why not. The file tool's component.update_links and component.relink are `files` handlers
+   *  (linkHandlers in links.ts). */
+  readonly linkFiles?: LinkFiles;
 }
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -211,7 +216,11 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     // Upstream names the import after the file: its name without the folders and the extension, cut to the 200
     // characters a name holds.
     const stem = file.split(/[\\/]/u).at(-1)!.replace(/\.[^.]*$/u, "").slice(0, 200).trim();
-    const named = (asset: string): Record<string, unknown> => ({ ...params, [key]: asset, ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}) });
+    // A STEP file read by its path stays linked (step A3a): the import records where it was read, so Update Links reads it
+    // again. Default for a new import; an amend links only when asked (`link: true`). `link: false` keeps a copy only.
+    const linkIt = step && read.file !== undefined && (params["link"] === true || (nameFromFile && params["link"] === undefined));
+    const record = linkIt ? { link: { file: read.file!, ...(read.relative ? { relative: read.relative } : {}) } } : {};
+    const named = (asset: string): Record<string, unknown> => ({ ...params, [key]: asset, ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}), ...record });
     // A read leaves the design as it found it: an STL the design holds already is used as it is, not put in and let go.
     const held = stl ? `assets/${sha256Bytes(read.bytes)}.stl` : null;
     if (held) {
@@ -312,6 +321,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (!withAsset.ok) return refusal(withAsset.error);
         try {
           const r = await ctx.read(args["id"] as string, withAsset.value.params);
+          // The host says what it finds of each linked file (step A3a), as upstream's component.links does.
+          if (r.ok && args["id"] === "component.links" && options.linkFiles) return withImages({ ...r.value, value: { links: withLinkStates((r.value.value as { links?: LinkEntry[] }).links ?? [], options.linkFiles) } });
           return r.ok ? withImages(r.value) : refusal(r.error);
         } finally {
           if (withAsset.value.added) await ctx.request({ kind: "asset.drop", name: withAsset.value.added, afterRead: true });

@@ -55,7 +55,9 @@ export type Entry =
   /** `decided`: a rebind by index recorded as the role it meant. */
   | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice; readonly decided?: ResolutionChoice; /** A rebind's
        *  reference to an imported body with the file it was picked on (src/ops/sources.ts), so a later change of that
-       *  import's file asks again. */ readonly sources?: readonly unknown[] } & EntryMeta)
+       *  import's file asks again. */ readonly sources?: readonly unknown[];
+       /** `moved`: the matching of a changed linked file (component.apply_link_update) rebound the reference to a face it
+        *  found moved within tolerance, not an exact one (decision 55), so the timeline can say so. */ readonly match?: "moved" } & EntryMeta)
   | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
 
 /** The checks a requirement entry may carry (design.md §Requirements, the typed form). */
@@ -114,6 +116,8 @@ export interface Folded {
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
   /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
+  /** Per conflict key whose latest resolution the matching of a changed linked file wrote to a moved face: `moved`. */
+  readonly resolutionMatch?: ReadonlyMap<string, "moved">;
 }
 
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
@@ -122,6 +126,15 @@ export function conflictKey(ownerStepId: string, ref: EntityRef): string {
 
 /** The reference a conflict key of `ownerStepId` names (conflictKey read back), or null for a key of another step or of
  *  another shape. A role may hold colons (an operand's face a boolean qualified); a step id holds none. */
+/** Whether `params` name `ref` anywhere: an object whose `step` is the ref's and whose `role` (or `index`) is too. */
+function holdsRef(v: unknown, ref: EntityRef, depth: number): boolean {
+  if (depth > 12 || v === null || typeof v !== "object") return false;
+  if (Array.isArray(v)) return v.some((x) => holdsRef(x, ref, depth + 1));
+  const o = v as Record<string, unknown>;
+  if (o["step"] === ref.step && (ref.role !== undefined ? o["role"] === ref.role : o["index"] === ref.index)) return true;
+  return Object.values(o).some((x) => holdsRef(x, ref, depth + 1));
+}
+
 export function refOfConflictKey(key: string, ownerStepId: string): EntityRef | null {
   if (!key.startsWith(`${ownerStepId}:`)) return null;
   const rest = key.slice(ownerStepId.length + 1);
@@ -249,6 +262,7 @@ export class DocumentLog {
     const retracted = new Set<string>();
     const resolutions = new Map<string, ResolutionChoice>();
     const resolutionSources = new Map<string, readonly unknown[]>();
+    const resolutionMatch = new Map<string, "moved">();
     const requirements: FoldedRequirement[] = [];
     const byRequirement = new Map<string, number>();
     for (const rec of this.path()) {
@@ -279,6 +293,16 @@ export class DocumentLog {
           }
           const i = byStep.get(e.stepId);
           if (i !== undefined) {
+            // A resolution of a reference the step no longer held when this amend came is history: an amend that picks
+            // that reference again picks it anew, on the files the design reads now, and the old rebind does not come
+            // back (a linked file's matching rebinds by the reference's key, step A3a).
+            for (const key of [...resolutions.keys()]) {
+              const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
+              if (!ref || holdsRef(steps[i]!.params, ref, 0)) continue;
+              resolutions.delete(key);
+              resolutionSources.delete(key);
+              resolutionMatch.delete(key);
+            }
             const { decided, prior, ...s } = steps[i]!;
             // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
             const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
@@ -302,13 +326,15 @@ export class DocumentLog {
           if (choice) resolutions.set(e.conflictKey, copy(choice)); // latest on the path wins
           if (choice && Array.isArray(e.sources) && e.sources.length) resolutionSources.set(e.conflictKey, copy(e.sources));
           else if (choice) resolutionSources.delete(e.conflictKey);
+          if (choice && e.match === "moved") resolutionMatch.set(e.conflictKey, "moved");
+          else if (choice) resolutionMatch.delete(e.conflictKey);
           break;
         }
         case "head":
           break;
       }
     }
-    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(requirements.length ? { requirements } : {}) };
+    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
   }
 }
 

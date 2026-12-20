@@ -48,8 +48,8 @@ describe("read(id, params)", () => {
     }
     const ids = ops.listCommands().map((c) => c.id);
     // The file-io commands are the host's to run, so the ops list none of them; a step that makes its own
-    // (file.insert_step) is the ops' to run.
-    for (const d of DEFINITIONS) expect(ids.filter((id) => id === d.id), d.id).toHaveLength(d.effects === "read-only" || d.build ? 1 : 0);
+    // (file.insert_step) and a step that amends one (component.apply_link_update, .break_link) are the ops' to run.
+    for (const d of DEFINITIONS) expect(ids.filter((id) => id === d.id), d.id).toHaveLength(d.effects === "read-only" || d.effects === "mutating" ? 1 : 0);
     expect(ops.listCommands().find((c) => c.id === "sketch.solve")).toEqual({ id: "sketch.solve", method: "ops.sketch.solve", toolName: "sketch_solve" });
   });
 

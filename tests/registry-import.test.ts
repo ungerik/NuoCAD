@@ -33,6 +33,11 @@ describe("the command definitions", () => {
       "requirement.list",
       "assembly.intended_contact.list",
       "component.list",
+      "component.links",
+      "component.update_links",
+      "component.relink",
+      "component.apply_link_update",
+      "component.break_link",
       "component.properties",
       "component.metadata",
       "assembly.bom",
@@ -56,9 +61,12 @@ describe("the command definitions", () => {
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {
-      // The reads, the file-io commands the host runs (src/ops/commands/file.ts), and file.insert_step and
-      // file.insert_mesh, steps that make their own (src/ops/commands/file.insert_step.ts, file.insert_mesh.ts).
-      expect(d.effects).toBe(d.id === "file.save" || d.id === "doc.open" ? "file-io" : d.id === "file.insert_step" || d.id === "file.insert_mesh" ? "mutating" : "read-only");
+      // The reads, the file-io commands the host runs (src/ops/commands/file.ts, component.links.ts), file.insert_step and
+      // file.insert_mesh, steps that make their own (src/ops/commands/file.insert_step.ts, file.insert_mesh.ts), and the
+      // steps that amend a linked import (component.links.ts).
+      const io = ["file.save", "doc.open", "component.update_links", "component.relink"];
+      const steps = ["file.insert_step", "file.insert_mesh", "component.apply_link_update", "component.break_link"];
+      expect(d.effects).toBe(io.includes(d.id) ? "file-io" : steps.includes(d.id) ? "mutating" : "read-only");
       expect(d.summary.length).toBeGreaterThan(20);
       expect(toJsonSchema(d.params)).toMatchObject({ type: "object" });
       expect(toJsonSchema(d.result)).toMatchObject({ type: "object" });

@@ -304,7 +304,7 @@ describe("demo coverage", () => {
 const NOT_LOGGED: ReadonlySet<string> = new Set(["sketch.create3d", "inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror"]);
 /** Commands and entry kinds no recording covers yet. The list may only shrink: a recording that covers one fails this
  *  test until its name goes, and a new command fails it until a recording covers it (tests/sessions/README.md). */
-const UNCOVERED: ReadonlySet<string> = new Set(["entry:resolution"]);
+const UNCOVERED: ReadonlySet<string> = new Set([]);
 
 describe("recording coverage", () => {
   // Value: protects=every command a log can name, and every entry kind, is replayed by some recording, so the golden and

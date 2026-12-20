@@ -133,9 +133,9 @@ export class AssetStore {
    * tracks or notes past them, and the save says so. The project file's size is measured only near its bound: each
    * asset deflated once, as a save deflates it.
    */
-  private saveRefusal(asset: string, kept: Iterable<string>, log: string): string | null {
+  private saveRefusal(asset: string | readonly string[], kept: Iterable<string>, log: string): string | null {
     const base = baseParts(log);
-    const names = [...new Set([...kept, ...this.adds.keys(), asset])].filter((n) => this.held.has(n)).sort();
+    const names = [...new Set([...kept, ...this.adds.keys(), ...(typeof asset === "string" ? [asset] : asset)])].filter((n) => this.held.has(n)).sort();
     const parts: (readonly [string, number])[] = [...base.map(([n, b]) => [n, b.length] as const), ...names.map((n) => [n, this.held.get(n)!.length] as const)];
     const refused = partsRefusal(parts, this.bounds);
     if (refused) return refused;
@@ -148,6 +148,12 @@ export class AssetStore {
       size += z;
     }
     return fileRefusal(size, this.bounds, true);
+  }
+
+  /** Why a save would refuse the design with all of `assets` beside the ones `kept` names (and those other adds hold),
+   *  or null: an update of several linked files checks its new copies together (component.apply_link_update). */
+  refusalWith(assets: readonly string[], kept: Iterable<string>, log: string): string | null {
+    return this.saveRefusal(assets, kept, log);
   }
 
   /** A STEP file's bytes in, its size capped (MAX_STEP_BYTES): its name. What it holds is read when a step names it. */

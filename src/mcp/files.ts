@@ -12,6 +12,7 @@
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import type { LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
@@ -50,7 +51,7 @@ export function isBelow(rel: string): boolean {
  * now (its device and inode), and at most `max + 1` bytes are read from it: a file that grew past `max` is refused,
  * never held. Answers the bytes, or why not.
  */
-export function readConfined(rootReal: string, given: string, max: number): { bytes: Uint8Array } | { refused: string; size?: number } {
+export function readConfined(rootReal: string, given: string, max: number): { bytes: Uint8Array; real: string } | { refused: string; size?: number } {
   let real: string;
   try {
     real = fs.realpathSync(path.resolve(rootReal, given));
@@ -88,7 +89,7 @@ export function readConfined(rootReal: string, given: string, max: number): { by
       if (n === buf.length) break;
     }
     if (n > max) return { refused: "too large", size: n };
-    return { bytes: buf.slice(0, n) };
+    return { bytes: buf.slice(0, n), real };
   } catch (e) {
     return { refused: `it cannot be read: ${errorText(e)}` };
   } finally {
@@ -413,11 +414,27 @@ function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (siz
   return async (given: string) => {
     const refuse = (why: string, recovery: string) => ({ error: { code: "BadParams" as const, what: why, recovery, sideEffects: "none" as const, context: { pointer: "/path", got: given } } });
     const r = readConfined(root, given, max);
-    if ("bytes" in r) return { bytes: r.bytes };
+    // Where the file was read (its links followed), and where below the root: a linked STEP import records both.
+    if ("bytes" in r) return { bytes: r.bytes, file: r.real, relative: path.relative(root, r.real).split(path.sep).join("/") };
     if (r.refused === "too large") return refuse(`${given}: ${tooBig(r.size ?? max + 1)}`, smaller);
     if (r.refused.startsWith("it is outside")) return refuse(`${given} is outside ${root}, the directory this server reads`, `name ${what} inside ${root}`);
     if (r.refused === "no such file") return refuse(`${given}: no such file`, `name ${what} inside ${root}`);
     if (r.refused === "it is not a file") return refuse(`${given} is not a file`, `name ${what} inside ${root}`);
     return refuse(`${given}: ${r.refused}`, `name ${what} inside ${root} this server may read`);
   };
+}
+
+/** How the MCP server looks for a linked STEP file (src/mcp/links.ts LinkFiles): confined to `root`, as every file it
+ *  reads; `relative` against `projectDir`, the design file's folder (null without a design file). */
+export function nodeLinkFiles(options: { readonly root: string; readonly projectDir: string | null }): LinkFiles {
+  const root = fs.realpathSync(options.root);
+  const look = (file: string): Looked => {
+    const r = readConfined(root, file, MAX_STEP_BYTES);
+    if ("bytes" in r) return { bytes: r.bytes, file: r.real };
+    if (r.refused === "no such file") return { state: "missing", reason: "no such file" };
+    if (r.refused.startsWith("it is outside")) return { state: "not_allowed", reason: `it is outside ${root}, the directory this server reads: start the server for a folder that holds it` };
+    if (r.refused === "too large") return { state: "unreadable", reason: `the file has ${r.size ?? MAX_STEP_BYTES + 1} bytes, more than the ${MAX_STEP_BYTES} a design keeps` };
+    return { state: "unreadable", reason: r.refused };
+  };
+  return { look, lookRelative: (relative) => (options.projectDir === null ? null : look(path.resolve(options.projectDir, relative))) };
 }
