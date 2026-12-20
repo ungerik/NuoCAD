@@ -287,19 +287,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   folder) and `agent_cursor`. Left from V2: the debug window's agent canvas pane lacks the plan's label table beside
   the picture, the ring on a label when its table row is hovered, and Look from a typed camera or a session's camera
   copied. V4 (headless views: the software renderer, `screenshot` and `view` in `nuocad-mcp`,
-  view reads in calls files, the debug window's Export as a calls file) on 2026-12-20 too. V5 (the sketch-plane
-  picture, the renderer parity test) is next. Its parity test should cover the label pills: the tab sizes them from the
-  system font (`agentCanvas.ts`, `measureText`), the software renderer at 12 px a glyph (`src/view/font.ts`), so pills
-  collide differently and a faces or edges picture of a busy design exported from the debug window can label other
-  entities when recorded headless (found at the V0–V4 ship review, 2026-12-20).
+  view reads in calls files, the debug window's Export as a calls file) on 2026-12-20 too, and V5 (`sketch.picture`,
+  upstream's `inspect.silhouette` and `inspect.compare_picture`, the renderer parity test in a headless Chrome, the
+  tab's pills at the software font's width, tags numbered by body and index) the same day. Left from V5: the sketch
+  form of the compare (how far a sketch's curves lie from its canvas image's edges: the number an agent tracing a
+  drawing corrects against), upstream's two JPEG-only compare tests (NuoCAD has no JPEG encoder to draw them), and the
+  order labels are written in, which may differ between the renderers for entities of about one size and so decide
+  differently which of two crowded labels gets room. Next: V7 (long calls), when the owner says so.
 - **Left from the V0–V4 ship review (2026-12-20), none blocking:**
   - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB
     reply read again and again (the design log, an export) can hold gigabytes. Count replies against a byte budget and
     drop the oldest, as pictures are.
   - A tab refused the link ("taken") never tries again: when the holding tab closes, the others stay taken until the
     user clicks Take Over. Retry on a back-off without takeover, or have the bridge tell waiting tabs.
-  - A screenshot or `view.pick` right after a change can show the design before it: the tab draws from its display
-    state, which catches up with the agent's session asynchronously. Pass the context's revision and wait for it.
   - The debug window's agent-view refresh on each `changed` event makes four calls through the tab, which the chip
     shows as the agent's; mark the debug window's requests so the tab does not report them.
   - An agent session evicted past the 64-session cap loses a call it has running; `/debug/session` reads an
@@ -647,7 +647,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Moved (2026-12-13):** the owner took `canvas.*` into scope and asked for the port; `docs/plans/2026-12-13-plan-scans.md` P3 (core), P4 (placing it in the UI) and P5 (`canvas.to_sketch`). The item below is kept for its context and the agent note.
 - **P3 landed (2026-12-13):** the six placement commands in the core (`src/ops/canvas.ts`, `canvasops.ts`, `cadops.ts` `canvas.*`), the image as a project asset (`src/ops/assets.ts`; `asset.add` in the runtime, the MCP server's file read; saved in and reopened from the `.nuocad` file), canvases in the snapshot and `get_state` (`State.canvases`: plane, centre, size, angle, opacity, flip, visible, locked, anchor and world corners), anchors that follow their sketch after every solve, the browser SVG rasteriser (`src/ui/canvasSvg.ts`), and the `canvases` recorded session. Left for P4: drawing the image in the viewport, the Insert Canvas dialog (rasterising an SVG with `rasterizeSvg`), a Browser row to hide, lock and delete, Edit and Calibrate interactions, and a missing asset shown as such; the app's asset reads (`asset` requests) for a canvas being drawn. Left for P5: `canvas.to_sketch`.
 - **P4 landed (2026-12-13):** the canvases in the app. The image is drawn in the viewport (textures cached per asset and freed, a placeholder for a missing asset). The Insert Canvas dialog covers PNG, JPEG and SVG, the SVG rasterised. Edit, Calibrate and Straighten are dialogs, with point picks that snap to sketch points. A selected canvas drags on its plane. The browser has a Canvases folder with upstream's context menu, and the Delete, F2 and V keys work on canvases. Left for P5: the tracer. The disabled "Canvas to Sketch" and "Trace Region..." items in `canvasMenuItems` (`src/ui/canvasActions.ts`) are where it hooks in. `canvasAssets.bytes(asset)` gives the image's bytes. `canvasHit` (`src/ui/canvases.ts`) and `canvasAt` (`src/ui/viewport/canvasPick.ts`) turn a click into the image's uv and a point on its plane, for picking a colour region.
-- **P5 landed (2026-12-13):** `canvas.to_sketch`, the tracer (`src/ops/canvasTrace.ts`), with NuoCAD's own PNG and JPEG decoders (`src/image`) that give upstream's pixels, the traced curves recorded in the step so replay never traces, and Canvas to Sketch and Trace Region (with a live preview) in the browser's canvas menu. Left: a JPEG cut off mid-scan can decode its last blocks differently from upstream's zune-jpeg; the agent-facing read of a sketch plane with its image (the note below) and `canvas.decal` (waits for appearances).
+- **P5 landed (2026-12-13):** `canvas.to_sketch`, the tracer (`src/ops/canvasTrace.ts`), with NuoCAD's own PNG and JPEG decoders (`src/image`) that give upstream's pixels, the traced curves recorded in the step so replay never traces, and Canvas to Sketch and Trace Region (with a live preview) in the browser's canvas menu. Left: a JPEG cut off mid-scan can decode its last blocks differently from upstream's zune-jpeg; the agent-facing read of a sketch plane with its image (the note below; built 2026-12-20 as `sketch.picture`, its sketch form of the compare left) and `canvas.decal` (waits for appearances).
 
 
 - **What:** Place a scanned or downloaded 2D image on a plane as a see-through background and sketch over it. Upstream has this as the `canvas.*` namespace (`crates/engine/src/cmd/sketch_canvas.rs`, seen at `122f1135`): `canvas.insert` (PNG or JPEG; plane, centre, width in mm, angle, opacity, flip, name), `canvas.edit` (the same keys plus visible and locked), `canvas.calibrate` (two points on the image and their true distance: scales it about the first), `canvas.straighten` (two points along a line of the image: turns it level or upright) and `canvas.delete`. First slice: those five, the image drawn in the viewport under the sketch overlay, and a Browser row to hide, lock and delete it. Not in the first slice: `canvas.decal` (an image on a body's face) and `canvas.to_sketch` (tracing the image into curves).

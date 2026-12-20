@@ -13,14 +13,17 @@ import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
 import { requirementList } from "./requirement.list.js";
 import { intendedContactList } from "./assembly.intended_contact.list.js";
+import { inspectComparePicture } from "./inspect.compare_picture.js";
 import { inspectMeasure } from "./inspect.measure.js";
+import { inspectSilhouette } from "./inspect.silhouette.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
+import { sketchPicture } from "./sketch.picture.js";
 import { sketchSweep } from "./sketch.sweep.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, sketchSweep, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList, componentList, componentProperties];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, sketchSweep, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList, componentList, componentProperties, inspectSilhouette, inspectComparePicture, sketchPicture];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
 

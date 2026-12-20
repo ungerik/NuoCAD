@@ -54,6 +54,12 @@ const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg)$/;
 /** The commands whose `path` names a canvas image, as src/ops/canvasops.ts IMAGE_PATH_COMMANDS has them (repeated here
  *  for the same reason; tests/mcp-extensions.test.ts holds the two equal): a file path given there is read. */
 export const IMAGE_PATH_COMMANDS: ReadonlySet<string> = new Set(["canvas.decal", "canvas.insert"]);
+/** The param naming an image, by command: a canvas's `path`, and the picture inspect.compare_picture compares with. A
+ *  file named there is read (options.images) and goes in as an asset; an asset name goes through as it is. */
+const IMAGE_PARAMS: Readonly<Record<string, string>> = {
+  ...Object.fromEntries([...IMAGE_PATH_COMMANDS].map((id) => [id, "path"])),
+  "inspect.compare_picture": "reference",
+};
 
 export interface NuocadToolsOptions {
   /** The commands the tools accept, as patterns (an id, or a prefix ending in `*`). Outside them, read and execute
@@ -152,18 +158,28 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const p = args["params"] ?? {};
     return typeof p === "object" && !Array.isArray(p) && p !== null ? { ok: true, value: p as Record<string, unknown> } : { ok: false, error: badParams(tool, "/params", "an object of the command's params", p) };
   };
-  /** The `path` of a command that takes a canvas image (IMAGE_PATH_COMMANDS) when it names a file rather than an asset:
-   *  the file read (options.images), its bytes put in the design's assets, and the params naming the asset. Other params
-   *  come back as they are. */
+  /** A compare_picture reference names a canvas (its step id or name) or an asset as often as a file: a file only when
+   *  it has an image file's extension or a slash, and no canvas of the design is named so. A canvas path is always a
+   *  file or an asset. */
+  const namesFile = async (ctx: ToolContext, id: string, value: string): Promise<boolean> => {
+    if (id !== "inspect.compare_picture") return true;
+    if (!/[\\/]|\.(png|jpe?g)$/i.test(value)) return false;
+    const state = await ctx.state();
+    return !(state.ok && state.value.canvases.some((c) => c.id === value || c.name === value));
+  };
+  /** The image param (IMAGE_PARAMS: a canvas command's `path`, compare_picture's `reference`) when it names a file
+   *  rather than an asset: the file read (options.images), its bytes put in the design's assets, and the params naming
+   *  the asset. Other params come back as they are. */
   const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string): Promise<Result<Record<string, unknown>>> => {
-    const file = params["path"];
-    if (typeof id !== "string" || !IMAGE_PATH_COMMANDS.has(id) || !options.images || typeof file !== "string" || !file || ASSET_PATH.test(file)) return { ok: true, value: params };
+    const key = typeof id === "string" ? IMAGE_PARAMS[id] : undefined;
+    const file = key === undefined ? undefined : params[key];
+    if (key === undefined || !options.images || typeof file !== "string" || !file || ASSET_PATH.test(file) || !(await namesFile(ctx, id as string, file))) return { ok: true, value: params };
     const read = await options.images(file);
     if ("error" in read) return { ok: false, error: { ...read.error, context: { ...read.error.context, pointer } } };
     const r = await ctx.request({ kind: "asset.add", bytes: read.bytes });
     if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, "an image the runtime takes", file) };
     if (!r.ok) return { ok: false, error: { ...r.error, what: `${file}: ${r.error.what}`, context: { ...r.error.context, pointer } } };
-    return { ok: true, value: { ...params, path: r.asset.asset } };
+    return { ok: true, value: { ...params, [key]: r.asset.asset } };
   };
   const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta): Promise<ToolResult> => {
     const r = await ctx.mutate(call, meta);
@@ -225,8 +241,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (bad) return refusal(bad);
         const params = paramsOf(nameOf("read"), args);
         if (!params.ok) return refusal(params.error);
-        const r = await ctx.read(args["id"] as string, params.value);
-        return r.ok ? answer(r.value) : refusal(r.error);
+        const withAsset = await withImageAsset(ctx, args["id"], params.value, "/params/reference");
+        if (!withAsset.ok) return refusal(withAsset.error);
+        const r = await ctx.read(args["id"] as string, withAsset.value);
+        return r.ok ? withImages(r.value) : refusal(r.error);
       },
     },
     execute: {
@@ -491,6 +509,19 @@ function unavailable(id: string, effects: string): ErrorBase {
     sideEffects: "none",
     context: { id, effects },
   };
+}
+
+/** A read's answer ({value, revision}), with the pictures its value carries in `images` ([{mimeType, data: base64}], as
+ *  inspect.compare_picture's overlay) sent as images for the model to look at; the value keeps each picture's type and
+ *  size in bytes in their place. */
+export function withImages(answered: unknown): ToolResult {
+  const value = isRecord(answered) ? answered["value"] : undefined;
+  const list = isRecord(value) ? value["images"] : undefined;
+  if (!Array.isArray(list) || !list.every((i) => isRecord(i) && typeof i["mimeType"] === "string" && typeof i["data"] === "string")) return answer(answered);
+  // atob, not the op layer's decoder: src/lib/mcp.ts loads no op layer.
+  const images = (list as { mimeType: string; data: string }[]).map((i) => ({ mimeType: i.mimeType, data: Uint8Array.from(atob(i.data), (c) => c.charCodeAt(0)) }));
+  const kept = { ...(value as Record<string, unknown>), images: images.map((i) => ({ mimeType: i.mimeType, bytes: i.data.length })) };
+  return { ...answer({ ...(answered as Record<string, unknown>), value: kept }), images };
 }
 
 function internal(what: string): ErrorBase {

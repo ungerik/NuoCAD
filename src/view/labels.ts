@@ -44,16 +44,22 @@ export function entityPixels(idAt: (x: number, y: number) => number, w: number, 
     if (idAt(cx, cy) === k) anchor.set(k, [cx, cy]);
     else far.set(k, Infinity);
   }
-  // An entity whose middle is not its own (a ring, an L, a curved edge): its pixel nearest the middle, all in one sweep.
-  if (far.size)
+  // An entity whose middle is not its own (a ring, an L, a curved edge): its topmost pixel in the middle's column, else
+  // its pixel nearest the middle, all in one sweep. Not simply the nearest: a ring's top and bottom are about as near,
+  // and which one wins would hang on a pixel's difference between the tab's renderer and the software one (V5).
+  if (far.size) {
+    const top = new Map<number, [number, number]>();
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const k = idAt(x, y);
         const best = far.get(k);
         if (best === undefined) continue;
+        if (x === Math.round(sx[k]! / count[k]!) && !top.has(k)) top.set(k, [x, y]);
         const d = (x - sx[k]! / count[k]!) ** 2 + (y - sy[k]! / count[k]!) ** 2;
         if (d < best) (far.set(k, d), anchor.set(k, [x, y]));
       }
+    for (const [k, at] of top) anchor.set(k, at);
+  }
   const out = new Map<string, EntityPixels>();
   keys.forEach((key, i) => {
     const k = i + 1, a = anchor.get(k);
@@ -129,16 +135,21 @@ export function sketchCandidates(sketches: readonly SketchView[], screen: Screen
 }
 
 /** Labels the candidates, largest first, at most MAX_LABELS: `write` puts a tag on the picture, false when there is no
- *  room. Faces are tagged F1, F2…, edges E1, E2…, in the order they are written. */
+ *  room. Faces are tagged F1, F2…, edges E1, E2…, numbered by body name and then index among those seen. */
 export function labelTable(candidates: readonly LabelCandidate[], write: (tag: string, at: Px) => boolean): { labelled: PictureLabel[]; unlabelled: PictureEntity[]; more: number } {
   const labelled: PictureLabel[] = [], unlabelled: PictureEntity[] = [];
   let more = 0;
+  // Faces and edges are numbered by body name and index, not by size: two edges of one length are seen a few pixels
+  // apart by the tab's renderer and the software one, and would swap numbers (V5's parity test). Size orders only who
+  // gets room first, so a number may be skipped when its entity has none.
+  const numbered = candidates.filter((c) => c.tag === undefined).sort((a, b) => (a.entity.body ?? "").localeCompare(b.entity.body ?? "") || (a.entity.index ?? 0) - (b.entity.index ?? 0));
+  const number = new Map(numbered.map((c, i) => [c, i + 1]));
   for (const c of [...candidates].sort((a, b) => b.size - a.size)) {
     if (labelled.length >= MAX_LABELS) {
       more++;
       continue;
     }
-    const tag = c.tag ?? `${c.entity.kind === "face" ? "F" : "E"}${labelled.filter((l) => l.kind === c.entity.kind).length + 1}`;
+    const tag = c.tag ?? `${c.entity.kind === "face" ? "F" : "E"}${number.get(c)!}`;
     if (write(tag, c.anchor)) labelled.push({ label: tag, ...c.entity, pixel: c.anchor });
     else unlabelled.push(c.entity);
   }

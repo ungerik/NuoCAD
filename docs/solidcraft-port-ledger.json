@@ -1811,11 +1811,11 @@
       "id": "inspect.compare_picture",
       "kind": "command",
       "source": "crates/engine/src/cmd/compare_picture.rs:14",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.compare_picture.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: Agent views V5: upstream's background growth, crop, fit, overlap search and nine stations a side, its tests ported but the two JPEG-only ones (no JPEG encoder to draw them). Differs: the core reads no files, so reference names a canvas (step id or name) or an image asset, and the MCP read tool of nuocad-mcp turns a file path into an asset (no compare_picture tool of its own); overlay: true answers the PNG in images, which the read tool shows as an image (upstream writes a path); the camera takes degrees; bodies defaults to every body."
     },
     {
       "id": "inspect.continuity",
@@ -2081,11 +2081,11 @@
       "id": "inspect.silhouette",
       "kind": "command",
       "source": "crates/engine/src/cmd/silhouette.rs:14",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.silhouette.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: Agent views V5: upstream's outline (run-length rows, mm per pixel, the view-plane box, right and up). Differs: the camera takes degrees, as every NuoCAD parameter does (upstream radians); bodies defaults to every body (the runtime does not know which the tab hides; upstream: the visible ones); the meshes are the display tessellation; param_warnings not ported."
     },
     {
       "id": "inspect.surface_types",

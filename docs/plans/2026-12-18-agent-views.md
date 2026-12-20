@@ -4,8 +4,9 @@ Written 2026-12-18 from the code at `41425aec`, line references checked again at
 V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointing: moving a camera, the selection,
 `view.pick`, `view.highlight`, labels for faces, edges and sketches, the `userView` counts) on 2026-12-20, V3 without
 the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
-renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day. V5 (the
-sketch-plane picture and the renderer parity test) is next.
+renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
+sketch-plane picture, `compare_picture`, the renderer parity test) too. V7 (long calls) is next, once the owner says so;
+V6 (Electron) waits for an Electron edition.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -559,6 +560,45 @@ Choices of the build, departing from the text above:
   selection, the user's view), file and external commands, calls with no reply, and a batch whose steps name each
   other (`"$0"` in a calls file is its own call 0); the description lists them. A picture taken from the session's
   starting camera (the user's, in the tab) is given the camera its reply names.
+
+**V5 built 2026-12-20:**
+- **`inspect.silhouette` and `inspect.compare_picture`**, upstream's commands ported as registry reads
+  (`src/ops/silhouette.ts`, `src/ops/comparePicture.ts`, `src/ops/commands/`; ledger rows ported at the pin), their
+  upstream tests ported in `tests/compare-picture.test.ts`. They answer from the runtime's design: the same in the
+  tab and headless, and never behind it.
+- **`sketch.picture`**, NuoCAD's own read (`src/ops/sketchPicture.ts`): one sketch plane square to it at a fixed mm per
+  pixel; layers `image` (the canvases on the plane, at full opacity), `grid` (mm, major values written on the edges),
+  `sketch` and `ids`; a `region` in mm and `mm_per_px` or `size`; the reply says how a pixel converts to sketch
+  coordinates and which canvases were left out and why. Tested in `tests/sketch-picture.test.ts`.
+- **`read` sends pictures as images:** a read whose value carries `images` (PNGs in base64) answers them as MCP image
+  blocks, the JSON keeping their type and size; `nuocad-mcp`'s `read` reads a file named in `inspect.compare_picture`'s
+  `reference` into the assets first. `tests/sessions/pictures` records all three reads.
+- **The renderer parity test** (`tests/browser-parity.test.ts`): the real app served by Vite in a headless Chrome
+  driven over the DevTools protocol with Node's own WebSocket (`tests/browser/chrome.ts`, no new dependency), the
+  design opened in it, the picture taken through `tabViewEndpoint().render`, against `headlessViewEndpoint`: bodies,
+  faces and edges from iso, faces from the front and sketch entities from the top give the same tags on the same
+  entities within 2 px. It runs where a Chrome is installed (CI's Ubuntu runners have one; `NUOCAD_CHROME` names
+  another) and is skipped elsewhere. About 8 s.
+- **What it found, and fixed:** the tab sized its label pills by the system font and the software renderer by its
+  bitmap font, so crowded labels collided differently; the tab's pills now take the bitmap font's width. Faces and
+  edges were numbered by visible pixels, which the renderers count a few apart, so two edges of one length swapped
+  numbers; and a ring's label went to its pixel nearest the middle, where top and bottom tie. Tags are now numbered
+  by body name and index, size deciding only who gets room first, and a ring's label goes to its topmost pixel in
+  the middle's column (`src/view/labels.ts`).
+- **A picture, pick or fit right after a change waits for it** (the V0–V4 ship review's staleness item): each
+  request carries the revision the agent's context has seen, and the tab answers once its store shows it, up to 3 s,
+  a picture saying so in its `warning` when it does not.
+
+Choices of the build, departing from the text above:
+- **No `compare_picture` tool:** upstream's tool is `read` of `inspect.compare_picture` here, one tool fewer in every
+  client's list; the picture reaches the agent as an image all the same.
+- **The sketch-plane picture is a registry read,** not a `view` command: it draws from the design, not from a camera
+  of the app's, so it answers alike in the tab, headless and in calls files.
+- **F and E numbers changed meaning:** a picture's F1 is no longer its largest face, and a number is skipped when its
+  entity had no room. `tests/sessions/agent-views` was recorded again for it (its reads' tags; the design unchanged).
+- **Left:** the sketch form of the compare (how far drawn curves lie from the image's edges, `TODOS.md`), upstream's
+  two JPEG-only compare tests (no JPEG encoder to draw them), and the label write order, which may still differ
+  between renderers for entities of about one size (the tags do not).
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

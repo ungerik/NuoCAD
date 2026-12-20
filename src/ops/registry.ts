@@ -8,12 +8,13 @@
 import { ROOT_COMPONENT, type Folded } from "../log/document.js";
 import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import type { Replayer, ReplayState } from "./replay.js";
+import type { AssetStore } from "./assets.js";
 import type { ObjectSchema, Schema } from "./schema.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
 
 /** What a read may see, and no more: the replay state, the folded path (each step's params, intent and name), the log's
- *  revision and head, and the replayer's caches. */
+ *  revision and head, the design's assets, and the replayer's caches. */
 export interface ReadContext {
   readonly state: ReplayState;
   readonly folded: Folded;
@@ -21,7 +22,9 @@ export interface ReadContext {
   readonly head: number;
   /** The active component (session state; "root" for the design, or a component's stepId). */
   readonly activeComponent: string;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
+  /** The design's assets (the images its canvases name), by asset name. */
+  readonly assets: Pick<AssetStore, "get">;
+  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "outlineMesh" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {

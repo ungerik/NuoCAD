@@ -14,6 +14,7 @@ requirement.no_overlap # NuoCAD's own command (no upstream id): src/ops/own-comm
 requirement.rationale # NuoCAD's own command (no upstream id): src/ops/own-commands.ts, docs/plans/2026-12-16-clearance-requirements.md
 requirement.list # NuoCAD's own read (no upstream id): src/ops/commands/requirement.list.ts
 sketch.sweep # NuoCAD's own read command (no upstream id): src/ops/commands/sketch.sweep.ts, guide §4
+sketch.picture # NuoCAD's own read (no upstream id): src/ops/commands/sketch.picture.ts, docs/plans/2026-12-18-agent-views.md (V5)
 view.state # NuoCAD's own view command (no upstream id), in the view tool, not the registry: src/mcp/view.ts, docs/plans/2026-12-18-agent-views.md
 view.render # NuoCAD's own view command (no upstream id), the screenshot tool's read: src/mcp/view.ts
 view.highlight # NuoCAD's own view command (no upstream id): src/mcp/view.ts

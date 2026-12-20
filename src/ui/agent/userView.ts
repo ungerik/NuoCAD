@@ -17,7 +17,7 @@ type Store = ViewScene;
 /** Triangles a body is tried through, at most. */
 const SAMPLES = 64;
 /** How long a reply waits for the tab to show the revision the change made. */
-const WAIT_MS = 3000;
+export const WAIT_MS = 3000;
 
 /** Where each body lies for the user looking through `screen` (width × height). */
 export function userViewOf(bodies: readonly string[], s: Store, screen: Screen, bounds: Bounds | null): UserView {
@@ -58,7 +58,7 @@ export function changedBodies(before: ReadonlyMap<string, string>, s: Store): st
 }
 
 /** The tab's store at `revision` or later, or null when it does not get there within `ms`. */
-function storeAt(revision: number, ms: number): Promise<Store | null> {
+export function storeAt(revision: number, ms: number): Promise<Store | null> {
   const now = useStore.getState();
   if ((now.snapshot?.state.revision ?? -1) >= revision) return Promise.resolve(now);
   return new Promise((resolve) => {

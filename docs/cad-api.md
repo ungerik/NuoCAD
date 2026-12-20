@@ -291,7 +291,16 @@ upstream at `b01cd951`):
   rows ported; a move turns the agent's own camera, with `target: "user"` the user's view), and `selection.get`. They
   are not registry commands, so `list_commands` does not list them; the tool is not read-only, since a move with
   `target: "user"` changes the user's view.
-- `compare_picture` and `agent_cursor`: not built (V5 and a later round of the plan).
+- `compare_picture` (built 2026-12-20, V5; upstream's tool in `crates/mcp/src/tools.rs`): not a tool of its own but
+  `read` of `inspect.compare_picture`, a registry command (ledger row ported) beside `inspect.silhouette`. `reference`
+  names a canvas or an image asset; `nuocad-mcp`'s `read` takes a file path there and puts the file in the assets
+  first, as `execute` does for `canvas.insert`. With `overlay: true` the overlay comes back as image content: `read`
+  sends a read's `images` (PNGs in base64) as images, keeping their type and size in the JSON. Differs: no tool of its
+  own (one tool fewer in every client's list); angles in degrees; `bodies` defaults to every body.
+- `sketch.picture` (built 2026-12-20, V5; NuoCAD's own registry read, no upstream id): one sketch plane drawn square
+  to it at a known mm per pixel, with the canvases on the plane, a mm grid, the curves and points and their ids; the
+  picture through `read` as above.
+- `agent_cursor`: not built (a later round of the plan).
 
 ## 7. Seams
 

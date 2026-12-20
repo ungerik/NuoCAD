@@ -43,6 +43,8 @@ export interface RenderRequest {
   readonly labels: LabelKind | "none";
   readonly grid: boolean;
   readonly axes: boolean;
+  /** The design's revision the caller has seen (its last change): the tab draws once it shows that revision (V5). */
+  readonly revision?: number;
 }
 
 /** What a picture's labels name: the bodies (by name), their faces (F1, F2…), their edges (E1, E2…), or the points and
@@ -130,6 +132,8 @@ export interface MoveRequest {
   readonly to: MoveTo;
   /** Why, for the user: the app's chip says it while the user's view moves ("showing the new boss"). */
   readonly why: string | null;
+  /** As RenderRequest's: the tab frames once it shows that revision (a fit of a body just made). */
+  readonly revision?: number;
 }
 
 export interface MoveAnswer {
@@ -154,9 +158,13 @@ export class ViewRefused extends Error {
 
 /** What view.pick asks: pixels of a picture (`frame` "model": the session's last picture; "viewport": the user's view,
  *  in CSS pixels), or rays in the world (mm). */
-export type PickRequest =
+export type PickRequest = (
   | { readonly session: string | null; readonly pixels: readonly (readonly [number, number])[]; readonly frame: "model" | "viewport" }
-  | { readonly session: string | null; readonly rays: readonly { readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number] }[] };
+  | { readonly session: string | null; readonly rays: readonly { readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number] }[] }
+) & {
+  /** As RenderRequest's: the tab picks once it shows that revision. */
+  readonly revision?: number;
+};
 
 type Ref = { readonly step: string; readonly role?: string; readonly index?: number } | null;
 
@@ -511,7 +519,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     const r = renderRequest(args, session(ctx));
     if ("structured" in r) return r;
     try {
-      return renderResult(await endpoint.render(r));
+      return renderResult(await endpoint.render({ ...r, revision: ctx.revision }));
     } catch (e) {
       if (e instanceof ViewRefused) return refusal({ code: e.code, what: `screenshot: ${e.message}`, recovery: e.recovery, sideEffects: "none", context: {} });
       return unavailable(`the picture could not be drawn: ${errorText(e)}`, "try again; in the app the viewport may be hidden or still starting: ask the user to show NuoCAD's window");
@@ -541,7 +549,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
         const r = pickRequest(p, session(ctx));
         if ("structured" in r) return r;
         return guarded("view.pick", async () => {
-          const a = await e.pick(r);
+          const a = await e.pick({ ...r, revision: ctx.revision });
           // The ref, not the index, when there is one (entityText says why).
           const named = (index: number, ref: Ref | undefined) => (ref ? refText(ref) : String(index));
           const lines = a.hits.map((h, i) => `${i}: ${h ? `${h.body}${h.face !== null ? ` face ${named(h.face, h.face_ref)}` : ""}${h.edge !== undefined ? `, edge ${named(h.edge, h.edge_ref)}` : ""}${h.vertex !== undefined ? `, corner ${named(h.vertex, h.vertex_ref)}` : ""} at [${h.point.map((v) => round(v)).join(", ")}]` : "nothing"}`);
@@ -584,7 +592,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     const r = moveRequest(id, p, session(ctx));
     if ("structured" in r) return r;
     try {
-      return moveResult(await e.move(r));
+      return moveResult(await e.move({ ...r, revision: ctx.revision }));
     } catch (err) {
       if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
       return unavailable(`the view could not be moved: ${errorText(err)}`, "try again");

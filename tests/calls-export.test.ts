@@ -69,7 +69,7 @@ describe("a session exported as a calls file", () => {
     // from, a standard view's too (it starts from the session's camera, the user's in a tab).
     expect(calls[4]).toMatchObject({ read: "view.render", params: { labels: "faces", camera: { target: expect.any(Array) } } });
     expect(calls[4]!.params).not.toHaveProperty("view");
-    expect(calls[4]!.expect!["labelled"]).toContainEqual({ label: "F1", kind: "face", body: "Plate", index: 5, ref: { step: "$3", index: 5, role: "top" } });
+    expect(calls[4]!.expect!["labelled"]).toContainEqual({ label: "F3", kind: "face", body: "Plate", index: 5, ref: { step: "$3", index: 5, role: "top" } });
     expect(JSON.stringify(calls[4]!.expect)).not.toContain("pixel");
     expect(calls[7]!.params).toMatchObject({ labels: "faces", camera: { target: expect.any(Array) } });
     expect(calls[8]).toMatchObject({ read: "inspect.measure", expect: { bodies: [{ name: "Plate" }] } });

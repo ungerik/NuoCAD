@@ -170,8 +170,9 @@ describe("read(id, params)", () => {
       const empty = untimed(ops.read(d.id, {}));
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
-      // file.save_mesh needs a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap have required params: each refuses {} as absent.
-      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh" && d.id !== "inspect.gap" && d.id !== "sketch.sweep") must(empty);
+      // file.save_mesh and inspect.silhouette need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap /
+      // inspect.compare_picture have required params: each refuses {} as absent.
+      if (!["sketch.drawing_bounds", "file.save_mesh", "inspect.gap", "sketch.sweep", "inspect.silhouette", "inspect.compare_picture"].includes(d.id)) must(empty);
     }
   });
 });

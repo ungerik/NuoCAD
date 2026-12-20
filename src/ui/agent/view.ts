@@ -12,7 +12,7 @@ import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../.
 import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
 import { screenFor } from "../../view/project.js";
 import { setAgentMarks } from "./marks.js";
-import { watchChange } from "./userView.js";
+import { storeAt, WAIT_MS, watchChange } from "./userView.js";
 import { useStore } from "../store.js";
 import { selectionNow } from "./selection.js";
 
@@ -23,10 +23,18 @@ export interface TabViewOptions {
   readonly onShow?: (why: string) => void;
 }
 
+/** Whether the tab shows `revision` (the caller's last change) or later, waiting for it up to WAIT_MS: the tab's store
+ *  catches up with an agent's session asynchronously, so a picture or a pick right after a change would otherwise see
+ *  the design before it (V5). No revision: true at once. */
+async function caughtUp(revision: number | undefined): Promise<boolean> {
+  return revision === undefined || (await storeAt(revision, WAIT_MS)) !== null;
+}
+
 export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
   const cameras = o.cameras ?? new AgentCameras(() => camera.get());
   return {
     async move(r: MoveRequest): Promise<MoveAnswer> {
+      await caughtUp(r.revision);
       if (r.target === "agent") {
         const { camera: c, framed } = destination(cameras.get(r.session), r.to, cameras.aspect(r.session), useStore.getState(), view.bounds);
         cameras.set(r.session, c);
@@ -42,6 +50,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
 
     async render(r: RenderRequest): Promise<RenderAnswer> {
       if (!agentCanvasReady()) throw new Error("the viewport is not mounted");
+      const behind = !(await caughtUp(r.revision));
       if (r.source === "viewport") {
         const canvas = await drawViewport(Math.max(r.width, r.height));
         return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [] };
@@ -62,11 +71,18 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const ctx = canvas.getContext("2d")!;
       const taken: { x: number; y: number; w: number; h: number }[] = [];
       const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(ctx, tag, at, taken));
-      const warning = s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : undefined;
+      const warning =
+        [
+          behind ? `the tab did not show revision ${r.revision} within ${WAIT_MS / 1000} s: the picture may show the design before your last change` : null,
+          s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : null,
+        ]
+          .filter((w) => w !== null)
+          .join("; ") || undefined;
       return { png: await pngOf(canvas), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "webgl", labelled, unlabelled, ...(more ? { more } : {}), hidden, ...(warning ? { warning } : {}) };
     },
 
     async pick(r: PickRequest): Promise<PickAnswer> {
+      await caughtUp(r.revision);
       const s = useStore.getState();
       if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, s, view.bounds) };
       // The user's view as it is drawn now, or the session's last picture.
