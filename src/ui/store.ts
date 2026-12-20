@@ -80,6 +80,12 @@ export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
   return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
 }
 
+/** A Pipe's or a Sweep's path curve: a curve or 3D wire, by its sketch's step id and its id. */
+export interface PathPick {
+  readonly sketch: string;
+  readonly curve: string;
+}
+
 /** What an extrude runs to (solid.extrude `to`): a face or a corner of a body, by its step and role. */
 export type ExtrudeTo = { readonly face: { readonly step: string; readonly role: string } } | { readonly vertex: { readonly step: string; readonly role: string } };
 
@@ -145,6 +151,44 @@ export type Dialog =
       readonly tip: string;
       readonly diameter: string;
       readonly depth: string;
+      readonly editing?: string;
+    }
+  | {
+      /** Pipe (upstream dialogs.rs:312, tool_definitions.rs:22-25): Path (curves and 3D wires of one sketch, in the order
+       *  clicked; a click toggles one), Diameter, Type (Solid or Hollow, Wall only for Hollow; what Wall holds is kept while
+       *  Solid), Operation and, for Join, Cut and Intersect, Target Bodies (none picked: All). Upstream's body-edge path,
+       *  Tangent Chain, New Component and Keep Removed Material are not ported. */
+      readonly kind: "pipe";
+      readonly path: readonly PathPick[];
+      readonly diameter: string;
+      readonly hollow: boolean;
+      readonly wall: string;
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      readonly targets?: readonly string[];
+      /** Target Bodies is the active input: a click picks a body instead of a path curve. */
+      readonly pickTargets?: boolean;
+      readonly editing?: string;
+    }
+  | {
+      /** Sweep (upstream dialogs.rs:4806, dialogs_sweep.rs): Profile (regions of one sketch, as Extrude's), Path (curves and
+       *  3D wires, several sketches allowed, in the order clicked; the profile's own sketch's curves are not picked),
+       *  Orientation (Turn with Path, Keep as Drawn; Follow Direction only as an edited step holds it), Operation and
+       *  Target Bodies. `pickPath`: Path is the active input, so a click picks a curve, not a region. Upstream's face
+       *  profile, Direction pick, rails, twist, end scale, New Component and Keep Removed Material are not ported. */
+      readonly kind: "sweep";
+      readonly sketch: string | null;
+      readonly profiles: readonly ProfilePick[];
+      readonly defaults?: readonly ProfilePick[];
+      /** Edit Sweep of a step whose profiles are "all": sent back as "all" while the selection is left alone. */
+      readonly all?: true;
+      readonly path: readonly PathPick[];
+      readonly pickPath?: boolean;
+      readonly orientation: "perpendicular" | "parallel" | "direction";
+      /** Follow Direction's vector, as the edited step holds it (the Direction pick is not ported). */
+      readonly direction?: readonly [number, number, number];
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      readonly targets?: readonly string[];
+      readonly pickTargets?: boolean;
       readonly editing?: string;
     }
   | {

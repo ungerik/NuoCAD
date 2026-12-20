@@ -79,6 +79,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "faceSlab"
   | "wrap"
   | "sweep"
+  | "sweepPath"
   | "revolve"
   | "extrudeSheet"
   | "thicken"
@@ -103,6 +104,7 @@ export function kernelReads(k: typeof kernel): Pick<
     faceSlab: k.faceSlab.bind(k),
     wrap: k.wrap.bind(k),
     sweep: k.sweep.bind(k),
+    sweepPath: k.sweepPath.bind(k),
     revolve: k.revolve.bind(k),
     extrudeSheet: k.extrudeSheet.bind(k),
     thicken: k.thicken.bind(k),

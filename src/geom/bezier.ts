@@ -1,0 +1,51 @@
+// Rational 3D Bézier evaluation and subdivision by de Casteljau on homogeneous points. Shared between 3D sketch wire
+// sampling (src/sketch/wireGeom.ts), kernel path evaluation (src/kernel/spacePath.ts), and closed-path splitting
+// (src/ops/spacePath.ts).
+
+import type { Vec3 } from "./types.js";
+
+type Vec4 = [number, number, number, number];
+
+function toHomogeneous(points: readonly Vec3[], weights: readonly number[] | undefined): Vec4[] {
+  return points.map((p, i) => {
+    const w = weights?.[i] ?? 1;
+    return [p[0] * w, p[1] * w, p[2] * w, w];
+  });
+}
+
+function step(h: readonly Vec4[], t: number): Vec4[] {
+  return h.slice(1).map((b, i) => [
+    h[i]![0] * (1 - t) + b[0] * t,
+    h[i]![1] * (1 - t) + b[1] * t,
+    h[i]![2] * (1 - t) + b[2] * t,
+    h[i]![3] * (1 - t) + b[3] * t,
+  ]);
+}
+
+/** A point on a (rational, with `weights`) 3D Bézier curve at `t` in [0, 1]. */
+export function bezierPoint(points: readonly Vec3[], weights: readonly number[] | undefined, t: number): Vec3 {
+  let h = toHomogeneous(points, weights);
+  while (h.length > 1) h = step(h, t);
+  const [x, y, z, w] = h[0]!;
+  return [x / w, y / w, z / w];
+}
+
+/** Splits a (rational, with `weights`) 3D Bézier curve at `t` in [0, 1] into its left and right control polygons. */
+export function splitRationalBezier(points: readonly Vec3[], weights: readonly number[] | undefined, t: number): {
+  readonly left: { readonly points: Vec3[]; readonly weights?: number[] };
+  readonly right: { readonly points: Vec3[]; readonly weights?: number[] };
+} {
+  let h = toHomogeneous(points, weights);
+  const left: Vec4[] = [h[0]!];
+  const right: Vec4[] = [h[h.length - 1]!];
+  while (h.length > 1) {
+    h = step(h, t);
+    left.push(h[0]!);
+    right.unshift(h[h.length - 1]!);
+  }
+  const back = (hs: readonly Vec4[]) => ({
+    points: hs.map(([x, y, z, w]): Vec3 => [x / w, y / w, z / w]),
+    ...(weights ? { weights: hs.map((q) => q[3]) } : {}),
+  });
+  return { left: back(left), right: back(right) };
+}

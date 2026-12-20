@@ -2881,11 +2881,11 @@
       "id": "sketch.arc3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:77",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: exact arc (wireGeom.ts arcFrom3Points), sampled to 1e-3 mm"
     },
     {
       "id": "sketch.auto_constrain",
@@ -3401,11 +3401,11 @@
       "id": "sketch.create3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:47",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#create3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: a sketch.create and a sketch.options {sketch_3d: true} in one unit; view refused"
     },
     {
       "id": "sketch.crosshairs",
@@ -3435,7 +3435,7 @@
       "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "entities: curves (their own points go when unused), points (the curves on them go), constraints; links, wires, offsets not ported; 22aa00d00726: params unchanged; no change; 578451de9388: params unchanged; the commits under the source file add drawing-sheet sketches (232efd205 and the drawings landing: in_sketch_part, paper coordinates, a sheet sketch's own finish, cancel and dimensions), quick-menu selection hooks (from_selection, 4d92af667, #10546), 3D-sketch relations and dimensions (b10552374 #10652, 7385bfebf #10636) and linked sketches that follow joints (280783a7e, #17980); none changes a 2D sketch in a part; no change; 578451de9388: docs pass of 2026-11-21 after the eight sketch packages merged, no code change; supersedes 'links, wires, offsets not ported': deleting a curve of an offset's copy releases the rest and deleting a source alone is refused (#20); deleting a pattern's seed, copy or relation ends the pattern and leaves the geometry (#25); a deleted projected curve stays deleted when the projection follows its source (#27, tests/sketch-project.test.ts); wires are still not ported; 54dafd856a4c: preserve_projection_link? (default false breaks the rest, as before; true keeps it linked) and broken_links (#2523): preserve, NuoCAD already keeps the rest linked (#27). Ink strokes (#23588): 3D, preserve; 0d753a903ace: group ids and the cut-source pieces of live projections (#8979): preserve; `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: port candidate (TODOS): e0c81dbd39, 88d156f2de deleting a curve an offset follows releases the offset (copies stay, distance dimension goes); NuoCAD pruneOffsets still refuses; b01cd9515700: ported e0c81dbd39, 88d156f2de: deleting a curve an offset follows (named, or on a named point) releases the offset (releaseOffsetsFollowing in src/sketch/offset.ts): its copies stay where they stood as plain curves, their offset_distance dimension goes, held points let go; a copy deleted with its source loses its dimension too. Trim of a whole source is still refused, as upstream"
+      "notes": "entities: curves (their own points go when unused), points (the curves on them go), constraints; links, wires, offsets not ported; 22aa00d00726: params unchanged; no change; 578451de9388: params unchanged; the commits under the source file add drawing-sheet sketches (232efd205 and the drawings landing: in_sketch_part, paper coordinates, a sheet sketch's own finish, cancel and dimensions), quick-menu selection hooks (from_selection, 4d92af667, #10546), 3D-sketch relations and dimensions (b10552374 #10652, 7385bfebf #10636) and linked sketches that follow joints (280783a7e, #17980); none changes a 2D sketch in a part; no change; 578451de9388: docs pass of 2026-11-21 after the eight sketch packages merged, no code change; supersedes 'links, wires, offsets not ported': deleting a curve of an offset's copy releases the rest and deleting a source alone is refused (#20); deleting a pattern's seed, copy or relation ends the pattern and leaves the geometry (#25); a deleted projected curve stays deleted when the projection follows its source (#27, tests/sketch-project.test.ts); wires are still not ported; 54dafd856a4c: preserve_projection_link? (default false breaks the rest, as before; true keeps it linked) and broken_links (#2523): preserve, NuoCAD already keeps the rest linked (#27). Ink strokes (#23588): 3D, preserve; 0d753a903ace: group ids and the cut-source pieces of live projections (#8979): preserve; `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: port candidate (TODOS): e0c81dbd39, 88d156f2de deleting a curve an offset follows releases the offset (copies stay, distance dimension goes); NuoCAD pruneOffsets still refuses; b01cd9515700: ported e0c81dbd39, 88d156f2de: deleting a curve an offset follows (named, or on a named point) releases the offset (releaseOffsetsFollowing in src/sketch/offset.ts): its copies stay where they stood as plain curves, their offset_distance dimension goes, held points let go; a copy deleted with its source loses its dimension too. Trim of a whole source is still refused, as upstream; b01cd9515700: 3D sketches W1 (docs/plans/2026-12-18-3d-sketches.md): Delete takes wires and their 3D constraints (removeWires in src/sketch/wire.ts); supersedes 'wires are still not ported'"
     },
     {
       "id": "sketch.detach_point",
@@ -3765,7 +3765,7 @@
       "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "578451de9388: sketch? (sketch.create step id or name; default the open sketch, refused Disabled when none): id, name, plane, status solved|failed, dof (null when failed), fully_constrained, failing, redundant (NuoCAD adds it; upstream reports redundancy on the edit), solver, curves/points with fully_constrained (planegcs: a point is determined when holding it removes no degree of freedom, measured up to INSPECT_PROBES=500 probes, else determination: skipped), constraints (name, type, fields, driven; angles in degrees), profiles (area, centroid, curves, holes). A read: ops.sketch.inspect, not in the log. UI: the Sketch Report window (sketch_report.rs) on SKETCH > INSPECT. Not ported: world_plane, wires, wires_solve, wire_constraints, profiles_3d, links, a point's link/fixed_by, a constraint's param/expression (no 3D sketches, links or parameters); 578451de9388: /ship review: determination is measured within the display budget of 150 probes (DETERMINED_PROBES), not 500: more ran planegcs out of WebAssembly memory near 480 points; past it determination: skipped, fixed points still determined; 578451de9388: docs pass of 2026-11-21 after the eight sketch packages merged, no code change; the sketch model has links since #27, which landed after this row's port: the report still carries no links and no link on a curve or point (TODOS.md, 'Sketch packages: where the merged features collide'); 578451de9388: 2026-11-22: curves and points carry link, the report links (inspect.rs); fields NuoCAD's links lack (face_name, lost) are left out. A fixed ellipse's pattern is measured; redundant lists constraints only; an offset's copy reads not fixed; 54dafd856a4c: only 3D wires change: ink_diameter and ink_color (d22216a82 #23588, freehand 3D strokes) and control {degree, points} (fe974c716 #21330); decision: preserve, NuoCAD reports no wires (rejectedModes). The other inspect.rs commits concern appearance, model.faces, measure, plugins and point classification; 0d753a903ace: dof leaves out an infinite line's sliding points (#29327) and an open group's fixed points: no change, NuoCAD has neither; b01cd9515700: no change: no hunks"
+      "notes": "578451de9388: sketch? (sketch.create step id or name; default the open sketch, refused Disabled when none): id, name, plane, status solved|failed, dof (null when failed), fully_constrained, failing, redundant (NuoCAD adds it; upstream reports redundancy on the edit), solver, curves/points with fully_constrained (planegcs: a point is determined when holding it removes no degree of freedom, measured up to INSPECT_PROBES=500 probes, else determination: skipped), constraints (name, type, fields, driven; angles in degrees), profiles (area, centroid, curves, holes). A read: ops.sketch.inspect, not in the log. UI: the Sketch Report window (sketch_report.rs) on SKETCH > INSPECT. Not ported: world_plane, wires, wires_solve, wire_constraints, profiles_3d, links, a point's link/fixed_by, a constraint's param/expression (no 3D sketches, links or parameters); 578451de9388: /ship review: determination is measured within the display budget of 150 probes (DETERMINED_PROBES), not 500: more ran planegcs out of WebAssembly memory near 480 points; past it determination: skipped, fixed points still determined; 578451de9388: docs pass of 2026-11-21 after the eight sketch packages merged, no code change; the sketch model has links since #27, which landed after this row's port: the report still carries no links and no link on a curve or point (TODOS.md, 'Sketch packages: where the merged features collide'); 578451de9388: 2026-11-22: curves and points carry link, the report links (inspect.rs); fields NuoCAD's links lack (face_name, lost) are left out. A fixed ellipse's pattern is measured; redundant lists constraints only; an offset's copy reads not fixed; 54dafd856a4c: only 3D wires change: ink_diameter and ink_color (d22216a82 #23588, freehand 3D strokes) and control {degree, points} (fe974c716 #21330); decision: preserve, NuoCAD reports no wires (rejectedModes). The other inspect.rs commits concern appearance, model.faces, measure, plugins and point classification; 0d753a903ace: dof leaves out an infinite line's sliding points (#29327) and an open group's fixed points: no change, NuoCAD has neither; b01cd9515700: no change: no hunks; b01cd9515700: 2026-12-20, 3D sketches W1: the report now carries world_plane, wires (with control {degree, points}), wire_constraints and options {sketch_3d, grid}; the earlier preserve decision for wires is lifted. Still not ported: planar_dof, wires_solve, profiles_3d (W4, W9), linked 3D curves (W7), ink strokes"
     },
     {
       "id": "sketch.intersect",
@@ -3821,11 +3821,11 @@
       "id": "sketch.line3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:53",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: one two-point wire a segment, joints as Coincident 3D constraints; the reply's created.wires, not curves"
     },
     {
       "id": "sketch.link_visibility",
@@ -3885,7 +3885,7 @@
       "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "122f11357011 (move_copy, transform_in_place, rotate_constraints, #16164, #5034): entities, translate?, angle? (degrees), center? ([x, y] or a point id; default the sketch origin), copy?, rotate_constraints? (default true); turns then moves. Without copy the points move (a fixed point or the origin refuses, a hold to the origin is let go), then the sketch solves; with a turn, horizontal and vertical relations and distances on what moves swap at odd quarter turns, stay at half turns and go at other angles, and a line's angle turns with it. A move records no decision (it runs again on replay, as sketch.drag does); a copy records the copies. Copies keep no constraints of their originals; text and linked points are not ported; decision: adapt, ported; 578451de9388: params unchanged; the commits under sketch_modify.rs add drawing-sheet sketches (no model parameters pruned on a sheet, a sheet fillet's radius as an expression, Extend skipping the model solve) and change Trim's offset release and Offset's side of a chain (1d09261a2, #18611; the offset package); none changes these commands on a 2D sketch in a part; no change; 578451de9388: 2026-11-21 review: a move of a pattern copy without its seed is refused (BadParams) and changes nothing; upstream's transform_in_place moves it and follow_pattern_seeds puts it straight back, a recorded step that moves nothing; NuoCAD deviates; a copy moved with its seed goes along as upstream; decision: adapt, deviation kept; 578451de9388: docs pass of 2026-11-21 after the eight sketch packages merged, no code change; supersedes 'linked points are not ported': linked geometry is refused, naming Break Link, and Move with copy makes ordinary geometry of it (#27); a pattern copy without its seed and an offset copy without its sources are refused (#25, #20); text is still not ported; 578451de9388: 2026-11-22: takes an ellipse's axis lines along, and an axis line its ellipse (upstream with_ellipse_axes); 54dafd856a4c: a free point held only by constraints on the moved geometry (a rounded rectangle's centre) moves with it (a84196f086 #15697): adapt (S, transform.ts moveInPlace). z? and drawn 3D picks (#21330, #23588): preserve, no 3D sketches. M key in sketches (#18794): UI, with the catalogue; 0d753a903ace: a held (fixed or origin) point stays and the rest moves (098f2bf8d0 #24823): adapt (S); NuoCAD refuses; `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: preserve: spatial {center,rotation,translate} moves into 3D curves, reply adds promoted/removed_constraints (7e99baf300); NuoCAD has no 3D sketches"
+      "notes": "122f11357011 (move_copy, transform_in_place, rotate_constraints, #16164, #5034): entities, translate?, angle? (degrees), center? ([x, y] or a point id; default the sketch origin), copy?, rotate_constraints? (default true); turns then moves. Without copy the points move (a fixed point or the origin refuses, a hold to the origin is let go), then the sketch solves; with a turn, horizontal and vertical relations and distances on what moves swap at odd quarter turns, stay at half turns and go at other angles, and a line's angle turns with it. A move records no decision (it runs again on replay, as sketch.drag does); a copy records the copies. Copies keep no constraints of their originals; text and linked points are not ported; decision: adapt, ported; 578451de9388: params unchanged; the commits under sketch_modify.rs add drawing-sheet sketches (no model parameters pruned on a sheet, a sheet fillet's radius as an expression, Extend skipping the model solve) and change Trim's offset release and Offset's side of a chain (1d09261a2, #18611; the offset package); none changes these commands on a 2D sketch in a part; no change; 578451de9388: 2026-11-21 review: a move of a pattern copy without its seed is refused (BadParams) and changes nothing; upstream's transform_in_place moves it and follow_pattern_seeds puts it straight back, a recorded step that moves nothing; NuoCAD deviates; a copy moved with its seed goes along as upstream; decision: adapt, deviation kept; 578451de9388: docs pass of 2026-11-21 after the eight sketch packages merged, no code change; supersedes 'linked points are not ported': linked geometry is refused, naming Break Link, and Move with copy makes ordinary geometry of it (#27); a pattern copy without its seed and an offset copy without its sources are refused (#25, #20); text is still not ported; 578451de9388: 2026-11-22: takes an ellipse's axis lines along, and an axis line its ellipse (upstream with_ellipse_axes); 54dafd856a4c: a free point held only by constraints on the moved geometry (a rounded rectangle's centre) moves with it (a84196f086 #15697): adapt (S, transform.ts moveInPlace). z? and drawn 3D picks (#21330, #23588): preserve, no 3D sketches. M key in sketches (#18794): UI, with the catalogue; 0d753a903ace: a held (fixed or origin) point stays and the rest moves (098f2bf8d0 #24823): adapt (S); NuoCAD refuses; `sketch` now also names a finished sketch with none open (1ecf02aeb3 #25959): adapt later (M); NuoCAD takes it only as the open sketch; b01cd9515700: preserve: spatial {center,rotation,translate} moves into 3D curves, reply adds promoted/removed_constraints (7e99baf300); NuoCAD has no 3D sketches; b01cd9515700: ported (W2 of docs/plans/2026-12-18-3d-sketches.md): spatial {center, rotation, translate} promotes planar curves and points to 3D curves (lines by their points, other curves as exact records), in-plane motions stay planar, reply adds promoted, released and removed_constraints (not upstream's curves list); the planar form's z lifts lines, arcs, open fit splines and lone points in a 3D sketch and moves drawn 3D picks (src/sketch/spatialMove.ts)"
     },
     {
       "id": "sketch.move3d",
@@ -3941,11 +3941,11 @@
       "id": "sketch.options",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:480",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#sketch.options",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: sketch_3d and grid; the display options and the read form refused"
     },
     {
       "id": "sketch.paste",
@@ -4001,11 +4001,11 @@
       "id": "sketch.point3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:95",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: wire q<n>, joined to drawn ends; expressions and {x,y,z} refused"
     },
     {
       "id": "sketch.polygon.circumscribed",
@@ -4371,21 +4371,21 @@
       "id": "sketch.spline3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:62",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: centripetal Catmull-Rom, 24 samples a span (wireGeom.ts fitPolyline)"
     },
     {
       "id": "sketch.spline3d.control_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:68",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: clamped uniform cubic, 24 samples a knot span"
     },
     {
       "id": "sketch.spun_profile",
@@ -4761,11 +4761,11 @@
       "id": "solid.pipe",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:397",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.pipe",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W9 of the 3D sketches plan: a round pipe, solid or hollow (wall), along planar curves and 3D wires of path_sketch chained end to end (path_points within 1e-3 mm when a wire is in it, path_segments_at's chain_order within 1e-5 mm otherwise), its circle square to the path where it starts; mitred corners (OCCT MakePipeShell RightCorner); operation new/join/cut/intersect with targets; follows a Break or Trim of a path curve; faces start/end/side/inner. path_body/path_edges, keep_removed, new_component and expressions refused"
     },
     {
       "id": "solid.press_pull",
@@ -4871,11 +4871,11 @@
       "id": "solid.sweep",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:129",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.sweep",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: sketch profiles (extrude picks) along path_sketch curves, 3D wires and {sketch, curve} entries of other sketches; orientation perpendicular, parallel or a direction; new/join/cut/intersect. Not ported yet: face, path_body/path_edges, twist, scale, rails, whole_curves, keep_removed, new_component (NOT_PORTED_KEYS)"
     },
     {
       "id": "solid.tab_slot",
@@ -6321,11 +6321,11 @@
       "id": "Pipe",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.pipe",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: the circle (an annulus with wall) swept by GeometryKernel.sweepPath along the resolved SpacePath (src/ops/spacePath.ts, upstream path_points/path_segments_at), then new body or applyTool; roles start, end, side, inner (upstream lineage::pipe_tool)"
     },
     {
       "id": "Remove",
@@ -6651,11 +6651,11 @@
       "id": "Sweep",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.sweep",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: each profile swept by GeometryKernel.sweepPath along the resolved SpacePath from the end nearest the first profile centroid (path_points/path_segments_at), a closed one-plane path split at the profile (from_profile_on_closed_path), profiles fused; roles start, end, side:<curve> (ProfileRoles::swept)"
     },
     {
       "id": "TabSlot",

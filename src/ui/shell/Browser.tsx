@@ -665,6 +665,47 @@ export async function editFeature(step: string): Promise<void> {
     });
     return;
   }
+  if (params.command === "solid.pipe" || params.command === "solid.sweep") {
+    // The path as later cuts left it (foldedSteps), each entry by its sketch; curves its sketch no longer has are left
+    // out, to be picked again (upstream dialogs.rs:14845-14849).
+    const p = params.params;
+    const home = String(p["path_sketch"]);
+    const entries: unknown[] = Array.isArray(p["path"]) ? p["path"] : typeof p["path"] === "string" ? [p["path"]] : [];
+    const has = (sketch: string, curve: string) => {
+      const k = s.snapshot?.sketches.find((x) => x.stepId === sketch);
+      return Boolean(k && (k.curves.some((c) => c.id === curve) || (k.wires ?? []).some((w) => w.id === curve)));
+    };
+    const path = entries.flatMap((e) => {
+      const pick = typeof e === "string" ? { sketch: home, curve: e } : typeof e === "object" && e !== null ? { sketch: String((e as Record<string, unknown>)["sketch"]), curve: String((e as Record<string, unknown>)["curve"]) } : null;
+      return pick && has(pick.sketch, pick.curve) ? [pick] : [];
+    });
+    const op = p["operation"];
+    const operation: { operation?: "join" | "cut" | "intersect" } = op === "join" || op === "cut" || op === "intersect" ? { operation: op } : {};
+    // Target bodies by the names they hold now, as Edit Extrude lists them, so a renamed target is still lit and listed.
+    const targets = Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? p["targets"].map(String))] } : {};
+    if (params.command === "solid.pipe") {
+      const num = (v: unknown) => (typeof v === "number" ? `${v} mm` : "");
+      s.openDialog({ kind: "pipe", path, diameter: num(p["diameter"]), hollow: typeof p["wall"] === "number", wall: num(p["wall"]), ...operation, ...targets, editing: step });
+      return;
+    }
+    const { profiles, defaults } = stepProfiles(params);
+    const o = p["orientation"];
+    const direction = Array.isArray(o) && o.length === 3 && o.every((v) => typeof v === "number") ? (o as [number, number, number]) : undefined;
+    s.openDialog({
+      kind: "sweep",
+      sketch: String(p["sketch"]),
+      profiles,
+      ...(defaults ? { defaults } : {}),
+      ...(p["profiles"] === "all" ? { all: true as const } : {}),
+      path,
+      orientation: direction ? "direction" : o === "parallel" ? "parallel" : "perpendicular",
+      ...(direction ? { direction } : {}),
+      ...operation,
+      ...targets,
+      editing: step,
+    });
+    return;
+  }
   if (params.command === "solid.hole") {
     s.openDialog(holeDialogFromParams(step, params.params));
     return;

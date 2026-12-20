@@ -112,14 +112,31 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Curves", d.curves.length ? d.curves.join(", ") : "All curves"],
         ...(d.face ? ([["Target Face", d.face.label]] as [string, string][]) : []),
       ];
+    case "pipe":
+    case "sweep": {
+      const op = d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : [];
+      const path: [string, string] = ["Path", d.path.map((x) => x.curve).join(", ") || "none"];
+      if (d.kind === "pipe") return [path, ["Diameter", d.diameter], ["Type", d.hollow ? "Hollow" : "Solid"], ...(d.hollow ? ([["Wall", d.wall]] as [string, string][]) : []), ...op];
+      const orientation = d.orientation === "parallel" ? "Keep as Drawn" : d.orientation === "direction" ? "Follow Direction" : "Turn with Path";
+      return [["Profiles", d.all ? "All profiles" : String(d.profiles.length)], path, ["Orientation", orientation], ...op];
+    }
     case "sketchPattern":
       return d.command === "sketch.pattern.circular"
         ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
         : [["Quantity", `${d.count} × ${d.count2}`], ["Spacing", `${d.spacing}, ${d.spacing2}`], ["Entities", String(d.entities.length)]];
     case "sketchMove":
+      if (d.spatial)
+        return [
+          ["3D Manipulator", "yes"],
+          ...(["X", "Y", "Z"] as const).map((a, i): [string, string] => [`${a} Distance`, d.move3[i]!]),
+          ...(["X", "Y", "Z"] as const).map((a, i): [string, string] => [`${a} Rotation`, d.turn3[i]!]),
+          ...(d.copy ? ([["Create Copy", "yes"]] as [string, string][]) : []),
+          ["Entities", String(d.entities.length)],
+        ];
       return [
         ["X Distance", d.x],
         ["Y Distance", d.y],
+        ...(d.threeD ? ([["Z Distance", d.z]] as [string, string][]) : []),
         ["Angle", d.angle],
         ...(d.center ? ([["Center", "point" in d.center ? d.center.point : `(${d.center.at[0]}, ${d.center.at[1]})`]] as [string, string][]) : []),
         ...(d.copy ? ([["Create Copy", "yes"]] as [string, string][]) : []),
@@ -201,6 +218,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   combine: "Combine",
   emboss: "Emboss",
   engrave: "Engrave",
+  pipe: "Pipe",
+  sweep: "Sweep",
   hole: "Hole",
   measure: "Measure",
   sketchPattern: "Sketch Pattern",
@@ -263,6 +282,15 @@ const str = (v: unknown): v is string => typeof v === "string" && v.length <= 10
 const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 /** A dialog's lists as a recording keeps them: at most as many items as a person picks. */
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
+/** Three short texts (Move/Copy's 3D Manipulator fields). */
+const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3 && (v as unknown[]).every((t) => str(t) && (t as string).length <= 200);
+/** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
+const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
+/** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
+const operationOk = (d: Record<string, unknown>): boolean =>
+  (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
+  && (d["targets"] === undefined || (list(d["targets"]) && (d["targets"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
+  && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
 const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
@@ -311,6 +339,14 @@ function dialogShapeOk(d: unknown): boolean {
   switch (d["kind"]) {
     case "createSketch":
       return true;
+    case "pipe":
+      return pathPicksOk(d["path"]) && str(d["diameter"]) && (d["diameter"] as string).length <= 200 && typeof d["hollow"] === "boolean" && str(d["wall"]) && (d["wall"] as string).length <= 200
+        && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
+    case "sweep":
+      return (d["sketch"] === null || str(d["sketch"])) && list(d["profiles"]) && (d["defaults"] === undefined || list(d["defaults"])) && (d["all"] === undefined || d["all"] === true)
+        && pathPicksOk(d["path"]) && (d["pickPath"] === undefined || typeof d["pickPath"] === "boolean")
+        && (d["orientation"] === "perpendicular" || d["orientation"] === "parallel" || d["orientation"] === "direction") && (d["direction"] === undefined || v3(d["direction"]))
+        && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "extrude":
       return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])
         && (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
@@ -395,7 +431,12 @@ function dialogShapeOk(d: unknown): boolean {
         && ["x", "y", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
         && typeof d["copy"] === "boolean" && typeof d["anchor"] === "boolean"
         && (d["anchorText"] === null || (list(d["anchorText"]) && (d["anchorText"] as unknown[]).length === 2 && (d["anchorText"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
-        && [0, 1, 2].includes(d["field"] as number);
+        && [0, 1, 2, 3].includes(d["field"] as number)
+        && typeof d["threeD"] === "boolean" && typeof d["spatial"] === "boolean" && str(d["z"]) && (d["z"] as string).length <= 200
+        && ["move3", "turn3"].every((k) => texts3(d[k]))
+        && (d["anchorText3"] === null || texts3(d["anchorText3"]))
+        && (d["pivot3"] === null || v3(d["pivot3"]))
+        && [0, 1, 2, 3, 4, 5].includes(d["field3"] as number);
     }
     case "interference":
       return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)

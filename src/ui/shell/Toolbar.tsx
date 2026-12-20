@@ -29,6 +29,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   combine: "solid.combine",
   emboss: "solid.emboss",
   engrave: "solid.engrave",
+  pipe: "solid.pipe",
+  sweep: "solid.sweep",
   hole: "solid.hole",
   measure: "inspect.measure",
   sketchPattern: "sketch.pattern.rectangular",

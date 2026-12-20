@@ -135,6 +135,12 @@ export function rayAt(x: number, y: number): THREE.Ray {
   return rc.ray;
 }
 
+/** The view ray through a viewport pixel as plain 3-tuples. */
+export function viewRay(x: number, y: number): { origin: V3; direction: V3 } {
+  const r = rayAt(x, y);
+  return { origin: [r.origin.x, r.origin.y, r.origin.z], direction: [r.direction.x, r.direction.y, r.direction.z] };
+}
+
 /** World size of one CSS pixel at the target's depth (orthographic: everywhere). */
 export function pixelSize(c: OrbitCamera): number {
   return (2 * halfHeight(c)) / Math.max(1, view.height);

@@ -34,13 +34,21 @@ function withOwn(commands: readonly Command[]): Command[] {
   return out;
 }
 
-export const COMMANDS: readonly Command[] = withOwn(registry.commands.map((c) => (OLD_PLACES[c.id] ? { ...c, ...OLD_PLACES[c.id] } : c)));
+/** Commands the registry leaves placeless that NuoCAD's toolbar shows until the ribbon is built from upstream's
+ *  `SECTIONS`: 3D Sketch sits by Create Sketch, as in upstream's MODEL › SKETCH section (workspace.rs at b01cd951). */
+const NUOCAD_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = {
+  "sketch.create3d": { tab: "SOLID", panel: "CREATE" },
+};
+
+const PLACES = { ...OLD_PLACES, ...NUOCAD_PLACES };
+export const COMMANDS: readonly Command[] = withOwn(registry.commands.map((c) => (PLACES[c.id] ? { ...c, ...PLACES[c.id] } : c)));
 export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
 export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "appearance.assign",
   "sketch.create",
+  "sketch.create3d",
   "sketch.line",
   "sketch.rectangle.two_point",
   "sketch.circle.center",
@@ -103,6 +111,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.combine",
   "solid.emboss",
   "solid.engrave",
+  "solid.pipe",
+  "solid.sweep",
   "solid.hole",
   "inspect.measure",
   "inspect.interference",
@@ -167,6 +177,8 @@ const PROMOTED_COUNT: Record<string, number> = {
   "SKETCH/PATTERN": 3,
 };
 const PROMOTED_IDS: Record<string, readonly string[]> = {
+  // The registry's first four: 3D Sketch (placed here by NUOCAD_PLACES) stays in the panel's menu.
+  "SOLID/CREATE": ["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"],
   "SKETCH/CREATE": ["sketch.line", "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point", "sketch.slot.center_to_center", "sketch.polygon.inscribed", "sketch.spline.fit_point", "sketch.point"],
   // Upstream promotes Bill of Materials here too, outside the port scope.
   "SOLID/INSPECT": ["inspect.measure", "inspect.interference", "inspect.section"],

@@ -11,9 +11,18 @@
 // arrow along its axis on a tenth of the sketch grid (Snap on, no modifier), the square or the ball onto a line under
 // the pointer (its ends and middle first) or across the plane; the staged geometry stays where it is.
 //
-// Not ported: the Z arrow and the X and Y rings (they move geometry out of the sketch plane: 3D sketches); the head-on
-// arrow (an arrow seen end-on drawn up and to the left: in the plane the arrows are end-on only with the sketch seen
-// edge-on, where nothing in it can be dragged); a press on a curve or point not yet picked that lies under a handle
+// In a 3D sketch (canvas.rs sketch_move_triad with three_d) the handles also have the Z arrow along the sketch's normal
+// and the XZ and YZ squares, the ball moves in the view's plane, and they stand Z Distance off the plane: they are the
+// shared triad (Triad.tsx) on the sketch's x, y and normal. With Move Anchor on they are the plane's handles above,
+// standing off the plane, as the anchor is a place in the plane. The 3D Manipulator (sketch_move_ui.rs triad, step W2 of
+// docs/plans/2026-12-18-3d-sketches.md) shows the triad on the world's axes: X, Y and Z arrows, the three squares, the
+// ball in the view's plane and, unless Move Anchor is on, the X, Y and Z rings; distances snap to a tenth of the sketch
+// grid with Snap on, turns to 5°, and neither with Snap off (show_with_snap without a step). Its value box holds the
+// distance or rotation of the arrow or ring last dragged. With Move Anchor on a drag moves the handles alone: the
+// squares and the ball onto a line under the pointer, else by the drag (sketch_move_ui.rs drag).
+//
+// Not ported: the head-on arrow in the plane form without 3D (an arrow seen end-on drawn up and to the left: there the
+// arrows are end-on only with the sketch seen edge-on, where nothing in it can be dragged); a press on a curve or point not yet picked that lies under a handle
 // going to the pick (gizmo.rs give_way); the Tab key walking the box through the fields (move_box_tab); the classic
 // preference that hides the handles (sketch_move_classic).
 
@@ -21,13 +30,15 @@ import { useMemo, useState } from "react";
 import type { SketchView } from "../../ops/cadops";
 import { clearOfDialog, snapStep } from "../dialogs/extrudeArrow";
 import { anchorDragTarget, BOX_FIELDS, dragStart, placeAnchor, poseAt, poseOf, RING, SQUARE, STEM_FROM, translateDrag, TRIAD_LEN_PX, turnBetween, turnDrag, type DragStart, type SketchMoveDialogState } from "../dialogs/sketchMove";
-import { anchorStepNow, anchorUnder } from "../sketch/moveDialog";
+import { anchorPatch3, BOX_FIELDS3, dragStart3, pose3At, pose3Of, ringDrag3, translateDrag3, type DragStart3 } from "../dialogs/sketchMove3d";
+import { anchorStepNow, anchorUnder, anchorUnder3 } from "../sketch/moveDialog";
 import { activeSketch, toSketch } from "../sketch/tools";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
-import { add, axes, camera, halfHeight, type V3 } from "./camera";
+import { add, axes, camera, dot, halfHeight, type V3 } from "./camera";
 import { Arrow, ownEvents, useCameraFrames, useCanvasValueBox } from "./ExtrudeArrow";
 import { Grab, type P } from "./Grab";
+import { Triad, type TriadChange, type TriadHandle } from "./Triad";
 import { project, view } from "./view";
 
 type Vec2 = readonly [number, number];
@@ -41,10 +52,30 @@ const TIPS: Readonly<Record<Handle, string>> = {
   ring: "Drag to turn in 5° steps. Hold Alt or Ctrl to turn freely.",
 };
 
-/** A sketch point in the world. */
-export function world(sk: SketchView, q: Vec2): V3 {
+/** A sketch point in the world, `z` off the plane. */
+export function world(sk: SketchView, q: Vec2, z = 0): V3 {
   const f = sk.frame;
-  return add(add(f.origin, f.xDir, q[0]), f.yDir, q[1]);
+  return add(add(add(f.origin, f.xDir, q[0]), f.yDir, q[1]), f.normal, z);
+}
+
+const WORLD: readonly [V3, V3, V3] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const AXIS_NAMES = ["X", "Y", "Z"] as const;
+
+/** The 3D Manipulator's tips (the world triad). */
+function tip3(h: TriadHandle, anchor: boolean): string {
+  const alone = anchor ? " (with Move Anchor, the handles alone)" : "";
+  if (h.kind === "axis") return `Drag to move along the world's ${AXIS_NAMES[h.i]}${alone}. Hold Alt or Ctrl to move freely.`;
+  if (h.kind === "ring") return `Drag to turn about the world's ${AXIS_NAMES[h.i]} in 5° steps. Hold Alt or Ctrl to turn freely.`;
+  const where = h.kind === "plane" ? `in the world's ${["YZ", "XZ", "XY"][h.i]} plane` : "in the view's plane";
+  return `Drag to move ${where}${anchor ? " (with Move Anchor, the handles alone, onto a line under the pointer)" : ""}. Hold Alt or Ctrl to move freely.`;
+}
+
+/** The plane form's tips in a 3D sketch (the triad on the sketch's x, y and normal). */
+function tipPlanar3d(h: TriadHandle): string {
+  if (h.kind === "axis") return h.i === 2 ? "Drag to move along the sketch's normal, off its plane. Hold Alt or Ctrl to move freely." : TIPS[h.i === 0 ? "x" : "y"];
+  if (h.kind === "ring") return TIPS.ring;
+  if (h.kind === "plane" && h.i !== 2) return `Drag to move in the sketch's ${h.i === 0 ? "y" : "x"} and normal. Hold Alt or Ctrl to move freely.`;
+  return h.kind === "ball" ? "Drag to move in the view's plane. Hold Alt or Ctrl to move freely." : TIPS.plane;
 }
 
 /** Millimetres per screen pixel about `p`, across the view (gizmo.rs mm_per_px). */
@@ -77,18 +108,82 @@ export function SketchMoveHandles() {
   // The committed sketch: the pivot and the move are measured in it.
   const sk = useMemo(() => (dialog && snap ? activeSketch() : null), [dialog, snap]);
   // While OK computes, the inputs hold what it computes: no handles, no box (canvas.rs show).
-  const pose = dialog && sk && !busy ? poseOf(dialog, sk) : null;
-  const focusKey = dialog && typeof pose === "object" && pose ? `${gen}|${dialog.entities.join(";")}` : null;
+  const pose = dialog && sk && !busy ? (dialog.spatial ? pose3Of(dialog, sk) : poseOf(dialog, sk)) : null;
+  const focusKey = dialog && typeof pose === "object" && pose ? `${gen}|${dialog.spatial ? "3d" : ""}|${dialog.entities.join(";")}` : null;
   const vb = useCanvasValueBox(focusKey !== null, focusKey);
   if (!dialog || !sk || !pose || typeof pose === "string") return null;
 
   const s = useStore.getState();
+  const bounds = { left: 0, top: 0, width: view.width, height: view.height };
+  const patch = (next: Partial<SketchMoveDialogState>) => {
+    vb.selectAfterDrag();
+    s.patchDialog(next as never);
+  };
+  /** The value box beside the triad at `ball`, clear of the handles and of the command window (canvas.rs value_box_with). */
+  const valueBox = (ball: P, label: string, value: string, write: (text: string) => void) => {
+    const box = clearOfDialog({ left: ball.x + TRIAD_LEN_PX + 16, top: ball.y - 12, ...vb.layout.size }, vb.layout.dialog, bounds);
+    return (
+      <div ref={vb.box} className="canvas-value" style={{ left: box.left, top: box.top, ...(dialog.anchor ? { display: "none" } : {}) }} {...ownEvents}>
+        <span className="lbl">{label}</span>
+        <input ref={vb.input} type="text" aria-label={`${label} (canvas)`} value={value} title="drag an arrow or a ring to set it" onChange={(e) => write(e.target.value)} />
+      </div>
+    );
+  };
+
+  // The 3D Manipulator: the world triad.
+  if ("r" in pose) {
+    const step = anchorStepNow(false);
+    const change = (st: DragStart3, h: TriadHandle, ch: TriadChange, p: P, free: boolean) => {
+      if (ch.kind === "rotate") return patch(ringDrag3(st, ch.axis, ch.angle));
+      if (dialog.anchor) {
+        const onLine = h.kind !== "axis" ? anchorUnder3(sk, p.x, p.y, free, false) : null;
+        return void s.patchDialog(anchorPatch3(st.pose, onLine ?? add(pose3At(st.pose), ch.delta)) as never);
+      }
+      patch(translateDrag3(st, ch.delta, free ? 0 : step, free, h.kind === "axis" ? h.i : null));
+    };
+    const box = BOX_FIELDS3[dialog.field3]!;
+    const center = pose3At(pose);
+    return (
+      <>
+        <svg className="sketch-move-handles" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+          <Triad<DragStart3> spec={{ center, frame: WORLD, axes: [true, true, true], rings: dialog.anchor ? [false, false, false] : [true, true, true] }} snap={step > 0 ? step : null} tip={(h) => tip3(h, dialog.anchor)} start={() => dragStart3(dialog, sk)} onChange={change} />
+        </svg>
+        {valueBox(project(center), box.label, dialog[box.key][box.i], (text) => {
+          const next: [string, string, string] = [...dialog[box.key]];
+          next[box.i] = text;
+          s.patchDialog({ [box.key]: next } as never);
+        })}
+      </>
+    );
+  }
+
   const at = poseAt(pose);
-  const c = world(sk, at);
+  const z = pose.z ?? 0;
+  const c = world(sk, at, z);
+  // The plane form in a 3D sketch: the triad on the sketch's x, y and normal.
+  if (dialog.threeD && !dialog.anchor) {
+    const step = snapStep(halfHeight(camera.get()));
+    const f = sk.frame;
+    const change = (st: DragStart, h: TriadHandle, ch: TriadChange, _p: P, free: boolean) => {
+      if (ch.kind === "rotate") return patch(turnDrag(st, (ch.angle * Math.PI) / 180, free));
+      const moved = h.kind === "axis" ? [h.i === 0, h.i === 1, h.i === 2] : [true, true, true];
+      patch(translateDrag(st, moved, [dot(ch.delta, f.xDir), dot(ch.delta, f.yDir), dot(ch.delta, f.normal)], step, free));
+    };
+    const field = BOX_FIELDS[dialog.field]!;
+    return (
+      <>
+        <svg className="sketch-move-handles" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+          <Triad<DragStart> spec={{ center: c, frame: [f.xDir, f.yDir, f.normal], axes: [true, true, true], rings: [false, false, true] }} snap={step} tip={tipPlanar3d} start={() => dragStart(dialog)} onChange={change} />
+        </svg>
+        {valueBox(project(c), field.label, dialog[field.key], (text) => s.patchDialog({ [field.key]: text } as never))}
+      </>
+    );
+  }
+
   const perPx = mmPerPx(c);
   if (perPx === null) return null;
   const l = TRIAD_LEN_PX * perPx;
-  const on = (u: number, v: number): P => project(world(sk, [at[0] + u * l, at[1] + v * l]));
+  const on = (u: number, v: number): P => project(world(sk, [at[0] + u * l, at[1] + v * l], z));
   const ball = project(c);
 
   const press = (p: P): Press | null => {
@@ -96,10 +191,6 @@ export function SketchMoveHandles() {
     const grab = toSketch(sk, p.x, p.y);
     if (!start || !grab) return null;
     return { start, grab, at, last: Math.atan2(grab[1] - at[1], grab[0] - at[0]), turned: 0 };
-  };
-  const patch = (next: Partial<SketchMoveDialogState>) => {
-    vb.selectAfterDrag();
-    s.patchDialog(next as never);
   };
   const move = (which: readonly [boolean, boolean]) => (st: Press | null, p: P, free: boolean) => {
     const q = st && toSketch(sk, p.x, p.y);
@@ -138,8 +229,6 @@ export function SketchMoveHandles() {
 
   // The value box: beside the triad, clear of the handles and of the command window (canvas.rs value_box_with).
   const field = BOX_FIELDS[dialog.field]!;
-  const bounds = { left: 0, top: 0, width: view.width, height: view.height };
-  const box = clearOfDialog({ left: ball.x + TRIAD_LEN_PX + 16, top: ball.y - 12, ...vb.layout.size }, vb.layout.dialog, bounds);
   return (
     <>
       <svg className="sketch-move-handles" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
@@ -165,10 +254,7 @@ export function SketchMoveHandles() {
           <circle cx={ball.x} cy={ball.y} r={9} fill="transparent" pointerEvents="all" />
         </Grab>
       </svg>
-      <div ref={vb.box} className="canvas-value" style={{ left: box.left, top: box.top, ...(dialog.anchor ? { display: "none" } : {}) }} {...ownEvents}>
-        <span className="lbl">{field.label}</span>
-        <input ref={vb.input} type="text" aria-label={`${field.label} (canvas)`} value={dialog[field.key]} title="drag an arrow or the ring to set it" onChange={(e) => s.patchDialog({ [field.key]: e.target.value } as never)} />
-      </div>
+      {valueBox(ball, field.label, dialog[field.key], (text) => s.patchDialog({ [field.key]: text } as never))}
     </>
   );
 }

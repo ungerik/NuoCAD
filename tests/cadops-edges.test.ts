@@ -164,6 +164,7 @@ describe("execute as the generic entry", () => {
     const listed = commands.map((c) => c.id);
     expect(listed).toEqual([
       "sketch.create",
+      "sketch.create3d",
       "sketch.rectangle.two_point",
       "sketch.line",
       "sketch.circle.center",
@@ -185,6 +186,12 @@ describe("execute as the generic entry", () => {
       "sketch.line.midpoint",
       "sketch.arc.tangent",
       "sketch.point",
+      "sketch.point3d",
+      "sketch.line3d",
+      "sketch.arc3d",
+      "sketch.spline3d",
+      "sketch.spline3d.control_point",
+      "sketch.options",
       "sketch.constraint.horizontal_vertical",
       "sketch.constraint.coincident",
       "sketch.constraint.tangent",
@@ -236,6 +243,8 @@ describe("execute as the generic entry", () => {
       "solid.combine",
       "solid.emboss",
       "solid.hole",
+      "solid.pipe",
+      "solid.sweep",
       "solid.engrave",
       "surface.extrude",
       "surface.thicken",
@@ -310,9 +319,10 @@ describe("execute as the generic entry", () => {
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
     for (const id of listed) {
-      // empty params on an empty document: each id lands on its own guard (or succeeds for component.create), never on UnknownCommand
+      // empty params on an empty document: each id lands on its own guard (or succeeds for component.create and
+      // sketch.create3d, whose params are all optional), never on UnknownCommand
       const r = new PilotCadOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
-      if (id !== "component.create") expect(r.ok).toBe(false);
+      if (id !== "component.create" && id !== "sketch.create3d") expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).not.toBe("UnknownCommand");
     }
 

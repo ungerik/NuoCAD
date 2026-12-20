@@ -1,0 +1,29 @@
+{
+  "description": "Pipes (W9 of the 3D sketches plan, upstream solid.pipe at b01cd951): a 60 x 40 x 10 plate with a half-round groove cut by a pipe along a line on its bottom face; a hollow tube along a 3D route of two lines and a fit spline joined end to end, its wall amended, undone and redone; refusals for an unknown curve, a wall as thick as the radius and a path of body edges; the groove's line broken in Edit Sketch, the groove following both pieces; the route's sketch renamed, the tube keeping it.",
+  "calls": [
+    { "intent": "the plate sketch", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Plate" } } },
+    { "intent": "60 x 40 outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [60, 40] } } },
+    { "intent": "finish the plate sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a 10 mm plate", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Plate" } } },
+    { "intent": "the groove's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Groove" } } },
+    { "intent": "a line across the plate", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-5, 20], [65, 20]] } } },
+    { "intent": "finish the groove's sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a 4 mm groove along the line", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_sketch": "Groove", "path": ["$5.created.curves.0"], "diameter": 4, "operation": "cut" } } },
+    { "intent": "a 3D route", "call": { "op": "execute", "id": "sketch.create3d", "params": { "name": "Route" } } },
+    { "intent": "up and across", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[0, 0, 20], [0, 0, 40], [30, 0, 40]] } } },
+    { "intent": "on into a curve", "call": { "op": "sketch.edit", "command": "sketch.spline3d", "params": { "points": [[30, 0, 40], [45, 10, 45], [60, 0, 60]] } } },
+    { "intent": "finish the route", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a 6 mm tube with a 1 mm wall along the route", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_sketch": "Route", "path": ["w1", "w2", "w3"], "diameter": 6, "wall": 1, "name": "Tube" } } },
+    { "intent": "a thicker wall", "call": { "op": "amend", "stepId": "$12", "params": { "wall": 1.5 } } },
+    { "intent": "back to 1 mm", "call": { "op": "undo" } },
+    { "intent": "1.5 mm again", "call": { "op": "redo" } },
+    { "intent": "a curve the route lacks", "refused": "BadParams", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_sketch": "Route", "path": ["w9"], "diameter": 4 } } },
+    { "intent": "a wall as thick as the radius", "refused": "BadParams", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_sketch": "Route", "path": ["w1"], "diameter": 4, "wall": 2 } } },
+    { "intent": "a path of body edges", "refused": "BadParams", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_body": "Plate", "path_edges": [[0, 0, 0]], "diameter": 4 } } },
+    { "intent": "edit the groove's sketch", "call": { "op": "execute", "id": "sketch.edit", "params": { "sketch": "Groove" } } },
+    { "intent": "break the line in the middle", "call": { "op": "sketch.edit", "command": "sketch.break", "params": { "curve": "$5.created.curves.0", "points": [[30, 20]] } } },
+    { "intent": "finish the edit", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "call the route Rail", "call": { "op": "amend", "stepId": "$8", "params": { "name": "Rail" } } },
+    { "read": "inspect.measure", "params": { "body": "Tube" }, "intent": "the tube is still there" }
+  ]
+}

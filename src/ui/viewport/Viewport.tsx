@@ -11,7 +11,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { BodyView } from "../../runtime/protocol";
-import { breakLinks, cancelSketch, createSketchOn, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
+import { breakLinks, cancelSketch, createSketchOn, defaultRegions, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { SketchReportWindow } from "../dialogs/SketchReport";
@@ -23,6 +23,9 @@ import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
+import { isWireId, wireBounds } from "../sketch/wires";
+import { consumedSketches, pathCurveAt, pathDialogSketches, sweepRegionAt, sweepRegionPatch, togglePath } from "../dialogs/pathPicks";
+import { gridShownIn } from "../sketch/grid";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { sketchMoveClick, sketchMoveHover } from "../sketch/moveDialog";
@@ -52,7 +55,7 @@ import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
-import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
+import { picksEdge, sameSel, useStore, type EdgePick, type PathPick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -290,6 +293,18 @@ function engraveCurveUnder(x: number, y: number): string | null {
   return hit?.kind === "curve" && !sk!.curves.find((c) => c.id === hit.id)?.construction ? hit.id : null;
 }
 
+/** The Pipe's or the Sweep's dialog sketches as the view shows them (pathPicks.ts), and what is under (x, y) there. */
+function pathSketchesNow(): SketchView[] {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if ((d?.kind !== "pipe" && d?.kind !== "sweep") || !s.snapshot) return [];
+  return pathDialogSketches(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, consumedSketches(s.snapshot.steps));
+}
+function pathCurveUnder(x: number, y: number): PathPick | null {
+  const d = useStore.getState().dialog;
+  return d?.kind === "pipe" || d?.kind === "sweep" ? pathCurveAt(d, pathSketchesNow(), x, y) : null;
+}
+
 /** The profile of the Extrude dialog's sketch under (x, y). */
 function profileUnder(x: number, y: number): { sketch: SketchView; index: number } | null {
   const sk = extrudeSketch();
@@ -315,6 +330,7 @@ function sceneBounds(only?: ReadonlySet<string>): { min: V3; max: V3 } | null {
       const f = k.frame;
       box.expandByPoint(new THREE.Vector3(f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]));
     }
+    for (const q of wireBounds(k)) box.expandByPoint(new THREE.Vector3(...q));
   }
   return box.isEmpty() ? null : { min: box.min.toArray() as unknown as V3, max: box.max.toArray() as unknown as V3 };
 }
@@ -408,6 +424,7 @@ export function Viewport() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [profileHover, setProfileHover] = useState<number | null>(null);
   const [curveHover, setCurveHover] = useState<string | null>(null);
+  const [pathHover, setPathHover] = useState<PathPick | null>(null);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
   // The busy cursor shows only for an edit slower than 250 ms: a quick one would make it flicker on every click.
   const editing = useStore((s) => s.busy);
@@ -432,7 +449,7 @@ export function Viewport() {
   const showOrigin = useStore((s) => s.showOrigin);
   const visualStyle = useViewSettings((v) => v.visualStyle);
   const showGrid = useViewSettings((v) => v.showGrid);
-  const sketchGridOn = useStore((s) => !s.snapshot?.state.activeSketch || !s.hiddenGrid.has(s.snapshot.state.activeSketch));
+  const sketchGridOn = useStore((s) => !s.snapshot?.state.activeSketch || gridShownIn(s, s.snapshot.state.activeSketch));
   const status = useStore((s) => s.status);
   const lookReq = useStore((s) => s.lookAtSketch);
   const fitReq = useStore((s) => s.fitRequest);
@@ -511,7 +528,7 @@ export function Viewport() {
   // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
   const lit: Sel[] = useMemo(() => {
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "interference") return pickedBodies(dialog);
+    if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "interference") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave") {
       // The Target Face, found again on its body by its reference.
       const f = dialog.face?.ref;
@@ -527,17 +544,21 @@ export function Viewport() {
     }
     return out;
   }, [dialog, bodies]);
-  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
+  const consumed = useMemo(() => consumedSketches(snap?.steps ?? []), [snap]);
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"
       ? extrudeSketch()?.stepId
-      : dialog?.kind === "engrave" || (dialog?.kind === "hole" && dialog.placement === "sketch")
+      : dialog?.kind === "engrave" || dialog?.kind === "sweep" || (dialog?.kind === "hole" && dialog.placement === "sketch")
         ? (dialog.sketch ?? undefined)
         : undefined;
   const shownSketches = preview?.snapshot.sketches ?? snap?.sketches;
   const activeSketchId = snap?.state.activeSketch;
   // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
-  const sketches = useMemo(() => (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId))), [shownSketches, activeSketchId, dialogSketch, consumed]);
+  const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" ? dialog.path.map((p) => p.sketch).join(",") : "";
+  const sketches = useMemo(() => {
+    const onPath = new Set(pathSketchIds.split(","));
+    return (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || onPath.has(k.stepId) || (k.finished && !consumed.has(k.stepId)));
+  }, [shownSketches, activeSketchId, dialogSketch, consumed, pathSketchIds]);
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   // The hovered curve's id, not the hover itself: hovering a face or a plane must not rebuild the open sketch's lines.
   const litCurve = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
@@ -552,12 +573,24 @@ export function Viewport() {
       const selected = new Set(dialog.curves.length ? dialog.curves : (sk?.curves ?? []).filter((c) => !c.construction).map((c) => c.id));
       return { hover: dialog.pickFace ? null : curveHover, selected };
     }
-    if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss") return undefined;
+    if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss" && dialog?.kind !== "sweep") return undefined;
     const sk = sketches.find((k) => k.stepId === dialogSketch);
     const picked = new Set(dialog.profiles.map(pickKey));
     const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(pickKey(p.pick)) ? [i] : [])));
     return { hover: null, selected: new Set(), profileHover, profiles };
   }, [dialog, sketches, dialogSketch, profileHover, curveHover]);
+  // The Pipe's and the Sweep's path: each sketch's picked curves and 3D wires lit, and the one under the pointer.
+  const pathLit = useMemo((): ReadonlyMap<string, SketchLit> => {
+    const out = new Map<string, SketchLit>();
+    if (dialog?.kind !== "pipe" && dialog?.kind !== "sweep") return out;
+    for (const p of dialog.path) {
+      const lit = out.get(p.sketch) ?? { hover: null, selected: new Set<string>() };
+      (lit.selected as Set<string>).add(p.curve);
+      out.set(p.sketch, lit);
+    }
+    if (pathHover && !dialog.pickTargets && (dialog.kind === "pipe" || dialog.pickPath)) out.set(pathHover.sketch, { ...(out.get(pathHover.sketch) ?? { selected: new Set<string>() }), hover: pathHover.curve });
+    return out;
+  }, [dialog, pathHover]);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect();
@@ -643,6 +676,18 @@ export function Viewport() {
       setProfileHover(p?.index ?? null);
       if (p || onArrow) return s.setHover(null);
     }
+    if ((s.dialog?.kind === "pipe" || s.dialog?.kind === "sweep") && !s.dialog.pickTargets) {
+      if (s.dialog.kind === "sweep" && !s.dialog.pickPath) {
+        const p = sweepRegionAt(pathSketchesNow(), x, y);
+        setProfileHover(p && p.sketch.stepId === s.dialog.sketch ? p.index : null);
+        setPathHover(null);
+        if (p) return s.setHover(null);
+      } else {
+        const p = pathCurveUnder(x, y);
+        setPathHover(p);
+        if (p) return s.setHover(null);
+      }
+    }
     if (s.dialog?.kind === "engrave" && !s.dialog.pickFace) {
       const id = engraveCurveUnder(x, y);
       setCurveHover(id);
@@ -707,7 +752,20 @@ export function Viewport() {
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
-      if (dlg?.kind === "extrude" && dlg.pickTargets) {
+      if ((dlg?.kind === "pipe" || dlg?.kind === "sweep") && !dlg.pickTargets) {
+        if (dlg.kind === "sweep" && !dlg.pickPath) {
+          // Profile is the active input: a click on a region adds or removes it; one of another sketch starts over there
+          // (upstream keeps one sketch's regions, dialogs.rs:4015-4042).
+          const r = sweepRegionAt(pathSketchesNow(), x, y);
+          if (r) s.patchDialog(sweepRegionPatch(dlg, r.sketch, r.index, defaultRegions(s.snapshot!, r.sketch.stepId)));
+          return;
+        }
+        // Path is the active input: a click on a curve or a 3D wire adds it at the end, or takes it out (selection.rs:306-333).
+        const p = pathCurveUnder(x, y);
+        if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
+        return;
+      }
+      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep") && dlg.pickTargets) {
         // Target Bodies is the active input: a click picks a body (dialogs.rs EXTRUDE_TARGETS).
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
@@ -840,7 +898,8 @@ export function Viewport() {
       if (hit && !s.selection.some((q) => sameSel(q, hit))) s.select(hit);
       const chosen = useStore.getState().selection.filter((q) => q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons");
       const ids = chosen.flatMap((q) => ("id" in q && q.id !== ORIGIN ? [q.id] : []));
-      const curves = chosen.flatMap((q) => (q.kind === "skcurve" ? [q.id] : []));
+      // A 3D curve has no Normal/Construction (upstream's wires carry no line type).
+      const curves = chosen.flatMap((q) => (q.kind === "skcurve" && !(sk && isWireId(sk, q.id)) ? [q.id] : []));
       // Linked curves and points among them: Break Link makes them normal geometry (context_menu.rs:1321).
       const linkedIds = chosen.flatMap((q) => (q.kind === "skcurve" && sk?.curves.find((c) => c.id === q.id)?.link !== undefined) || (q.kind === "skpoint" && sk?.points.find((x) => x.id === q.id)?.link !== undefined) ? [(q as { id: string }).id] : []);
       const dim = chosen.length === 1 && chosen[0]!.kind === "skcons" && sk?.constraints.find((c) => c.id === (chosen[0] as { id: string }).id && "value" in c.kind) ? (chosen[0] as { id: string }).id : null;
@@ -984,7 +1043,8 @@ export function Viewport() {
           : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
         {sketches.map((k) => {
           const active = k.stepId === snap?.state.activeSketch;
-          return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(active ? { lit: sketchLit } : k.stepId === dialogSketch && profileLit ? { lit: profileLit } : {})} />;
+          const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : pathLit.get(k.stepId);
+          return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
         })}
         <ToolPreview />
         <EvidenceOverlay />

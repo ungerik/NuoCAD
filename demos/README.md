@@ -43,8 +43,9 @@ makes it a demo:
 Then record it, which writes `<name>.nuocad`, `<name>.golden.json` and `<name>.png` beside it: the last is the
 gallery's picture of the finished part, drawn from the home view (`src/runtime/thumbnail.ts`). The project also gets a session track
 generated from the calls (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`): each step's caption, the tool, the dialog
-card (Create Sketch, Extrude, Fillet, Combine, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), a click at
-every point a sketch command places and one at every face, edge or body a step picks in the model, so the replay shows
+card (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), a
+click at every point a sketch command places and one at every face, edge or body a step picks in the model (a pipe's
+or a sweep's path curves at their middles), so the replay shows
 the pointer as it does for a recording made by hand. Recording again keeps voice notes added with
 `bun scripts/project.ts audio` while the log comes out the same, and refuses (`E_AUDIO`) when it changed.
 
@@ -79,3 +80,4 @@ move is meant and say why in the commit.
 | `projected-geometry` | Reference geometry | a sketch on the base's top face, Project of its border, Sketch Dimension to the projected edges, Extrude join and cut; Intersect, Include 3D Geometry, Break Link, Redefine Sketch Plane, and an Edit Feature of the base that the projected border and the features on it follow: an angle bracket with a rib |
 | `surface-modeling` | Surface modeling | a sketch on an upright plane, Line, 3-Point Arc and Line as one open profile, Finish Sketch, Surface Extrude Symmetric from picked curves, Thicken as a new body, an edit of the Thicken, Extrude Cut beside the surface body, Surface Extrude of a line on an offset plane, Thicken Symmetric with Cut and a target, an edit of the Surface Extrude that the bracket, its hole and its slot follow: a bent angle bracket with a mounting hole and an adjusting slot |
 | `components` | Components | Rename root component, New Component, Activate Parent, Move Features, Create Components from Bodies, Move Bodies, Activate Component, Delete Component, Copy Instance (a bolt placed again), Mirror as the same part and as the opposite hand, Part Properties, Appearance on bodies and on components, and Replace Appearance: a mounting assembly organized into components, with four bolts and a pair of hooks, its brackets numbered as one part and its pin purchased, and given its looks |
+| `pipes-and-sweeps` | 3D sketches | 3D Sketch, 3D Line, 3D Arc, 3D Point, 3D Control Point Spline, 3D Spline, Pipe (hollow, joined, then solid along a spline), a sketch on YZ, Center Circle, Sweep joined along a 3D spline: a towel rail with a hook and a brace on a wall plate |

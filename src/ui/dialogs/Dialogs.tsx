@@ -11,7 +11,7 @@ import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { ROOT_COMPONENT } from "../../log/document";
-import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, shownScope } from "./calls";
+import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
@@ -25,7 +25,7 @@ import { AppearanceDialog } from "./AppearanceDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
-import { chooseSketchGrid } from "../sketch/grid";
+import { chooseSketchGrid, gridShownIn } from "../sketch/grid";
 import { Icon } from "../icons/Icon";
 import { useDialogFocus, WINDOW_CLASS } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
@@ -548,6 +548,129 @@ function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
   );
 }
 
+// ---- PIPE and SWEEP (upstream dialogs.rs:312 and :4806, dialogs_sweep.rs, dialogs_targets.rs) ---------------------------
+
+type PathDialog = Extract<Dialog, { kind: "pipe" | "sweep" }>;
+
+/** Operation and, for Join, Cut and Intersect, Target Bodies (none picked: All, dialogs_targets.rs:320-322). Upstream's
+ *  New Component and Keep Removed Material are not ported. */
+function OperationRows({ d, what }: { d: PathDialog; what: string }) {
+  const s = useStore.getState();
+  const operation = d.operation ?? "new";
+  const targets = d.targets ?? [];
+  const verb = operation === "join" ? "joins" : operation === "cut" ? "cuts" : "intersects";
+  return (
+    <>
+      <span className="lbl">Operation</span>
+      <select value={operation} aria-label="Operation" onChange={(e) => s.patchDialog({ operation: e.target.value as typeof operation, ...(e.target.value === "new" ? { pickTargets: false } : {}) })}>
+        {OPS.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {operation !== "new" && (
+        <>
+          <span className="lbl">Target Bodies</span>
+          <Chip
+            text={targets.length ? targets.join(", ") : "All"}
+            filled={targets.length > 0}
+            active={d.pickTargets === true}
+            title={`The bodies the ${what} ${verb}: click bodies in the viewport or the browser. Set to All, it ${verb} every body it meets.`}
+            onClear={() => s.patchDialog({ targets: [] })}
+            onActivate={() => s.patchDialog({ pickTargets: true })}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+/** Runs a Pipe's or a Sweep's call; the dialog closes when the step built. */
+function usePathApply(d: PathDialog, call: ReturnType<typeof pipeCall>, label: string) {
+  const s = useStore.getState();
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    // "select…" while nothing is picked is the hint the field shows, not an error (dialogs.rs:6418-6462).
+    s.setDialogError(typeof call === "string" && !call.startsWith("select") ? call : null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, d.editing ? `edit the ${label}` : label);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  return useApply(call, () => void apply());
+}
+
+function PipeDialog({ d }: { d: Extract<Dialog, { kind: "pipe" }> }) {
+  const s = useStore.getState();
+  const call = pipeCall(d);
+  const ok = usePathApply(d, call, `pipe ${d.diameter}`);
+  return (
+    <Frame title={d.editing ? "EDIT PIPE" : "PIPE"} ok={ok}>
+      <span className="lbl">Path</span>
+      <Chip
+        text={d.path.length ? `${d.path.length} selected` : "Select"}
+        filled={d.path.length > 0}
+        active={!d.pickTargets}
+        title="click curves or 3D curves of one sketch in the viewport, in order along the path (click again to remove)"
+        onClear={() => s.patchDialog({ path: [] })}
+        onActivate={() => s.patchDialog({ pickTargets: false })}
+      />
+      <span className="lbl">Diameter</span>
+      <input type="text" aria-label="Diameter" autoFocus value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
+      <span className="lbl">Type</span>
+      <select value={d.hollow ? "hollow" : "solid"} aria-label="Type" onChange={(e) => s.patchDialog({ hollow: e.target.value === "hollow" })}>
+        <option value="solid">Solid</option>
+        <option value="hollow">Hollow</option>
+      </select>
+      <span className="lbl">Wall</span>
+      <input type="text" aria-label="Wall" disabled={!d.hollow} placeholder="1 mm" value={d.wall} onChange={(e) => s.patchDialog({ wall: e.target.value })} onFocus={(e) => e.target.select()} />
+      <OperationRows d={d} what="pipe" />
+    </Frame>
+  );
+}
+
+function SweepDialog({ d }: { d: Extract<Dialog, { kind: "sweep" }> }) {
+  const s = useStore.getState();
+  const call = sweepCall(d);
+  const ok = usePathApply(d, call, "sweep");
+  const profileText = d.all && d.editing ? "All profiles" : d.profiles.length ? `${d.profiles.length} selected` : "Select";
+  return (
+    <Frame title={d.editing ? "EDIT SWEEP" : "SWEEP"} ok={ok}>
+      <span className="lbl">Profile</span>
+      <Chip
+        text={profileText}
+        filled={d.profiles.length > 0 || d.all === true}
+        active={!d.pickPath && !d.pickTargets}
+        title="click closed regions of one sketch in the viewport (click again to remove); a region of another sketch starts over there"
+        onClear={() => s.patchDialog({ profiles: [] })}
+        onActivate={() => s.patchDialog({ pickPath: false, pickTargets: false })}
+      />
+      <span className="lbl">Path</span>
+      <Chip
+        text={d.path.length ? `${d.path.length} selected` : "Select"}
+        filled={d.path.length > 0}
+        active={d.pickPath === true && !d.pickTargets}
+        title="click curves or 3D curves in the viewport, in order along the path (click again to remove); the profile's own sketch's curves are not picked"
+        onClear={() => s.patchDialog({ path: [] })}
+        onActivate={() => s.patchDialog({ pickPath: true, pickTargets: false })}
+      />
+      <span className="lbl">Orientation</span>
+      <select value={d.orientation} aria-label="Orientation" onChange={(e) => s.patchDialog({ orientation: e.target.value as typeof d.orientation })}>
+        <option value="perpendicular">Turn with Path</option>
+        <option value="parallel">Keep as Drawn</option>
+        <option value="direction" disabled={!d.direction}>
+          {d.direction ? `Follow Direction (${d.direction.map((v) => Number(v.toFixed(4))).join(", ")})` : "Follow Direction (not ported)"}
+        </option>
+      </select>
+      <OperationRows d={d} what="sweep" />
+    </Frame>
+  );
+}
+
 // ---- FILLET (dialogs.rs:552, 2638-2787, 3973-4038) ---------------------------------------------------------------------
 
 function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
@@ -790,7 +913,7 @@ export function SketchPalette() {
   const replaying = useStore((s) => s.replay !== null);
   const active = snap?.state.activeSketch;
   const projectedHidden = useStore((s) => (active ? s.hiddenProjected.has(active) : false));
-  const gridShown = useStore((s) => (active ? !s.hiddenGrid.has(active) : true));
+  const gridShown = useStore((s) => (active ? gridShownIn(s, active) : true));
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
@@ -811,6 +934,10 @@ export function SketchPalette() {
           Sketch Grid
           <input type="checkbox" checked={gridShown} onChange={(e) => chooseSketchGrid(e.target.checked)} />
         </label>
+        <label title="3D Sketch: curves and points may leave the sketch's plane (sketch.options sketch_3d)">
+          3D Sketch
+          <input type="checkbox" checked={sk?.options?.three_d === true} disabled={replaying || !sk} onChange={(e) => void setSketch3d(active, e.target.checked)} />
+        </label>
         <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
           Look At
         </button>
@@ -826,6 +953,12 @@ export function SketchPalette() {
       </div>
     </div>
   );
+}
+
+/** The palette's 3D Sketch box (sketch_palette.rs TOGGLES "sketch_3d"): the open sketch's option, set by a step, so it
+ *  is undone like any edit. */
+async function setSketch3d(sketch: string, on: boolean): Promise<void> {
+  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.options", params: { sketch_3d: on, sketch } }, on ? "turn on 3D Sketch" : "turn off 3D Sketch");
 }
 
 /** The palette's Line Type row (sketch_palette.rs show): four 36 × 28 icon buttons, Normal, Construction, Centerline,
@@ -878,6 +1011,8 @@ export function DialogDock() {
     case "combine": return <CombineDialog key={gen} d={d} />;
     case "emboss": return <EmbossDialog key={gen} d={d} />;
     case "engrave": return <EngraveDialog key={gen} d={d} />;
+    case "pipe": return <PipeDialog key={gen} d={d} />;
+    case "sweep": return <SweepDialog key={gen} d={d} />;
     case "hole": return <HoleDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;

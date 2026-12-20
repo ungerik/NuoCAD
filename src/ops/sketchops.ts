@@ -49,6 +49,7 @@ import {
   mergePoints,
   constraintRefs,
   createdBetween,
+  sketchIds,
   curveById,
   curveEnds,
   curvePoints,
@@ -90,8 +91,16 @@ import {
   type SketchModel,
   type SketchPoint,
   isAngle,
+  isThreeD,
+  idTaken,
 } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
+import type { Frame, Vec3 } from "../geom/types.js";
+import { frameLocal, framePoint } from "../geom/frame.js";
+import { hasWirePick, liftMove, readSpatial, spatialMove, type SpatialMoved } from "../sketch/spatialMove.js";
+import { spatialMotion, type Motion } from "../sketch/wireGeom.js";
+import { addDrawnArc, addDrawnControl, addDrawnWire, joinDrawnEnds, NEEDS_3D, placeWire, placeWireConstraint, removeWires, wireById, wireConstraintsOf, wiresOf, type SketchWire, type WireConstraint } from "../sketch/wire.js";
+import { inRange3, MAX_FIT_POINTS, MIN_CONTROL_POINTS } from "../sketch/wireGeom.js";
 
 /** How replay solves the sketch after the edit. */
 export interface SketchEdit {
@@ -134,6 +143,8 @@ export interface SketchEdit {
   readonly pattern?: PatternMade;
   /** sketch.pattern.*: the step made a new pattern (its id is minted, so an amended step takes its earlier one back). */
   readonly mintedPattern?: boolean;
+  /** sketch.move `spatial`: the 3D curves it moved or made, the planar entities it promoted and the constraints it let go. */
+  readonly spatial?: SpatialMoved;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -167,6 +178,12 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.line.midpoint": ["mid", "end", "construction", "sketch"],
   "sketch.arc.tangent": ["start", "end", "curve", "construction", "sketch"],
   "sketch.point": ["point", "connect", "sketch"],
+  "sketch.point3d": ["point", "sketch"],
+  "sketch.line3d": ["points", "sketch"],
+  "sketch.arc3d": ["start", "through", "end", "sketch"],
+  "sketch.spline3d": ["points", "sketch"],
+  "sketch.spline3d.control_point": ["points", "sketch"],
+  "sketch.options": ["sketch_3d", "grid", "sketch"],
   "sketch.constraint.horizontal_vertical": ["line", "points", "mode", "sketch"],
   "sketch.constraint.coincident": ["a", "b", "sketch"],
   "sketch.constraint.tangent": ["a", "b", "sketch"],
@@ -197,7 +214,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.chamfer.distance_angle": ["point", "points", "a", "b", "distance", "angle", "sketch"],
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
-  "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
+  "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "z", "spatial", "sketch"],
   "sketch.project": ["refs", "projection_link", "construction", "sketch"],
   "sketch.intersect": ["refs", "projection_link", "construction", "sketch"],
   "sketch.include_3d": ["refs", "construction", "sketch"],
@@ -314,6 +331,13 @@ export interface SketchDecision {
   readonly patterns?: readonly SketchPattern[];
   /** The offset associations the step made (sketch.offset), placed after its curves and constraints. */
   readonly offsets?: readonly OffsetChain[];
+  /** The 3D curves the step made (wire.ts), under the ids it minted, in the sketch's component's coordinates as they
+   *  landed: a replay places them as recorded, so an amend of an earlier step or of the component's placement never
+   *  moves them (upstream keeps a drawn wire's coordinates). */
+  readonly wires?: readonly SketchWire[];
+  /** The 3D constraints the step made: the joints of its wires' ends to the drawn ends they landed on. A joint to a wire
+   *  that is gone goes with it. */
+  readonly wireConstraints?: readonly WireConstraint[];
   /** The sketch axis lines (`x`, `y`) the step's constraints name but an earlier step made, as they were when it landed:
    *  a replay brings one back under these ids when that earlier step no longer makes it (retracted, or amended onto
    *  another axis), or names the axis line the sketch has by now, so the step stays on the axis it named. */
@@ -334,10 +358,11 @@ export const MIN_TYPED_LENGTH = 1e-9;
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchStepCommand, p: Record<string, unknown>): boolean {
-  if (command === "sketch.move") return p["copy"] === true;
+  // A world move (`spatial`) mints the joints of the 3D curves it makes.
+  if (command === "sketch.move") return p["copy"] === true || p["spatial"] !== undefined || (p["z"] !== undefined && p["z"] !== 0);
   // A drag mints only the constraint of the snap it let go on.
   if (command === "sketch.drag") return p["constraint"] !== undefined && p["constraint"] !== null;
-  return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.break_link" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
+  return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.break_link" && command !== "sketch.options" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
 }
 
 /** The edits that change, move and remove what is there, so record no decision (decides). */
@@ -352,15 +377,20 @@ const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", 
 function decides(command: SketchStepCommand, p: Record<string, unknown>): boolean {
   if (command === "sketch.drag") return mints(command, p);
   if (RERUNS.has(command) || isPatternEdit(command, p)) return false;
+  // A move changes what is there, so it moves again on every replay; a copy adds, and records what it added.
+  if (command === "sketch.move" && p["copy"] !== true) return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
 /** The decision a run of the edit took: what `after` has that `before` did not, in the order the model holds it. */
 export function decisionOf(command: SketchStepCommand, p: Record<string, unknown>, before: SketchModel, after: SketchModel, edit: SketchEdit): SketchDecision | undefined {
   if (!decides(command, p)) return undefined;
-  const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
+  const old = new Set([...before.points, ...before.curves, ...before.constraints, ...(before.wires ?? []), ...(before.wireConstraints ?? [])].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
+  // A wire is recorded without its polyline: a replay makes it again from the fit points or exact pieces (placeWire).
+  const wires = made(after.wires ?? []).map(({ pts: _pts, ...w }) => w as SketchWire);
+  const wireConstraints = made(after.wireConstraints ?? []);
   const hadLinks = new Set(linksOf(before).map((l) => l.id));
   const links = structuredClone(linksOf(after).filter((l) => !hadLinks.has(l.id)));
   const kept = new Set((before.patterns ?? []).map((x) => x.id));
@@ -374,6 +404,8 @@ export function decisionOf(command: SketchStepCommand, p: Record<string, unknown
     points: made(after.points),
     curves: made(after.curves),
     constraints,
+    ...(wires.length ? { wires } : {}),
+    ...(wireConstraints.length ? { wireConstraints } : {}),
     incidental: (edit.incidental ?? []).filter((id) => constraints.some((c) => c.id === id)),
     ...(edit.merged?.length ? { merged: structuredClone(edit.merged) } : {}),
     counters: { ...after.counters },
@@ -451,7 +483,7 @@ function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
 export function applyDecision(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs): SketchEdit {
   const d = unmerged(withAxisLines(m, recorded));
   const counters = countersOf(d);
-  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+  const before = sketchIds(m);
   const aboutOrigin = scalesAboutOrigin(d);
   const big = d.scaled !== undefined ? scaledForFirstDimension(m, d.scaled, aboutOrigin) : null;
   if (big) {
@@ -464,6 +496,12 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
     if (q.link !== undefined) m.points[m.points.length - 1] = { ...m.points[m.points.length - 1]!, link: q.link };
   }
   for (const c of d.curves) placeCurve(m, c);
+  const wires: unknown = d.wires, wireCons: unknown = d.wireConstraints;
+  if ((wires !== undefined && !Array.isArray(wires)) || (wireCons !== undefined && !Array.isArray(wireCons))) throw new RangeError("the recorded 3D curves and 3D constraints must be lists");
+  for (const w of (wires ?? []) as SketchWire[]) placeWire(m, w, (id) => idTaken(m, id));
+  for (const c of (wireCons ?? []) as WireConstraint[]) placeWireConstraint(m, c, (id) => idTaken(m, id));
+  // A world copy off the plane turned the sketch 3D (spatialMove.ts); its decision records the 3D curves it made.
+  if (command === "sketch.move" && p["spatial"] !== undefined && (wires as unknown[] | undefined)?.length) m.view = { ...m.view, three_d: true };
   followAnchors(m, d.anchors, d.points.map((q) => q.id));
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
@@ -735,8 +773,10 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   // The links the re-run made take the ids the earlier decision gave its links, by position: a later Break Link by id
   // still finds its link. A new link is one minted past `counters` (link ids are minted like any id of the sketch).
   const linkIds = adoptLinkIds(m, prior, counters);
+  const wireIds = adoptWireIds(m, edit, prior, held);
+  if (wireIds.renamed) edit = { ...edit, created: { ...edit.created, constraints: edit.created.constraints.map(wireIds.renamed), ...(edit.created.wires ? { wires: edit.created.wires.map(wireIds.renamed) } : {}) } };
   if (!map.size) {
-    recount([...made, ...mergedIds, ...reserved, ...linkIds]);
+    recount([...made, ...mergedIds, ...reserved, ...linkIds, ...wireIds.ids]);
     return edit;
   }
   const id = renamed;
@@ -748,13 +788,13 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
   if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
   if (m.splits) m.splits = m.splits.map((x) => ({ ...x, curve: id(x.curve), pieces: x.pieces.map(id) }));
-  recount([...[...made, ...mergedIds, ...reserved].map(id), ...linkIds]);
+  recount([...[...made, ...mergedIds, ...reserved].map(id), ...linkIds, ...wireIds.ids]);
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
   const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
   return {
     ...edit,
-    created: { points: edit.created.points.map(id), curves: edit.created.curves.map(id), constraints: edit.created.constraints.map(id), dimensions: edit.created.dimensions.map(id) },
+    created: { points: edit.created.points.map(id), curves: edit.created.curves.map(id), constraints: edit.created.constraints.map(id), dimensions: edit.created.dimensions.map(id), ...(edit.created.wires ? { wires: edit.created.wires } : {}) },
     ...(edit.constraint ? { constraint: id(edit.constraint) } : {}),
     ...(edit.incidental ? { incidental: edit.incidental.map(id) } : {}),
     ...(edit.merged ? { merged: edit.merged.map((x) => ({ ...x, point: id(x.point), curves: x.curves.map(id), constraints: x.constraints.map(id) })) } : {}),
@@ -764,6 +804,37 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     ...(edit.pattern ? { pattern: { pattern: edit.pattern.pattern, ...(edit.pattern.center ? { center: id(edit.pattern.center) } : {}) } } : {}),
     ...(edit.dragged?.snap?.constraints ? { dragged: { ...edit.dragged, snap: { ...(edit.dragged.snap.constraint ? { constraint: id(edit.dragged.snap.constraint) } : {}), constraints: edit.dragged.snap.constraints.map(id) } } } : {}),
   };
+}
+
+/** adoptIds for 3D curves: the wires the re-run made take the ids of the prior decision's wires by position (a point's `q`
+ *  for a point, a curve's `w` for a curve), and its 3D constraints those of the prior decision's by position. Renames them
+ *  in the model; returns their ids as they now stand, and the rename when there was one. */
+function adoptWireIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision, held: ReadonlySet<string>): { ids: string[]; renamed?: (x: string) => string } {
+  const made = new Set(edit.created.wires ?? []);
+  const madeCons = new Set(edit.created.constraints.filter((id) => wireConstraintsOf(m).some((c) => c.id === id)));
+  const map = new Map<string, string>(), given = new Set<string>();
+  const adopt = (from: string, to: string | undefined) => {
+    if (to === undefined || held.has(to) || given.has(to) || idTaken(m, to)) return;
+    map.set(from, to);
+    given.add(to);
+  };
+  const priorWires: unknown[] = Array.isArray(prior.wires) ? prior.wires : [];
+  [...made].forEach((id, i) => {
+    const was = (priorWires[i] as { id?: unknown } | undefined)?.id;
+    if (typeof was === "string" && was[0] === id[0]) adopt(id, was);
+  });
+  const priorCons: unknown[] = Array.isArray(prior.wireConstraints) ? prior.wireConstraints : [];
+  [...madeCons].forEach((id, i) => {
+    const was = (priorCons[i] as { id?: unknown } | undefined)?.id;
+    if (typeof was === "string") adopt(id, was);
+  });
+  const renamed = (x: string) => map.get(x) ?? x;
+  if (map.size) {
+    m.wires = wiresOf(m).map((w) => (made.has(w.id) ? { ...w, id: renamed(w.id) } : w));
+    const pt = (q: { wire: string; index: number }) => ({ wire: renamed(q.wire), index: q.index });
+    m.wireConstraints = wireConstraintsOf(m).map((c) => (madeCons.has(c.id) || made.has(c.kind.a.wire) || made.has(c.kind.b.wire) ? { id: renamed(c.id), kind: { ...c.kind, a: pt(c.kind.a), b: pt(c.kind.b) } } : c));
+  }
+  return { ids: [...made, ...madeCons].map(renamed), ...(map.size ? { renamed } : {}) };
 }
 
 /** adoptIds for links: renames the links the re-run minted (past `counters`) to the ids of the prior decision's links,
@@ -818,12 +889,12 @@ function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPatte
  *  of it (Mirror, Move with copy) is built as new, normal geometry. `read`: the references a Project, Intersect or Include 3D step
  *  reads, as replay read them. `redundant`: what the last solve of `m` named redundant, when it held (a drag then skips
  *  finding them again, dragEntity). */
-export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[]): SketchEdit {
+export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
   if (command === "canvas.to_sketch") return applyTraced(p, m);
   const action = KEEPS_LINKS[command];
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
-  const edit = applyEdit(command, p, m, solve, read, redundant);
+  const edit = applyEdit(command, p, m, solve, read, redundant, owner, plane);
   if (linked) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
@@ -832,8 +903,8 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   return edit;
 }
 
-function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[]): SketchEdit {
-  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
+  const before = sketchIds(m);
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
   // A constraint's or dimension's model operands are projected first, in the same step, and stand for what they project to.
@@ -1048,6 +1119,25 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (!Array.isArray(v)) throw new RangeError(`point must be [x, y], "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y"`);
       addPoint(m, vec2(v, "point"));
       return draw([]);
+    }
+    case "sketch.point3d":
+    case "sketch.line3d":
+    case "sketch.arc3d":
+    case "sketch.spline3d":
+    case "sketch.spline3d.control_point":
+      return draw3d(command, p, m, created, owner);
+    case "sketch.options": {
+      const view: { three_d?: true; hide_grid?: true } = { ...m.view };
+      for (const [key, field, on] of [["sketch_3d", "three_d", true], ["grid", "hide_grid", false]] as const) {
+        const v = p[key];
+        if (v === undefined) continue;
+        if (typeof v !== "boolean") throw new RangeError(`\`${key}\` must be true or false`);
+        if (v === on) view[field] = true;
+        else delete view[field];
+      }
+      if (Object.keys(view).length) m.view = view;
+      else delete m.view;
+      return { created: created(), strict: false };
     }
     case "sketch.constraint.horizontal_vertical": {
       const mode = p["mode"];
@@ -1271,7 +1361,18 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.delete": {
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
-      const named = ids.map((id, i) => str(id, `entities[${i}]`));
+      let named = ids.map((id, i) => str(id, `entities[${i}]`));
+      // 3D curves and 3D constraints go after the planar ids are checked (upstream sketch_delete's order: a planar id
+      // first, then a 3D constraint, then a wire); the wires joined to a deleted one stay, its joints go.
+      const planar = (id: string) => id === ORIGIN || m.points.some((q) => q.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id);
+      const wireCons = new Set(named.filter((id) => !planar(id) && wireConstraintsOf(m).some((c) => c.id === id)));
+      const wires = new Set(named.filter((id) => !planar(id) && !wireCons.has(id) && wireById(m, id) !== undefined));
+      named = named.filter((id) => !wireCons.has(id) && !wires.has(id));
+      if (wireCons.size || wires.size) {
+        for (const id of named) if (!planar(id)) throw new RangeError(`unknown sketch entity ${id}`);
+        removeWires(m, wires, wireCons);
+        if (!named.length) return { created: created(), strict: false };
+      }
       // A curve an offset follows can go: the offset is released and its copies stay as ordinary curves (upstream
       // e0c81dbd39), before the curves go so the copies' dimension leaves with the offset.
       const constraints = new Set(m.constraints.map((c) => c.id));
@@ -1398,46 +1499,63 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       return { created: created(), strict: false };
     }
     case "sketch.move": {
-      // Upstream move_copy: turn by `angle` (degrees) about `center` (default the sketch origin), then move by
-      // `translate`; with `copy` the turned and moved copies are added and the entities stay.
-      const ids = p["entities"];
-      if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch curves or points");
-      const names = ids.map((id, i) => str(id, `entities[${i}]`));
-      const t: Vec2 = p["translate"] === undefined ? [0, 0] : vec2(p["translate"], "translate");
-      const deg = p["angle"] === undefined ? 0 : p["angle"];
-      if (typeof deg !== "number" || !Number.isFinite(deg)) throw new RangeError("angle must be a number of degrees");
-      const c: Vec2 = p["center"] === undefined ? [0, 0] : typeof p["center"] === "string" ? pointById(m, pointRef(m, p["center"], "center")).pos : vec2(p["center"], "center");
-      const angle = (deg * Math.PI) / 180;
-      if (Math.hypot(t[0], t[1]) < 1e-12 && Math.abs(angle) < 1e-12) throw new RangeError("give a move (translate) or a turn (angle)");
-      const f = rigid([c[0], c[1]], angle, t);
-      if (p["copy"] === true) {
-        const { curves, points } = entitiesOf(m, names);
-        copyThrough(m, curves, points, f, false, () => false, 1);
+      // The world form (sketch.move `spatial`, spatialMove.ts): its planar shortcut runs the planar move below.
+      const s = readSpatial(p);
+      if (s) {
+        const at = plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
+        const world = spatialMotion(s.center, s.rotation, s.translate);
+        // Wires are kept in the component's coordinates: the world motion is taken there (upstream inverse_owner_frame).
+        const motion = owner ? inComponent(owner, world) : world;
+        const local = owner ? componentPlane(owner, at) : at;
+        const moved = spatialMove(m, p, {
+          plane: local,
+          motion,
+          planar: (q) => void planarMove(m, q),
+          remove: (ids) => {
+            deleteEntities(m, ids);
+            pruneLinks(m);
+            pruneOffsets(m);
+          },
+          fresh: (prefix) => fresh(m, prefix),
+        });
+        return { created: created(), strict: false, spatial: moved };
+      }
+      const rawEntities = p["entities"];
+      const wirePicks = hasWirePick(m, typeof rawEntities === "string" ? [rawEntities] : Array.isArray(rawEntities) ? rawEntities : []);
+      if (p["z"] !== undefined || wirePicks) {
+        // In a 3D sketch (or when 3D wires are picked), the planar form also moves along the sketch normal
+        // (upstream move_copy_in_plane's `z`, defaulting to 0 when omitted).
+        const z = p["z"] === undefined ? 0 : p["z"];
+        if (typeof z !== "number" || !Number.isFinite(z) || Math.abs(z) > 1e6) throw new RangeError("`z` must be a distance in mm");
+        const at = plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
+        const motion = planarMotion(m, p);
+        const copy = p["copy"] === true;
+        const { z: _z, ...flat } = p;
+        liftMove(m, p, z, {
+          plane: owner ? componentPlane(owner, at) : at,
+          f: motion.f,
+          still: motion.still,
+          threeD: isThreeD(m),
+          fresh: (prefix) => fresh(m, prefix),
+          remove: (ids) => {
+            deleteEntities(m, ids);
+            pruneLinks(m);
+            pruneOffsets(m);
+          },
+          planar: (entities) => {
+            const was = sketchIds(m);
+            const picked = entitiesOf(m, [...entities]);
+            if (!motion.still) planarMove(m, { ...flat, entities: [...entities] });
+            else if (copy) copyThrough(m, picked.curves, picked.points, (q) => q, false, () => false, 1);
+            if (!copy) return picked;
+            const made = createdBetween(was, m);
+            const onCurves = new Set(m.curves.flatMap(curvePoints));
+            return { curves: made.curves, points: made.points.filter((q) => !onCurves.has(q)) };
+          },
+        });
         return { created: created(), strict: false };
       }
-      const moving = entitiesOf(m, names);
-      refuseMovingCopies(m, moving.curves, moving.points);
-      const was = new Map(m.points.map((q) => [q.id, q.pos] as const));
-      const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
-      const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
-      // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
-      followPatternSeeds(m);
-      // A copy moved while its seed stays goes back to its seed's image: say so rather than record a move that moves nothing
-      // (upstream's solve puts it back silently; a drag of a copy moves its seed instead). A copy moved with its seed, directly
-      // or through the seed's own pattern, goes where the seed takes it, which is not where the move would put it when the
-      // move does not commute with the pattern's turn.
-      const seedOf = new Map(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [[c.kind.q, c.kind.p] as const] : [])));
-      const still = (id: string) => {
-        const a = was.get(id), b = pointById(m, id).pos;
-        return a !== undefined && a[0] === b[0] && a[1] === b[1];
-      };
-      const back = moved.find((q) => {
-        const seed = seedOf.get(q);
-        if (seed === undefined || !still(seed)) return false;
-        const [x, y] = pointById(m, q).pos, [tx, ty] = to.get(q)!;
-        return Math.hypot(x - tx, y - ty) > 1e-6;
-      });
-      if (back) throw new RangeError(`${back} is a pattern copy and follows its seed: move the seed, or drag the copy`);
+      planarMove(m, p);
       return { created: created(), strict: false };
     }
     case "sketch.project":
@@ -1496,7 +1614,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
  * constraint.
  */
 function applyTraced(p: Record<string, unknown>, m: SketchModel): SketchEdit {
-  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+  const before = sketchIds(m);
   const t = p["traced"];
   const rec = t !== null && typeof t === "object" && !Array.isArray(t) ? (t as Record<string, unknown>) : null;
   const curves = rec?.["curves"], join = rec?.["join"];
@@ -1518,7 +1636,7 @@ function applyTraced(p: Record<string, unknown>, m: SketchModel): SketchEdit {
  * minted again.
  */
 export function applyDrag(p: Record<string, unknown>, m: SketchModel, solve: Solve, recorded?: SketchDecision, redundant?: readonly string[]): SketchEdit {
-  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+  const before = sketchIds(m);
   const w = p["with"];
   if (w !== undefined && !Array.isArray(w)) throw new RangeError("with must list sketch entity ids");
   const others = w?.map((id, i) => str(id, `with[${i}]`));
@@ -2759,4 +2877,121 @@ function vec2(v: unknown, what: string): Vec2 {
 function str(v: unknown, what: string): string {
   if (typeof v !== "string" || !v) throw new RangeError(`${what} must be an id`);
   return v;
+}
+
+/** A 3D point a 3D drawing command takes (upstream point3): `[x, y, z]` in world mm, within the modelling range. */
+function vec3(v: unknown, what: string): Vec3 {
+  if (!inRange3(v)) throw new RangeError(`\`${what}\` must be a point [x, y, z]`);
+  return [v[0], v[1], v[2]];
+}
+
+/** A list of 3D points (`points`), `min` to MAX_FIT_POINTS of them. */
+function vec3List(v: unknown, min: number): Vec3[] {
+  if (!Array.isArray(v)) throw new RangeError("`points` must list [x,y,z] points");
+  if (v.length < min || v.length > MAX_FIT_POINTS) throw new RangeError(`\`points\` needs ${min} to ${MAX_FIT_POINTS} points`);
+  return v.map((q) => {
+    if (!inRange3(q)) throw new RangeError("a point must be [x, y, z]");
+    return [q[0], q[1], q[2]] as Vec3;
+  });
+}
+
+
+/** A world motion taken into the coordinates of a component placed at `owner` (upstream inverse_owner_frame). */
+function inComponent(owner: Frame, f: Motion): Motion {
+  const point = (q: Vec3) => frameLocal(owner, f.point(framePoint(owner, q)));
+  const o = point([0, 0, 0]);
+  return { point, dir: (v) => sub3(point(v), o) };
+}
+
+/** The sketch plane (`plane`, world) in the coordinates of a component placed at `owner`. */
+function componentPlane(owner: Frame, plane: Frame): Frame {
+  const dir = (v: Vec3) => sub3(frameLocal(owner, [plane.origin[0] + v[0], plane.origin[1] + v[1], plane.origin[2] + v[2]]), frameLocal(owner, plane.origin));
+  return { origin: frameLocal(owner, plane.origin), xDir: dir(plane.xDir), yDir: dir(plane.yDir), normal: dir(plane.normal) };
+}
+
+const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+/** The planar form of sketch.move's motion: turn by `angle` (degrees) about `center` (default the sketch origin), then
+ *  move by `translate`; `still` when it moves nothing. */
+function planarMotion(m: SketchModel, p: Record<string, unknown>): { f: (q: Vec2) => Vec2; angle: number; still: boolean } {
+  const t: Vec2 = p["translate"] === undefined ? [0, 0] : vec2(p["translate"], "translate");
+  const deg = p["angle"] === undefined ? 0 : p["angle"];
+  if (typeof deg !== "number" || !Number.isFinite(deg)) throw new RangeError("angle must be a number of degrees");
+  const c: Vec2 = p["center"] === undefined ? [0, 0] : typeof p["center"] === "string" ? pointById(m, pointRef(m, p["center"], "center")).pos : vec2(p["center"], "center");
+  const angle = (deg * Math.PI) / 180;
+  return { f: rigid([c[0], c[1]], angle, t), angle, still: Math.hypot(t[0], t[1]) < 1e-12 && Math.abs(angle) < 1e-12 };
+}
+
+/** The planar form of sketch.move (upstream move_copy_in_plane): turn by `angle` (degrees) about `center`, then move by
+ *  `translate`; with `copy` the turned and moved copies are added and the entities stay. */
+function planarMove(m: SketchModel, p: Record<string, unknown>): void {
+  const ids = p["entities"];
+  if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch curves or points");
+  const names = ids.map((id, i) => str(id, `entities[${i}]`));
+  const { f, angle, still: none } = planarMotion(m, p);
+  if (none) throw new RangeError("give a move (translate) or a turn (angle)");
+  if (p["copy"] === true) {
+    const { curves, points } = entitiesOf(m, names);
+    copyThrough(m, curves, points, f, false, () => false, 1);
+    return;
+  }
+  const moving = entitiesOf(m, names);
+  refuseMovingCopies(m, moving.curves, moving.points);
+  const was = new Map(m.points.map((q) => [q.id, q.pos] as const));
+  const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+  const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
+  // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
+  followPatternSeeds(m);
+  // A copy moved while its seed stays goes back to its seed's image: say so rather than record a move that moves nothing
+  // (upstream's solve puts it back silently; a drag of a copy moves its seed instead). A copy moved with its seed, directly
+  // or through the seed's own pattern, goes where the seed takes it, which is not where the move would put it when the
+  // move does not commute with the pattern's turn.
+  const seedOf = new Map(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [[c.kind.q, c.kind.p] as const] : [])));
+  const still = (id: string) => {
+    const a = was.get(id), b = pointById(m, id).pos;
+    return a !== undefined && a[0] === b[0] && a[1] === b[1];
+  };
+  const back = moved.find((q) => {
+    const seed = seedOf.get(q);
+    if (seed === undefined || !still(seed)) return false;
+    const [x, y] = pointById(m, q).pos, [tx, ty] = to.get(q)!;
+    return Math.hypot(x - tx, y - ty) > 1e-6;
+  });
+  if (back) throw new RangeError(`${back} is a pattern copy and follows its seed: move the seed, or drag the copy`);
+}
+
+/**
+ * The 3D drawing commands (upstream sketch_3d.rs point3d, line3d, arc3d, spline3d, spline3d_control): world points,
+ * kept in the sketch's component's coordinates (`owner`, the component's placement; absent at the root), each wire's
+ * ends joined to the drawn ends they land on. Non-strict, as upstream's `edit(.., strict = false)`. A line through n
+ * points is n − 1 two-point wires.
+ */
+function draw3d(command: "sketch.point3d" | "sketch.line3d" | "sketch.arc3d" | "sketch.spline3d" | "sketch.spline3d.control_point", p: Record<string, unknown>, m: SketchModel, created: () => Created, owner?: Frame): SketchEdit {
+  if (!isThreeD(m)) throw new RangeError(NEEDS_3D);
+  const local = (q: Vec3): Vec3 => (owner ? frameLocal(owner, q) : q);
+  const mint = (prefix: string) => fresh(m, prefix);
+  const ids: string[] = [];
+  switch (command) {
+    case "sketch.point3d":
+      ids.push(addDrawnWire(m, mint, [local(vec3(p["point"], "point"))]).id);
+      break;
+    case "sketch.line3d": {
+      const pts = vec3List(p["points"], 2).map(local);
+      for (let i = 1; i < pts.length; i++) ids.push(addDrawnWire(m, mint, [pts[i - 1]!, pts[i]!]).id);
+      break;
+    }
+    case "sketch.arc3d": {
+      const start = vec3(p["start"], "start"), through = vec3(p["through"], "through"), end = vec3(p["end"], "end");
+      ids.push(addDrawnArc(m, mint, local(start), local(through), local(end)).id);
+      break;
+    }
+    case "sketch.spline3d":
+      ids.push(addDrawnWire(m, mint, vec3List(p["points"], 2).map(local)).id);
+      break;
+    case "sketch.spline3d.control_point":
+      ids.push(addDrawnControl(m, mint, vec3List(p["points"], MIN_CONTROL_POINTS).map(local)).id);
+      break;
+  }
+  joinDrawnEnds(m, mint, ids);
+  return { created: created(), strict: false };
 }

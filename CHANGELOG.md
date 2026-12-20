@@ -4,6 +4,165 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the Pipe and Sweep dialogs and the 3D sketches demo, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, step W9: the dialogs of the pipe and the sweep below (ui-egui `dialogs.rs:312`
+and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
+
+- **Pipe** (SOLID › CREATE): Path, the curves and 3D curves of one sketch clicked in order along the path (a second
+  click takes one out); Diameter (5 mm); Type, Solid or Hollow, with Wall for a hollow pipe (what Wall holds stays while
+  Solid, as upstream); Operation; Target Bodies for Join, Cut and Intersect (none picked: All). Nothing is picked when it
+  opens, as upstream. It says "select the path first", "the path curves must be in one sketch" and "type a wall thickness
+  for a hollow pipe" as upstream does.
+- **Sweep** (SOLID › CREATE): Profile, closed regions of one sketch (a region of another sketch starts over there);
+  Path, curves and 3D curves of any sketch but the profile's, in click order, sent as `{sketch, curve}` where they are
+  not of the first curve's sketch; Orientation, Turn with Path or Keep as Drawn (Follow Direction as an edited step
+  holds it: its Direction pick is not ported); Operation, Join once the active component has a body, else New Body, as
+  upstream starts it; Target Bodies.
+- **Edit Pipe and Edit Sweep** from the timeline open the step with what it holds (the path as later cuts left it, a
+  curve its sketch no longer has left out to be picked again) and OK amends it. Both preview live, as the other
+  dialogs do; picks light on the sketches they come from.
+- **The `pipes-and-sweeps` demo** (Help › Demos…, group 3D sketches): a towel rail on a wall plate, its route drawn in
+  a 3D sketch with 3D Line, 3D Arc, 3D Point and both 3D splines, piped hollow and solid, and a brace swept along a 3D
+  spline. The demo track shows the Pipe and Sweep cards and points at the path curves.
+- **Tests:** `tests/ui-pipe-sweep.test.ts` (the calls the dialogs make, the refusals, the edits, picking curves, 3D
+  curves and regions by where they are on screen), the demo's checks in `tests/sessions.test.ts`.
+
+## Unreleased: sweeps along planar and 3D curves (the second part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, step W9 (the consumers of 3D curves), on the pipe's path model below.
+
+- **`solid.sweep`** (`sketch`, `profiles`, `path_sketch`, `path`, `orientation`, `operation`, `targets`, `name`; the
+  `Sweep` feature): a sketch's profiles, picked as an extrude picks them, swept along planar curves and 3D wires of
+  `path_sketch`, or `{sketch, curve}` for a curve of another sketch (upstream #16168). The path runs from the end
+  nearest the first profile's centroid, and the profile is swept where it lies. A closed path of one sketch's planar
+  curves starts where the profile's plane crosses it (upstream from_profile_on_closed_path, #3345). `orientation`:
+  perpendicular (the default), parallel (any case), or a direction as [x, y, z], {x, y, z} or {direction}. New body,
+  join, cut or intersect with targets, as extrude. Faces as an extrude's: `start`, `end`, `side:<curve>`. Sketches are
+  recorded by step id, so renames keep the sweep; a Break or Trim of a path curve is followed.
+- **Refused** as upstream: an unknown orientation, a zero one, one along the path, a parallel sweep along a path that
+  turns into the profile's plane, an unknown path curve, a malformed path entry, a curve listed twice. Not ported yet,
+  each refused by name: a body face as the profile (`face`), a path of body edges, `twist`, `scale`, guide rails,
+  `whole_curves`, `keep_removed`, `new_component`.
+- **A pipe's path as later cuts left it** is now shown under `path` (it showed under `curves`), and an amend that sends
+  that list back changes nothing, as an engrave's does. A sweep's `{sketch, curve}` entries show their pieces in the
+  same form.
+- **Review fixes for pipes and sweeps:** an amend of the path after a Break takes the pieces it names (the cuts it saw
+  are recorded, as a surface extrude's amend records them); an amend names sketches by step id as the op does; an
+  amend between a new body and a cut drops or gives the body name as an extrude's amend does; a sweep that would close
+  round no volume (a section far off a ring path) is refused, measured against the body's area rather than an absolute
+  1e-18 mm³; a curve named both bare and as `{sketch: path_sketch, curve}` counts as listed twice; moving a sweep cut
+  into another component than the body it cut is refused, as for an extrude's cut.
+- **Tests:** `tests/sweep.test.ts` (sweep_options_tests.rs and sketch_3d_frame_tests.rs oracles: a circle and a square
+  up a line, parallel and directed along a leaning line, a path across two sketches, round a closed rounded rectangle
+  from the profile, a groove turned into a rib and back, a circle along a 3D line, the refusals), the recording
+  `tests/sessions/sweeps`.
+
+## Unreleased: pipes along planar and 3D curves (the first part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, step W9 (the consumers of 3D curves), whose first part is `solid.pipe` and
+`solid.sweep` on one path model; `solid.sweep` comes next.
+
+- **The kernel's path** (`src/kernel/spacePath.ts`, `GeometryKernel.sweepPath`): a `SpacePath` of world lines, exact
+  arcs and (rational) Bézier pieces, and a section (a frame, an outline and holes) swept along it by OCCT's
+  MakePipeShell with mitred corners. Orientations: `perpendicular` (the section turns with the path, corrected
+  Frenet), `parallel` (it keeps its plane; refused where the path comes within 5° of that plane, as upstream) and a
+  fixed `direction` (binormal mode). Each loop is swept on its own and the holes are cut, so a hole's walls keep their
+  own role. Refused with upstream's wording: an empty or over-long path (1 to 1000 pieces), a path piece with no
+  direction, a section lying along the path where it starts, a sweep that crosses itself.
+- **The path resolver** (`src/ops/spacePath.ts`, upstream's `path_points`): planar curves (lines, arcs, circles,
+  splines as Bézier pieces) and 3D curves of one sketch, listed in any order, chained end to end. 3D curves join within
+  1e-3 and are walked from the free end; planar ones within 1e-5 in upstream's chain order, the first curve running
+  toward the second. Fit point splines are upstream's Catmull–Rom Béziers, control point splines their Bézier spans.
+- **`solid.pipe`** (`path_sketch`, `path`, `diameter`, `wall`, `operation`, `targets`, `name`; the `Pipe` feature): a
+  round section at the path's start, square to it; `wall` makes it a tube. New body, join, cut or intersect, with
+  targets, as extrude. Faces: `start`, `end`, `side` and `inner`. It follows a renamed or split sketch, an amended
+  diameter, and the moved and deleted bodies before it. Refused as upstream: `diameter` not positive, a wall as thick
+  as the radius, an unknown curve ("unknown path curve"), curves that do not meet. Not ported yet: a path of model
+  edges (`path_body`, `path_edges`), `keep_removed`, `new_component`, `participants`.
+- **Measures:** a body with a rational B-spline face (a sweep's wall along a curve) is integrated by fixed-order Gauss,
+  which matches Gauss–Kronrod to 1e-7 there at a thousandth of its time; wrapped emboss faces keep Gauss–Kronrod.
+- **Not ported yet:** OCCT cannot mitre a section drawn slanted to its path at many corners (upstream assembles its
+  own mitres); such a sweep along more than two pieces is refused with its own message. The Pipe dialog comes later
+  (TODOS.md).
+- **Tests:** `tests/sweep-path.test.ts` (the kernel against upstream's oracles: an L, a torus, an arc, a square with a
+  hole, the three orientations, a cubic Bézier, the refusals), `tests/pipe.test.ts` (sketch_ux_tests.rs, tests.rs and
+  sketch_3d_frame_tests.rs oracles: a placed hollow pipe, line–arc–line, a groove cut, 3D lines, arcs and splines, a
+  planar and a 3D curve chained, amend and undo, the refusals), the recording `tests/sessions/pipes`.
+
+## Unreleased: the 3D half of sketch Move/Copy (step W2 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`.
+
+- **World Move/Copy** (`sketch.move` with `spatial: {center, rotation, translate}`, `src/sketch/spatialMove.ts`): turns
+  about world X, then Y, then Z (degrees) through `center`, then a shift. A motion that keeps the sketch plane is the
+  planar move, so constraints, dimensions and profiles stay. Any other motion makes the picked planar curves and points
+  3D curves under their own ids: a line keeps its two points (and is joined where it meets others), an arc, circle,
+  ellipse or spline keeps its exact shape (circle frames and rational Bézier pieces, plan D4) with no fit points, so
+  no 3D constraint holds it. The planar originals go, and the reply lists the constraints they took along in `released`
+  (upstream's kind names) and `removed_constraints`, and the promoted ids in `promoted`; a copy mints `w`/`q` ids and
+  keeps the originals. 3D curves and drawn points (`l1@0`) in the pick move rigidly in the same step; the sketch turns
+  3D. Refused as upstream refuses: a planar key beside `spatial`, unknown or null keys, construction, linked, offset and
+  pattern curves, fixed geometry (a copy of it is fine), a point whose curves are not picked, copying drawn points.
+- **The planar form's `z`** (in a 3D sketch): moves the picks along the sketch normal after the turn and the shift.
+  Lines, arcs (as drawn 3-point arcs), open fit point splines and lone points become drawn 3D curves under new ids; a
+  point picked on curves that are not lifted bends them; circles, ellipses, control point and closed splines and an
+  arc's centre are refused with upstream's wording; drawn 3D picks move with the rest.
+- **Replay:** a move runs again on every replay; a copy records the 3D curves it made. The memo of a 3D edit keys on
+  the sketch's plane and its component's placement.
+- **Not sent:** upstream's `curves` list (NuoCAD's reply names new 3D curves in `created.wires`), `released` and `added`
+  for the planar form, `{x, y, z}` objects for the world form's coordinates.
+- **In the app** (`src/ui/dialogs/sketchMove3d.ts`, `src/ui/viewport/Triad.tsx`, as upstream's sketch_move_ui.rs and
+  gizmo.rs): Move/Copy's **3D Manipulator** toggle swaps the plane's fields for X, Y and Z Distance and X, Y and Z
+  Rotation about the world axes, with upstream's note, and its call is `spatial` with all three keys. On the canvas the
+  world triad: X, Y and Z arrows, the three squares, the ball in the view's plane and, unless Move Anchor is on, the
+  X, Y and Z rings; distances snap to a tenth of the sketch grid with Snap on and turns to 5°, a ring's turn going on
+  top of the turn so far and written back as the three angles. The pivot is the middle of the picks (3D curves too) until
+  a Center is picked (the handles go to it), the anchor moves or a handle is dragged. Move Anchor places the handles in
+  space: Anchor X, Y and Z, a click or a drag onto a line as the sketch shows it (its ends and middle first), else the
+  sketch grid. In a sketch with 3D on, **Z Distance** (the planar `z`) shows, and the plane's handles get the Z arrow,
+  the XZ and YZ squares and a ball moving in the view's plane. NuoCAD's differences: Move Anchor serves both forms
+  (upstream has it in the 3D Manipulator only), From and To hide while the 3D Manipulator is on (they fill the plane
+  form only), a still pose is refused in the dialog (the command's in-plane shortcut refuses it), the pivot follows the
+  picks until the first drag (upstream fixes it once the picks are known), and ring angles are written to 1e-9°.
+- **Tests:** `tests/sketch-move-3d.test.ts` (upstream's oracles: the lifted rectangle, the in-plane shortcut, a second
+  move, the exact circle and arc, copies, fixed geometry, splines and ellipses, every `z` case, the refusals), the
+  recording `tests/sessions/sketch-move-3d`; in the app `tests/ui-sketch-move-3d.test.ts` (turns, the anchor, the
+  call and the wire it makes, Z Distance) and `tests/sketch-move-triad-overlay.test.ts` (the X ring's 5° steps, the Z
+  arrows).
+
+## Unreleased: 3D sketch curves (step W1 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, whose owner questions were answered as upstream on 2026-12-20.
+
+- **3D curves on the ordinary sketch** (upstream's wires, `src/sketch/wire.ts`, `src/sketch/wireGeom.ts`): a 3D point
+  (`q<n>`), lines, exact arcs through three points, fit point splines (centripetal Catmull–Rom, 24 samples a span) and
+  cubic control point splines, kept in the sketch's component's coordinates (world at the root). They stay where they
+  are when the sketch's plane moves. Ends that meet are joined by Coincident 3D constraints (`k<n>`); a deleted joint
+  is not made again. The planar solver never reads them; the 3D solver is step W4.
+- **Commands:** `sketch.create3d` (a sketch on XY with 3D on, logged as a `sketch.create` and a `sketch.options` that
+  one undo takes back), `sketch.options` (`sketch_3d`, `grid`), `sketch.point3d`, `sketch.line3d` (one wire a segment),
+  `sketch.arc3d`, `sketch.spline3d`, `sketch.spline3d.control_point`. The drawing commands are refused (`Disabled`,
+  upstream's wording) in a sketch with 3D off. `sketch.delete` takes wires and 3D constraints; the reply's
+  `created.wires` names new wires; `sketch.inspect` lists `wires`, `wire_constraints`, `world_plane` and `options`.
+- **In the app:** 3D Sketch in Create's menu opens a 3D sketch at once (no plane to pick, the view stays). The 3D curves
+  draw as the sketch's own lines, in `sketch` while it is edited and `sketch_fixed` once finished. Its drawn points are
+  6 px squares, and a control point spline's control polygon is dashed. A click picks a curve or a 3D point, and Delete
+  removes it. The Sketch Palette has a 3D Sketch box, and the Sketch Grid also hides when the sketch's own option hides it.
+  The 3D drawing tools are step W3; until then the curves are drawn through MCP.
+- **Replay:** a step records the wires it drew and its joints in its decision, and a replay or amend places them as
+  recorded under their ids. The sketch's hash covers wires, 3D constraints and options. The golden fingerprint lists a
+  sketch's wires and 3D constraints when it has any.
+- **Refused for now:** points as `{x, y, z}` and coordinates as expressions; the display options of `sketch.options`
+  and its read form (`sketch.inspect` reads the options); `planar_dof`, `wires_solve` and `profiles_3d`.
+- **Tests:** `tests/sketch-3d.test.ts` (upstream's oracles for arcs, control splines, joints, refusals, delete, inspect,
+  amend and cold replay), `tests/ui-sketch-3d.test.ts` (the toolbar, picking, Delete, control polygons, the grid), the recording `tests/sessions/sketch-3d`, hostile-params seeds for every new command.
+
 ## Unreleased: appearances (steps AP1 to AP3), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **AP1

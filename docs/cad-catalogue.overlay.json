@@ -12446,11 +12446,54 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (expressions are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "through",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "$ref": "#/$defs/point3",
+            "description": "where the arc starts"
+          },
+          "through": {
+            "$ref": "#/$defs/point3",
+            "description": "a point the arc passes through"
+          },
+          "end": {
+            "$ref": "#/$defs/point3",
+            "description": "where the arc ends"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] in world mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.auto_constrain": {
       "canonicalId": "sketch.auto_constrain",
@@ -15842,12 +15885,27 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name; the sketch goes on the active component's XY plane with 3D Sketch on, logged as a sketch.create and a sketch.options {sketch_3d: true} that one undo takes back"
+      ],
+      "rejectedModes": [
+        "view (NuoCAD has one Model view)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch's name (no other sketch may have it, ASCII case ignored); default the next free Sketch<n>"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.crosshairs": {
       "canonicalId": "sketch.crosshairs",
@@ -18802,7 +18860,7 @@
         "sketch (a step id or a name; default the open sketch)"
       ],
       "rejectedModes": [
-        "world_plane, planar_dof, wires_solve, wire_constraints, profiles_3d, wires and visible (3D sketches and visibility are not ported)",
+        "planar_dof, wires_solve and profiles_3d (the 3D solver and 3D profiles are steps W4 and W9 of docs/plans/2026-12-18-3d-sketches.md), linked 3D curves (W7), ink strokes, and visible (visibility is not ported)",
         "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
         "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
         "conic curves, a spline's tangent_handles, knots and weights (not ported)",
@@ -20254,6 +20312,396 @@
             "x-kind": "array",
             "description": "links to geometry outside the sketch (projections, intersections, includes), as saved"
           },
+          "world_plane": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "origin": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              },
+              "x_dir": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              },
+              "y_dir": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3"
+              }
+            },
+            "required": [
+              "origin",
+              "x_dir",
+              "y_dir"
+            ],
+            "x-kind": "object",
+            "description": "the sketch plane in world coordinates (upstream world_plane)"
+          },
+          "wires": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "q<n> for a 3D point, w<n> for a 3D curve; a planar curve or point moved off its plane keeps its own id"
+                },
+                "points": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "how many points its polyline has"
+                },
+                "start": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "its first point, in the sketch's component's coordinates (world at the root)"
+                },
+                "end": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "its last point"
+                },
+                "link": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "null: linked 3D curves are not ported"
+                },
+                "arc": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "center": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        },
+                        "radius": {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        "start": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        },
+                        "end": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
+                        },
+                        "sweep_deg": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "from start to end, counter-clockwise about the arc's normal"
+                        }
+                      },
+                      "required": [
+                        "center",
+                        "radius",
+                        "start",
+                        "end",
+                        "sweep_deg"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "an exact arc's circle; null for any other curve"
+                },
+                "control": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "degree": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3"
+                      },
+                      "x-kind": "array"
+                    }
+                  },
+                  "required": [
+                    "degree",
+                    "points"
+                  ],
+                  "x-kind": "object",
+                  "description": "a control point spline's degree and control points"
+                },
+                "exact": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "a planar curve moved off its plane (sketch.move spatial) keeps its exact shape in this many pieces, and no fit points, so no 3D constraint holds it"
+                }
+              },
+              "required": [
+                "id",
+                "points",
+                "start",
+                "end",
+                "link",
+                "arc"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the 3D curves (3D sketches), in their stored order"
+          },
+          "wire_constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "type": {
+                  "const": "coincident",
+                  "x-kind": "literal"
+                },
+                "a": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "wire": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "index": {
+                      "type": "integer",
+                      "x-kind": "integer",
+                      "description": "the fit point: 0 is the start"
+                    }
+                  },
+                  "required": [
+                    "wire",
+                    "index"
+                  ],
+                  "x-kind": "object"
+                },
+                "b": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "wire": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "index": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  },
+                  "required": [
+                    "wire",
+                    "index"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "a",
+                "b"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the 3D constraints: the joints of 3D curves' ends"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sketch_3d": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "3D Sketch: drawing may leave the plane"
+              },
+              "grid": {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "the grid shows while the sketch is open"
+              }
+            },
+            "required": [
+              "sketch_3d",
+              "grid"
+            ],
+            "x-kind": "object",
+            "description": "the sketch's options (sketch.options)"
+          },
           "open": {
             "type": "boolean",
             "x-kind": "flag",
@@ -20392,6 +20840,10 @@
           "constraints",
           "profiles",
           "links",
+          "world_plane",
+          "wires",
+          "wire_constraints",
+          "options",
           "open",
           "finished",
           "loose_ends"
@@ -20813,11 +21265,49 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (expressions are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/point3"
+            },
+            "minItems": 2,
+            "maxItems": 500,
+            "description": "2 to 500 points; one 3D line each pair of neighbours, joined where they meet"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] in world mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.link_visibility": {
       "canonicalId": "sketch.link_visibility",
@@ -20934,9 +21424,13 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "translate, angle, center: in the sketch plane",
+        "z: in a 3D sketch, along the sketch normal (lifts planar picks to 3D curves)",
+        "spatial {center, rotation, translate}: world Move/Copy, promoting planar curves to 3D curves"
+      ],
       "rejectedModes": [
-        "spatial / rotation (move planar curves into exact 3D curves, upstream 7e99baf300; 3D sketches are not ported)"
+        "`spatial` coordinates as {x, y, z} objects, and released/added for the planar form (NuoCAD replies with created, promoted, released and removed_constraints; upstream's `curves` list is not sent)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -20955,6 +21449,16 @@
             "required": [
               "angle"
             ]
+          },
+          {
+            "required": [
+              "z"
+            ]
+          },
+          {
+            "required": [
+              "spatial"
+            ]
           }
         ],
         "properties": {
@@ -20965,7 +21469,7 @@
             },
             "minItems": 1,
             "maxItems": 10000,
-            "description": "curves or points to move or copy"
+            "description": "curves or points to move or copy; also 3D curves, and drawn 3D points as \"<wire>@<n>\""
           },
           "translate": {
             "$ref": "#/$defs/vec2",
@@ -20995,6 +21499,31 @@
           "rotate_constraints": {
             "type": "boolean",
             "description": "default true: with a turn, axis constraints on what moves turn too (horizontal and vertical swap, a line angle turns); ignored with copy"
+          },
+          "z": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "in a 3D sketch: mm along the sketch normal, after the turn and the move; lifted planar lines, arcs, open fit point splines and lone points become 3D curves under new ids (circles, ellipses, control point and closed splines are refused); default 0"
+          },
+          "spatial": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "world Move/Copy (the 3D manipulator), without translate, angle, center or z: turns about world X, then Y, then Z (degrees) through center, then moves by translate (world mm). A motion that keeps the sketch plane is the planar move; any other makes the picked planar curves and points 3D curves under their own ids (a copy's are new), keeping exact shapes, and turns the sketch 3D",
+            "properties": {
+              "center": {
+                "$ref": "#/$defs/vec3",
+                "description": "the pivot, world mm; default [0, 0, 0]"
+              },
+              "rotation": {
+                "$ref": "#/$defs/vec3",
+                "description": "[rx, ry, rz] world degrees, applied X, then Y, then Z; default [0, 0, 0]"
+              },
+              "translate": {
+                "$ref": "#/$defs/vec3",
+                "description": "[dx, dy, dz] world mm, after the turns; default [0, 0, 0]"
+              }
+            }
           },
           "sketch": {
             "type": "string",
@@ -21026,7 +21555,46 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "an existing point: its id, \"<curve>.start|end|center\", or \"origin\""
+          },
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] in mm, within the modelling range"
           }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "spatial",
+                "translate"
+              ]
+            },
+            {
+              "required": [
+                "spatial",
+                "angle"
+              ]
+            },
+            {
+              "required": [
+                "spatial",
+                "center"
+              ]
+            },
+            {
+              "required": [
+                "spatial",
+                "z"
+              ]
+            }
+          ]
         }
       },
       "resultSchema": null,
@@ -21244,12 +21812,49 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "sketch_3d",
+        "grid"
+      ],
+      "rejectedModes": [
+        "show_profile, show_points, show_dimensions, show_constraints, show_projected, show_construction, show_control_polygons, snap and slice (the per-sketch display options are not ported)",
+        "a call that sets nothing, which upstream answers with the options as they are (sketch.inspect reads them)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "sketch_3d"
+            ]
+          },
+          {
+            "required": [
+              "grid"
+            ]
+          }
+        ],
+        "properties": {
+          "sketch_3d": {
+            "type": "boolean",
+            "description": "3D Sketch: true lets drawing leave the sketch plane (the 3D drawing commands need it); false keeps the 3D curves already drawn"
+          },
+          "grid": {
+            "type": "boolean",
+            "description": "the sketch's grid shown while it is open"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.paste": {
       "canonicalId": "sketch.paste",
@@ -21624,11 +22229,44 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (expressions are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "point"
+        ],
+        "properties": {
+          "point": {
+            "$ref": "#/$defs/point3",
+            "description": "the point"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] in world mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.polygon.circumscribed": {
       "canonicalId": "sketch.polygon.circumscribed",
@@ -23378,11 +24016,49 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (expressions are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/point3"
+            },
+            "minItems": 2,
+            "maxItems": 500,
+            "description": "2 to 500 fit points the smooth curve passes through (centripetal Catmull–Rom)"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] in world mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.spline3d.control_point": {
       "canonicalId": "sketch.spline3d.control_point",
@@ -23392,11 +24068,49 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a point as {x, y, z}, and coordinates as expressions over the design's parameters (expressions are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/point3"
+            },
+            "minItems": 3,
+            "maxItems": 500,
+            "description": "3 to 500 control points of a cubic B-spline that starts on the first and ends on the last"
+          },
+          "sketch": {
+            "type": "string",
+            "description": "stepId of the sketch; default the active sketch",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$defs": {
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] in world mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.spun_profile": {
       "canonicalId": "sketch.spun_profile",
@@ -25160,12 +25874,145 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "path_sketch (step id or name; recorded by step id, so a rename keeps the pipe) + path (curve ids in order: the sketch's planar curves and 3D wires alike, chained end to end as upstream path_points / path_segments_at)",
+        "diameter (outside diameter, mm)",
+        "wall (hollow pipe wall thickness, mm; absent: solid)",
+        "operation: new|join|cut|intersect (new makes a body of its own; the others apply the pipe to the targets as an extrude's tool)",
+        "targets (body names; default: every body before the step)",
+        "name (the new body's name; default the next free BodyN; a new body or a join with nothing to join only)",
+        "a Break or Trim of a path curve after the pipe: the pipe follows every piece"
+      ],
+      "rejectedModes": [
+        "diameter or wall as an expression string (needs the ExpressionEvaluator seam)",
+        "path_body / path_edges (a path of body edges)",
+        "{sketch, curve} path entries (upstream refuses them for a pipe too)",
+        "keep_removed",
+        "operation: new_component, component_name, new_component",
+        "all_bodies_touched, body_name, body_names, participants"
+      ],
+      "dependencies": [
+        "sketch.line3d",
+        "sketch.arc3d",
+        "sketch.spline3d"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path_sketch",
+          "path",
+          "diameter"
+        ],
+        "properties": {
+          "path_sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch whose curves the pipe follows: its sketch.create step id or its name"
+          },
+          "path": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "curve ids of path_sketch (planar curves and 3D wires), in order; chained end to end (within 1e-3 mm when any is a 3D wire, else 1e-5 mm). The circle stands square to the path where it starts"
+          },
+          "diameter": {
+            "type": "number",
+            "exclusiveMinimum": 0.000002,
+            "maximum": 1000000,
+            "description": "the outside diameter, mm"
+          },
+          "wall": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "a hollow pipe's wall thickness, mm, below half the diameter; absent: a solid pipe"
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the pipe applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet, mitred corners); a hollow pipe's bore is cut from its outside. Faces: start and end (an open path's caps), side (the outside), inner (the bore)."
     },
     "solid.press_pull": {
       "canonicalId": "solid.press_pull",
@@ -25314,12 +26161,289 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "sketch (step id or name; default the last finished sketch) + profiles (as solid.extrude picks them; default every profile by the nesting rule)",
+        "path_sketch + path (curve ids of path_sketch, planar curves and 3D wires alike, or {sketch, curve} for a curve of another sketch; a bare string is one curve), chained end to end from the end nearest the first profile's centroid as upstream path_points / path_segments_at",
+        "a closed path of one sketch's planar curves starts where the profile's plane crosses it (upstream from_profile_on_closed_path)",
+        "orientation: perpendicular (default) | parallel (any case) | a direction [x, y, z], {x, y, z} or {direction: [x, y, z]}",
+        "operation: new|join|cut|intersect, targets, name (as solid.extrude)",
+        "a Break or Trim of a path curve after the sweep: the sweep follows every piece"
+      ],
+      "rejectedModes": [
+        "face / face_body (a body face as the profile)",
+        "path_body / path_edges (a path of body edges)",
+        "twist, scale (twist and end scale along the path)",
+        "rails / rail_fit (guide rails)",
+        "whole_curves (face merging along one spline: NuoCAD keeps a wall per profile piece)",
+        "keep_removed",
+        "operation: new_component, component_name, new_component",
+        "all_bodies_touched, body_name, body_names, participants",
+        "a section drawn slanted to its path along more than two path pieces (OCCT cannot mitre it; upstream assembles its own mitres)"
+      ],
+      "dependencies": [
+        "solid.pipe",
+        "sketch.line3d",
+        "sketch.arc3d",
+        "sketch.spline3d"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path_sketch",
+          "path"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the profile's sketch: its sketch.create step id or its name (recorded by step id); default the last finished sketch"
+          },
+          "profiles": {
+            "description": "the profiles to sweep, fused into one body: by default every profile of the drawn curves (projected reference curves count only when nothing drawn closes), a loop inside another being its hole and a loop inside that hole material again; \"all\" for every such profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "path_sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch whose curves the bare path ids name: its sketch.create step id or its name"
+          },
+          "path": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "sketch",
+                        "curve"
+                      ],
+                      "properties": {
+                        "sketch": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "description": "another sketch: its sketch.create step id or its name"
+                        },
+                        "curve": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "description": "the path's curves, each once: ids of path_sketch (planar curves and 3D wires) or {sketch, curve} of another sketch; chained end to end (within 1e-3 mm when any is a 3D wire, else 1e-5 mm), from the end nearest the first profile. The profile is swept where it lies"
+          },
+          "orientation": {
+            "oneOf": [
+              {
+                "enum": [
+                  "perpendicular",
+                  "parallel"
+                ]
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "z": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "direction"
+                ],
+                "properties": {
+                  "direction": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            ],
+            "default": "perpendicular",
+            "description": "perpendicular: the profile turns with the path; parallel: it keeps its plane (refused where the path comes within 5 deg of that plane); a non-zero world direction it keeps pointing at (refused along the path itself)"
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the sweep applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "W9 of docs/plans/2026-12-18-3d-sketches.md, ported from solidcraft b01cd951. Built with OCCT BRepOffsetAPI_MakePipeShell (corrected Frenet for perpendicular, a fixed trihedron for parallel, binormal mode for a direction; mitred corners); several profiles are fused. Faces as an extrude's: start and end (an open path's caps), side:<curve> for each profile piece's wall."
     },
     "solid.tab_slot": {
       "canonicalId": "solid.tab_slot",

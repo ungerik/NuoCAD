@@ -8,6 +8,8 @@
 
 import type { Vec2 } from "../../kernel/types.js";
 import { looseEnds } from "../../sketch/ends.js";
+import { wireConstraintsOf, wiresOf } from "../../sketch/wire.js";
+import { arcSweep } from "../../sketch/wireGeom.js";
 import type { SketchInspected as InspectReport } from "../../sketch/inspect.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import type { SketchState } from "../replay.js";
@@ -76,6 +78,24 @@ const linkSchema = object({
   ref: integer("the index of the reference in that step's refs"),
 });
 
+/** A 3D curve as upstream's SketchWire lists it: how many polyline points, its ends, its arc, its control polygon. */
+const wireSchema = object({
+  id: text(undefined, "q<n> for a 3D point, w<n> for a 3D curve; a planar curve or point moved off its plane keeps its own id"),
+  points: integer("how many points its polyline has"),
+  start: nullable(point3(), "its first point, in the sketch's component's coordinates (world at the root)"),
+  end: nullable(point3(), "its last point"),
+  link: nullable(text(), "null: linked 3D curves are not ported"),
+  arc: nullable(object({ center: point3(), radius: number(), start: point3(), end: point3(), sweep_deg: number("from start to end, counter-clockwise about the arc's normal") }), "an exact arc's circle; null for any other curve"),
+  control: optional(object({ degree: integer(), points: array(point3()) }, "a control point spline's degree and control points")),
+  exact: optional(integer("a planar curve moved off its plane (sketch.move spatial) keeps its exact shape in this many pieces, and no fit points, so no 3D constraint holds it")),
+});
+const wireConstraintSchema = object({
+  id: text(),
+  type: literal("coincident"),
+  a: object({ wire: text(), index: integer("the fit point: 0 is the start") }),
+  b: object({ wire: text(), index: integer() }),
+});
+
 const result = object({
   id: text(undefined, "the sketch's sketch.create step id"),
   name: text(),
@@ -92,6 +112,10 @@ const result = object({
   constraints: array(constraintRowSchema),
   profiles: array(profileSchema),
   links: array(linkSchema, {}, "links to geometry outside the sketch (projections, intersections, includes), as saved"),
+  world_plane: object({ origin: point3(), x_dir: point3(), y_dir: point3() }, "the sketch plane in world coordinates (upstream world_plane)"),
+  wires: array(wireSchema, {}, "the 3D curves (3D sketches), in their stored order"),
+  wire_constraints: array(wireConstraintSchema, {}, "the 3D constraints: the joints of 3D curves' ends"),
+  options: object({ sketch_3d: flag("3D Sketch: drawing may leave the plane"), grid: flag("the grid shows while the sketch is open") }, "the sketch's options (sketch.options)"),
   open: flag("open for editing (not closed by sketch.finish)"),
   finished: flag("stage 1: closed and solved, so features may build from it"),
   profile_error: optional(string("stage 1: why the sketch has no profiles although it has curves")),
@@ -113,7 +137,7 @@ export const sketchInspect = defineCommand({
   result,
   supported: ["sketch (a step id or a name; default the open sketch)"],
   rejected: [
-    "world_plane, planar_dof, wires_solve, wire_constraints, profiles_3d, wires and visible (3D sketches and visibility are not ported)",
+    "planar_dof, wires_solve and profiles_3d (the 3D solver and 3D profiles are steps W4 and W9 of docs/plans/2026-12-18-3d-sketches.md), linked 3D curves (W7), ink strokes, and visible (visibility is not ported)",
     "a link's sketch_placements, face_name, edge_name, vertex_name, auto_face, lost and name_dropped (NuoCAD names a link's source by step and role, and a lost source is a conflict, not a stale link)",
     "a point's fixed_by, a constraint's param and expression (expressions are not ported)",
     "conic curves, a spline's tangent_handles, knots and weights (not ported)",
@@ -139,6 +163,19 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
     constraints: m.constraints.map((c) => constraintRow(c, redundant)),
     profiles: base.profiles.map((p, i) => ({ ...p, material: !material || material.has(found.profiles[i]!), pick: structuredClone(picks[i]!) as { curves: string[] } | { point: Vec2 } })),
     finished: sk.finished,
+    world_plane: { origin: [...sk.frame.origin], x_dir: [...sk.frame.xDir], y_dir: [...sk.frame.yDir] },
+    wires: wiresOf(m).map((w) => ({
+      id: w.id,
+      points: w.pts.length,
+      start: w.pts[0] ? [...w.pts[0]] : null,
+      end: w.pts.at(-1) ? [...w.pts.at(-1)!] : null,
+      link: null,
+      arc: w.arc ? { center: [...w.arc.center], radius: w.arc.radius, start: [...w.arc.start], end: [...w.arc.end], sweep_deg: arcSweep(w.arc) } : null,
+      ...(w.control ? { control: { degree: w.control.degree, points: w.fit.map((q) => [...q] as [number, number, number]) } } : {}),
+      ...(w.exact?.length ? { exact: w.exact.length } : {}),
+    })),
+    wire_constraints: wireConstraintsOf(m).map((c) => ({ id: c.id, type: c.kind.type, a: { ...c.kind.a }, b: { ...c.kind.b } })),
+    options: { sketch_3d: m.view?.three_d === true, grid: m.view?.hide_grid !== true },
     ...(found.error ? { profile_error: found.error } : {}),
     loose_ends: {
       open: ends.open.map((e) => ({ point: e.point, curve: e.curve })),

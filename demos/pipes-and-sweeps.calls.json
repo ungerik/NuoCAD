@@ -1,0 +1,26 @@
+{
+  "title": "3D sketches, pipes and sweeps",
+  "group": "3D sketches",
+  "order": 9,
+  "description": "A towel rail on a wall plate, bent the way tube is bent: a 3D sketch draws the rail's route in space (two straight legs and a round bend), Pipe runs a hollow tube along it and joins it to the plate, a control point spline hooks off the top of the bend as a thinner solid pipe, and a fit spline across the legs is swept with a small round profile into a brace.",
+  "calls": [
+    { "intent": "a sketch for the wall plate", "say": "The rail stands on a wall plate: a sketch on the XY plane.", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Plate" } } },
+    { "intent": "the plate's outline", "say": "2-Point Rectangle: the plate, 50 by 20 mm, around where the rail's two legs will stand.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-10, -10], "p1": [40, 10] } } },
+    { "intent": "done with the plate", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 4 mm thick", "say": "Extrude the rectangle 4 mm down, so the plate's top face is at the height the rail starts from.", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 4, "direction": "negative", "name": "Rail" } } },
+    { "intent": "a 3D sketch for the rail's route", "say": "3D Sketch: a sketch whose curves are not held to one plane. The rail's route is drawn in space, point by point in model coordinates.", "call": { "op": "execute", "id": "sketch.create3d", "params": { "name": "Route" } } },
+    { "intent": "the first leg", "say": "3D Line: the first leg rises 40 mm straight up from the plate.", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[0, 0, 0], [0, 0, 40]] } } },
+    { "intent": "the bend", "say": "3D Arc: a half-circle bend of radius 15 mm, through its top, from the first leg's end to where the second leg starts.", "call": { "op": "sketch.edit", "command": "sketch.arc3d", "params": { "start": [0, 0, 40], "through": [15, 0, 55], "end": [30, 0, 40] } } },
+    { "intent": "the second leg", "say": "3D Line: the second leg comes straight back down to the plate. The three curves meet end to end: one route.", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[30, 0, 40], [30, 0, 0]] } } },
+    { "intent": "where the hook leaves the rail", "say": "3D Point: a point at the top of the bend marks where the hook will leave the rail.", "call": { "op": "sketch.edit", "command": "sketch.point3d", "params": { "point": [15, 0, 55] } } },
+    { "intent": "the hook", "say": "3D Control Point Spline: the hook, from the marked point out towards the viewer and curling down. Its four control points pull the curve; only the ends lie on it.", "call": { "op": "sketch.edit", "command": "sketch.spline3d.control_point", "params": { "points": [[15, 0, 55], [15, -10, 62], [15, -18, 52], [15, -14, 44]] } } },
+    { "intent": "the brace's route", "say": "3D Spline: a fit point spline from leg to leg, bowing out towards the viewer, for a brace. It passes through every point given.", "call": { "op": "sketch.edit", "command": "sketch.spline3d", "params": { "points": [[0, 0, 15], [15, -6, 15], [30, 0, 15]] } } },
+    { "intent": "done with the route", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the rail, a hollow tube along the route", "say": "Pipe: a tube 8 mm across with a 1.5 mm wall, run along the two legs and the bend picked in order, and joined to the plate.", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_sketch": "$4", "path": ["$5.created.wires.0", "$6.created.wires.0", "$7.created.wires.0"], "diameter": 8, "wall": 1.5, "operation": "join" } } },
+    { "intent": "the hook, a thinner solid rod", "say": "Pipe again, solid this time and 4 mm across, along the control point spline: the hook grows out of the top of the bend.", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_sketch": "$4", "path": ["$9.created.wires.0"], "diameter": 4, "operation": "join" } } },
+    { "intent": "a sketch for the brace's section", "say": "A sweep carries a drawn profile along a path. The brace's profile goes on the upright YZ plane, where the brace's route starts on the first leg.", "call": { "op": "sketch.create", "params": { "plane": "YZ", "name": "Brace section" } } },
+    { "intent": "a round section", "say": "Center Circle: a circle 4 mm across at the brace's start, 15 mm up the leg.", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 15], "radius": 2 } } },
+    { "intent": "done with the section", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep the brace", "say": "Sweep: the circle carried along the fit spline, turning with it, and joined to the rail. A pipe is a sweep of a circle; Sweep takes any closed profile.", "call": { "op": "execute", "id": "solid.sweep", "params": { "sketch": "$14", "path_sketch": "$4", "path": ["$10.created.wires.0"], "operation": "join" } } }
+  ]
+}

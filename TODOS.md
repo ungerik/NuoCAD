@@ -252,6 +252,49 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** CC S for the tools themselves, once the exposure question is settled. **Priority:** P2. **Depends on:**
   the owner's choice between promoted tools and the generic `read`.
 
+## P2 — 3D sketches (the plan)
+
+- **What:** `docs/plans/2026-12-18-3d-sketches.md`. 3D sketch curves (upstream's wires: 3D points, lines, arcs and
+  splines on the ordinary sketch, with a 3D Sketch flag) and the 3D half of sketch Move/Copy: the Z arrow, the X/Y/Z
+  rings and `sketch.move` `spatial` and `z` (owner, 2026-12-18). Steps W1 (wires exist) and W2 (the 3D moves) answer
+  the request; W3 to W9 add 3D drawing by hand, the 3D solver, 3D constraints with planes and model edges, modify
+  tools, Include 3D Geometry, 3D DXF import and sweeps and pipes along 3D curves; step P ports Pierce.
+- **Why:** The b01cd951 port left the 3D manipulator out because NuoCAD sketches are planar; upstream's sweeps, pipes
+  and lofts take 3D sketch curves as paths and rails.
+- **Cons:** A second solver (upstream's wire LM, ported) runs after planegcs in every sketch with 3D curves.
+- **Effort:** W1, W2 CC M each; W3, W4, W6 CC L; W5, W7, W8 CC M; P CC S–M. **Priority:** P2. **Depends on:** nothing;
+  the owner answered the plan's questions on 2026-12-20 (as upstream: sweep and pipe right after W2, 3D curves stay put
+  when the plane moves, Pierce ported).
+- **Done 2026-12-20:** W1, W2, and `solid.pipe` and `solid.sweep` along planar and 3D curves (W9's first part: the
+  kernel's `SpacePath` and `sweepPath`, upstream's `path_points` resolver).
+- **Open from the pipe and the sweep:** the dialogs (done 2026-12-20, with the `pipes-and-sweeps` demo) leave out what the
+  commands leave out, and the Sweep's Direction pick (Follow Direction shows only as an edited step holds it; an agent
+  sends any direction), upstream's automatic switching between New Body and Join while the dialog is open, Tangent
+  Chain, and double-clicking a curve to pick its whole chain. A path of model edges
+  (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
+  (`face`), `twist`, `scale`, guide rails and `whole_curves`. A section drawn slanted to its
+  path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
+  assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
+  only for a path that runs partly along the direction.
+- **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
+  a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
+  non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
+  integrate face by face, each by its own rule. No test sweeps or pipes in a placed (non-root) component yet: a
+  component's frame is the identity until step A1, so such a test could not tell it from the root.
+- **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
+  the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
+  way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is
+  converted into the component's coordinates on every replay (`sketchops.ts` `inComponent`), so moving the component
+  afterwards changes where the move lands: record the motion in component coordinates, or confirm upstream's
+  `inverse_owner_frame` reads it the same way. The closed-path split (`fromProfileOnClosedPath`) is skipped when every
+  path entry is `{sketch, curve}` of one other sketch, because `path_sketch` still counts as a used sketch. A Move/Copy
+  dialog event recorded by v0.1.0 lacks the 3D fields and `parseTrack` skips it (a fix with its test is drafted:
+  default the 3D fields when they are absent).
+- **Agent parity, pictures:** the view tools' sketch labels (`sketchCandidates` in `src/view/labels.ts`) tag planar
+  curves and points only, so a picture puts no `w`/`q` tag on a 3D wire or point; an agent reads their ids through
+  `sketch.inspect` (`wires`) and reaches every 3D command through `execute`. Labels for wires need `SketchView` to
+  carry them and the highlight and selection refs to name them.
+
 ## P1 — Feature demos (the construction-replay plan's next part)
 
 - **What:** "Feature demos" in `docs/plans/2026-11-18-construction-replay.md` (steps D1 to D5). One scripted demo per feature group in `demos/` (sketch drawing, constraints, sketch modify, offset and patterns, curves, reference geometry, solid features, booleans, history), recorded from a calls file with a caption per step and a generated session track (pointer, tool, dialog card); Help › Demos… plays one over the construction replay with the viewport free to orbit; **Take over**, at the end or mid-replay, opens it as an unsaved design whose undo walks back through the demo. Every demo also runs through the recorded-session checks of `tests/sessions.test.ts`.
@@ -647,12 +690,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Circle-line fillet leftovers:** a line whose part past the circle is held (or whose length is held) is
     refused until the T-junction work (#28556) is ported; `end` (which of two crossings) is not ported; the UI
     Fillet tool does not send its click as `at`.
-  - **Sketch Move/Copy leftovers:** the 3D manipulator (the Z arrow and X/Y rings, needing `sketch.move` `spatial`
-    and `rotation` and 3D sketch curves), `sketch_move_classic`, expressions in the fields, Tab between fields,
-    arrows giving way head-on, the anchor snapping to points and non-line curves.
+  - **Sketch Move/Copy leftovers:** `sketch_move_classic`, expressions in the fields, Tab between fields, arrows giving
+    way head-on in the flat plane form, the anchor snapping to points and non-line curves, the nearer of two rings
+    seen on top of each other taking a press (the 3D Manipulator itself landed with step W2 of
+    `docs/plans/2026-12-18-3d-sketches.md`).
   - **UI leftovers:** V on a feature row or canvas is caught by the voice-note listener's default V key (owner
     question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
-    sketch's grid choice lasts for the session only (upstream saves it with `sketch.options`, which NuoCAD lacks);
+    sketch's grid choice is saved with `sketch.options` `grid` since step W1 of the 3D sketches plan (done 2026-12-20);
     upstream's red tint for cut faces in previews; the construction-window half of e82b91ef5b.
   - **Scroll wheel in the browser (0efc31d7, #16464, ported 2026-12-20):** no agent reaches the setting, because no
     preference has an MCP route yet (upstream's `ui.prefs` control); it only decides how a person's wheel moves the
