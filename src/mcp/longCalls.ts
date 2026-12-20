@@ -55,11 +55,12 @@ export const isLongCallTool = (name: string): name is LongCallTool => LONG_CALL_
 
 let viewNames: ReadonlySet<string> | null = null;
 
-/** Whether a tool changes the design (or a file): one not read-only that is no view tool (a camera move changes no
- *  design). These wait their turn in the tab, and are refused Busy while their session has a call pending. */
+/** Whether a tool changes the design (or a file): one not read-only that is no view tool and no long-call tool
+ *  (`cancel` changes no design; camera moves change no design). These wait their turn in the tab, and are refused Busy
+ *  while their session has a call pending. */
 export function changesDesign(t: { readonly name: string; readonly annotations?: ToolAnnotations }): boolean {
   viewNames ??= new Set(viewTools(null).map((v) => v.name));
-  return t.annotations?.readOnlyHint !== true && !viewNames.has(t.name);
+  return t.annotations?.readOnlyHint !== true && !viewNames.has(t.name) && !isLongCallTool(t.name);
 }
 
 /** Whether a design-changing call's answer may have changed the design: it succeeded, or its refusal does not say
@@ -75,7 +76,14 @@ export function mayHaveLanded(answer: unknown): boolean {
 export const CALL_WAIT_MS = 60_000;
 export const BATCH_WAIT_MS = 3_600_000;
 
-const seconds = (ms: number) => (ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`);
+/** Formats a wait duration for human-readable refusals ("60 s", "100 ms"). */
+export const formatWait = (ms: number): string => (ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`);
+
+/** Appends a plain-text note block to a tool call reply's content list, leaving anything else untouched. */
+export function appendNote<T>(result: T, note: string): T {
+  if (!isRecord(result) || !Array.isArray(result["content"])) return result;
+  return { ...result, content: [...result["content"], { type: "text", text: note }] };
+}
 
 /** What a call still does when it finishes, by its tool, as upstream's timeout says it. */
 function stillDoes(tool: string, changes: boolean): string {
@@ -88,7 +96,7 @@ function stillDoes(tool: string, changes: boolean): string {
 export function runningRefusal(id: string, tool: string, waitedMs: number, changes: boolean): ToolResult {
   const e: ErrorBase = {
     code: "Running",
-    what: `${tool} is still running in the NuoCAD tab after ${seconds(waitedMs)}: ${stillDoes(tool, changes)}`,
+    what: `${tool} is still running in the NuoCAD tab after ${formatWait(waitedMs)}: ${stillDoes(tool, changes)}`,
     recovery: `call pending (id ${id}) for its reply; don't send it again${changes ? ", and this session's further changes are refused Busy until it lands; cancel takes it back if it has not started" : ""}`,
     sideEffects: changes ? "unknown" : "none",
     context: { pending: id, tool },

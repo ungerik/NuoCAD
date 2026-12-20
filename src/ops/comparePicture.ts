@@ -1,4 +1,4 @@
-// Adapted from solidcraft crates/engine/src/cmd/compare_picture.rs at b01cd95157 (MIT OR Apache-2.0, taken under MIT;
+// Adapted from solidcraft crates/engine/src/cmd/compare_picture.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0, taken under MIT;
 // see NOTICE and ATTRIBUTION.md).
 //
 // The model's outline against the part in a reference picture (upstream #1486; docs/plans/2026-12-18-agent-views.md,
@@ -14,7 +14,7 @@
 import { decodeImage, ImageDecodeError } from "../image/decode.js";
 import { imageHeader, turnUpright } from "../image/orientation.js";
 import { encodePng } from "../project/png.js";
-import { round3, roundHalfAway, spans, type Silhouette } from "./silhouette.js";
+import { round3, roundHalfAway, spans, type Check, type Silhouette } from "./silhouette.js";
 
 /** Upstream MAX_DECODED_PIXELS: decoded pixels are capped, so a small file cannot unfold into a huge raster. */
 export const MAX_DECODED_PIXELS = 16 * 2 ** 20;
@@ -49,41 +49,45 @@ export interface Mask {
   readonly mask: Uint8Array;
 }
 
+const yes = <T>(value: T): Check<T> => ({ ok: true, value });
+const no = (what: string): Check<never> => ({ ok: false, what });
+
 /** Upstream `decode`: a PNG or JPEG decoded to RGBA and turned upright; anything else, or one too large, refused. */
-export function decodeReference(bytes: Uint8Array): Picture | string {
+export function decodeReference(bytes: Uint8Array): Check<Picture> {
+  if (bytes.length > MAX_REFERENCE_BYTES) return no(`the picture is ${bytes.length} bytes: over the ${MAX_REFERENCE_BYTES / 2 ** 20} MiB limit`);
   const h = imageHeader(bytes);
-  if (!h) return "the reference must be a PNG or a JPEG";
+  if (!h) return no("the reference must be a PNG or a JPEG");
   const [w, ht] = h.stored;
-  if (w * ht > MAX_DECODED_PIXELS) return `the picture is ${w}x${ht}: over the ${MAX_DECODED_PIXELS / 2 ** 20} megapixel limit`;
+  if (w * ht > MAX_DECODED_PIXELS) return no(`the picture is ${w}x${ht}: over the ${MAX_DECODED_PIXELS / 2 ** 20} megapixel limit`);
   try {
     const img = turnUpright(decodeImage(bytes, MAX_DECODED_PIXELS * 4 + (1 << 20)), h.orientation);
-    return { width: img.width, height: img.height, rgba: img.rgba };
+    return yes({ width: img.width, height: img.height, rgba: img.rgba });
   } catch (e) {
-    return `cannot decode the picture: ${e instanceof ImageDecodeError ? e.message : String(e)}`;
+    return no(`cannot decode the picture: ${e instanceof ImageDecodeError ? e.message : String(e)}`);
   }
 }
 
 /** Upstream `apply_crop`: `crop_px` [x, y, w, h] in pixels, or `crop_fraction` as fractions 0..1 of the picture. */
-export function cropPicture(img: Picture, cropPx: readonly number[] | undefined, cropFraction: readonly number[] | undefined): Picture | string {
-  if (cropPx && cropFraction) return "give `crop_px` or `crop_fraction`, not both";
-  if (!cropPx && !cropFraction) return img;
+export function cropPicture(img: Picture, cropPx: readonly number[] | undefined, cropFraction: readonly number[] | undefined): Check<Picture> {
+  if (cropPx && cropFraction) return no("give `crop_px` or `crop_fraction`, not both");
+  if (!cropPx && !cropFraction) return yes(img);
   const nums = (cropPx ?? cropFraction)!;
   const name = cropPx ? "crop_px" : "crop_fraction";
-  if (nums.length !== 4 || nums.some((v) => !Number.isFinite(v))) return `\`${name}\` must be [x, y, w, h]`;
-  if (nums.some((v) => v < 0)) return `\`${name}\` values must be non-negative`;
+  if (nums.length !== 4 || nums.some((v) => !Number.isFinite(v))) return no(`\`${name}\` must be [x, y, w, h]`);
+  if (nums.some((v) => v < 0)) return no(`\`${name}\` values must be non-negative`);
   const { width: w, height: h } = img;
   let box: number[];
   if (cropPx) box = nums.map(roundHalfAway);
   else {
-    if (nums.some((f) => f > 1)) return "`crop_fraction` values must be 0..1";
+    if (nums.some((f) => f > 1)) return no("`crop_fraction` values must be 0..1");
     box = [roundHalfAway(nums[0]! * w), roundHalfAway(nums[1]! * h), roundHalfAway(nums[2]! * w), roundHalfAway(nums[3]! * h)];
   }
   const [x, y] = box as [number, number];
-  if (x >= w || y >= h) return "the crop starts outside the picture";
+  if (x >= w || y >= h) return no("the crop starts outside the picture");
   const cw = Math.min(Math.max(box[2]!, 1), w - x), ch = Math.min(Math.max(box[3]!, 1), h - y);
   const out = new Uint8Array(cw * ch * 4);
   for (let r = 0; r < ch; r++) out.set(img.rgba.subarray(((y + r) * w + x) * 4, ((y + r) * w + x + cw) * 4), r * cw * 4);
-  return { width: cw, height: ch, rgba: out };
+  return yes({ width: cw, height: ch, rgba: out });
 }
 
 /** Upstream `neighbours`: the 4-neighbours of pixel i inside w × h. */
@@ -221,12 +225,12 @@ function framed(pixels: Int32Array, w: number): Mask {
   return m;
 }
 
-/** Upstream `find_part`: the part in a picture, framed; a string says why none was found. Alpha decides when most of
+/** Upstream `find_part`: the part in a picture, framed. Alpha decides when most of
  *  the border is see-through; else the background grows in from the border through small colour steps (retried at a
  *  stricter step, then taken globally near the border's main colour), and the largest piece left is the part. */
-export function findPart(img: Picture): Mask | string {
+export function findPart(img: Picture): Check<Mask> {
   const { width: w, height: h } = img;
-  if (w < 2 || h < 2) return "the picture is smaller than 2 x 2 pixels";
+  if (w < 2 || h < 2) return no("the picture is smaller than 2 x 2 pixels");
   const p = img.rgba;
   let border = 0, seeThrough = 0;
   forBorder(w, h, (i) => {
@@ -255,15 +259,15 @@ export function findPart(img: Picture): Mask | string {
     }
   }
   const best = largestPiece(part, w, h);
-  if (best.length < 16) return tooSmall;
-  return framed(best, w);
+  if (best.length < 16) return no(tooSmall);
+  return yes(framed(best, w));
 }
 
 /** Upstream `part_from_box`: the crop is the part itself (`part_fills_crop`), no background search. */
-export function partFromBox(img: Picture): Mask | string {
-  if (img.width < 2 || img.height < 2) return "the crop is smaller than 2 x 2 pixels";
+export function partFromBox(img: Picture): Check<Mask> {
+  if (img.width < 2 || img.height < 2) return no("the crop is smaller than 2 x 2 pixels");
   const [dw, dh] = fitGrid(img.width, img.height);
-  return { width: dw, height: dh, mask: new Uint8Array(dw * dh).fill(1) };
+  return yes({ width: dw, height: dh, mask: new Uint8Array(dw * dh).fill(1) });
 }
 
 /** Upstream `fit_model`: the model outline's size in picture pixels, by one uniform scale from the dimension `fit`

@@ -15,12 +15,10 @@
 import { callsFileOf } from "./callsExport.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
-import { defaultInstructions } from "../mcp/tools.js";
-import { VIEW_INSTRUCTIONS } from "../mcp/view.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
 import { DEBUG_PAGE_CSS, DEBUG_PAGE_HTML, debugPageScript } from "./debugPage.js";
-import type { Relay, RelayEvent } from "./relay.js";
+import { RELAY_INSTRUCTIONS, type Relay, type RelayEvent } from "./relay.js";
 import type { Tap, TapCall, TapEvent } from "./tap.js";
 
 const HEARTBEAT_MS = 15_000;
@@ -129,8 +127,8 @@ export function transcript(tap: Tap, version: string, session: string | null, no
     version: 1,
     bridge: version,
     exportedAt: new Date(now).toISOString(),
-    // What the relay's initialize sends (relay.ts): the default instructions and the view tools'.
-    instructions: `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}`,
+    // What the relay's initialize sends (relay.ts): default, view and long-call instructions.
+    instructions: RELAY_INSTRUCTIONS,
     sessions: tap
       .sessionList()
       .filter((s) => ids.has(s.id) || s.id === session)

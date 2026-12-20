@@ -34,7 +34,7 @@ import { uiTools } from "./ui.js";
 import type { ToolAnnotations } from "./tool.js";
 import { defaultConfigPath, defaultSettings, parseSettings } from "../bridge/config.js";
 import { DEFAULT_TOOLS, defaultInstructions, nuocadTools } from "./tools.js";
-import { HEADLESS_VIEW_INSTRUCTIONS, viewTools } from "./view.js";
+import { HEADLESS_VIEW_INSTRUCTIONS, viewResources, viewTools } from "./view.js";
 import { headlessViewEndpoint } from "../view/headless.js";
 import { errorText } from "../util/error.js";
 
@@ -128,13 +128,12 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     const exclude = tools ? DEFAULT_TOOLS.filter((t) => !tools.includes(t)) : [];
     const context = toolContext(runtime);
     // Pictures of the design as the runtime holds it, every mesh in each snapshot.
-    const views = viewTools(
-      headlessViewEndpoint(async () => {
-        const r = await context.request({ kind: "snapshot" });
-        if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
-        return r.snapshot;
-      }),
-    ).filter((t) => !tools || tools.includes(t.name as ServedToolName));
+    const viewEndpoint = headlessViewEndpoint(async () => {
+      const r = await context.request({ kind: "snapshot" });
+      if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
+      return r.snapshot;
+    });
+    const views = viewTools(viewEndpoint).filter((t) => !tools || tools.includes(t.name as ServedToolName));
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
     const own = file !== null ? path.resolve(file) : null;
     const root = own !== null ? path.dirname(own) : process.cwd();
@@ -150,9 +149,10 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       version,
       context,
       // Files are read and written in the design file's directory (else the working directory), and nowhere else.
-      // In auto mode the list names the tab's tools too (ui, pending, cancel, running), so a move changes no name.
+      // In auto mode the list names the tab's tools and view resources too (ui, pending, cancel, running,
+      // nuocad://selection), so a move changes no name.
       tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles, meshFiles }), ...views, ...(auto ? [...uiTools(null), ...localLongCallTools()] : [])],
-      resources: nuocadResources({ ...(commands ? { commands } : {}), files }),
+      resources: [...nuocadResources({ ...(commands ? { commands } : {}), files }), ...(auto ? viewResources(viewEndpoint) : [])],
       instructions: views.length ? `${defaultInstructions()}\n${HEADLESS_VIEW_INSTRUCTIONS}` : defaultInstructions(),
     };
   };

@@ -7,10 +7,14 @@
 import { substituteRefs } from "../../ops/refs.js";
 import { departure, type CallsFile } from "../../runtime/record.js";
 import type { OpCall } from "../../runtime/protocol.js";
+import type { ToolResult } from "../../mcp/tool.js";
 import { uiInput, type UiEndpoint } from "../../mcp/ui.js";
+import { moveRequest, pickRequest, renderRequest, renderResult, ViewRefused, type ViewEndpoint } from "../../mcp/view.js";
+import { VIEW_READS } from "../../view/headless.js";
 import { useStore } from "../store.js";
 import { camera } from "../viewport/camera.js";
 import { errorText } from "../../util/error.js";
+import { tabViewEndpoint } from "./view.js";
 
 export type Replayed = { readonly ok: true; readonly steps: number } | { readonly ok: false; readonly what: string };
 
@@ -28,11 +32,49 @@ async function cameraAtRest(): Promise<void> {
   }
 }
 
+/** A `view.*` read of a calls file, answered through the tab's view endpoint (mirroring `viewRead` in src/view/headless.ts). */
+async function tabViewRead(
+  view: ViewEndpoint,
+  id: string,
+  params: Record<string, unknown>,
+): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: { readonly code: string; readonly what: string } }> {
+  const refused = (r: ToolResult) => {
+    const e = (r.structured as { error: { code: string; what: string } }).error;
+    return { ok: false as const, error: { code: e.code, what: e.what } };
+  };
+  try {
+    switch (id) {
+      case "view.render": {
+        const r = renderRequest(params, null);
+        return "structured" in r ? refused(r) : { ok: true, value: renderResult(await view.render(r)).structured };
+      }
+      case "view.state":
+        return { ok: true, value: await view.state(null) };
+      case "view.apply":
+      case "view.fit":
+      case "view.home": {
+        const r = moveRequest(id, params, null);
+        return "structured" in r ? refused(r) : { ok: true, value: await view.move(r) };
+      }
+      case "view.pick": {
+        const r = pickRequest(params, null);
+        return "structured" in r ? refused(r) : { ok: true, value: await view.pick(r) };
+      }
+      default:
+        return { ok: false, error: { code: "UnknownCommand", what: `${id} is no view read; a calls file reads ${VIEW_READS.join(", ")}` } };
+    }
+  } catch (e) {
+    if (e instanceof ViewRefused) return { ok: false, error: { code: e.code, what: e.message } };
+    throw e;
+  }
+}
+
 /** Replays `file` in this tab. */
-export async function replayInApp(file: CallsFile, ui: UiEndpoint): Promise<Replayed> {
+export async function replayInApp(file: CallsFile, ui: UiEndpoint, viewEndpoint?: ViewEndpoint): Promise<Replayed> {
   if (file.assets?.length) return { ok: false, what: "a calls file replayed in the app takes no assets yet" };
   const results: (Record<string, unknown> | null)[] = [];
   const store = () => useStore.getState();
+  let views: ViewEndpoint | null = viewEndpoint ?? null;
   for (const [i, c] of file.calls.entries()) {
     const at = `step ${i} ("${c.intent}")`;
     try {
@@ -49,7 +91,9 @@ export async function replayInApp(file: CallsFile, ui: UiEndpoint): Promise<Repl
       if ("read" in c) {
         const params = substituteRefs(c.params ?? {}, results) as Record<string, unknown>;
         await store().settled();
-        const r = await store().read(c.read, params);
+        const r = c.read.startsWith("view.")
+          ? await tabViewRead((views ??= tabViewEndpoint()), c.read, params)
+          : await store().read(c.read, params);
         results.push(null);
         if (c.refused) {
           if (r.ok) return { ok: false, what: `${at} answered; the file says it is refused with ${c.refused}` };

@@ -6,12 +6,11 @@
 
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ViteDevServer } from "vite";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import type { LabelKind, RenderAnswer, RenderRequest } from "../src/mcp/view.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
-import { findChrome, launchChrome, type Chrome, type Page } from "./browser/chrome.js";
+import { findChrome, launchAppInChrome, type Page } from "./browser/chrome.js";
 import { kernel, solver } from "./support.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -43,29 +42,14 @@ function designLog(): string {
 type Labels = Pick<RenderAnswer, "labelled" | "unlabelled" | "hidden">;
 
 describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => {
-  let server: ViteDevServer;
-  let chrome: Chrome;
+  let app: Awaited<ReturnType<typeof launchAppInChrome>>;
   let page: Page;
   let log: string;
 
   beforeAll(async () => {
     log = designLog();
-    const { createServer } = await import("vite");
-    server = await createServer({ configFile: path.join(ROOT, "vite.config.ts"), logLevel: "error", server: { port: 0, host: "127.0.0.1", strictPort: false, hmr: false } });
-    await server.listen();
-    chrome = await launchChrome(CHROME!);
-    page = await chrome.open(server.resolvedUrls!.local[0]!);
-    // The app is ready when its runtime answered and the viewport handed its renderer to the agent's canvas.
-    await page.evaluate(`(async () => {
-      const { useStore } = await import("/store.ts");
-      const { agentCanvasReady } = await import("/viewport/agentCanvas.ts");
-      for (let i = 0; i < 600; i++) {
-        if (useStore.getState().ready && agentCanvasReady()) return true;
-        if (useStore.getState().startError) throw new Error(useStore.getState().startError);
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      throw new Error("the app did not start");
-    })()`, 90_000);
+    app = await launchAppInChrome(CHROME!, ROOT);
+    page = app.page;
     await page.evaluate(`(async () => {
       const { useStore } = await import("/store.ts");
       const r = await useStore.getState().replaceDocument({ kind: "open", log: ${JSON.stringify(log)} });
@@ -81,8 +65,7 @@ describe.skipIf(!CHROME)("the tab's picture and the software renderer's", () => 
   }, 180_000);
 
   afterAll(async () => {
-    await chrome?.close();
-    await server?.close();
+    await app?.close();
   });
 
   /** The tab's label table for `r`, taken as the agent's screenshot takes it. */

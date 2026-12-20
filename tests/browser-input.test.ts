@@ -7,8 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ViteDevServer } from "vite";
-import { findChrome, launchChrome, type Chrome, type Page } from "./browser/chrome.js";
+import { findChrome, launchAppInChrome, type Page } from "./browser/chrome.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const DIR = path.join(ROOT, "tests", "sessions", "browser");
@@ -16,31 +15,16 @@ const CHROME = findChrome();
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith(".calls.json")).sort();
 
 describe.skipIf(!CHROME)("calls files with input steps, in the app", () => {
-  let server: ViteDevServer;
-  let chrome: Chrome;
+  let app: Awaited<ReturnType<typeof launchAppInChrome>>;
   let page: Page;
 
   beforeAll(async () => {
-    const { createServer } = await import("vite");
-    server = await createServer({ configFile: path.join(ROOT, "vite.config.ts"), logLevel: "error", server: { port: 0, host: "127.0.0.1", strictPort: false, hmr: false } });
-    await server.listen();
-    chrome = await launchChrome(CHROME!);
-    page = await chrome.open(server.resolvedUrls!.local[0]!);
-    await page.evaluate(`(async () => {
-      const { useStore } = await import("/store.ts");
-      const { agentCanvasReady } = await import("/viewport/agentCanvas.ts");
-      for (let i = 0; i < 600; i++) {
-        if (useStore.getState().ready && agentCanvasReady()) return true;
-        if (useStore.getState().startError) throw new Error(useStore.getState().startError);
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      throw new Error("the app did not start");
-    })()`, 90_000);
+    app = await launchAppInChrome(CHROME!, ROOT);
+    page = app.page;
   }, 180_000);
 
   afterAll(async () => {
-    await chrome?.close();
-    await server?.close();
+    await app?.close();
   });
 
   it("refuses input while the user has not allowed it", async () => {
@@ -55,6 +39,37 @@ describe.skipIf(!CHROME)("calls files with input steps, in the app", () => {
     })()`);
     expect(r.code).toBe("Disabled");
   });
+
+  it("replays a calls file that mixes ui input steps and view.* reads", async () => {
+    const mixed = {
+      description: "mixed ui input and view reads",
+      calls: [
+        { intent: "open sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+        { intent: "escape key", input: "ui.key", params: { key: "Escape" } },
+        { intent: "view state", read: "view.state", params: {}, expect: { bodies: [] } },
+        { intent: "render model", read: "view.render", params: { view: "top", width: 64, height: 64 }, expect: { width: 64, height: 64, source: "model" } },
+      ],
+    };
+    const r = await page.evaluate<{ ok: boolean; what?: string; steps?: number }>(`(async () => {
+      const { useStore } = await import("/store.ts");
+      const { tabUiEndpoint } = await import("/agent/input.ts");
+      const { replayInApp } = await import("/agent/replayInput.ts");
+      const s = await useStore.getState().replaceDocument({ kind: "new" });
+      if (s && s.ok === false) throw new Error(s.error.what);
+      return replayInApp(${JSON.stringify(mixed)}, tabUiEndpoint({ dev: true }));
+    })()`, 60_000);
+    expect(r.what ?? "").toBe("");
+    expect(r).toEqual({ ok: true, steps: 4 });
+  }, 90_000);
+
+  it("attaches a staleness warning on viewport screenshots when the tab has not reached the requested revision", async () => {
+    const warning = await page.evaluate<string | null>(`(async () => {
+      const { tabViewEndpoint } = await import("/agent/view.ts");
+      const a = await tabViewEndpoint().render({ session: null, source: "viewport", width: 128, height: 128, labels: "none", grid: true, axes: true, revision: 999999 });
+      return a.warning ?? null;
+    })()`, 30_000);
+    expect(warning).toContain("did not show revision 999999");
+  }, 30_000);
 
   it.each(FILES)("%s", async (name) => {
     const file = fs.readFileSync(path.join(DIR, name), "utf8");

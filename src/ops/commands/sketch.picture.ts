@@ -82,12 +82,16 @@ export const sketchPicture = defineCommand({
     const pictures = (id: string): Picture | null => {
       const view = views.find((v) => v.id === id)!;
       const bytes = doc.assets.get(view.asset);
-      const pic = bytes ? decodeReference(bytes) : `its image ${view.asset} is not in the design`;
-      if (typeof pic === "string") {
-        unreadable.set(id, pic);
+      if (!bytes) {
+        unreadable.set(id, `its image ${view.asset} is not in the design`);
         return null;
       }
-      return pic;
+      const pic = decodeReference(bytes);
+      if (!pic.ok) {
+        unreadable.set(id, pic.what);
+        return null;
+      }
+      return pic.value;
     };
     const drawn = drawSketchPicture(sk, framed, layers, placed, pictures);
     const [mx, my] = drawn.region.min, top = drawn.region.max[1];

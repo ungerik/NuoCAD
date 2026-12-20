@@ -305,13 +305,17 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (typeof file === "string" && Object.hasOwn(files, args["id"] as string) && has("file")) {
           return refusal({ ...badParams(nameOf("read"), "/params/path", `absent or null in ${nameOf("read")}, which returns the file: to write it to ${file}, send the same call to ${nameOf("file")}`, file), recovery: `call ${nameOf("file")} with the same id and params; nothing was written` });
         }
-        // An STL file file.stl_to_step converts is the design's only for the read: let go again after it.
-        const stl = STL_INPUT_COMMANDS.has(args["id"] as string);
-        const withAsset = await withImageAsset(ctx, args["id"], params.value, stl ? "/params/input" : "/params/reference");
+        // A file a read names (compare_picture's reference image, the STL file.stl_to_step converts) is the design's only
+        // for the read: let go again after it, also when the read throws.
+        const pointer = STL_INPUT_COMMANDS.has(args["id"] as string) ? "/params/input" : "/params/reference";
+        const withAsset = await withImageAsset(ctx, args["id"], params.value, pointer);
         if (!withAsset.ok) return refusal(withAsset.error);
-        const r = await ctx.read(args["id"] as string, withAsset.value.params);
-        if (stl && withAsset.value.added) await ctx.request({ kind: "asset.drop", name: withAsset.value.added, afterRead: true });
-        return r.ok ? withImages(r.value) : refusal(r.error);
+        try {
+          const r = await ctx.read(args["id"] as string, withAsset.value.params);
+          return r.ok ? withImages(r.value) : refusal(r.error);
+        } finally {
+          if (withAsset.value.added) await ctx.request({ kind: "asset.drop", name: withAsset.value.added, afterRead: true });
+        }
       },
     },
     execute: {

@@ -1,4 +1,4 @@
-// inspect.compare_picture (upstream crates/engine/src/cmd/compare_picture.rs at b01cd95157, MIT OR Apache-2.0, taken
+// inspect.compare_picture (upstream crates/engine/src/cmd/compare_picture.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken
 // under MIT; see NOTICE and ATTRIBUTION.md): the model's outline (inspect.silhouette) against the part in a reference
 // picture, as an overlap score and the model's edges against the picture's in mm at nine stations a side
 // (docs/plans/2026-12-18-agent-views.md, V5). The work is in ../comparePicture.ts.
@@ -13,7 +13,7 @@
 // - The camera takes degrees and `bodies` defaults to every body (inspect.silhouette says why).
 
 import { CANVAS_ASSET } from "../canvas.js";
-import { fail, ok } from "../errors.js";
+import { clip, fail, LISTED_CANDIDATES, ok } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, point2, string, text, type Infer } from "../schema.js";
 import { toBase64 } from "../stl.js";
@@ -71,25 +71,28 @@ export const inspectComparePicture = defineCommand({
   rejected: ["reference as a file path to the command itself (NuoCAD's core reads no files; the read tool of a server that reads files, nuocad-mcp, takes one and passes it on as an asset)", "overlay as a path to write (the picture comes back in images)"],
   read: (p, doc) => {
     // The picture side first: a reference that names nothing is the likelier mistake.
+    const refShown = clip(p.reference);
     let bytes: Uint8Array | undefined;
     if (CANVAS_ASSET.test(p.reference)) {
       bytes = doc.assets.get(p.reference);
-      if (!bytes) return fail(refused(ID, "/reference", `the design holds no image ${p.reference}: put it in with asset.add, or name a canvas`, p.reference));
+      if (!bytes) return fail(refused(ID, "/reference", `the design holds no image ${refShown}: put it in with asset.add, or name a canvas`, "an image asset held by the design, or a canvas", p.reference));
     } else {
       const canvas = doc.state.canvases.get(p.reference) ?? [...doc.state.canvases.values()].find((c) => c.name === p.reference);
       if (!canvas) {
-        const names = [...doc.state.canvases.values()].map((c) => `${c.id} (${c.name})`);
-        return fail(refused(ID, "/reference", `\`reference\` names a canvas (its id or name; the design has ${names.join(", ") || "none"}) or an image asset (assets/<sha256>.png or .jpg); a file is read only by the compare_picture tool of a server that reads files`, p.reference));
+        const allNames = [...doc.state.canvases.values()].map((c) => `${c.id} (${c.name})`);
+        const listed = allNames.length > LISTED_CANDIDATES ? `${allNames.slice(0, LISTED_CANDIDATES).join(", ")} (and ${allNames.length - LISTED_CANDIDATES} more)` : allNames.join(", ") || "none";
+        return fail(refused(ID, "/reference", `\`reference\` names a canvas (its id or name; the design has ${listed}) or an image asset (assets/<sha256>.png or .jpg); a file is read only by the read tool of a server that reads files`, "a canvas id/name or an image asset", p.reference));
       }
       bytes = doc.assets.get(canvas.asset);
-      if (!bytes) return fail(refused(ID, "/reference", `the design does not hold ${canvas.name}'s image (${canvas.asset}): open the file with its assets, or insert the image again`, p.reference));
+      if (!bytes) return fail(refused(ID, "/reference", `the design does not hold ${clip(canvas.name)}'s image (${canvas.asset}): open the file with its assets, or insert the image again`, "a canvas whose image asset is loaded", p.reference));
     }
     const decoded = decodeReference(bytes);
-    if (typeof decoded === "string") return fail(refused(ID, "/reference", `${p.reference}: ${decoded}`, p.reference));
-    const cropped = cropPicture(decoded, p.crop_px, p.crop_fraction);
-    if (typeof cropped === "string") return fail(refused(ID, p.crop_px ? "/crop_px" : "/crop_fraction", cropped, p.crop_px ?? p.crop_fraction));
-    const picture = p.part_fills_crop ? partFromBox(cropped) : findPart(cropped);
-    if (typeof picture === "string") return fail(refused(ID, "/reference", p.part_fills_crop ? `the crop cannot be the part: ${picture}` : `no part found in the picture: ${picture}`, p.reference));
+    if (!decoded.ok) return fail(refused(ID, "/reference", `${refShown}: ${decoded.what}`, "a valid PNG or JPEG within the size limits", p.reference));
+    const cropped = cropPicture(decoded.value, p.crop_px, p.crop_fraction);
+    if (!cropped.ok) return fail(refused(ID, p.crop_px ? "/crop_px" : "/crop_fraction", cropped.what, "a valid crop box within the picture", p.crop_px ?? p.crop_fraction));
+    const part = p.part_fills_crop ? partFromBox(cropped.value) : findPart(cropped.value);
+    if (!part.ok) return fail(refused(ID, "/reference", p.part_fills_crop ? `the crop cannot be the part: ${part.what}` : `no part found in the picture: ${part.what}`, "a picture holding a visible part", p.reference));
+    const picture = part.value;
 
     // The model side: the outline, fitted to the picture's scale, its holes filled, slid to the best overlap.
     const outlined = outlineOf(ID, p, doc);

@@ -13,13 +13,26 @@ export const mcpTokenFile = (stateFile: string | null): string | null => (stateF
 /** Where the tool list the last tab sent is kept (relay.ts). */
 export const toolsFile = (stateFile: string | null): string | null => (stateFile ? path.join(path.dirname(stateFile), "bridge-mcp-tools.json") : null);
 
+const MCP_TOKEN_RE = /^[A-Za-z0-9_-]{32,}$/;
+
+/** Reads a kept client token from `file`, or null when the file is missing or not a valid token. */
+export function readMcpTokenFile(file: string | null): string | null {
+  if (!file) return null;
+  try {
+    const kept = fs.readFileSync(file, "utf8").trim();
+    return MCP_TOKEN_RE.test(kept) ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The token in `file`, made and written there when there is none yet; a fresh one each time without a file. */
 export function mcpClientToken(file: string | null): string {
   const fresh = () => randomBytes(32).toString("base64url");
   if (!file) return fresh();
   try {
     const kept = fs.readFileSync(file, "utf8").trim();
-    if (/^[A-Za-z0-9_-]{32,}$/.test(kept)) return kept;
+    if (MCP_TOKEN_RE.test(kept)) return kept;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }

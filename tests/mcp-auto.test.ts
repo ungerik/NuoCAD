@@ -193,17 +193,60 @@ describe("nuocad-mcp's auto mode", () => {
     for (const code of [400, 409, 413, 415, 429, 500, 503]) expect(goneStatus(code)).toBe(false);
   });
 
-  it("moves after reads and refused changes, which are no design work", async () => {
+  it("moves after reads, refused changes and cancel, which are no design work", async () => {
     const { url, token } = await bridge();
     const f = await front(url);
     const refused = await f.client.callTool(sketch("a stale revision", 7));
     expect(refused.isError).toBe(true);
     await f.client.callTool({ name: "read", arguments: { id: "doc.summary" } });
+    // Calling no-op `cancel` while headless must not count as design work or pin the session.
+    const cancelled = await f.client.callTool({ name: "cancel", arguments: {} });
+    expect(cancelled.isError).toBeFalsy();
     const t = await appTab(url, token);
     await t.reach("linked");
-    expect((await f.client.callTool(sketch("in the tab"))).isError).toBeFalsy();
+    const moved = await f.client.callTool(sketch("in the tab"));
+    expect(moved.isError).toBeFalsy();
+    expect(all(moved)).not.toContain("stays on its own design");
     expect(f.upstream().kind).toBe("tab");
     expect(t.ctx.revision).toBe(1);
+  });
+
+  it("coalesces concurrent moves so a second probe never closes a live tab session mid-call", async () => {
+    const { url, token, lines } = await bridge();
+    const t = await appTab(url, token);
+    await t.reach("linked");
+    const runtime = await loadCadRuntime();
+    const context = toolContext(runtime);
+    let tabCalls = 0;
+    const { server, upstream } = await createAutoServer({
+      name: "nuocad",
+      version: "test",
+      annotations,
+      lookEveryMs: 0,
+      headless: () => headlessUpstream({ name: "nuocad", version: "test", context, tools: [...nuocadTools(), ...viewsOf(context), ...uiTools(null), ...localLongCallTools()] }),
+      tab: async () => {
+        // Start headless on the initial check, then take a brief moment to connect on the move.
+        if (++tabCalls === 1) return null;
+        await new Promise((r) => setTimeout(r, 40));
+        return tabUpstream({ url, token: CREDENTIAL });
+      },
+    });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    const client = new Client({ name: "agent", version: "test" });
+    await client.connect(b);
+    closers.push(() => client.close());
+    expect(upstream().kind).toBe("headless");
+    const before = lines.filter((l) => l.includes("an MCP client connected")).length;
+    const [r1, r2] = await Promise.all([
+      client.callTool({ name: "get_state", arguments: {} }),
+      client.callTool({ name: "get_state", arguments: {} }),
+    ]);
+    expect(r1.isError).toBeFalsy();
+    expect(r2.isError).toBeFalsy();
+    expect(upstream().kind).toBe("tab");
+    expect(tabCalls).toBe(2);
+    expect(lines.filter((l) => l.includes("an MCP client connected")).length - before).toBe(1);
   });
 
   // Value: protects=after the move the agent still hears what it subscribed to while headless (the front subscribes
@@ -260,6 +303,13 @@ describe("nuocad-mcp's auto mode", () => {
     expect((await other.callTool({ name: "get_state", arguments: {} })).isError).toBeFalsy();
     const lost = await f.client.callTool({ name: "get_state", arguments: {} });
     expect(lost.isError).toBe(true);
+    expect(structured(lost)["error"]).toMatchObject({
+      code: "Unavailable",
+      what: expect.stringContaining("connection to nuocad-bridge went"),
+      recovery: expect.stringContaining("connected to the NuoCAD tab"),
+      sideEffects: "unknown",
+      context: { tool: "get_state" },
+    });
     expect(all(lost)).toContain("connected to the NuoCAD tab");
     expect(f.upstream().kind).toBe("tab");
     expect((await f.client.callTool(sketch("after the reconnect"))).isError).toBeFalsy();
@@ -328,6 +378,9 @@ describe("nuocad-mcp with no design file, over stdio", () => {
     closers.push(() => client.close());
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(["execute", "screenshot", "view", "ui", "pending", "cancel", "running"]));
+    // View resources (nuocad://selection) are listed and readable headless too, matching the tab's surface.
+    expect((await client.listResources()).resources.map((r) => r.uri)).toContain("nuocad://selection");
+    expect(JSON.parse(((await client.readResource({ uri: "nuocad://selection" })).contents[0] as { text: string }).text)).toMatchObject({ count: 0, items: [] });
     expect(structured(await client.callTool({ name: "get_state", arguments: {} }))["revision"]).toBe(0);
     const t = await appTab(url, token);
     await t.reach("linked");

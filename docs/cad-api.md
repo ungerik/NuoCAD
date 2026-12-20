@@ -55,8 +55,8 @@ stage 2.
 `component.mirror` makes per body of an opposite-hand mirror, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
-`sketch.sweep`, 2026-12-18) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
-`sketch.sweep`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
+`sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
+`sketch.sweep` and `sketch.picture`), listed in `scripts/port-docs-allowlist.txt` and published straight from the registry. `sketch.sweep`
 drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
 solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
 sketch's constraints only and does not detect bodies colliding or 3D motion.
@@ -92,7 +92,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,

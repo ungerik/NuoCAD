@@ -4,6 +4,8 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { createDebug, DEBUG_CSP, transcript } from "../src/bridge/debug.js";
+import { RELAY_INSTRUCTIONS } from "../src/bridge/relay.js";
+import { LONG_CALL_INSTRUCTIONS } from "../src/mcp/longCalls.js";
 import { debugPageScript } from "../src/bridge/debugPage.js";
 import { Tap, type TapSummary } from "../src/bridge/tap.js";
 import { sseEvents } from "../src/compute/net.js";
@@ -209,8 +211,10 @@ describe("the debug window over a linked tab", () => {
 
     const t = await get(`${url}/debug/transcript`, dt);
     expect(t.headers.get("content-disposition")).toMatch(/^attachment; filename="nuocad-mcp-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ\.json"$/);
-    const body = (await t.json()) as { format: string; sessions: { client: { name: string } }[]; calls: { target: string; params: unknown }[] };
+    const body = (await t.json()) as { format: string; instructions: string; sessions: { client: { name: string } }[]; calls: { target: string; params: unknown }[] };
     expect(body.format).toBe("nuocad-mcp-transcript");
+    expect(body.instructions).toBe(RELAY_INSTRUCTIONS);
+    expect(body.instructions).toContain(LONG_CALL_INSTRUCTIONS);
     expect(body.sessions.map((s) => s.client.name)).toEqual(["agent-test"]);
     expect(body.calls.map((x) => x.target)).toEqual(["execute", "execute"]);
 

@@ -1,4 +1,4 @@
-// inspect.silhouette (upstream crates/engine/src/cmd/silhouette.rs at b01cd95157, MIT OR Apache-2.0, taken under MIT;
+// inspect.silhouette (upstream crates/engine/src/cmd/silhouette.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under MIT;
 // see NOTICE and ATTRIBUTION.md): the bodies' outline seen from a standard view or a camera, as a tightly framed mask of
 // run-length rows with its scale and placement (docs/plans/2026-12-18-agent-views.md, V5). For agents comparing the
 // model with a picture; inspect.compare_picture compares it with one.
@@ -11,7 +11,7 @@
 // - The outline is of the display meshes the runtime draws (a chord of 0.01 mm), as upstream's is of its body meshes.
 
 import type { ErrorBase, Result } from "../errors.js";
-import { fail, ok } from "../errors.js";
+import { clip, fail, ok, preview, unresolvedReference } from "../errors.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import { array, integer, number, object, oneOf, optional, point2, point3, text, union, type Infer, type Schema } from "../schema.js";
 import { clean, outline, round4, spans, type Silhouette } from "../silhouette.js";
@@ -73,19 +73,25 @@ const result = object({
   mask: array(array(array(integer(), { min: 2, max: 2 })), {}, "one list per pixel row from the top: the runs of covered pixels as [first, past-last] columns"),
 });
 
-/** A refusal of `id` with upstream's own words. */
-export function refused(id: string, pointer: string, what: string, got?: unknown): ErrorBase {
-  return { code: "BadParams", what: `${id}: ${what}`, recovery: "fix the arguments and retry; nothing was changed", sideEffects: "none", context: { id, pointer, ...(got !== undefined ? { got } : {}) } };
+/** A refusal of `id` with upstream's own words, user inputs clipped to the error limit. */
+export function refused(id: string, pointer: string, what: string, expected: string, got?: unknown): ErrorBase {
+  return {
+    code: "BadParams",
+    what: `${id}: ${what}`,
+    recovery: "fix the arguments and retry; nothing was changed",
+    sideEffects: "none",
+    context: { id, pointer: clip(pointer), expected, ...(got !== undefined ? { got: preview(got) } : {}) },
+  };
 }
 
 /** The outline the params ask for (upstream camera, rows, body_names and outline), or the refusal. */
 export function outlineOf(id: string, p: OutlineParams, doc: ReadContext): Result<Silhouette> {
-  if (p.view !== undefined && p.camera !== undefined) return fail(refused(id, "/camera", "give `view` or `camera`, not both"));
+  if (p.view !== undefined && p.camera !== undefined) return fail(refused(id, "/camera", "give `view` or `camera`, not both", "absent when `view` is given", p.camera));
   let camera;
   if (p.camera) {
     const c = p.camera;
     const fov = (c.fov ?? 0) * DEG;
-    if (!(c.distance > 0) || !(fov >= 0)) return fail(refused(id, "/camera", "the camera must be finite with a positive distance", c));
+    if (!(c.distance > 0) || !(fov >= 0)) return fail(refused(id, "/camera", "the camera must be finite with a positive distance", "a finite camera with distance > 0 and fov >= 0", c));
     camera = { target: c.target, yaw: c.yaw * DEG, pitch: c.pitch * DEG, ...(c.roll ? { roll: c.roll * DEG } : {}), distance: c.distance, fov, perspective: fov > 0 };
   } else {
     const [yaw, pitch] = OUTLINE_VIEWS[(p.view ?? "front").toLowerCase()]!;
@@ -95,12 +101,12 @@ export function outlineOf(id: string, p: OutlineParams, doc: ReadContext): Resul
   const all = [...doc.state.bodies.keys()];
   const named = p.bodies === undefined ? null : typeof p.bodies === "string" ? [p.bodies] : p.bodies;
   const unknown = named?.find((n) => !doc.state.bodies.has(n));
-  if (unknown !== undefined) return fail(refused(id, "/bodies", `unknown body name \`${unknown}\` (the bodies: ${all.join(", ") || "none"})`, unknown));
+  if (unknown !== undefined) return fail(unresolvedReference(unknown, unknown, all, "bodies"));
   const names = named ?? all;
-  if (!names.length) return fail(refused(id, "/bodies", "nothing visible to outline"));
+  if (!names.length) return fail(refused(id, "/bodies", "nothing visible to outline", "at least one body in the design"));
   const meshes = names.map((n) => doc.replayer.outlineMesh(doc.state.bodies.get(n)!.body));
   const out = outline(meshes, camera, rows);
-  return typeof out === "string" ? fail(refused(id, "/", out)) : ok(out);
+  return out.ok ? ok(out.value) : fail(refused(id, "/", out.what, "a valid view of the model"));
 }
 
 export type SilhouetteParams = Infer<typeof params>;

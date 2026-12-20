@@ -1,4 +1,4 @@
-// Adapted from solidcraft crates/engine/src/cmd/silhouette.rs at b01cd95157 (MIT OR Apache-2.0, taken under MIT; see
+// Adapted from solidcraft crates/engine/src/cmd/silhouette.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR Apache-2.0, taken under MIT; see
 // NOTICE and ATTRIBUTION.md).
 //
 // A body's outline seen from a camera (docs/plans/2026-12-18-agent-views.md, V5): the display triangles of the bodies
@@ -43,18 +43,24 @@ const dot = (a: Vec3, b: readonly number[]) => a[0] * b[0]! + a[1] * b[1]! + a[2
 /** Upstream `edge`: twice the signed area of a, b, p. */
 const edge = (a: readonly number[], b: readonly number[], p: readonly number[]) => (b[0]! - a[0]!) * (p[1]! - a[1]!) - (b[1]! - a[1]!) * (p[0]! - a[0]!);
 
+/** A pure check outcome: a value or why it failed. */
+export type Check<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly what: string };
+
+const yes = <T>(value: T): Check<T> => ({ ok: true, value });
+const no = (what: string): Check<never> => ({ ok: false, what });
+
 /** Upstream `dimension`: the pixels a span takes at `mmPerPx`, an exact axis view's few ulps rounded away. */
-function dimension(span: number, mmPerPx: number): number | string {
+function dimension(span: number, mmPerPx: number): Check<number> {
   const ratio = span / mmPerPx;
-  if (!Number.isFinite(ratio) || ratio > MAX_OUTLINE_PIXELS) return "outline exceeds the pixel limit";
+  if (!Number.isFinite(ratio) || ratio > MAX_OUTLINE_PIXELS) return no("outline exceeds the pixel limit");
   const nearest = Math.round(ratio);
-  return Math.ceil(Math.abs(ratio - nearest) < 1e-9 ? nearest : ratio);
+  return yes(Math.ceil(Math.abs(ratio - nearest) < 1e-9 ? nearest : ratio));
 }
 
 /** Upstream `outline`: the meshes seen from `c` (fov in radians, 0 parallel), filled into a mask `rows` pixels high (or
- *  narrower when the outline is over four times wider than tall); a string says why there is none. */
-export function outline(meshes: readonly OutlineMesh[], c: OrbitCamera & { readonly fov: number }, rows: number): Silhouette | string {
-  if (meshes.length === 0) return "nothing visible to outline";
+ *  narrower when the outline is over four times wider than tall). */
+export function outline(meshes: readonly OutlineMesh[], c: OrbitCamera & { readonly fov: number }, rows: number): Check<Silhouette> {
+  if (meshes.length === 0) return no("nothing visible to outline");
   const { right, up, back } = axes(c);
   const perspective = c.fov > 0;
   const originU = dot(right, c.target), originV = dot(up, c.target);
@@ -70,11 +76,11 @@ export function outline(meshes: readonly OutlineMesh[], c: OrbitCamera & { reado
       let k = 1;
       if (perspective) {
         const depth = c.distance - dot(back, d);
-        if (!Number.isFinite(depth) || depth <= 0) return "part of the model is at or behind the camera: move the camera back, or name the bodies in front of it in `bodies`";
+        if (!Number.isFinite(depth) || depth <= 0) return no("part of the model is at or behind the camera: move the camera back, or name the bodies in front of it in `bodies`");
         k = c.distance / depth;
       }
       const u = originU + dot(right, d) * k, v = originV + dot(up, d) * k;
-      if (!Number.isFinite(u) || !Number.isFinite(v)) return "projected model coordinates are not finite";
+      if (!Number.isFinite(u) || !Number.isFinite(v)) return no("projected model coordinates are not finite");
       uv[2 * i] = u;
       uv[2 * i + 1] = v;
       lo0 = Math.min(lo0, u);
@@ -85,14 +91,15 @@ export function outline(meshes: readonly OutlineMesh[], c: OrbitCamera & { reado
     projected.push(uv);
   }
   const uSpan = hi0 - lo0, vSpan = hi1 - lo1;
-  if (!Number.isFinite(uSpan) || !Number.isFinite(vSpan) || (uSpan <= 0 && vSpan <= 0)) return "nothing visible to outline";
+  if (!Number.isFinite(uSpan) || !Number.isFinite(vSpan) || (uSpan <= 0 && vSpan <= 0)) return no("nothing visible to outline");
   const mmPerPx = Math.max(vSpan / rows, uSpan / (4 * rows));
-  if (!Number.isFinite(mmPerPx) || mmPerPx <= 0) return "outline scale is invalid";
-  const width = dimension(uSpan, mmPerPx), height = dimension(vSpan, mmPerPx);
-  if (typeof width === "string") return width;
-  if (typeof height === "string") return height;
-  if (width * height > MAX_OUTLINE_PIXELS) return "outline exceeds the pixel limit";
-  if (width === 0 || height === 0) return "nothing visible to outline";
+  if (!Number.isFinite(mmPerPx) || mmPerPx <= 0) return no("outline scale is invalid");
+  const wCheck = dimension(uSpan, mmPerPx), hCheck = dimension(vSpan, mmPerPx);
+  if (!wCheck.ok) return wCheck;
+  if (!hCheck.ok) return hCheck;
+  const width = wCheck.value, height = hCheck.value;
+  if (width * height > MAX_OUTLINE_PIXELS) return no("outline exceeds the pixel limit");
+  if (width === 0 || height === 0) return no("nothing visible to outline");
 
   const mask = new Uint8Array(width * height);
   meshes.forEach((m, b) => {
@@ -117,7 +124,7 @@ export function outline(meshes: readonly OutlineMesh[], c: OrbitCamera & { reado
         }
     }
   });
-  return { width, height, mmPerPx, lo: [lo0, lo1], hi: [hi0, hi1], right, up, perspective, bodies: meshes.length, triangles, mask };
+  return yes({ width, height, mmPerPx, lo: [lo0, lo1], hi: [hi0, hi1], right, up, perspective, bodies: meshes.length, triangles, mask });
 }
 
 /** Upstream `spans`: a mask row's runs of set pixels as [first, past-last]. */

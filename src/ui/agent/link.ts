@@ -15,7 +15,7 @@
 import { bridgeRoot } from "../../compute/bridgeClient.js";
 import { bearer, sseEvents } from "../../compute/net.js";
 import { answerMcp, McpRequestError, type McpSurface } from "../../mcp/dispatch.js";
-import { CANCEL_METHOD, changesDesign, type CancelOutcome } from "../../mcp/longCalls.js";
+import { CANCEL_METHOD, changesDesign, relayRefusal, type CancelOutcome } from "../../mcp/longCalls.js";
 import { isRecord } from "../../util/json.js";
 import { errorText } from "../../util/error.js";
 
@@ -129,7 +129,17 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
     if (entry?.state === "queued") {
       held.delete(target as string);
       outcome = "removed";
-      void post("/v1/tab/answers", { tabId: linkedAs, id: target, error: { message: "cancelled: it waited its turn and never ran; nothing was applied" } }).catch(() => undefined);
+      void post("/v1/tab/answers", {
+        tabId: linkedAs,
+        id: target,
+        result: relayRefusal({
+          code: "Unavailable",
+          what: "cancelled: it waited its turn and never ran; nothing was applied",
+          recovery: "resend if you still want it; nothing was applied",
+          sideEffects: "none",
+          context: { cancelled: true },
+        }),
+      }).catch(() => undefined);
     }
     void post("/v1/tab/answers", { tabId: linkedAs, id, result: { outcome } }).catch(() => undefined);
   };

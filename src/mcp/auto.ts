@@ -12,8 +12,6 @@
 // The front is an MCP server over stdio whose every request goes to the upstream of the moment, an MCP client: of the
 // headless server in memory, or of the bridge over Streamable HTTP. Notifications come back the same way.
 
-import fs from "node:fs";
-import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -32,8 +30,10 @@ import {
   ToolListChangedNotificationSchema,
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { mcpTokenFile, readMcpTokenFile } from "../bridge/mcpToken.js";
+import { portFile, readPortFile } from "../bridge/portFile.js";
 import { BRIDGE_NAME, HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
-import { BATCH_WAIT_MS, changesDesign, mayHaveLanded } from "./longCalls.js";
+import { appendNote, BATCH_WAIT_MS, changesDesign, mayHaveLanded, relayRefusal } from "./longCalls.js";
 import { createServer, type ServerOptions } from "./server.js";
 import type { ToolAnnotations } from "./tool.js";
 import { errorText } from "../util/error.js";
@@ -56,16 +56,9 @@ export interface BridgeAddress {
 /** The bridge's address from its state folder (bridge-current.port and bridge-mcp-token beside `stateFile`), or null
  *  when it wrote none (it is not running, or keeps no state). */
 export function bridgeAddress(stateFile: string | null): BridgeAddress | null {
-  if (!stateFile) return null;
-  const dir = path.dirname(stateFile);
-  try {
-    const port = Number(fs.readFileSync(path.join(dir, "bridge-current.port"), "utf8").trim());
-    const token = fs.readFileSync(path.join(dir, "bridge-mcp-token"), "utf8").trim();
-    if (!Number.isInteger(port) || port <= 0 || port > 65535 || !/^[A-Za-z0-9_-]{32,}$/.test(token)) return null;
-    return { url: `http://127.0.0.1:${port}`, token };
-  } catch {
-    return null;
-  }
+  const port = readPortFile(portFile(stateFile));
+  const token = readMcpTokenFile(mcpTokenFile(stateFile));
+  return port !== null && token !== null ? { url: `http://127.0.0.1:${port}`, token } : null;
 }
 
 /** Whether the bridge at `a` has a NuoCAD tab linked (its /mcp/status), within a second; false when it does not answer. */
@@ -146,6 +139,11 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
   let toldStays = false;
   // Requests running on the headless upstream: a move waits for them (a change may land, a read would lose its answer).
   let running = 0;
+  let drained: (() => void)[] = [];
+  let moving: Promise<void> | null = null;
+  const waitIdle = async () => {
+    while (running > 0) await new Promise<void>((r) => drained.push(r));
+  };
   const subscribed = new Set<string>();
 
   const server = new Server(
@@ -168,25 +166,35 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     void server.sendToolListChanged().catch(() => undefined);
   };
 
-  /** Before a request: a headless session that did no design work moves to a tab that linked since. A design change
-   *  still running here holds the move: it may land. */
+  /** Before a request: a headless session that did no design work moves to a tab that linked since. Concurrent callers
+   *  share one check, and a move waits for every request still running on the headless upstream before swapping. */
   const maybeMove = async () => {
+    if (moving) return moving;
     // Told it stays: it never moves now, so it stops looking (each look opens a bridge session).
-    if (!o.tab || up.kind === "tab" || toldStays || running > 0 || Date.now() - lastLook < lookEveryMs) return;
+    if (!o.tab || up.kind === "tab" || toldStays || Date.now() - lastLook < lookEveryMs) return;
     lastLook = Date.now();
-    const next = await o.tab().catch(() => null);
-    if (!next) return;
-    if (designWork || running > 0) {
-      await next.close().catch(() => undefined);
-      if (designWork && !toldStays) {
-        toldStays = true;
-        note = "A NuoCAD tab is linked to nuocad-bridge now, but this session stays on its own design: it changed that design, which the tab does not have. Save it (file.save) or start a new session to work in the tab.";
+    const run = (async () => {
+      const next = await o.tab!().catch(() => null);
+      if (!next) return;
+      // Wait for every request still running on the headless upstream so a change lands (and marks designWork) and no
+      // read loses its answer when the headless upstream closes.
+      await waitIdle();
+      if (up.kind === "tab" || designWork) {
+        await next.close().catch(() => undefined);
+        if (up.kind === "headless" && designWork && !toldStays) {
+          toldStays = true;
+          note = "A NuoCAD tab is linked to nuocad-bridge now, but this session stays on its own design: it changed that design, which the tab does not have. Save it (file.save) or start a new session to work in the tab.";
+        }
+        return;
       }
-      return;
-    }
-    await swap(next);
-    note = `Moved to ${next.where}: this session now works on the design open there, which the user sees.`;
-    log(`nuocad-mcp: moved to ${next.where}`);
+      await swap(next);
+      note = `Moved to ${next.where}: this session now works on the design open there, which the user sees.`;
+      log(`nuocad-mcp: moved to ${next.where}`);
+    })().finally(() => {
+      if (moving === run) moving = null;
+    });
+    moving = run;
+    return run;
   };
 
   /** Whether `e` from the tab's upstream means the bridge session is gone (the bridge stopped or restarted, or dropped
@@ -220,7 +228,7 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     try {
       return await f(at);
     } finally {
-      running--;
+      if (--running === 0) for (const r of drained.splice(0)) r();
     }
   };
   /** A read on the upstream, tried once more on a new bridge session when the old one was lost. */
@@ -233,11 +241,11 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
       return f(up);
     }
   };
-  const withNote = <T extends { content?: unknown[] }>(r: T): T => {
+  const withNote = <T>(r: T): T => {
     if (!note) return r;
     const text = note;
     note = null;
-    return { ...r, content: [...(r.content ?? []), { type: "text", text }] };
+    return appendNote(r, text);
   };
 
   // The last tool list: a list never fails (an error loses the server for a client's session), so while the bridge is
@@ -275,11 +283,15 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     } catch (e) {
       if (!lost(at, e)) throw e;
       const back = await reconnect(at);
-      return {
-        content: [{ type: "text", text: `Unavailable: the connection to nuocad-bridge went (${errorText(e)}); whether this call landed is unknown. ${back ? `This session is connected to ${up.where} again: read the state, then call again.` : "Call again once nuocad-bridge runs with the NuoCAD tab linked."}` }],
-        structuredContent: { error: { code: "Unavailable", sideEffects: "unknown" } },
-        isError: true,
-      };
+      return relayRefusal({
+        code: "Unavailable",
+        what: `the connection to nuocad-bridge went (${errorText(e)}); whether this call landed is unknown`,
+        recovery: back
+          ? `This session is connected to ${up.where} again: read the state, then call again.`
+          : "Call again once nuocad-bridge runs with the NuoCAD tab linked.",
+        sideEffects: "unknown",
+        context: { tool: req.params.name },
+      }) as Awaited<ReturnType<Client["callTool"]>>;
     }
     return withNote(r);
   });

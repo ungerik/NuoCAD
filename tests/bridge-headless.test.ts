@@ -318,4 +318,31 @@ describe("a session before any tab links", () => {
     expect(structured(again)["revision"]).toBe(0);
     expect(starts).toBe(2);
   });
+
+  it("disposes the headless runtime's ToolContext when the relay closes", async () => {
+    let disposed = 0;
+    const relay = createRelay({
+      version: "test",
+      log: () => undefined,
+      maxAnswerBytes: 1 << 20,
+      toolsFile: null,
+      headless: async () => {
+        const s = await (await import("../src/bridge/headless.js")).headlessSurface();
+        const orig = s.context.dispose.bind(s.context);
+        return { ...s, context: { ...s.context, dispose: () => ((disposed++), orig()) } };
+      },
+    });
+    const server = http.createServer((req, res) => void relay.mcp(req, res));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const c = await agent(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+      expect((await c.callTool({ name: "get_state", arguments: {} })).isError).toBeFalsy();
+      expect(disposed).toBe(0);
+      await relay.close();
+      expect(disposed).toBe(1);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    }
+  });
 });

@@ -1,11 +1,12 @@
 // inspect.silhouette and inspect.compare_picture (docs/plans/2026-12-18-agent-views.md, V5), against upstream's
-// compare_picture_tests.rs and silhouette_tests.rs at b01cd95157: synthetic reference pictures drawn in code, put into
+// compare_picture_tests.rs and silhouette_tests.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e: synthetic reference pictures drawn in code, put into
 // the design's assets (NuoCAD's core reads no files) and named by their asset, or by a canvas showing them. Upstream's
 // two JPEG-only cases (a JPEG reference, a light JPEG's blurred outline) are left out: NuoCAD has no JPEG encoder to
 // draw them with; the EXIF case is a PNG with an eXIf chunk, which the same orientation reader reads.
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { decodeReference, MAX_REFERENCE_BYTES } from "../src/ops/comparePicture.js";
 import { inspectComparePicture, type ComparedPicture } from "../src/ops/commands/inspect.compare_picture.js";
 import type { SilhouetteResult } from "../src/ops/commands/inspect.silhouette.js";
 import { decodeOwnPng } from "../src/project/png.js";
@@ -83,7 +84,10 @@ describe("inspect.silhouette", () => {
     expect(refused(ops.read("inspect.silhouette", { view: "front", camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 5 } }), "BadParams").what).toContain("not both");
     expect(refused(ops.read("inspect.silhouette", { view: "sideways" }), "BadParams").context["pointer"]).toBe("/view");
     expect(refused(ops.read("inspect.silhouette", { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 0 } }), "BadParams").what).toContain("positive distance");
-    expect(refused(ops.read("inspect.silhouette", { bodies: "Nope" }), "BadParams").what).toContain("unknown body name `Nope`");
+    expect(refused(ops.read("inspect.silhouette", { bodies: "Nope" }), "UnresolvedReference")).toMatchObject({
+      what: expect.stringContaining('"Nope" names no body'),
+      context: { ref: "Nope", candidates: ["Plate"] },
+    });
     expect(refused(ops.read("inspect.silhouette", { bodies: [] }), "BadParams").what).toContain("nothing visible");
     expect(refused(ops.read("inspect.silhouette", { camera: { target: [20, 15, 5], yaw: 0, pitch: 0, distance: 1, fov: 40 } }), "BadParams").what).toContain("behind the camera");
     expect((must(ops.read("inspect.silhouette", { rows: 0 })) as SilhouetteResult).height).toBe(16);
@@ -249,7 +253,17 @@ describe("inspect.compare_picture", () => {
   it("refuses hostile and empty references cleanly", () => {
     const ops = boxBody("Box", 20, 10, 30);
     expect(refused(ops.read("inspect.compare_picture", {}), "BadParams").context["pointer"]).toBe("/reference");
-    expect(refused(ops.read("inspect.compare_picture", { reference: "no-such-canvas" }), "BadParams").what).toContain("names a canvas");
+    const missingRef = refused(ops.read("inspect.compare_picture", { reference: "no-such-canvas" }), "BadParams");
+    expect(missingRef.what).toContain("names a canvas");
+    expect(missingRef.what).toContain("by the read tool");
+    expect(missingRef.what).not.toContain("compare_picture tool");
+    // Unclipped inputs: a long reference is clipped to 200 characters in both what and context.got.
+    const longRef = "x".repeat(400);
+    const longErr = refused(ops.read("inspect.compare_picture", { reference: longRef }), "BadParams");
+    expect(longErr.what.length).toBeLessThan(400);
+    expect(String(longErr.context["got"]).length).toBeLessThan(300);
+    // MAX_REFERENCE_BYTES is enforced before decoding.
+    expect(decodeReference(new Uint8Array(MAX_REFERENCE_BYTES + 1))).toMatchObject({ ok: false, what: expect.stringContaining("MiB limit") });
     expect(refused(ops.read("inspect.compare_picture", { reference: `assets/${"0".repeat(64)}.png` }), "BadParams").what).toContain("holds no image");
     expect(refused(ops.read("inspect.compare_picture", { reference: asset(ops, 64, 64, () => [200, 200, 200]) }), "BadParams").what).toContain("no part found");
     expect(refused(ops.read("inspect.compare_picture", { reference: asset(ops, 64, 64, () => [0, 0, 0, 0]) }), "BadParams").what).toContain("transparent");
@@ -342,12 +356,16 @@ describe("compare_picture through MCP", () => {
       expect(decodeOwnPng(r.images![0]!.data)).toMatchObject({ width: out.picture.width + 16, height: out.picture.height + 16 });
       expect(r.text).not.toContain("iVBOR");
 
+      // The read dropped its temporary asset from the runtime's AssetStore instead of leaking it.
+      const reused = await callTool(tools, "read", { id: "inspect.compare_picture", params: { reference: out.picture.source } }, ctx);
+      expect(reused.structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("holds no image") } });
+
       // A name with no extension or slash is a canvas's: it reaches the command as it is, and is refused there.
       const named = await callTool(tools, "read", { id: "inspect.compare_picture", params: { reference: "Plan" } }, ctx);
       expect(named.structured).toMatchObject({ error: { code: "BadParams", context: { pointer: "/reference" } } });
       // A canvas named like a file is the canvas, not a file (none is in the folder by that name).
       const rev2 = ((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision;
-      const inserted = await callTool(tools, "execute", { id: "canvas.insert", params: { path: out.picture.source, plane: "XZ", width: 44, name: "plan.png" }, intent: "the picture as a canvas", expected_revision: rev2 }, ctx);
+      const inserted = await callTool(tools, "execute", { id: "canvas.insert", params: { path: "front.png", plane: "XZ", width: 44, name: "plan.png" }, intent: "the picture as a canvas", expected_revision: rev2 }, ctx);
       expect(inserted.isError, inserted.text).toBeFalsy();
       const byCanvas = await callTool(tools, "read", { id: "inspect.compare_picture", params: { reference: "plan.png" } }, ctx);
       expect((byCanvas.structured as { value: { overlap: number; picture: { source: string } } }).value).toMatchObject({ overlap: 1, picture: { source: "plan.png" } });

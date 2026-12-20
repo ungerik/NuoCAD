@@ -635,8 +635,8 @@ Choices of the build, departing from the text above:
   modifiers}`, `ui.drag {from, to, via?, steps?, button?, modifiers}`, `ui.key {key, modifiers}`, `ui.text {text}`,
   `ui.intent {command}`. A point is `{x, y}` (CSS pixels of the window), `{world: [x, y, z]}` (through the user's
   camera) or `{sketch: [x, y]}` (on the open sketch). The reply gives the window points, the element the input went
-  to and the app's state after (tool, dialog, selection count, revision). Listed everywhere; without a tab it answers
-  `Unavailable`.
+  to and the app's state after (tool, dialog, selection count, revision). Listed by the bridge (and by `nuocad-mcp` in
+  auto mode, V10); without a tab it answers `Unavailable`.
 - **The tab's endpoint** (`src/ui/agent/input.ts`): `PointerEvent`s and their mouse twins at the element under the
   point, one an animation frame; a drag's moves and release go to the pressed element, as pointer capture sends them
   (a synthetic pointer's capture fails in a headless browser, so the endpoint lets that failure pass); keys to what
@@ -658,7 +658,7 @@ Choices of the build, departing from the text above:
   and happy-dom draws no viewport for a click to land on.
 - **`ui.intent` starts a command** as its toolbar button does; upstream's `ui.intent` addresses its described-UI nodes,
   which NuoCAD has no counterpart of yet.
-- **`nuocad-mcp` does not list `ui`:** it has no window; the bridge lists it with or without a tab.
+- **`nuocad-mcp --headless` (or with a design file) does not list `ui`:** it has no window and never moves to a tab; the bridge and `nuocad-mcp` in auto mode (V10) list it with or without a tab so tool names stay fixed across a move.
 - **No box selection to drag:** NuoCAD's left drag moves sketch geometry (a box selection is not ported), so the drag
   session drags a corner.
 
@@ -706,8 +706,9 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   and a closed connection, a failed fetch, or an HTTP answer that means the session or the bridge is gone (404, 401,
   403, 405, no MCP answer) counts as lost; any other status, a 500 included, is passed on. A move waits for every request still
   running on the headless upstream. A bridge session let go is ended (DELETE), and a session told it stays on its own
-  design stops looking for the tab. The headless list carries `ui`
-  (`Unavailable`) and `pending`, `cancel`, `running` (answering that nothing is pending) so the names match the tab's.
+  design stops looking for the tab. The headless list in auto mode carries `ui`
+  (`Unavailable`), `pending`, `cancel`, `running` (answering that nothing is pending) and `nuocad://selection` (empty)
+  so the names match the tab's.
 - Tested in `tests/bridge-headless.test.ts` (the bridge's sessions and `/mcp/status`) and `tests/mcp-auto.test.ts`
   (`bridgeAddress`, `tabLinked`, the front's start, move and stay, and the built-in `nuocad-mcp` over stdio with a
   state folder under a temporary `XDG_CONFIG_HOME`).

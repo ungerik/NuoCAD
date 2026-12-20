@@ -83,7 +83,7 @@ describe("long calls", () => {
     // Never the parameters.
     expect(JSON.stringify(running)).not.toContain("XY");
 
-    // The second session's change has not started: cancel removes it.
+    // The second session's change has not started: cancel removes it, and the tap records clean cancellation (sideEffects "none", not Internal/unknown).
     const cancelled = structured(await b.callTool({ name: "cancel", arguments: {} }));
     expect(cancelled).toMatchObject({ outcome: "removed", tool: "execute", note: expect.stringMatching(/never ran; nothing was applied/) });
     expect(structured(await b.callTool({ name: "pending", arguments: {} }))).toEqual({ pending: null });
@@ -109,6 +109,11 @@ describe("long calls", () => {
     expect(structured(await c.callTool({ name: "cancel", arguments: {} }))).toMatchObject({ cancelled: null, note: expect.stringMatching(/nothing to cancel/) });
     const bad = await c.callTool({ name: "cancel", arguments: { id: "not-mine" } });
     expect(structured(bad)["error"]).toMatchObject({ code: "BadParams", what: "nothing to cancel: request not-mine is not pending in this session" });
+    // An oversized id is clipped to 200 characters in what and context.got.
+    const huge = "z".repeat(400);
+    const hugeRef = structured(await c.callTool({ name: "cancel", arguments: { id: huge } }))["error"] as { what: string; context: { got: string } };
+    expect(hugeRef.what.length).toBeLessThan(350);
+    expect(hugeRef.context.got.length).toBeLessThan(300);
     expect(structured(await c.callTool({ name: "pending", arguments: { id: 7 } }))["error"]).toMatchObject({ code: "BadParams", context: { pointer: "/id" } });
   });
 
@@ -157,6 +162,32 @@ describe("long calls", () => {
     await settle();
     expect(t.ctx.revision).toBe(1);
     expect(t.calls).not.toContainEqual({ tool: "execute", intent: "cancelled by the client" });
+  });
+  it("records a cancelled queued call in the tap with sideEffects none, not Internal/unknown", async () => {
+    const g = gate();
+    const { url, token, bridge: br } = await bridge({ relayTimeoutMs: 100 });
+    await tab(url, token, toolContext(await cad()), { tools: held("execute", g) }).reach("linked");
+    const a = await agent(url);
+    const b = await agent(url);
+    await a.callTool(sketch("holds the turn"));
+    await b.callTool(sketch("queued behind"));
+    const cancelled = structured(await b.callTool({ name: "cancel", arguments: {} }));
+    expect(cancelled).toMatchObject({ outcome: "removed" });
+    // Inspect the cancelled call's final tap record via /debug/transcript.
+    const link = br.debugLink();
+    const code = /code=([\w-]+)/.exec(new URL(link).hash)![1]!;
+    const dt = ((await (await fetch(`${url}/debug/session`, { method: "POST", body: JSON.stringify({ code }) })).json()) as { token: string }).token;
+    await expect
+      .poll(async () => {
+        const tr = (await (await fetch(`${url}/debug/transcript`, { headers: { Authorization: `Bearer ${dt}` } })).json()) as {
+          calls: { target: string; params: { intent?: string }; status: string; result?: { structuredContent?: { error?: { code?: string; sideEffects?: string; context?: { cancelled?: boolean } } } } }[];
+        };
+        const row = tr.calls.find((c) => c.target === "execute" && c.params?.intent === "queued behind");
+        return row?.status === "done" ? row.result?.structuredContent?.error : null;
+      })
+      .toMatchObject({ code: "Unavailable", sideEffects: "none", context: { cancelled: true } });
+    g.open();
+    await settle();
   });
 });
 

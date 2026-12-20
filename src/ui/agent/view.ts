@@ -51,9 +51,10 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     async render(r: RenderRequest): Promise<RenderAnswer> {
       if (!agentCanvasReady()) throw new Error("the viewport is not mounted");
       const behind = !(await caughtUp(r.revision));
+      const stale = behind ? `the tab did not show revision ${r.revision} within ${WAIT_MS / 1000} s: the picture may show the design before your last change` : null;
       if (r.source === "viewport") {
         const canvas = await drawViewport(Math.max(r.width, r.height));
-        return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [] };
+        return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [], ...(stale ? { warning: stale } : {}) };
       }
       let c = cameras.get(r.session);
       if (r.camera) c = orbitCamera(r.camera);
@@ -73,7 +74,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(ctx, tag, at, taken));
       const warning =
         [
-          behind ? `the tab did not show revision ${r.revision} within ${WAIT_MS / 1000} s: the picture may show the design before your last change` : null,
+          stale,
           s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : null,
         ]
           .filter((w) => w !== null)

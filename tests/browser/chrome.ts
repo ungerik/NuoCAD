@@ -36,6 +36,40 @@ export interface Chrome {
   close(): Promise<void>;
 }
 
+/** Starts Vite and a headless Chrome pointed at the running NuoCAD app, waiting until the store and agent canvas are
+ *  ready; `close` tears down both Chrome (retrying profile removal) and Vite. */
+export async function launchAppInChrome(exe: string, root: string): Promise<{ readonly page: Page; close(): Promise<void> }> {
+  const { createServer } = await import("vite");
+  const server = await createServer({ configFile: path.join(root, "vite.config.ts"), logLevel: "error", server: { port: 0, host: "127.0.0.1", strictPort: false, hmr: false } });
+  await server.listen();
+  let chrome: Chrome | null = null;
+  try {
+    chrome = await launchChrome(exe);
+    const page = await chrome.open(server.resolvedUrls!.local[0]!);
+    await page.evaluate(`(async () => {
+      const { useStore } = await import("/store.ts");
+      const { agentCanvasReady } = await import("/viewport/agentCanvas.ts");
+      for (let i = 0; i < 600; i++) {
+        if (useStore.getState().ready && agentCanvasReady()) return true;
+        if (useStore.getState().startError) throw new Error(useStore.getState().startError);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error("the app did not start");
+    })()`, 90_000);
+    return {
+      page,
+      async close() {
+        await chrome?.close();
+        await server.close();
+      },
+    };
+  } catch (e) {
+    await chrome?.close();
+    await server.close();
+    throw e;
+  }
+}
+
 /** Starts a headless Chrome with a fresh profile and connects to it. WebGL draws in software (SwiftShader), so a
  *  machine without a GPU draws the same. */
 export async function launchChrome(exe: string): Promise<Chrome> {
