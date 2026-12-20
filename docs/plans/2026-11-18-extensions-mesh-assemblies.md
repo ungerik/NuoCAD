@@ -1095,6 +1095,12 @@ and answers most of those conflicts itself:
   again (`importPartProperties`, `src/ops/replay.ts`; "Design properties in exports"). So an update brings the
   revision's values in, while a `component.metadata.set` the user made after the import still comes later in the log
   and still wins. The report lists each property the new file changed, and whether the user's value hid it.
+- **Looks (since AP1 to AP3, #77).** A look the user gave an imported face is an `appearance.assign` (or `.paste`,
+  `.replace`) property step that names the face as `{step, role}`, which `entityRefsIn` reads, so the matching rebinds
+  it as it rebinds any other reference. A3a checks two things on `main`: that a property step whose face went stale
+  is a conflict, as an op's is; and that `entityRefsIn`, which reads at most 1000 items of an array, reads a look's
+  whole list (up to 10000 faces). The colours a file carries are the import's own look, read again from the new
+  file (AP3, decision 59).
 - **The kernel** gives each face of a read its descriptor beside the topology: surface type (plane, cylinder, cone,
   sphere, torus, B-spline, other), area, centroid, normal, and the axis and radius of a surface of revolution.
 - **Cost.** Candidates are pruned by surface type and a spatial grid; a body of a few thousand faces should match in
