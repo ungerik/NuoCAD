@@ -97,7 +97,7 @@ export function labelledSketches(s: ViewScene): SketchView[] {
   if (!snap) return [];
   const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
   if (open) return [open];
-  const consumed = new Set((snap.steps ?? []).filter((x) => (x.command === "solid.extrude" || x.command === "solid.emboss" || x.command === "solid.engrave") && !x.retracted).map((x) => String(x.params["sketch"])));
+  const consumed = new Set((snap.steps ?? []).filter((x) => (x.command === "solid.extrude" || x.command === "solid.emboss" || x.command === "solid.engrave" || x.command === "solid.sweep") && !x.retracted).map((x) => String(x.params["sketch"])));
   return snap.sketches.filter((k) => k.finished && !consumed.has(k.stepId));
 }
 

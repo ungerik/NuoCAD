@@ -233,7 +233,7 @@ export function sweepCall(d: Extract<Dialog, { kind: "sweep" }>): OpCall | strin
   const params: Record<string, unknown> = { path_sketch: home, path, ...(orientation !== undefined ? { orientation } : {}), ...operationParams(d) };
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
   const profiles = d.editing && d.all ? "all" : asDefault ? undefined : profilePicks(d.profiles);
-  if (d.editing) return { op: "amend", stepId: d.editing, params: { orientation: null, operation: null, targets: null, ...params, profiles: profiles ?? null } };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { orientation: null, operation: null, targets: null, sketch: d.sketch, ...params, profiles: profiles ?? null } };
   return { op: "execute", id: "solid.sweep", params: { sketch: d.sketch, ...params, ...(profiles !== undefined ? { profiles } : {}) } };
 }
 

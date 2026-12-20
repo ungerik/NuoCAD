@@ -284,6 +284,13 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** Three short texts (Move/Copy's 3D Manipulator fields). */
 const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3 && (v as unknown[]).every((t) => str(t) && (t as string).length <= 200);
+/** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
+const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
+/** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
+const operationOk = (d: Record<string, unknown>): boolean =>
+  (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
+  && (d["targets"] === undefined || (list(d["targets"]) && (d["targets"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
+  && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
 const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
@@ -332,6 +339,14 @@ function dialogShapeOk(d: unknown): boolean {
   switch (d["kind"]) {
     case "createSketch":
       return true;
+    case "pipe":
+      return pathPicksOk(d["path"]) && str(d["diameter"]) && (d["diameter"] as string).length <= 200 && typeof d["hollow"] === "boolean" && str(d["wall"]) && (d["wall"] as string).length <= 200
+        && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
+    case "sweep":
+      return (d["sketch"] === null || str(d["sketch"])) && list(d["profiles"]) && (d["defaults"] === undefined || list(d["defaults"])) && (d["all"] === undefined || d["all"] === true)
+        && pathPicksOk(d["path"]) && (d["pickPath"] === undefined || typeof d["pickPath"] === "boolean")
+        && (d["orientation"] === "perpendicular" || d["orientation"] === "parallel" || d["orientation"] === "direction") && (d["direction"] === undefined || v3(d["direction"]))
+        && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "extrude":
       return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])
         && (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
