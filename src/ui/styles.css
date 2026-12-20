@@ -65,6 +65,7 @@ input, select, textarea { font: inherit; }
 .appbar .agentchip:hover { background: rgba(255,255,255,0.12); }
 .appbar .agentchip .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .appbar .agentchip .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #a0a8b6; }
+.viewport .agent-note { position: absolute; z-index: 4; max-width: 260px; padding: 3px 8px; border-radius: 4px; background: #b84cf0; color: #fff; font-size: 12px; line-height: 1.35; pointer-events: none; box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
 .appbar .agentchip.linked .dot { background: #3fb950; }
 .appbar .agentchip.busy .dot { background: var(--accent); }
 .appbar .agentchip.bad .dot { background: #e5534b; }

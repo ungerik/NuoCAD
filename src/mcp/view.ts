@@ -128,6 +128,47 @@ export class ViewRefused extends Error {
   }
 }
 
+/** What view.pick asks: pixels of a picture (`frame` "model": the session's last picture; "viewport": the user's view,
+ *  in CSS pixels), or rays in the world (mm). */
+export type PickRequest =
+  | { readonly session: string | null; readonly pixels: readonly (readonly [number, number])[]; readonly frame: "model" | "viewport" }
+  | { readonly session: string | null; readonly rays: readonly { readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number] }[] };
+
+type Ref = { readonly step: string; readonly role?: string; readonly index?: number } | null;
+
+/** What a pixel or ray meets first: a body's face (upstream's fields), and the edge or corner it passes through. */
+export interface PickHit {
+  readonly body: string;
+  /** The face's index in the body, null where the ray only grazes an edge or corner. */
+  readonly face: number | null;
+  readonly face_ref?: Ref;
+  readonly edge?: number;
+  readonly edge_ref?: Ref;
+  readonly vertex?: number;
+  readonly vertex_ref?: Ref;
+  readonly point: readonly [number, number, number];
+  /** The face's normal there, toward the ray's origin; absent without a face. */
+  readonly normal?: readonly [number, number, number];
+  /** Along the ray from its origin (mm). */
+  readonly depth: number;
+}
+
+export interface PickAnswer {
+  readonly frame: "model" | "viewport" | "rays";
+  /** One per pixel or ray, null where it meets nothing. */
+  readonly hits: readonly (PickHit | null)[];
+  /** The picture the pixels are of. */
+  readonly width?: number;
+  readonly height?: number;
+  readonly camera?: ViewCamera;
+}
+
+export interface HighlightAnswer {
+  /** How many entities are lit now (0 after a clear). */
+  readonly lit: number;
+  readonly missing: readonly unknown[];
+}
+
 export interface ViewEndpoint {
   render(r: RenderRequest): Promise<RenderAnswer>;
   /** Both cameras, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies. */
@@ -136,6 +177,10 @@ export interface ViewEndpoint {
   selection(): Promise<SelectionAnswer>;
   /** Moves a camera: the session's own, or the user's (refused with ViewRefused when it may not move now). */
   move(r: MoveRequest): Promise<MoveAnswer>;
+  /** What pixels or rays meet (refused with ViewRefused when there is no picture yet to pick in). */
+  pick(r: PickRequest): Promise<PickAnswer>;
+  /** Lights entities for the user in the agent's colour, with a note beside them (null `refs`: clears them). */
+  highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer>;
 }
 
 export const DEFAULT_WIDTH = 960;
@@ -314,6 +359,27 @@ export function viewResources(endpoint: ViewEndpoint | null): Resource[] {
   ];
 }
 
+/** The pick view.pick asks for, or the refusal that says what is wrong. */
+export function pickRequest(p: Record<string, unknown>, session: string | null): PickRequest | ToolResult {
+  const extra = Object.keys(p).find((k) => !["pixels", "frame", "rays"].includes(k));
+  if (extra !== undefined) return bad("view.pick takes pixels and frame, or rays", `/params/${extra}`, p[extra]);
+  const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  const vec = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num);
+  if ((p["pixels"] === undefined) === (p["rays"] === undefined)) return bad("give pixels or rays, one of them", "/params", p);
+  if (p["pixels"] !== undefined) {
+    const px = p["pixels"];
+    if (!(Array.isArray(px) && px.length > 0 && px.length <= 1024 && px.every((x) => vec(x, 2)))) return bad("pixels is a list of 1 to 1024 [x, y], from the picture's top left", "/params/pixels", px);
+    const frame = p["frame"] ?? "model";
+    if (frame !== "model" && frame !== "viewport") return bad(`frame is "model" (your last picture, the default) or "viewport" (the user's view, CSS pixels)`, "/params/frame", frame);
+    return { session, pixels: px as [number, number][], frame };
+  }
+  if (p["frame"] !== undefined) return bad("frame goes with pixels: rays are in the world", "/params/frame", p["frame"]);
+  const rays = p["rays"];
+  const ok = Array.isArray(rays) && rays.length > 0 && rays.length <= 1024 && rays.every((r) => isRecord(r) && Object.keys(r).every((k) => k === "origin" || k === "dir") && vec(r["origin"], 3) && vec(r["dir"], 3) && (r["dir"] as number[]).some((v) => v !== 0));
+  if (!ok) return bad("rays is a list of 1 to 1024 {origin: [x, y, z], dir: [x, y, z]} (mm; dir not zero)", "/params/rays", rays);
+  return { session, rays: rays as { origin: [number, number, number]; dir: [number, number, number] }[] };
+}
+
 /** The move a view.apply, view.fit or view.home asks for, or the refusal that says what is wrong. */
 export function moveRequest(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, session: string | null): MoveRequest | ToolResult {
   const target = p["target"] ?? "agent";
@@ -383,9 +449,50 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera: {view | camera, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
     { id: "view.fit", does: "frames entities, or the whole design: {refs?: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}], target?, why?}", run: (p, ctx, e) => move("view.fit", p, ctx, e) },
     { id: "view.home", does: "Home: the iso view, fitted: {target?, why?}", run: (p, ctx, e) => move("view.home", p, ctx, e) },
+    {
+      id: "view.pick",
+      does: "what pixels of your last picture meet ({pixels: [[x, y]], frame?: \"model\" (default) | \"viewport\" for the user's view}) or world rays meet ({rays: [{origin, dir}]}): per pixel the body, face, edge or corner with its ref, the point, normal and depth, or null",
+      run: async (p, ctx, e) => {
+        const r = pickRequest(p, session(ctx));
+        if ("structured" in r) return r;
+        return guarded("view.pick", async () => {
+          const a = await e.pick(r);
+          const lines = a.hits.map((h, i) => `${i}: ${h ? `${h.body}${h.face !== null ? ` face ${h.face}${h.face_ref ? ` ${refText(h.face_ref)}` : ""}` : ""}${h.edge !== undefined ? `, edge ${h.edge}${h.edge_ref ? ` ${refText(h.edge_ref)}` : ""}` : ""}${h.vertex !== undefined ? `, corner ${h.vertex}${h.vertex_ref ? ` ${refText(h.vertex_ref)}` : ""}` : ""} at [${h.point.map((v) => round(v)).join(", ")}]` : "nothing"}`);
+          return { structured: a, text: lines.join("\n") };
+        });
+      },
+    },
+    {
+      id: "view.highlight",
+      does: "lights entities for the user in the agent's colour, with a short note beside them, until replaced, cleared or the user clicks: {refs: [as view.fit takes them], note?} or {clear: true}; the user's selection stays as it is",
+      run: async (p, _ctx, e) => {
+        const extra = Object.keys(p).find((k) => !["refs", "note", "clear"].includes(k));
+        if (extra !== undefined) return bad("view.highlight takes refs and note, or clear", `/params/${extra}`, p[extra]);
+        if (p["clear"] !== undefined) {
+          if (p["clear"] !== true || p["refs"] !== undefined || p["note"] !== undefined) return bad("clear is {clear: true} alone: it takes the marks away", "/params/clear", p["clear"]);
+          return guarded("view.highlight", async () => ({ structured: await e.highlight(null, null), text: "Cleared." }));
+        }
+        const refs = p["refs"], note = p["note"] ?? null;
+        if (!(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities (as view.fit takes them), or give {clear: true} alone", "/params/refs", refs);
+        if (note !== null && !(typeof note === "string" && note.length <= 200)) return bad("note is a short text shown beside the entities (at most 200 characters)", "/params/note", note);
+        return guarded("view.highlight", async () => {
+          const a = await e.highlight(refs, note as string | null);
+          return { structured: a, text: `Lit ${a.lit} for the user${a.missing.length ? `; not found: ${a.missing.map((m) => JSON.stringify(m)).join(", ")}` : ""}.` };
+        });
+      },
+    },
     { id: "selection.get", does: "what the user has selected, each item with the reference a command takes (read takes it too)", run: (_p, _ctx, e) => selectionResult(e) },
   ];
   const ids = commands.map((c) => c.id);
+  /** Runs `f`, turning a ViewRefused into its refusal and any other throw into Unavailable. */
+  async function guarded(id: string, f: () => Promise<ToolResult>): Promise<ToolResult> {
+    try {
+      return await f();
+    } catch (err) {
+      if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
+      return unavailable(`${id}: the tab could not answer: ${errorText(err)}`, "try again");
+    }
+  }
   async function move(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, ctx: ToolContext, e: ViewEndpoint): Promise<ToolResult> {
     const r = moveRequest(id, p, session(ctx));
     if ("structured" in r) return r;

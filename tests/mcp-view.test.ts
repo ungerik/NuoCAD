@@ -10,7 +10,7 @@ import { nuocadResources } from "../src/mcp/resources.js";
 import { callTool } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { wrapTools } from "../src/mcp/tool.js";
-import { moveRequest, ViewRefused, renderRequest, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
+import { moveRequest, pickRequest, ViewRefused, renderRequest, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type PickRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { DEBUG_SESSION } from "../src/bridge/relay.js";
 import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
@@ -20,12 +20,25 @@ afterEach(cleanUp);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** An endpoint that answers every render with PNG and keeps the requests it got. */
-function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (string | null)[]; moves: MoveRequest[]; selected: SelectionAnswer } {
-  const requests: RenderRequest[] = [], states: (string | null)[] = [], moves: MoveRequest[] = [];
+function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (string | null)[]; moves: MoveRequest[]; picks: PickRequest[]; lit: (readonly unknown[] | null)[]; selected: SelectionAnswer } {
+  const requests: RenderRequest[] = [], states: (string | null)[] = [], moves: MoveRequest[] = [], picks: PickRequest[] = [], lit: (readonly unknown[] | null)[] = [];
   return {
     requests,
     states,
     moves,
+    picks,
+    lit,
+    async pick(r) {
+      picks.push(r);
+      if ("pixels" in r && r.frame === "model" && r.session === "fresh") throw new ViewRefused("Disabled", "there is no picture of yours to pick in yet", "take a screenshot first");
+      const hit = { body: "Plate", face: 2, face_ref: { step: "s1", role: "top" }, edge: 5, edge_ref: { step: "s1", role: "top_edge", index: 1 }, point: [10, 0, 5] as const, normal: [0, 0, 1] as const, depth: 195 };
+      const n = "pixels" in r ? r.pixels.length : r.rays.length;
+      return { frame: "pixels" in r ? r.frame : "rays", hits: Array.from({ length: n }, (_, i) => (i === 0 ? hit : null)) };
+    },
+    async highlight(refs) {
+      lit.push(refs);
+      return refs ? { lit: refs.length - 1, missing: refs.slice(-1) } : { lit: 0, missing: [] };
+    },
     async move(r) {
       moves.push(r);
       if (r.target === "user" && r.why === "busy") throw new ViewRefused("Busy", "the user is moving the view right now", "call again in a moment");
@@ -124,7 +137,7 @@ describe("the view tools", () => {
   });
 
   it("turn an endpoint's failure into a refusal that says what to do", async () => {
-    const failing: ViewEndpoint = { render: async () => Promise.reject(new Error("the viewport is not mounted")), state: async () => ({}), selection: async () => ({ count: 0, items: [], dialog: null }), move: async () => Promise.reject(new Error("no")) };
+    const failing: ViewEndpoint = { render: async () => Promise.reject(new Error("the viewport is not mounted")), state: async () => ({}), selection: async () => ({ count: 0, items: [], dialog: null }), move: async () => Promise.reject(new Error("no")), pick: async () => Promise.reject(new Error("no")), highlight: async () => Promise.reject(new Error("no")) };
     const r = callToolResult(await callTool(tools(failing), "screenshot", {}, ctx()));
     expect(r.isError).toBe(true);
     expect((r.structuredContent["error"] as { code: string; what: string }).what).toContain("the viewport is not mounted");
@@ -297,5 +310,57 @@ describe("moving a camera", () => {
     const busy = callToolResult(await callTool(tools, "view", { id: "view.home", params: { target: "user", why: "busy" } }, ctx()));
     expect(busy.isError).toBe(true);
     expect(busy.structuredContent["error"]).toMatchObject({ code: "Busy", what: "view.home: the user is moving the view right now" });
+  });
+});
+
+describe("pointing", () => {
+  const ctx = (session?: string) => ({ ...toolContext({ request: async () => ({}) } as never), ...(session ? { session } : {}) });
+
+  it("picks pixels of the agent's last picture by default, of the user's view, or world rays", () => {
+    expect(pickRequest({ pixels: [[480, 300]] }, "s1")).toEqual({ session: "s1", pixels: [[480, 300]], frame: "model" });
+    expect(pickRequest({ pixels: [[1, 2], [3, 4]], frame: "viewport" }, null)).toMatchObject({ frame: "viewport" });
+    expect(pickRequest({ rays: [{ origin: [0, 0, 100], dir: [0, 0, -1] }] }, null)).toEqual({ session: null, rays: [{ origin: [0, 0, 100], dir: [0, 0, -1] }] });
+  });
+
+  it("refuses a pick it cannot make, naming the argument", () => {
+    for (const p of [
+      {},
+      { pixels: [[1, 2]], rays: [{ origin: [0, 0, 0], dir: [0, 0, 1] }] },
+      { pixels: [] },
+      { pixels: [[1]] },
+      { pixels: [[1, 2]], frame: "screen" },
+      { rays: [{ origin: [0, 0, 0], dir: [0, 0, 0] }] },
+      { rays: [{ origin: [0, 0, 0], dir: [0, 0, 1] }], frame: "model" },
+      { pixels: [[1, 2]], at: 3 },
+    ]) {
+      const r = pickRequest(p as Record<string, unknown>, null);
+      expect("structured" in r && (r.structured as { error: { code: string } }).error.code, JSON.stringify(p)).toBe("BadParams");
+    }
+  });
+
+  it("answers each pixel with what it meets and its refs, or nothing, and passes the endpoint's refusal on", async () => {
+    const e = fakeEndpoint();
+    const r = callToolResult(await callTool(viewTools(e), "view", { id: "view.pick", params: { pixels: [[480, 300], [0, 0]] } }, ctx("s1")));
+    expect(e.picks[0]).toMatchObject({ session: "s1", frame: "model" });
+    expect(text(r)).toContain("0: Plate face 2 {step: s1, role: top}, edge 5");
+    expect(text(r)).toContain("1: nothing");
+    expect((r.structuredContent["hits"] as unknown[])[1]).toBeNull();
+    const fresh = callToolResult(await callTool(viewTools(e), "view", { id: "view.pick", params: { pixels: [[1, 1]] } }, ctx("fresh")));
+    expect(fresh.isError).toBe(true);
+    expect(fresh.structuredContent["error"]).toMatchObject({ code: "Disabled", recovery: "take a screenshot first" });
+  });
+
+  it("lights refs with a note, says which it did not find, and clears", async () => {
+    const e = fakeEndpoint();
+    const tools = viewTools(e);
+    const r = callToolResult(await callTool(tools, "view", { id: "view.highlight", params: { refs: ["Plate", { step: "s9", role: "top" }], note: "this face" } }, ctx()));
+    expect(text(r)).toBe('Lit 1 for the user; not found: {"step":"s9","role":"top"}.');
+    const c = callToolResult(await callTool(tools, "view", { id: "view.highlight", params: { clear: true } }, ctx()));
+    expect(text(c)).toBe("Cleared.");
+    expect(e.lit).toEqual([["Plate", { step: "s9", role: "top" }], null]);
+    for (const p of [{}, { refs: [] }, { refs: ["Plate"], note: 3 }, { clear: true, refs: ["Plate"] }, { refs: ["Plate"], colour: "red" }]) {
+      const bad = callToolResult(await callTool(tools, "view", { id: "view.highlight", params: p }, ctx()));
+      expect((bad.structuredContent["error"] as { code: string }).code, JSON.stringify(p)).toBe("BadParams");
+    }
   });
 });

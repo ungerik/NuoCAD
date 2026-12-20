@@ -59,6 +59,8 @@ import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
 import { setLineResolution } from "./lines";
 import { AgentViewHost } from "./agentCanvas";
+import { AgentMarks3D, AgentNote } from "./AgentMarks";
+import { clearAgentMarks } from "../agent/marks";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
 import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
@@ -551,6 +553,7 @@ export function Viewport() {
   const onPointerDown = (e: React.PointerEvent) => {
     if (drag.current && drag.current.pointerId !== e.pointerId) return; // one gesture at a time
     setMenu(null);
+    clearAgentMarks(); // the user's own press takes the view back from what the agent pointed at
     // A grip, handle or value box over the view owns its press (they stop it themselves; this keeps one that does not
     // from starting an orbit under it).
     if ((e.target as Element | null)?.closest?.(".extrude-grip, .place-grip, .canvas-value")) return;
@@ -966,6 +969,7 @@ export function Viewport() {
         })}
         <ToolPreview />
         <EvidenceOverlay />
+        <AgentMarks3D />
         {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
       </Canvas>
       <Compass />
@@ -985,6 +989,7 @@ export function Viewport() {
       <ReferenceOverlay />
       <CanvasPointsOverlay />
       <TraceRegionOverlay />
+      <AgentNote />
       <ExtrudeArrow />
       <EmbossHandles />
       <SketchMoveHandles />

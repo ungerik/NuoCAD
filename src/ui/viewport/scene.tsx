@@ -244,7 +244,7 @@ function bodyGeometry(mesh: DisplayTessellation): THREE.BufferGeometry {
   return g;
 }
 
-function edgePositions(mesh: DisplayTessellation, only?: number): Float32Array {
+export function edgePositions(mesh: DisplayTessellation, only?: number): Float32Array {
   if (only === undefined) return mesh.lines;
   const e = mesh.edges[only];
   return e ? mesh.lines.slice(3 * e.start, 3 * (e.start + e.count)) : new Float32Array();
@@ -386,7 +386,7 @@ function Silhouettes({ mesh, color }: { mesh: DisplayTessellation; color: string
 }
 
 /** Faces of a body drawn over it in one colour, shaded (a preview's added material). */
-function FacesTint({ mesh, faces, color }: { mesh: DisplayTessellation; faces: readonly number[]; color: string }) {
+export function FacesTint({ mesh, faces, color }: { mesh: DisplayTessellation; faces: readonly number[]; color: string }) {
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));

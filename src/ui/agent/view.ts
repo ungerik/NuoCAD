@@ -2,13 +2,16 @@
 // (src/mcp/view.ts). Each MCP session has a camera of its own, at first where the user's was; turning it never moves
 // the user's view. Pictures come from the viewport's renderer (viewport/agentCanvas.ts).
 
-import { VIEW_NAMES, ViewRefused, type MoveAnswer, type MoveRequest, type MoveTo, type PictureLabel, type RenderAnswer, type RenderRequest, type ViewCamera, type ViewEndpoint, type ViewName } from "../../mcp/view.js";
+import * as THREE from "three";
+import { VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type MoveRequest, type MoveTo, type PictureLabel, type RenderAnswer, type RenderRequest, type ViewCamera, type ViewEndpoint, type ViewName } from "../../mcp/view.js";
 import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "../viewport/agentCanvas.js";
 import { camera, fit, fovOf, rollOf, type OrbitCamera } from "../viewport/camera.js";
 import { standardView } from "../viewport/gestures.js";
-import { userGesture, view } from "../viewport/view.js";
+import { cameraFor, userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
-import { refsBounds } from "./refs.js";
+import { setAgentMarks } from "./marks.js";
+import { pickRay, screenOf } from "./pick.js";
+import { refsBounds, resolveRef } from "./refs.js";
 import { useStore } from "../store.js";
 import { selectionNow } from "./selection.js";
 
@@ -72,6 +75,7 @@ export function destination(from: OrbitCamera, to: MoveTo, aspect: number): { ca
 export class AgentCameras {
   private readonly cams = new Map<string, OrbitCamera>();
   private readonly sizes = new Map<string, number>();
+  private readonly shots = new Map<string, { camera: OrbitCamera; width: number; height: number }>();
 
   get(session: string | null): OrbitCamera {
     return this.cams.get(session ?? "") ?? camera.get();
@@ -85,6 +89,18 @@ export class AgentCameras {
   sized(session: string | null, width: number, height: number): void {
     this.sizes.set(session ?? "", width / height);
     while (this.sizes.size > MAX_CAMERAS) this.sizes.delete(this.sizes.keys().next().value!);
+  }
+
+  /** The camera and size of the session's last model picture: what view.pick's pixels are of. */
+  shot(session: string | null): { camera: OrbitCamera; width: number; height: number } | null {
+    return this.shots.get(session ?? "") ?? null;
+  }
+
+  shoot(session: string | null, camera: OrbitCamera, width: number, height: number): void {
+    const k = session ?? "";
+    this.shots.delete(k);
+    this.shots.set(k, { camera, width, height });
+    while (this.shots.size > MAX_CAMERAS) this.shots.delete(this.shots.keys().next().value!);
   }
 
   has(session: string | null): boolean {
@@ -134,6 +150,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       else if (r.view) c = turned(c, r.view, r.width / r.height);
       cameras.set(r.session, c);
       cameras.sized(r.session, r.width, r.height);
+      cameras.shoot(r.session, c, r.width, r.height);
       const s = useStore.getState();
       const { canvas, bodies } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, bodies: r.labels === "bodies" });
       const labelled: PictureLabel[] = [], unlabelled: { body: string }[] = [], hidden: RenderAnswer["hidden"][number][] = [];
@@ -152,6 +169,47 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       }
       const warning = s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : undefined;
       return { png: await pngOf(canvas), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "webgl", labelled, unlabelled, hidden, ...(warning ? { warning } : {}) };
+    },
+
+    async pick(r: PickRequest): Promise<PickAnswer> {
+      if ("rays" in r) {
+        const hits = r.rays.map((ray) => pickRay(new THREE.Ray(new THREE.Vector3(...ray.origin), new THREE.Vector3(...ray.dir).normalize())));
+        return { frame: "rays", hits };
+      }
+      let cam: THREE.Camera, width: number, height: number, at: ViewCamera;
+      if (r.frame === "viewport") {
+        cam = view.camera;
+        ({ width, height } = view);
+        at = viewCamera(camera.get());
+      } else {
+        const shot = cameras.shot(r.session);
+        if (!shot) throw new ViewRefused("Disabled", "there is no picture of yours to pick in yet", "take a screenshot first (source \"model\"), or pick in the user's view with frame \"viewport\"");
+        cam = cameraFor(shot.camera, shot.width, shot.height);
+        ({ width, height } = shot);
+        at = viewCamera(shot.camera);
+      }
+      cam.updateMatrixWorld();
+      const screen = screenOf(cam, width, height);
+      const hits = r.pixels.map(([x, y]) => pickRay(screen.rayAt(x, y), useStore.getState(), { screen, x, y }));
+      return { frame: r.frame, hits, width, height, camera: at };
+    },
+
+    async highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer> {
+      if (refs === null) {
+        setAgentMarks(null);
+        return { lit: 0, missing: [] };
+      }
+      const s = useStore.getState();
+      const kept: unknown[] = [], missing: unknown[] = [];
+      let lit = 0;
+      for (const ref of refs) {
+        const found = resolveRef(ref, s);
+        if (found.length) (kept.push(ref), (lit += found.length));
+        else missing.push(ref);
+      }
+      if (!lit) throw new ViewRefused("UnresolvedReference", `none of the refs names anything in the design: ${JSON.stringify(refs).slice(0, 200)}`, "name bodies by name and faces, edges or corners by {step, role} from get_state, selection.get, view.pick or a picture's label table");
+      setAgentMarks({ refs: kept, note });
+      return { lit, missing };
     },
 
     async selection() {

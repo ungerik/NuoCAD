@@ -1,0 +1,112 @@
+// What an agent lit for the user (view.highlight; src/ui/agent/marks.ts): faces and bodies tinted in the agent colour,
+// edges in a rimmed agent-coloured line, corners as dots, a sketch's curves as lines, all drawn over the model, and the
+// agent's note beside them. Drawn in the shared scene, so the agent's own pictures show the marks too (the note is HTML,
+// in viewport pictures only).
+
+import { useEffect, useMemo, useState } from "react";
+import * as THREE from "three";
+import type { DisplayTessellation } from "../../kernel/types";
+import { useStore } from "../store";
+import { FIXED } from "../theme";
+import { clearAgentMarks, useAgentMarks } from "../agent/marks";
+import { pointsOf, resolveRef, type Found } from "../agent/refs";
+import { curvePolyline } from "../sketch/geom";
+import { camera } from "./camera";
+import { disposeLine, lineSegments } from "./lines";
+import { edgePositions, FacesTint, toWorld } from "./scene";
+import { toScreen } from "./view";
+
+/** Everything the marks name now (a ref that names nothing now draws nothing). */
+function useMarked(): { found: Found[]; note: string | null } {
+  const marks = useAgentMarks((m) => m.marks);
+  const snapshot = useStore((s) => s.snapshot);
+  const meshes = useStore((s) => s.meshes);
+  return useMemo(() => {
+    if (!marks) return { found: [], note: null };
+    const s = useStore.getState();
+    return { found: marks.refs.flatMap((r) => resolveRef(r, s)), note: marks.note };
+    // The snapshot and meshes decide what the refs name.
+  }, [marks, snapshot, meshes]);
+}
+
+function Lines({ positions }: { positions: Float32Array | number[] }) {
+  const lines = useMemo(() => [lineSegments(positions, { color: FIXED.agent_rim, width: 6, depthTest: false }), lineSegments(positions, { color: FIXED.agent, width: 3, depthTest: false })], [positions]);
+  useEffect(() => () => lines.forEach(disposeLine), [lines]);
+  return (
+    <>
+      {lines.map((l, i) => (
+        <primitive key={i} object={l} renderOrder={8 + i} />
+      ))}
+    </>
+  );
+}
+
+function Dots({ points }: { points: readonly (readonly [number, number, number])[] }) {
+  const obj = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points.flat()), 3));
+    return new THREE.Points(g, new THREE.PointsMaterial({ color: FIXED.agent, size: 11, sizeAttenuation: false, depthTest: false }));
+  }, [points]);
+  useEffect(() => () => (obj.geometry.dispose(), (obj.material as THREE.Material).dispose()), [obj]);
+  return <primitive object={obj} renderOrder={10} />;
+}
+
+/** The marks in the scene: inside the viewport's <Canvas>. */
+export function AgentMarks3D() {
+  const { found } = useMarked();
+  const snapshot = useStore((s) => s.snapshot);
+  const meshes = useStore((s) => s.meshes);
+  if (!found.length || !snapshot) return null;
+  const meshOf = (body: string): DisplayTessellation | undefined => meshes.get(snapshot.bodies.find((b) => b.name === body)?.meshId ?? "");
+  return (
+    <>
+      {found.map((f, i) => {
+        const key = `${i}-${JSON.stringify(f)}`;
+        if (f.kind === "sketch") {
+          const k = snapshot.sketches.find((x) => x.stepId === f.step);
+          if (!k) return null;
+          const pos: number[] = [];
+          for (const c of k.curves) {
+            const pts = curvePolyline(k, c).map((p) => toWorld(k.frame, p));
+            for (let j = 0; j + 1 < pts.length; j++) pos.push(pts[j]!.x, pts[j]!.y, pts[j]!.z, pts[j + 1]!.x, pts[j + 1]!.y, pts[j + 1]!.z);
+          }
+          return pos.length ? <Lines key={key} positions={pos} /> : null;
+        }
+        if (f.kind === "vertex") {
+          const v = snapshot.bodies.find((b) => b.name === f.body)?.vertices?.[f.index];
+          return v ? <Dots key={key} points={[v.point]} /> : null;
+        }
+        const mesh = meshOf(f.body);
+        if (!mesh) return null;
+        if (f.kind === "edge") return <Lines key={key} positions={edgePositions(mesh, f.index)} />;
+        const faces = f.kind === "face" ? [f.index] : mesh.faces.map((_, k) => k);
+        return <FacesTint key={key} mesh={mesh} faces={faces} color={FIXED.agent} />;
+      })}
+    </>
+  );
+}
+
+/** The agent's note beside what it lit, following the camera; Esc clears the marks. Outside the <Canvas>. */
+export function AgentNote() {
+  const { found, note } = useMarked();
+  const [, setTick] = useState(0);
+  useEffect(() => camera.subscribe(() => setTick((t) => t + 1)), []);
+  useEffect(() => {
+    if (!found.length) return;
+    const onKey = (e: KeyboardEvent) => void (e.key === "Escape" && clearAgentMarks());
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [found.length]);
+  if (!note || !found.length) return null;
+  const s = useStore.getState();
+  const pts = pointsOf(found[0]!, s);
+  if (!pts.length) return null;
+  const c = [0, 1, 2].map((i) => pts.reduce((n, p) => n + p[i]!, 0) / pts.length) as unknown as [number, number, number];
+  const at = toScreen(c);
+  if (!at) return null;
+  return (
+    <div className="agent-note" style={{ left: at.x + 14, top: at.y - 12 }} role="note">
+      {note}
+    </div>
+  );
+}

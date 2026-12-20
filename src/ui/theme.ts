@@ -44,6 +44,10 @@ export const FIXED = {
   axis_z: LIGHT.axis_z,
   /** The sketch origin's dot (ui-egui viewport.rs:12673, a literal there). */
   sketch_origin: "#f0c83c",
+  /** What an agent lights for the user (view.highlight, docs/plans/2026-12-18-agent-views.md V3): NuoCAD's own, apart
+   *  from the selection's blue and the hover's lift, the same in both themes. */
+  agent: "#b84cf0",
+  agent_rim: "#ffffff",
   /** NuoCAD's app-bar mark: light, mid and dark faces and the edge (palettes.rs:132 at e9b1a077). */
   logo: ["#609eec", "#3a88ee", "#376cc5", "#ffffff"],
   /** Faces under the cursor are drawn this much lighter per channel (lib.rs `hover_face_lift`). */

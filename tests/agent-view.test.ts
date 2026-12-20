@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { selectionNow } from "../src/ui/agent/selection.js";
 import { AgentCameras, destination, orbitCamera, tabViewEndpoint, turned, viewCamera } from "../src/ui/agent/view.js";
 import { refsBounds, resolveRef } from "../src/ui/agent/refs.js";
+import { pickRay } from "../src/ui/agent/pick.js";
+import { useAgentMarks } from "../src/ui/agent/marks.js";
+import * as THREE from "three";
 import { setComputeSettings } from "../src/ui/compute.js";
 import { useStore } from "../src/ui/store.js";
 import { ViewRefused } from "../src/mcp/view.js";
@@ -184,5 +187,71 @@ describe("moving a camera in the tab", () => {
     near(back(camera.goal()), [0, -1, 0]);
     expect(camera.get()).toEqual(DEFAULT_CAMERA); // still gliding there
     expect(shown).toEqual(["showing the new boss"]);
+  });
+});
+
+describe("pointing in the tab", () => {
+  // The plate of "the entities an agent names": one face, a square at z = 12 from 10 to 20; one edge along y = 0 at
+  // z = 12; one corner at [40, 30, 12]. The pick slack is 2% of half the bounds' diagonal: 0.51 mm.
+  const snapshot = {
+    state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] },
+    bodies: [{ name: "Plate", meshId: "m1", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: { step: "s4", role: "top|side:l1" }, label: "Plate · edge 0" }], vertices: [{ ref: { step: "s4", role: "a|b|c" }, label: "corner", point: [40, 30, 12] }] }],
+    sketches: [],
+  };
+  const meshes = new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]);
+  const down = (x: number, y: number) => new THREE.Ray(new THREE.Vector3(x, y, 100), new THREE.Vector3(0, 0, -1));
+  const before = useStore.getState();
+  const setUp = () => {
+    view.bounds = { min: [0, 0, 0], max: [40, 30, 12] };
+    useStore.setState({ snapshot: snapshot as never, meshes: meshes as never, hiddenBodies: new Set() });
+  };
+  afterEach(() => {
+    useStore.setState({ snapshot: before.snapshot, meshes: before.meshes, hiddenBodies: before.hiddenBodies });
+    useAgentMarks.setState({ marks: null });
+  });
+
+  it("meets a face first, with its ref, normal toward the ray and depth", () => {
+    setUp();
+    const h = pickRay(down(15, 15))!;
+    expect(h).toMatchObject({ body: "Plate", face: 0, face_ref: { step: "s4", role: "top" }, normal: [0, 0, 1] });
+    near(h.point, [15, 15, 12], 1e-4);
+    expect(h.depth).toBeCloseTo(88, 4);
+    expect(h.edge).toBeUndefined();
+  });
+
+  it("meets an edge or a corner within the slack where no face is, and nothing beyond it", () => {
+    setUp();
+    expect(pickRay(down(30, 0.3))).toMatchObject({ body: "Plate", face: null, edge: 0, edge_ref: { step: "s4", role: "top|side:l1" }, point: [30, 0, 12] });
+    expect(pickRay(down(39.8, 30.2))).toMatchObject({ face: null, vertex: 0, vertex_ref: { step: "s4", role: "a|b|c" }, point: [40, 30, 12] });
+    expect(pickRay(down(30, 2))).toBeNull();
+    useStore.setState({ hiddenBodies: new Set(["Plate"]) });
+    expect(pickRay(down(15, 15))).toBeNull();
+  });
+
+  it("picks pixels of the session's last picture, or refuses before there is one", async () => {
+    setUp();
+    const cameras = new AgentCameras();
+    const e = tabViewEndpoint({ cameras });
+    await expect(e.pick({ session: "s1", pixels: [[100, 100]], frame: "model" })).rejects.toMatchObject({ code: "Disabled" });
+    cameras.shoot("s1", orbitCamera({ target: [15, 15, 12], yaw: 0, pitch: 90, distance: 100 }), 200, 200);
+    const a = await e.pick({ session: "s1", pixels: [[100, 100], [0, 0]], frame: "model" });
+    expect(a).toMatchObject({ frame: "model", width: 200, height: 200 });
+    expect(a.hits[0]).toMatchObject({ body: "Plate", face: 0 });
+    near(a.hits[0]!.point, [15, 15, 12], 1e-3);
+    expect(a.hits[1]).toBeNull();
+    const rays = await e.pick({ session: null, rays: [{ origin: [15, 15, 100], dir: [0, 0, -5] }] });
+    expect(rays.hits[0]).toMatchObject({ face: 0 });
+    expect(rays.hits[0]!.depth).toBeCloseTo(88, 4);
+  });
+
+  it("lights what the refs name and keeps the refs, refuses refs that name nothing, and clears", async () => {
+    setUp();
+    const e = tabViewEndpoint();
+    expect(await e.highlight(["Plate", { step: "s4", role: "top" }, "Pin"], "this one")).toEqual({ lit: 2, missing: ["Pin"] });
+    expect(useAgentMarks.getState().marks).toEqual({ refs: ["Plate", { step: "s4", role: "top" }], note: "this one" });
+    await expect(e.highlight(["Pin"], null)).rejects.toMatchObject({ code: "UnresolvedReference" });
+    expect(useAgentMarks.getState().marks?.note).toBe("this one");
+    expect(await e.highlight(null, null)).toEqual({ lit: 0, missing: [] });
+    expect(useAgentMarks.getState().marks).toBeNull();
   });
 });
