@@ -101,7 +101,8 @@ describe("an embedding app builds its server", () => {
       expect.objectContaining({ id: ANALYSE, effects: "external" }),
     ]);
     const described = await client.callTool({ name: "describe_command", arguments: { id: PLATE } });
-    expect(described.structuredContent).toMatchObject({ registered: true, params: { properties: { width: { "x-kind": "length" } } } });
+    // A step's number takes an expression over the design's parameters too (step P1).
+    expect(described.structuredContent).toMatchObject({ registered: true, params: { properties: { width: { anyOf: [{ "x-kind": "length" }, { "x-kind": "expression" }] } } } });
     expect(text(await client.callTool({ name: "describe_command", arguments: { id: ANALYSE } }))).toContain("call through external");
 
     const built = await client.callTool({ name: "execute", arguments: { id: PLATE, params: { width: 40, depth: 25, thickness: 4 }, intent: "a plate", expected_revision: 0 } });

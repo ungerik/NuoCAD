@@ -249,7 +249,7 @@ export function nearestOn(c: SnapCurve, q: P2): P2 | null {
   return [c.center[0] + c.r * Math.cos(t), c.center[1] + c.r * Math.sin(t)];
 }
 
-/** A length typed into a value box or dialog field: a number with an optional "mm". Expressions are not ported yet. */
+/** A length typed into a value box or dialog field: a number with an optional "mm" (valueOrExpr takes an expression). */
 export function parseLength(text: string): number | null {
   const m = /^\s*([-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:e[-+]?\d+)?)\s*(mm)?\s*$/i.exec(text);
   if (!m) return null;
@@ -263,6 +263,16 @@ export function parseAngle(text: string): number | null {
   if (!m) return null;
   const v = Number(m[1]!.replace(",", "."));
   return Number.isFinite(v) ? v : null;
+}
+
+/** A value box's text as a call sends it (decision 50 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, upstream
+ *  value boxes): the number a plain length or angle comes to (`10`, `10 mm`, `5 deg`), else the trimmed text as an
+ *  expression over the design's parameters (`width / 2`, `1 in`) or a definition (`depth = 15`), which the core evaluates,
+ *  refuses with its reason, or turns into a parameter in the same undo step; null for an empty box. */
+export function valueOrExpr(text: string, parse: (text: string) => number | null): number | string | null {
+  const t = text.trim();
+  if (!t) return null;
+  return parse(t) ?? t;
 }
 
 /** Lengths written by the UI: up to 3 decimals, trailing zeros trimmed, " mm" (canvas.rs:364-368 format_len). */

@@ -1076,7 +1076,7 @@ describe("a driven dimension nothing fixes any more", () => {
     expect(c.driven).toBe(false);
     expect((c.kind as { value: number }).value).toBeCloseTo(30, 9);
     // The command's own refusals.
-    for (const params of [{ constraint: dim, driven: true, value: 3 }, { constraint: dim, driven: false, value: -2 }, { constraint: dim, driven: false, value: "3" }]) {
+    for (const params of [{ constraint: dim, driven: true, value: 3 }, { constraint: dim, driven: false, value: -2 }, { constraint: dim, driven: false, value: "3 +" }]) {
       const r = rt.handle({ kind: "preview", call: { op: "sketch.edit", command: "sketch.toggle_driven", params } } as never) as { ok?: boolean; kind: string };
       expect(r.kind === "preview" ? r.ok : false, JSON.stringify(params)).toBe(false);
     }

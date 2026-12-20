@@ -83,7 +83,7 @@ export type Owner = "design" | "component";
 /** Upstream's design-only keys and the part number expression, with what NuoCAD lacks for them (refused, not kept: a key
  *  nothing reads would look like a setting that works). */
 export const NOT_PORTED_KEYS: Readonly<Record<string, string>> = {
-  part_number_expression: "a part number built from the design's parameters, which are not ported to NuoCAD",
+  part_number_expression: "a part number built from the design's parameters, which NuoCAD does not build part numbers from yet",
   cache_level: "how hard a save compresses the saved model; NuoCAD's saves have no compression level to choose",
 };
 

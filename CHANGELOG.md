@@ -4,6 +4,75 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: parameters and expressions (step P1), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **P1 (parameters)**
+of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 48 to 53, section "Parameters"): milestone 3 of the
+porting guide. Upstream: `crates/doc/src/expr.rs`, `crates/doc/src/text_params.rs`, `crates/doc/src/params.rs`,
+`crates/engine/src/cmd/parameters.rs`, `crates/engine/src/schema/parameters.rs`.
+
+- **The expression language (`src/ops/expr.ts`, `src/ops/words.ts`):** units, functions, constants, definitions
+  (`w = 80`), renames that follow references, cycles, and text parameters' words expressions (`'STRIP-' + number(k, 0)`),
+  with upstream's error wording and all 40 of expr.rs's tests (angles converted to degrees). Angles are degrees inside the
+  evaluator too; only the trigonometric functions work in radians.
+- **All 19 commands (decision 48):** the 13 changes (`parameters.add`, `.change`, `.rename`, `.delete`, `.favorite`,
+  `.move`, `.comment`, `.group.create`, `.group.rename`, `.group.delete`, `.group.assign`, `.name_driven`, `.import`)
+  are each one `op` step of the log, design-wide, as a design property step is; an amend of one is refused (a new call
+  changes the parameters). The 6 reads (`parameters.list`, `.users`, `.graph`, `.export`, `.complete`, `expr.evaluate`)
+  are registry commands (`src/ops/commands/parameters.ts`). A call that changes nothing appends nothing.
+- **Parameters are never frozen (`src/ops/replay.ts`, `src/ops/exprFields.ts`):** replay folds every parameter step on
+  the path into one table before any other step runs, then evaluates each step's expressions against it; the log keeps
+  the expression text, so a change appended at the end re-evaluates every step that reads it, and undo of the change
+  takes the design back. A value a change takes out of range fails its step (the call's checks run on the numbers
+  replay comes to), and setting it back builds it again.
+- **Expressions in values (decision 49):** the numbers of a registry extension step's values and of the registry's reads
+  (`inspect.clearance`, `inspect.measure`, …), and the main fields of the hand-written tools: extrude `distance`, `distance2`, `to_offset`, `taper`, `taper2`; fillet `radius`; hole `diameter`,
+  `head_gap`, `depth`, `tip_angle`, `cb_diameter`, `cb_depth`, `cs_diameter`, `cs_angle`, `head_clearance`,
+  `thread_depth`; thicken `thickness`; surface extrude `distance`; the sketch dimension's `value` and
+  `sketch.toggle_driven`'s `value`. An expression that does not evaluate is refused at its JSON Pointer. A definition
+  typed as a value (`depth = 15`) lands `parameters.add` and the step in one unit (the result's `defined`); one the design
+  already holds with that expression is only read. An amend may not read a driven dimension of a sketch after its step.
+- **Rename and regeneration:** a rename (or a `name = expression` change, or a namespace group renamed) rewrites every
+  step value that reads the old name with amends in the same unit, each keeping what its step decided. A change rebuilds
+  every extension step whose values now come to other numbers (the result's `regenerated`); an extension step whose
+  extension is not installed keeps its values, and the change's warnings name it. Delete is refused while a parameter or
+  a step reads the name, naming them.
+- **Replay with values from outside:** `ops.parameters.preview(changes)` works the design out with other expressions on
+  a copy of the log and writes nothing (extension steps keep what they generated there; the warnings name them).
+- **The app (decision 50):** a Parameters window (SOLID › CONFIGURE › Change Parameters, File › Change Parameters…;
+  `src/ui/parameters.ts`, `src/ui/dialogs/ParametersDialog.tsx`) lists the parameters (favourite, name, expression,
+  unit, value, comment). Each edit applies as its field is left, upstream's default mode. The window adds, deletes,
+  renames, imports and exports through a text box. Every length and angle box of the extrude, fillet and hole dialogs,
+  and the sketch dimension editor, takes an expression or a definition (`w = 80`) as well as a number. Groups, sorting
+  and filtering, held changes with Apply and Cancel, sliders, the graph and completion under the boxes are left out (TODOS.md).
+- **STEP import (merged with steps X1 and X2):** `file.insert_step`'s `body_index` takes an expression, as every builder
+  step's numbers do: the step keeps the text, and a parameter change rebuilds the import (refused whole when the import
+  refuses the new value). Builder commands' published schemas (the catalogue, `describe`) now say a number may be an
+  expression. `matrix` stays refused until step A1 (decision 53).
+- **Found in review before landing:** a definition typed into a previewed Extrude or Hole box (`boss_h = 5`) gave the
+  parameter step the id the preview had built the feature under; a parameter change rebuilt an extension step against
+  its builder's output for the new values, so a key the builder stopped setting stayed; the steps of a deleted sketch, a
+  cancelled Edit Sketch session or a deleted component counted as a parameter's users and could fail; a whole-number
+  extension value rounded a fraction instead of refusing it; a namespace could be renamed to a parameter's name; the
+  `include_model` CSV export did not guard formula-like fields.
+- **Acceptance (the workshop plate's oracle cases 85 and 86, copied from upstream):** the plate whose sketch dimensions,
+  extrude and bores are parameters builds to upstream's analytic values at `width` 100 and at `bore1_d` 12, and the plate
+  built at 80 (or 10) and changed in one `parameters.change` measures the same (`tests/oracle.test.ts`). The recipe
+  translator skips a coincident the sketch already holds, as upstream answers it (`existing`), in its DIALECT list.
+
+**Where NuoCAD differs (each also in the ledger's notes):**
+- Names only where someone gives them (decision 51): no `d1`, `d2`, … model parameters for feature inputs and sketch
+  dimensions, so `filter: sketch | feature | model` lists only named driven dimensions.
+- A parameter's unit for a length is `mm` and for an angle `deg` (porting guide §5); `in`, `cm`, `rad`, … are refused as
+  a parameter's unit, while an expression may still say `1 in`. `expr.evaluate` answers an angle in degrees (upstream:
+  radians).
+- `parameters.export`'s and `parameters.import`'s `path` are refused (the runtime holds no files: the host's file tool
+  writes or reads `text`); `parameters.group.create`'s `id` is refused (group ids are minted per design from 1).
+- No configurations: `switched` is always empty. parameters.change's batch `changed` is `changed_values` (every result's
+  `changed` is the change report). The warn parameter-check mode (`param_warnings`) is not ported.
+- A text parameter may be moved among the user parameters (upstream moves number parameters only).
+- `file.insert_step`'s `matrix` waits for step A1 (decision 53).
+
 ## Unreleased: the Pipe and Sweep dialogs and the 3D sketches demo, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:

@@ -26,8 +26,9 @@ const CASES: readonly { name: string; waits?: string }[] = [
   { name: "66-sketch-linkage" },
 ];
 
-/** The cases whose recipes join, cut or combine bodies, or extrude past a plain distance (03 Through All, 05 a taper). */
-const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join", "18-hole-features", "57-hole-pattern-sketch-points"];
+/** The cases whose recipes join, cut or combine bodies, or extrude past a plain distance (03 Through All, 05 a taper);
+ *  85 and 86, the workshop plate whose values are parameters (step P1). */
+const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join", "18-hole-features", "57-hole-pattern-sketch-points", "85-plate-width-100", "86-plate-first-bore-12"];
 
 /** Builds a case's recipe in a fresh session and measures it as upstream's runner does (inspect.measure, totals). */
 function build(name: string): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {
@@ -85,6 +86,28 @@ describe("the boolean oracle cases, built from their recipes", () => {
     it(name, () => {
       const { got } = build(name);
       expect(compareTotals(got, read(name, "expected.json")).filter((x) => !x.ok)).toEqual([]);
+    });
+  }
+});
+
+describe("the workshop plate's parameter edits (step P1's acceptance)", () => {
+  // Value: protects=the acceptance of step P1 (docs/plans/2026-11-18-extensions-mesh-assemblies.md decisions, workshop
+  // plate cases 85 and 86): the plate built at its starting values, then ONE parameters.change, measures as the case
+  // built at its end values does; fails_when=a step freezes the number it landed with, the change misses a dimension, the
+  // extrude or a hole, or a hole loses its place; why_new=upstream's oracle builds only the end state; seam=PilotCadOps
+  // and the recipe translator; no_claim=deleting a bore (the workshop plan's case 87, not ported).
+  for (const [name, param, from, to] of [["85-plate-width-100", "width", "80 mm", "100 mm"], ["86-plate-first-bore-12", "bore1_d", "10 mm", "12 mm"]] as const) {
+    it(`${name}: ${param} ${from} → ${to} as one edit`, () => {
+      const ops = new PilotCadOps(kernel, solver);
+      const script = toScript(read(name, "recipe.json")).map((s) => (s.command === "parameters.change" && s.params["name"] === param ? { ...s, params: { ...s.params, expression: from } } : s));
+      runScript(ops, script);
+      const before = ops.getState().revision;
+      const changed = ops.execute("parameters.change", { name: param, expression: to }, { intent: `${param} to ${to}`, expected_revision: before, operationId: `accept-${name}` });
+      if (!changed.ok) throw new Error(`${changed.error.code}: ${changed.error.what}`);
+      expect(ops.getState().revision).toBe(before + 1);
+      const m = ops.inspect.measure({});
+      if (!m.ok) throw new Error(`${m.error.code}: ${m.error.what}`);
+      expect(compareTotals(totals(m.value.bodies), read(name, "expected.json")).filter((x) => !x.ok)).toEqual([]);
     });
   }
 });

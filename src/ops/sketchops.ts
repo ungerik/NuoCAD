@@ -1322,13 +1322,13 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (c.kind.kind === "offset_distance") throw new RangeError(`${id} is an offset's distance, which always drives its copies: delete it to keep the offset at this distance without a dimension`);
       const want = typeof p["driven"] === "boolean" ? p["driven"] : !c.driven;
       // `value` (mm, or degrees for an angle): the value it drives at, where upstream's dimension editor follows the
-      // switch with parameters.change in the same undo step (dim_view.rs make_driving, #10018); parameters are not
-      // ported, so the one step takes it.
+      // switch with parameters.change in the same undo step (dim_view.rs make_driving, #10018); NuoCAD's step takes it,
+      // a number or an expression over the design's parameters (cadops.ts evaluates it to this number).
       const raw = p["value"];
       let typed: number | undefined;
       if (raw !== undefined) {
         if (want) throw new RangeError("value applies when the dimension drives again (driven: false)");
-        if (typeof raw !== "number" || !Number.isFinite(raw) || Math.abs(raw) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
+        if (typeof raw !== "number" || !Number.isFinite(raw) || Math.abs(raw) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle) or an expression that comes to one");
         // A distance with sides takes zero, and a negative one flips its free side to the other side of its reference at
         // the magnitude, which the dimension keeps (upstream parameters.rs normalize_negative_dimension, the
         // parameters.change that follows make_driving; #17503). The step records no decision, so a replay flips again
@@ -2506,7 +2506,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   let negative = false;
   if (p["value"] !== undefined) {
     const v = p["value"];
-    if (typeof v !== "number" || !Number.isFinite(v)) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
+    if (typeof v !== "number" || !Number.isFinite(v)) throw new RangeError("value must be a number (mm, or degrees for an angle) or an expression that comes to one");
     value = angle ? (v * Math.PI) / 180 : v;
     if (alt && Math.abs(value - alt.value) < Math.abs(value - k.value)) k = alt;
     // A negative distance flips its free side to the other side of its reference (upstream #17503), after the first

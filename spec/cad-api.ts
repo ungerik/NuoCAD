@@ -241,7 +241,7 @@ export interface SolidExtrudeParams { readonly distance: Millimetres; readonly e
 export interface SolidFilletParams { readonly edges: readonly EntityRef[] | { readonly all: string }; readonly radius: Millimetres }
 /** count_only answers body_count alone; limit (at least 1) and offset (at least 0) page the bodies (upstream 711a833fe1). */
 export interface InspectMeasureParams { readonly body?: string; readonly count_only?: boolean; readonly limit?: number; readonly offset?: number }
-export interface ParametersChangeParams { readonly name: string; readonly expression: Expr; readonly unit?: "mm" | "deg" | ""; readonly comment?: string; readonly new_name?: string }
+export interface ParametersChangeParams { readonly name?: string; readonly expression?: Expr; readonly value?: Expr; readonly unit?: "mm" | "deg" | "" | "text"; readonly comment?: string; readonly favorite?: boolean; readonly new_name?: string; readonly delete?: string; readonly changes?: Readonly<Record<string, Expr>> }
 
 /** Params of a typed method, else an open object (its contract is the overlay's paramsSchema, once authored). */
 export type ParamsOf<Id extends CommandId> =
@@ -279,8 +279,15 @@ export interface InspectOps extends NamespaceOps<"inspect"> {
     (params: InspectMeasureParams): Result<{ readonly body_count: number; readonly bodies?: readonly { readonly name: string; readonly measures: Measures }[]; readonly offset?: number; readonly truncated?: boolean }>;
   };
 }
+/** The 13 changes are each one step of the log; the reads are registry commands (src/ops/commands/parameters.ts). Other
+ *  keys of each change are in the overlay's paramsSchema. */
 export interface ParametersOps extends NamespaceOps<"parameters"> {
+  readonly add: Mutation<Readonly<Record<string, unknown>>>;
   readonly change: Mutation<ParametersChangeParams>;
+  readonly rename: Mutation<{ readonly name: string; readonly new_name: string }>;
+  readonly delete: Mutation<{ readonly name: string }>;
+  /** The design worked out with other expressions on a copy of the log, written nowhere (replay with values from outside). */
+  readonly preview: (changes: Readonly<Record<string, Expr>>) => Result<unknown>;
 }
 export type FaceOps = NamespaceOps<"face">;
 export type ConstructOps = NamespaceOps<"construct">;

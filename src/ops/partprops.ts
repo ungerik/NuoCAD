@@ -14,9 +14,11 @@
 //   alone. A component's part properties are not copied when its step is amended (component.rename's amend is the only
 //   amend a component takes): a property step is undone, or followed by another.
 // - `part_number_expression` (a part number built from the design's parameters) and `name_split` (drawing properties
-//   derived from the name) are refused: parameters and drawings are not ported to NuoCAD.
-// - A bom_quantity is evaluated without parameters (P1 ports them): a number of pieces ("4") or a length ("2.5 m",
-//   "2 * 600 mm + 50 mm") of numbers, + - * / and parentheses; a name is refused as an unknown parameter.
+//   derived from the name) are refused: nothing builds a part number from the parameters yet, and drawings are not
+//   ported to NuoCAD.
+// - A bom_quantity is evaluated without parameters (step P1 ported them; reading them here is in TODOS.md): a number of
+//   pieces ("4") or a length ("2.5 m", "2 * 600 mm + 50 mm") of numbers, + - * / and parentheses; a name is refused as an
+//   unknown parameter.
 // - A linked component's properties are its linked design's in upstream (kept_component_refusal); NuoCAD has no links (A3).
 
 import type { ErrorBase } from "./errors.js";
@@ -80,7 +82,7 @@ function propertyValue(name: string, value: unknown): { readonly value: string |
  *  loader holds a step's params to it too). Direct keys (part_number, …) come after `values`, so they win. */
 function callEntries(p: Readonly<Record<string, unknown>>): { readonly values: [string, unknown][]; readonly properties: [string, string | null][] } | ErrorBase {
   if (p["name_split"] !== undefined) return refused("/name_split", "`name_split` derives drawing properties from a component's name; drawings are not ported to NuoCAD", p["name_split"]);
-  if (p["part_number_expression"] !== undefined) return refused("/part_number_expression", "`part_number_expression` is a part number built from the design's parameters, which are not ported to NuoCAD", p["part_number_expression"]);
+  if (p["part_number_expression"] !== undefined) return refused("/part_number_expression", "`part_number_expression` is a part number built from the design's parameters, which NuoCAD does not build part numbers from yet", p["part_number_expression"]);
   const entries: [string, unknown, string][] = [];
   if (p["values"] !== undefined) {
     const v = p["values"];

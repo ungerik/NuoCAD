@@ -40,7 +40,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
@@ -69,9 +69,13 @@ import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type Any
 import { recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
 import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
 import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
-import { validate } from "./schema.js";
+import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
+import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
+import { definitionsIn, evaluateField, evaluateStep, exprFields, HAND_FIELDS, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
+import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply } from "./paramops.js";
+import { references, type Lookup } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
@@ -98,6 +102,10 @@ import { spatialParamsError } from "../sketch/spatialMove.js";
 /** The commands that draw 3D curves: available only in a sketch with 3D on (upstream in_sketch_3d). */
 const DRAWS_3D: ReadonlySet<string> = new Set(["sketch.point3d", "sketch.line3d", "sketch.arc3d", "sketch.spline3d", "sketch.spline3d.control_point"]);
 
+/** A value that takes an expression: a number, or an expression's text (`W / 2`), evaluated against the design's
+ *  parameters (exprFields.ts HAND_FIELDS). */
+export type Expr = number | string;
+
 /** sketch.export_dxf's result: the DXF, and with `proceed` the requirements it went out with unmet. */
 export type DxfExportResult = DxfExport & { readonly requirements_unmet?: readonly UnmetRequirement[] };
 
@@ -107,7 +115,7 @@ export interface Meta {
   readonly operationId: string;
 }
 
-export interface OpResult {
+export interface OpResult extends ParameterReply {
   readonly revision: number;
   readonly head: number;
   readonly feature: string;
@@ -452,12 +460,12 @@ export interface SketchEditParams {
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
   "sketch.constraint.symmetry": { a: Operand; b: Operand; line?: Operand; point?: Operand; sketch?: string };
-  "sketch.dimension": { entities: Operand[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "aligned" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; far?: Operand[]; sketch?: string };
+  "sketch.dimension": { entities: Operand[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "aligned" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: Expr; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; far?: Operand[]; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge" | "sketch.ellipse"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
    *  measures now (default: the other one). */
-  "sketch.toggle_driven": { constraint: string; driven?: boolean; value?: number; sketch?: string };
+  "sketch.toggle_driven": { constraint: string; driven?: boolean; value?: Expr; sketch?: string };
   "sketch.delete": { entities: string[]; sketch?: string };
   /** `entity`: a point (id or `<curve>.start|end|center`) or a curve; `from`: where it was grabbed; `with`: the rest of a
    *  selection, moved with it as one; `constraint`: the snap it let go on (upstream drag_end's), a sketch.constraint.*
@@ -688,7 +696,7 @@ export interface CadOps {
   };
   readonly solid: {
     extrude(params: ExtrudeParams, meta: Meta): Result<OpResult>;
-    fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
+    fillet(params: { edges: EntityRef[] | { all: string }; radius: Expr }, meta: Meta): Result<OpResult>;
     hole(params: HoleParams, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
@@ -765,6 +773,33 @@ export interface CadOps {
     intendedContactList(params?: Record<string, never>): Result<unknown>;
     /** assembly.bom, a read (src/ops/commands/assembly.bom.ts; bom.ts): the bill of materials of the design or a component. */
     bom(params?: Record<string, unknown>): Result<unknown>;
+  };
+  /** The design's parameters (parameters.ts; step P1 of the extensions plan): each change one step, design-wide; the reads
+   *  are the registry's (src/ops/commands/parameters.ts). */
+  readonly parameters: {
+    add(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    change(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    rename(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    favorite(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    move(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    comment(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    groupCreate(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    groupRename(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    groupDelete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    groupAssign(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    nameDriven(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    import(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    list(params?: Record<string, unknown>): Result<unknown>;
+    users(params: { name: string }): Result<unknown>;
+    graph(params?: Record<string, never>): Result<unknown>;
+    export(params?: Record<string, unknown>): Result<unknown>;
+    complete(params?: Record<string, unknown>): Result<unknown>;
+    preview(changes: Record<string, unknown>): Result<Preview>;
+  };
+  /** expr.evaluate, a read (src/ops/commands/parameters.ts). */
+  readonly expr: {
+    evaluate(params: { expression: string; unit?: string | null; kind?: string | null }): Result<unknown>;
   };
   /** Appearances (appearance.ts; the extensions plan's "Appearances"): assign, paste and replace are property steps, the
    *  rest reads (src/ops/commands/appearance.ts). */
@@ -859,6 +894,7 @@ const KEYS = {
   "canvas.decal": DECAL_KEYS,
   "selection.delete": SELECTION_DELETE_KEYS,
   ...METADATA_KEYS,
+  ...PARAMETER_KEYS,
   ...REQUIREMENT_KEYS,
   ...COMPONENT_KEYS,
   ...APPEARANCE_KEYS,
@@ -946,25 +982,25 @@ export interface HoleParams {
   flip?: boolean;
   single?: boolean;
   direction?: readonly [number, number, number] | { x: number; y: number; z: number };
-  diameter?: number;
+  diameter?: Expr;
   clearance?: string;
   fit?: "close" | "normal" | "loose" | "fine" | "medium" | "coarse";
   head?: string;
-  head_gap?: number;
-  depth?: number;
+  head_gap?: Expr;
+  depth?: Expr;
   to?: readonly [number, number, number] | { point: readonly [number, number, number] } | { face: EntityRef } | { vertex: EntityRef };
   type?: "simple" | "drilled" | "counterbore" | "countersink";
-  tip_angle?: number;
-  cb_diameter?: number;
-  cb_depth?: number;
-  cs_diameter?: number;
-  cs_angle?: number;
-  head_clearance?: number;
+  tip_angle?: Expr;
+  cb_diameter?: Expr;
+  cb_depth?: Expr;
+  cs_diameter?: Expr;
+  cs_angle?: Expr;
+  head_clearance?: Expr;
   thread?: string;
   series?: "iso_metric_coarse" | "iso_metric_fine" | "unc" | "unf" | "bspp_g" | "bspt_r" | string;
   hand?: "right" | "left";
   thread_class?: string;
-  thread_depth?: number;
+  thread_depth?: Expr;
   modeled?: boolean;
   targets?: string[];
 }
@@ -1040,7 +1076,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map() };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), parameters: EMPTY_TABLE };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -1050,6 +1086,12 @@ export class PilotCadOps implements CadOps {
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
   private draft: { state: ReplayState } | null = null;
+  /** The expression texts of the call being run (expressed): the entry it appends records them in place of the numbers
+   *  they came to. `stepId`: an amend's step; absent, the op the call appends. */
+  private exprTexts: { readonly command: string; readonly stepId: string | undefined; readonly fields: readonly { readonly pointer: string; readonly text: string; readonly value: number }[] } | null = null;
+  /** The log's fold as stored, while a call runs (mutate): `folded` is then its evaluated view, so a call's checks of
+   *  other steps read numbers where the log holds expressions. Null outside a call. */
+  private rawFolded: Folded | null = null;
   /** The change the entries appended now belong to (a batch, an extension step), tagged on each entry (EntryMeta.unit). */
   private unit: string | null = null;
   /** The extension step and local name the op appended now is generated for (an extension step's build). */
@@ -1078,6 +1120,7 @@ export class PilotCadOps implements CadOps {
 
   constructor(kernel: GeometryKernel, solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
+    this.replayer.valueCheck ??= loadedParamsError;
     this.assets = options.assets ?? new AssetStore();
     // A file.import_body or file.import_mesh step reads its file from the design's assets as it replays.
     this.replayer.useAssets((name) => this.assets.stepBytes(name) ?? this.assets.meshBytes(name));
@@ -1299,7 +1342,7 @@ export class PilotCadOps implements CadOps {
 
   readonly solid = {
     extrude: (params: ExtrudeParams, meta: Meta): Result<OpResult> =>
-      this.mutate("solid.extrude", params, meta, () => {
+      this.mutate("solid.extrude", params, meta, () => this.expressed("solid.extrude", params, meta, (params, meta) => {
         const bad = paramsError("solid.extrude", params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled("solid.extrude", "a sketch is being edited", "sketch.finish"));
@@ -1347,16 +1390,16 @@ export class PilotCadOps implements CadOps {
           if ("error" in tried) return fail(tried.error);
         }
         return this.appendOp("solid.extrude", p, meta, stepId, decided);
-      }),
-    fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
-      this.mutate("solid.fillet", params, meta, () => {
+      })),
+    fillet: (params: { edges: EntityRef[] | { all: string }; radius: Expr }, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.fillet", params, meta, () => this.expressed("solid.fillet", params, meta, (params, meta) => {
         const bad = paramsError("solid.fillet", params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled("solid.fillet", "a sketch is being edited", "sketch.finish"));
         const refused = this.filletRefsError("solid.fillet", params.edges);
         if (refused) return fail(refused);
         return this.appendOp("solid.fillet", { edges: params.edges, radius: params.radius }, meta, this.mintStep(), this.filletDecision(params.edges));
-      }),
+      })),
     /**
      * Upstream solid.combine: the target body joined with, cut by, or intersected with the tool bodies. The tools are
      * removed unless `keep_tools`; a cut that leaves nothing of the target removes it, and an empty intersection fails.
@@ -1465,7 +1508,7 @@ export class PilotCadOps implements CadOps {
      * GeometryKernel.boolean("cut") with stable face roles.
      */
     hole: (params: HoleParams, meta: Meta): Result<OpResult> =>
-      this.mutate("solid.hole", params, meta, () => {
+      this.mutate("solid.hole", params, meta, () => this.expressed("solid.hole", params, meta, (params, meta) => {
         const id = "solid.hole";
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
@@ -1498,7 +1541,7 @@ export class PilotCadOps implements CadOps {
         const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(id, p, meta, stepId, decided);
-      }),
+      })),
     /**
      * Upstream solid.pipe: a round pipe of `diameter` along `path` (curve ids of `path_sketch`, its planar curves and 3D
      * wires alike, chained end to end), hollow with a `wall` thickness. The circle stands square to the path where it
@@ -1585,7 +1628,7 @@ export class PilotCadOps implements CadOps {
      * the sketch's normal, so out of a profile. `extent` and `direction` as solid.extrude. Refused while a sketch is open.
      */
     extrude: (params: { sketch?: string; curves?: string[]; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; name?: string }, meta: Meta): Result<OpResult> =>
-      this.mutate("surface.extrude", params, meta, () => {
+      this.mutate("surface.extrude", params, meta, () => this.expressed("surface.extrude", params, meta, (params, meta) => {
         const id = "surface.extrude";
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
@@ -1607,7 +1650,7 @@ export class PilotCadOps implements CadOps {
         if (params.extent) p["extent"] = params.extent;
         if (params.direction) p["direction"] = params.direction;
         return this.appendOp(id, p, meta, this.mintStep(), this.sheetDecision(p));
-      }),
+      })),
     /**
      * Upstream surface.thicken: the surface body grown into a solid along its faces' normals by `thickness` (negative:
      * against them), or half each way when `symmetric`. The surface stays. With operation new the solid is a body of its
@@ -1617,7 +1660,7 @@ export class PilotCadOps implements CadOps {
      * apply_traced_with). Refused for a body that is closed already.
      */
     thicken: (params: { bodies: string[]; thickness: number; symmetric?: boolean; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; name?: string }, meta: Meta): Result<OpResult> =>
-      this.mutate("surface.thicken", params, meta, () => {
+      this.mutate("surface.thicken", params, meta, () => this.expressed("surface.thicken", params, meta, (params, meta) => {
         const id = "surface.thicken";
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
@@ -1640,7 +1683,7 @@ export class PilotCadOps implements CadOps {
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
         return this.appendOp(id, p, meta, this.mintStep(), this.thickenDecision(p));
-      }),
+      })),
   };
 
   /** Mesh bodies (step M2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md). */
@@ -2130,6 +2173,261 @@ export class PilotCadOps implements CadOps {
     const r = this.appendOp(id, call.recorded, meta, this.mintStep(), undefined, ROOT_COMPONENT);
     if (!r.ok) return r;
     return ok({ ...r.value, metadata: structuredClone((this.draft?.state ?? this.state).metadata) });
+  }
+
+  /**
+   * The design's parameters (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Parameters"; upstream
+   * crates/engine/src/cmd/parameters.rs; parameters.ts). Each call is one step of the log, design-wide, with upstream's
+   * checks and words; a call that changes nothing appends nothing. A rename rewrites every value that reads the old name in
+   * the same unit (each step keeps what it decided), and a change rebuilds the extension steps whose values come to other
+   * numbers. The reads are registry commands (commands/parameters.*.ts, commands/expr.evaluate.ts).
+   */
+  readonly parameters = {
+    add: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.add", params, meta),
+    change: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.change", params, meta),
+    rename: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.rename", params, meta),
+    delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.delete", params, meta),
+    favorite: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.favorite", params, meta),
+    move: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.move", params, meta),
+    comment: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.comment", params, meta),
+    groupCreate: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.group.create", params, meta),
+    groupRename: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.group.rename", params, meta),
+    groupDelete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.group.delete", params, meta),
+    groupAssign: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.group.assign", params, meta),
+    nameDriven: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.name_driven", params, meta),
+    import: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.parameterCall("parameters.import", params, meta),
+    list: (params: Record<string, unknown> = {}): Result<unknown> => this.read("parameters.list", params),
+    users: (params: { name: string }): Result<unknown> => this.read("parameters.users", params),
+    graph: (params: Record<string, never> = {}): Result<unknown> => this.read("parameters.graph", params),
+    export: (params: Record<string, unknown> = {}): Result<unknown> => this.read("parameters.export", params),
+    complete: (params: Record<string, unknown> = {}): Result<unknown> => this.read("parameters.complete", params),
+    /** The design with some parameters set to other expressions, worked out on a copy of the log and never written
+     *  (replay with values from outside): `changes` as parameters.change takes it. The extension steps keep what they
+     *  generated (a preview runs no builder); the result's warnings name each one that would be rebuilt. */
+    preview: (changes: Record<string, unknown>): Result<Preview> => this.preview((meta) => this.parameters.change({ changes }, meta)),
+  };
+
+  readonly expr = {
+    evaluate: (params: { expression: string; unit?: string | null; kind?: string | null }): Result<unknown> => this.read("expr.evaluate", params),
+  };
+
+  private parameterCall(id: ParameterCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    return this.mutate(id, params, meta, () => this.changeParameters(id, params, meta));
+  }
+
+  /** A parameters.* call checked (applyParameterCall in "call" mode, with who reads each name) and landed. */
+  private changeParameters(id: ParameterCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const now = this.draft?.state ?? this.state;
+    const before = now.parameters;
+    const applied = applyParameterCall(id, params, before, "call", this.paramEnv(now));
+    if ("error" in applied) return fail(parameterRefused(id, applied.error));
+    const nothing = canonical(applied.table) === canonical(before);
+    if (nothing) {
+      // Upstream: only a real change touches the design (an undo step, unsaved changes).
+      const ev = parameterValues(now);
+      return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, ...this.parameterNames(id, params, applied), ...parameterReply(id, params, applied, before, ev, { recomputed: 0, errors: [] }, 0) });
+    }
+    // A driven dimension's sketch is recorded by its step id, which a rename of the sketch leaves alone.
+    const recorded = id === "parameters.name_driven" ? { ...params, sketch: applied.table.driven.at(-1)!.sketch } : params;
+    const stored = this.rawFolded ?? this.folded;
+    const lookupBefore = this.paramLookup(now);
+    const stepsBefore = new Map(stored.steps.map((s) => [s.stepId, s.params]));
+    const warnings: string[] = [];
+    return this.inUnit(meta, (next) => {
+      const landed = this.appendOp(id, recorded, next(), this.mintStep(), undefined, ROOT_COMPONENT);
+      if (!landed.ok) return landed;
+      let last = landed.value;
+      // A rename rewrites the values that read the old names (upstream rename_param: the references follow). The step
+      // keeps what it decided: only the text of its expression changed. A preview appends one entry, so it renames none.
+      let referencesUpdated = 0;
+      if (applied.renames.length) {
+        if (this.draft) warnings.push("a preview renames no value that reads the old name: the steps reading it fail there");
+        else {
+          const rename = renamer(new Map(applied.renames.map(([a, b]) => [a, b])));
+          for (const s of stored.steps) {
+            if (stored.retracted.has(s.stepId) || isParameterCommand(s.command)) continue;
+            const partial = renameInStep(s.command, s.params, rename, extensionSchema);
+            if (!partial) continue;
+            const m = next(`${id}: ${applied.renames.map(([a, b]) => `${a} → ${b}`).join(", ")} in ${s.stepId}`);
+            const r = this.appendEntry({ kind: "amend", stepId: s.stepId, params: json(partial), ...(s.decided ? { decided: json(s.decided) } : {}), intent: m.intent, operationId: m.operationId, at: this.stamp() }, m, s.stepId);
+            if (!r.ok) return r;
+            last = r.value;
+            referencesUpdated++;
+          }
+        }
+      }
+      // The extension steps whose values now come to other numbers are rebuilt (their builders read numbers).
+      const regenerated: string[] = [];
+      const lookupAfter = this.paramLookup();
+      const rawNow = this.rawFolded ?? this.folded;
+      for (const s of rawNow.steps) {
+        const def = REGISTRY.get(s.command);
+        // An extension step whose extension is not installed keeps what it was built with, and the report says so.
+        if (!def && s.command.includes("/") && !rawNow.retracted.has(s.stepId) && s.owner === undefined) {
+          const moved = textsIn(s.params).flatMap((t) => references(t)).filter((n, i, all) => all.indexOf(n) === i && canonical(lookupBefore(n)) !== canonical(lookupAfter(n)));
+          if (moved.length) warnings.push(`extension step ${s.stepId} (${s.command}) reads ${moved.map((n) => `\`${n}\``).join(", ")}, which changed, but its extension is not installed: its steps keep the values they were built with`);
+          continue;
+        }
+        if (!def?.build || rawNow.retracted.has(s.stepId) || s.owner !== undefined) continue;
+        if (!exprFields(s.command, s.params, extensionSchema).length) continue;
+        const was = evaluateStep(s.command, (stepsBefore.get(s.stepId) ?? s.params) as Record<string, unknown>, lookupBefore, extensionSchema);
+        const is = evaluateStep(s.command, s.params, lookupAfter, extensionSchema);
+        if (was.ok && is.ok && canonical(was.params) === canonical(is.params)) continue;
+        if (this.draft) {
+          warnings.push(`extension step ${s.stepId} (${s.command}) reads a changed parameter: a preview keeps the steps it generated as they were`);
+          continue;
+        }
+        if (!is.ok) return fail(parameterRefused(id, `extension step ${s.stepId} (${s.command}): ${is.pointer.slice(1)}: \`${is.text}\`: ${is.error}`));
+        const r = this.rebuildExtension(def, s.stepId, {}, next(`${id}: rebuild ${s.stepId}`), { params: (stepsBefore.get(s.stepId) ?? s.params) as Record<string, unknown>, lookup: lookupBefore });
+        if (!r.ok) return fail({ ...r.error, what: `${id}: extension step ${s.stepId} (${s.command}) reads a changed parameter, and its rebuild was refused: ${r.error.what}` });
+        last = r.value;
+        regenerated.push(s.stepId);
+      }
+      const after = this.draft?.state ?? this.state;
+      const ev = parameterValues(after);
+      const rebuilt = rebuiltSteps(now, after, stored, (this.rawFolded ?? this.folded), lookupBefore, lookupAfter);
+      return ok({
+        ...last,
+        feature: landed.value.feature,
+        operationId: meta.operationId,
+        warnings: [...warnings, ...last.warnings],
+        ...this.parameterNames(id, params, applied),
+        ...parameterReply(id, params, applied, after.parameters, ev, rebuilt, referencesUpdated),
+        ...(regenerated.length ? { regenerated } : {}),
+      });
+    });
+  }
+
+  /** The reply fields an op result already has a key for: the parameter named (`name`), the one deleted, a driven
+   *  dimension's sketch. */
+  private parameterNames(id: ParameterCommand, params: Record<string, unknown>, applied: { readonly name?: string; readonly deleted?: string; readonly renames: readonly (readonly [string, string])[] }): Pick<OpResult, "name" | "deleted" | "sketch"> {
+    if (applied.deleted !== undefined) return { deleted: applied.deleted };
+    if (id === "parameters.rename" || id === "parameters.group.create" || id === "parameters.group.rename" || id === "parameters.group.delete" || id === "parameters.import") return {};
+    if (id === "parameters.name_driven") return { name: applied.name!, sketch: String(params["sketch"]) };
+    return applied.name !== undefined ? { name: applied.name } : {};
+  }
+
+  /** What a parameters.* call in "call" mode sees: who reads a name, the sketches' dimensions, the driven values now. */
+  private paramEnv(state: ReplayState): CallEnv {
+    const stored = this.rawFolded ?? this.folded;
+    const sketchName = (id: string) => {
+      const p = stored.steps.find((s) => s.stepId === id)?.params["name"];
+      return typeof p === "string" ? p : id;
+    };
+    return {
+      stepUsers: (name) => stepUsers(stored, name, sketchName, retractedSteps(state)),
+      drivenDimension: (sketch, constraint) => {
+        const id = state.sketches.has(sketch) ? sketch : this.sketchByKey(sketch);
+        const sk = id ? state.sketches.get(id) : undefined;
+        if (!id || !sk) return { error: `no sketch \`${sketch}\`: give its sketch.create step id or its name` };
+        const c = sk.model.constraints.find((x) => x.id === constraint);
+        if (!c || !isDimension(c.kind)) return { error: `\`${constraint}\` is not a dimension of sketch ${sketch}` };
+        return { sketch: id, driven: c.driven === true };
+      },
+      driven: this.paramLookup(state),
+    };
+  }
+
+  /** What a parameter's name reads now: the design's parameter values at the end of the path. */
+  private paramLookup(state: ReplayState = this.draft?.state ?? this.state): Lookup {
+    const ev = parameterValues(state);
+    return (name) => ev.values.get(name) ?? { error: ev.errors.get(name) ?? `unknown parameter \`${name}\`` };
+  }
+
+  /** `f` with each hand-written tool's expressions as the numbers they come to (an expression that does not evaluate is
+   *  left as its text: its step fails in replay), so a call's checks of other steps read numbers. */
+  private evaluatedView(f: Folded): Folded {
+    let lookup: Lookup | undefined;
+    let changed = false;
+    const steps = f.steps.map((s) => {
+      if (!Object.hasOwn(HAND_FIELDS, s.command) || !exprFields(s.command, s.params).length) return s;
+      lookup ??= this.paramLookup(this.state);
+      const r = evaluateStep(s.command, s.params, lookup);
+      if (!r.ok || r.params === s.params) return s;
+      changed = true;
+      return { ...s, params: r.params };
+    });
+    return changed ? { ...f, steps } : f;
+  }
+
+  /**
+   * A call with expressions in its values (exprFields.ts, decision 49): checked and run with the numbers they come to now,
+   * while the entry it appends keeps their texts, so a later parameter change reaches the step. A definition typed as a
+   * value (`width = 80`, decision 50; upstream #2916) lands a parameters.add first, in one unit with the call, the value
+   * then reading the name; the result names the new parameters in `defined`. A preview adds no parameter: its value
+   * reads the definition's expression. `stepId`: an amend's step, whose recorded `base` values decide a field's kind.
+   */
+  private expressed<P>(id: string, sent: P, meta: Meta, run: (params: P, meta: Meta) => Result<OpResult>, stepId?: string, base?: Record<string, unknown>): Result<OpResult> {
+    const p = sent as unknown as Record<string, unknown>;
+    if (p === null || typeof p !== "object" || Array.isArray(p) || !Object.hasOwn(HAND_FIELDS, id)) return run(sent, meta);
+    const fieldsOf = (q: Record<string, unknown>): ExprField[] => exprFields(id, base ? { ...base, ...q } : q).filter((f) => !base || Object.hasOwn(q, f.pointer.slice(1)));
+    const fields = fieldsOf(p);
+    if (!fields.length) return run(sent, meta);
+    const who = stepId === undefined ? id : "amend";
+    const at = (pointer: string) => (stepId === undefined ? pointer : `/params${pointer}`);
+    const long = fields.find((f) => new TextEncoder().encode(f.text).length > MAX_EXPRESSION_BYTES);
+    if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
+    const defs = this.draft ? [] : definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.slice(1)));
+    const go = (m: Meta): Result<OpResult> => {
+      const named = defs.length ? replaceAt(p, defs.map((d) => ({ pointer: d.pointer, value: d.name }))) : p;
+      const lookup = this.paramLookup();
+      const texts: { pointer: string; text: string; value: number }[] = [];
+      for (const f of fieldsOf(named)) {
+        const r = evaluateField(f.text, f.kind, lookup);
+        if (!r.ok) return fail(badParams(who, at(f.pointer), `a number or an expression that evaluates (\`${f.text}\`: ${r.error})`, f.text));
+        // A driven dimension is measured only once its sketch has run: a step before the sketch may not read it (upstream
+        // check_driven_timeline). A new step lands after every sketch; an amend keeps its step's place.
+        const early = stepId === undefined ? undefined : this.drivenAfter(stepId, references(f.text));
+        if (early) return fail(badParams(who, at(f.pointer), `an expression this step can read (\`${early.name}\` is a driven dimension of sketch ${early.sketch}, which comes after this step)`, f.text));
+        texts.push({ pointer: f.pointer, text: f.text, value: r.value });
+      }
+      const numbers = replaceAt(named, texts.map((t) => ({ pointer: t.pointer, value: t.value })));
+      const outer = this.exprTexts;
+      this.exprTexts = { command: id, stepId, fields: texts };
+      try {
+        return run(numbers as P, m);
+      } finally {
+        this.exprTexts = outer;
+      }
+    };
+    if (!defs.length) return go(meta);
+    return this.inUnit(meta, (next) => {
+      // The step id a preview built ahead (mintStep) belongs to the call's own step, not to the parameters it defines
+      // first: it is held back until the definitions have landed.
+      const ahead = this.aheadMint;
+      this.aheadMint = null;
+      const defined: string[] = [];
+      const seen = new Set<string>();
+      for (const d of defs) {
+        if (seen.has(d.name)) return fail(badParams(who, at(d.pointer), `one definition of \`${d.name}\` per call`, `${d.name} = ${d.expression}`));
+        seen.add(d.name);
+        // A parameter that already has this expression is only read (the plan's "How parameters live in the log"): the
+        // same definition typed into a second box adds nothing.
+        if (findParam((this.draft?.state ?? this.state).parameters, d.name)?.expression.trim() === d.expression.trim()) continue;
+        // A bare number takes the field's unit; an expression with its own unit keeps it (parameters.ts inferUnit).
+        const unit = d.kind === "angle" ? "deg" : d.kind === "length" ? "mm" : undefined;
+        const r = this.changeParameters("parameters.add", { name: d.name, expression: d.expression, ...(unit !== undefined ? { unit } : {}) }, next(`define ${d.name}`));
+        if (!r.ok) return fail(badParams(who, at(d.pointer), `a definition the design can take (${r.error.context["reason"] ?? r.error.what})`, `${d.name} = ${d.expression}`));
+        defined.push(d.name);
+      }
+      this.aheadMint = ahead;
+      const r = go(next());
+      return r.ok ? ok({ ...r.value, operationId: meta.operationId, ...(defined.length ? { defined } : {}) }) : r;
+    });
+  }
+
+  /** The first of `names` that is a driven dimension whose sketch comes after step `stepId` on the path, if any. */
+  private drivenAfter(stepId: string, names: readonly string[]): DrivenName | undefined {
+    const steps = (this.rawFolded ?? this.folded).steps;
+    const at = steps.findIndex((s) => s.stepId === stepId);
+    const table = (this.draft?.state ?? this.state).parameters;
+    for (const n of names) {
+      const d = drivenOf(table, n);
+      if (d && steps.findIndex((s) => s.stepId === d.sketch) > at) return d;
+    }
+    return undefined;
   }
 
   /**
@@ -3701,6 +3999,13 @@ export class PilotCadOps implements CadOps {
     }
     if (params == null) params = {};
     if (def.ownChecks) return this[def.ownChecks](params as never);
+    // A read's numbers take an expression over the design's parameters too (decision 49), read as the numbers they come
+    // to now. The parameters' own reads and expr.evaluate take expressions as text, which this leaves alone.
+    if (params !== null && typeof params === "object" && !Array.isArray(params) && registryTakesExpressions(def)) {
+      const evaluated = evaluateStep(id, params as Record<string, unknown>, this.paramLookup(), () => def.params as ObjectSchema<unknown>);
+      if (!evaluated.ok) return fail(badParams(id, evaluated.pointer, `a number or an expression that evaluates (\`${evaluated.text}\`: ${evaluated.error})`, evaluated.text));
+      params = evaluated.params;
+    }
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
     const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
@@ -3812,6 +4117,7 @@ export class PilotCadOps implements CadOps {
         if (id === "selection.delete") return this.selection.delete(params, meta);
         if (id === "document.metadata.set") return this.document.metadataSet(params, meta);
         if (id === "document.metadata.remove") return this.document.metadataRemove(params, meta);
+        if (isParameterCommand(id)) return this.parameterCall(id, params, meta);
         if (id === "requirement.clearance") return this.requirement.clearance(params, meta);
         if (id === "requirement.no_overlap") return this.requirement.noOverlap(params, meta);
         if (id === "requirement.rationale") return this.requirement.rationale(params, meta);
@@ -3871,103 +4177,109 @@ export class PilotCadOps implements CadOps {
       if (NON_AMENDABLE_COMPONENT_COMMANDS.has(target.value.command)) {
         return fail(disabled("amend", `step ${stepId} (${target.value.command}) cannot be amended`, "undo or retract the step instead"));
       }
-      // A pipe's or a sweep's sketches named by their names are recorded by their step ids, as the op records them, and a
-      // sweep's {sketch, curve} entry on `path_sketch` as the bare curve id.
-      if ((target.value.command === "solid.pipe" || target.value.command === "solid.sweep") && params !== null && typeof params === "object" && !Array.isArray(params)) {
-        const cur = this.folded.steps.find((s) => s.stepId === stepId)!.params;
-        const next: Record<string, unknown> = { ...params };
-        for (const k of ["sketch", "path_sketch"]) if (typeof next[k] === "string") next[k] = this.sketchByKey(next[k] as string) ?? next[k];
-        const home = String(next["path_sketch"] ?? cur["path_sketch"]);
-        // A bare curve id is a path of one, as solid.sweep records it.
-        if (target.value.command === "solid.sweep" && typeof next["path"] === "string") next["path"] = [next["path"]];
-        if (target.value.command === "solid.sweep" && Array.isArray(next["path"])) {
-          next["path"] = next["path"].map((e: unknown) => {
-            if (typeof e !== "object" || e === null || Array.isArray(e) || typeof (e as Record<string, unknown>)["sketch"] !== "string") return e;
-            const o = e as Record<string, unknown>;
-            const sketch = this.sketchByKey(o["sketch"] as string) ?? (o["sketch"] as string);
-            return sketch === home ? o["curve"] : { ...o, sketch };
-          });
+      // A parameter step records one call: a new call changes the parameters (upstream has no amend of them).
+      if (isParameterCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed the design's parameters, which an amend does not change`, "another parameters.* call (or an undo of the step)"));
+      // Expressions in the values sent are checked and tried as their numbers; the amend records their texts.
+      const base = this.folded.steps.find((s) => s.stepId === stepId)!.params;
+      return this.expressed(target.value.command, params, meta, (params, meta) => {
+        // A pipe's or a sweep's sketches named by their names are recorded by their step ids, as the op records them, and a
+        // sweep's {sketch, curve} entry on `path_sketch` as the bare curve id.
+        if ((target.value.command === "solid.pipe" || target.value.command === "solid.sweep") && params !== null && typeof params === "object" && !Array.isArray(params)) {
+          const cur = this.folded.steps.find((s) => s.stepId === stepId)!.params;
+          const next: Record<string, unknown> = { ...params };
+          for (const k of ["sketch", "path_sketch"]) if (typeof next[k] === "string") next[k] = this.sketchByKey(next[k] as string) ?? next[k];
+          const home = String(next["path_sketch"] ?? cur["path_sketch"]);
+          // A bare curve id is a path of one, as solid.sweep records it.
+          if (target.value.command === "solid.sweep" && typeof next["path"] === "string") next["path"] = [next["path"]];
+          if (target.value.command === "solid.sweep" && Array.isArray(next["path"])) {
+            next["path"] = next["path"].map((e: unknown) => {
+              if (typeof e !== "object" || e === null || Array.isArray(e) || typeof (e as Record<string, unknown>)["sketch"] !== "string") return e;
+              const o = e as Record<string, unknown>;
+              const sketch = this.sketchByKey(o["sketch"] as string) ?? (o["sketch"] as string);
+              return sketch === home ? o["curve"] : { ...o, sketch };
+            });
+          }
+          params = next;
         }
-        params = next;
-      }
-      if (["solid.extrude", "solid.pipe", "solid.sweep", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
-      const bad = this.amendError(target.value.command, stepId, params);
-      if (bad) return fail(bad);
-      // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
-      // the extrude: it reads the model as it stands at its place.
-      if (target.value.command === "solid.extrude" && params["to"] !== undefined && params["to"] !== null) {
-        const sketch = String(params["sketch"] ?? this.folded.steps.find((s) => s.stepId === stepId)!.params["sketch"]);
-        const to = this.extrudeTo("amend", sketch, params["to"], stepId);
-        if (!to.ok) return to;
-        params = { ...params, to: to.value };
-      }
-      if (target.value.command === "solid.hole") {
-        const cur = this.folded.steps.find((s) => s.stepId === stepId)!.params;
-        const next: Record<string, unknown> = { ...params };
-        if (typeof next["sketch"] === "string") next["sketch"] = this.sketchByKey(next["sketch"]) ?? next["sketch"];
-        if (next["position"] !== undefined && next["position"] !== null) next["position"] = parseVec3Param(next["position"], false)!;
-        if (next["direction"] !== undefined && next["direction"] !== null) next["direction"] = parseVec3Param(next["direction"], false)!;
-        if (next["to"] !== undefined && next["to"] !== null) {
-          const merged: Record<string, unknown> = { ...cur, ...next };
-          for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-          const to = this.holeTo("amend", merged, next["to"], stepId);
+        if (["solid.extrude", "solid.pipe", "solid.sweep", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
+        const bad = this.amendError(target.value.command, stepId, params);
+        if (bad) return fail(bad);
+        // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
+        // the extrude: it reads the model as it stands at its place.
+        if (target.value.command === "solid.extrude" && params["to"] !== undefined && params["to"] !== null) {
+          const sketch = String(params["sketch"] ?? this.folded.steps.find((s) => s.stepId === stepId)!.params["sketch"]);
+          const to = this.extrudeTo("amend", sketch, params["to"], stepId);
           if (!to.ok) return to;
-          next["to"] = to.value;
+          params = { ...params, to: to.value };
         }
-        params = next;
-      }
-      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
-      // A new plane or flip moves the sketch: checked and tried as Redefine Sketch Plane does (a face before the sketch,
-      // named by its role, and every step of the sketch still building there). An omitted flip keeps the recorded one.
-      if (step.command === "sketch.create" && ("plane" in params || "flip" in params)) {
-        const plane = "plane" in params ? params["plane"] : step.params["plane"];
-        const flip = "flip" in params ? (params["flip"] ?? false) : (step.params["flip"] ?? false);
-        const { plane: _p, flip: _f, ...extra } = params;
-        void _p, void _f;
-        return this.replane("amend", stepId, plane, flip, extra, meta);
-      }
-      // Model operands and references picked by index are recorded by their roles, as the edit records them.
-      const stepComp = this.stepComponentOf(stepId);
-      const named = !isSketchEdit(step.command) ? ok(params) : isLinkCommand(step.command) ? this.namedRefs(step.command, params, stepComp) : this.namedOperands(step.command, params, stepComp);
-      if (!named.ok) return named;
-      params = named.value;
-      const reference = referenceValueError(step, params);
-      if (reference) return fail(reference);
-      params = this.withoutShownCurves(step, params);
-      const kept = this.amendDecision(step, params);
-      // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
-      // A dimension's value edit records the value signed as the side it kept (negative when flipped), so a later amend of
-      // another key, decided afresh from the params, puts the point where the value edit left it.
-      const sent =
-        step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } }
-        : step.command === "sketch.dimension" && kept && typeof params["value"] === "number" ? { ...params, value: (kept["sketch"] as SketchDecision).flip ? -Math.abs(params["value"]) : Math.abs(params["value"]) }
-        : step.command === "sketch.dimension" ? this.flippedValueOnReDecide(step, params)
-        : step.command === "sketch.toggle_driven" ? this.toggledValueOnAmend(step, params)
-        : params;
-      const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
-      // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
-      // records what the re-run decided (keeping the ids it gave).
-      if (isSketchEdit(step.command)) {
-        // A dimensioned shape's new typed values must solve, as the typed call checks each against a solve.
-        const solves = step.command === "sketch.draw.dimensioned" && kept !== undefined;
-        const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId, solves, String(step.params["sketch"]));
-        if ("error" in tried) return fail(tried.error);
-        return this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
-      }
-      // An extrude that reads the model or leans its walls is tried first, as it is when it lands.
-      if (step.command === "solid.extrude") {
-        const merged: Record<string, unknown> = { ...step.params, ...params };
-        for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-        if (extentTried(merged)) {
+        if (target.value.command === "solid.hole") {
+          const cur = this.folded.steps.find((s) => s.stepId === stepId)!.params;
+          const next: Record<string, unknown> = { ...params };
+          if (typeof next["sketch"] === "string") next["sketch"] = this.sketchByKey(next["sketch"]) ?? next["sketch"];
+          if (next["position"] !== undefined && next["position"] !== null) next["position"] = parseVec3Param(next["position"], false)!;
+          if (next["direction"] !== undefined && next["direction"] !== null) next["direction"] = parseVec3Param(next["direction"], false)!;
+          if (next["to"] !== undefined && next["to"] !== null) {
+            const merged: Record<string, unknown> = { ...cur, ...next };
+            for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+            const to = this.holeTo("amend", merged, next["to"], stepId);
+            if (!to.ok) return to;
+            next["to"] = to.value;
+          }
+          params = next;
+        }
+        const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+        // A new plane or flip moves the sketch: checked and tried as Redefine Sketch Plane does (a face before the sketch,
+        // named by its role, and every step of the sketch still building there). An omitted flip keeps the recorded one.
+        if (step.command === "sketch.create" && ("plane" in params || "flip" in params)) {
+          const plane = "plane" in params ? params["plane"] : step.params["plane"];
+          const flip = "flip" in params ? (params["flip"] ?? false) : (step.params["flip"] ?? false);
+          const { plane: _p, flip: _f, ...extra } = params;
+          void _p, void _f;
+          return this.replane("amend", stepId, plane, flip, extra, meta);
+        }
+        // Model operands and references picked by index are recorded by their roles, as the edit records them.
+        const stepComp = this.stepComponentOf(stepId);
+        const named = !isSketchEdit(step.command) ? ok(params) : isLinkCommand(step.command) ? this.namedRefs(step.command, params, stepComp) : this.namedOperands(step.command, params, stepComp);
+        if (!named.ok) return named;
+        params = named.value;
+        const reference = referenceValueError(step, params);
+        if (reference) return fail(reference);
+        params = this.withoutShownCurves(step, params);
+        const kept = this.amendDecision(step, params);
+        // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
+        // A dimension's value edit records the value signed as the side it kept (negative when flipped), so a later amend of
+        // another key, decided afresh from the params, puts the point where the value edit left it.
+        const sent =
+          step.command === "sketch.draw.dimensioned" && kept ? { ...params, dimensions: { ...(step.params["dimensions"] as object), ...(params["dimensions"] as object) } }
+          : step.command === "sketch.dimension" && kept && typeof params["value"] === "number" ? { ...params, value: (kept["sketch"] as SketchDecision).flip ? -Math.abs(params["value"]) : Math.abs(params["value"]) }
+          : step.command === "sketch.dimension" ? this.flippedValueOnReDecide(step, params)
+          : step.command === "sketch.toggle_driven" ? this.toggledValueOnAmend(step, params)
+          : params;
+        const entry = (decided: Decided | undefined): Entry => ({ kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() });
+        // A sketch edit amended is tried first: refused when it would fail, as the edit itself would be, and otherwise it
+        // records what the re-run decided (keeping the ids it gave).
+        if (isSketchEdit(step.command)) {
+          // A dimensioned shape's new typed values must solve, as the typed call checks each against a solve.
+          const solves = step.command === "sketch.draw.dimensioned" && kept !== undefined;
+          const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId, solves, String(step.params["sketch"]));
+          if ("error" in tried) return fail(tried.error);
+          return this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
+        }
+        // An extrude that reads the model or leans its walls is tried first, as it is when it lands.
+        if (step.command === "solid.extrude") {
+          const merged: Record<string, unknown> = { ...step.params, ...params };
+          for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+          if (extentTried(merged)) {
+            const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
+            if ("error" in tried) return fail(tried.error);
+          }
+        }
+        if (step.command === "solid.hole") {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
-      }
-      if (step.command === "solid.hole") {
-        const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
-        if ("error" in tried) return fail(tried.error);
-      }
-      return this.appendEntry(entry(kept), meta, stepId);
+        return this.appendEntry(entry(kept), meta, stepId);
+      }, stepId, base);
     });
   }
 
@@ -4333,7 +4645,7 @@ export class PilotCadOps implements CadOps {
    *  the trial's memo entry. */
   private editOp<C extends SketchEditCommand>(command: C): (params: SketchEditParams[C], meta: Meta) => Result<OpResult> {
     return (params, meta) =>
-      this.mutate(command, params, meta, () => {
+      this.mutate(command, params, meta, () => this.expressed(command, params, meta, (params, meta) => {
         const bad = paramsError(command, params);
         if (bad) return fail(bad);
         const sketch = this.editedSketch(command, (params as { sketch?: string }).sketch);
@@ -4352,7 +4664,7 @@ export class PilotCadOps implements CadOps {
         const tried = this.trial(command, () => this.appendOp(command, p, meta, stepId, undefined, skComp), stepId, false, sketch.value);
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided, skComp);
-      });
+      }));
   }
 
   /**
@@ -4500,11 +4812,12 @@ export class PilotCadOps implements CadOps {
   private inUnit(meta: Meta, run: (next: (intent?: string) => Meta) => Result<OpResult>): Result<OpResult> {
     const outer = this.unit;
     const mark = this.log.mark();
-    const folded = this.folded, state = this.state, activeComp = this._activeComponent;
+    const folded = this.folded, raw = this.rawFolded, state = this.state, activeComp = this._activeComponent;
     const committed = new Set(this.committed.keys());
     const rollback = (): void => {
       this.log.rollback(mark);
       this.folded = folded;
+      this.rawFolded = raw;
       this.state = state;
       this._activeComponent = activeComp;
       for (const k of [...this.committed.keys()]) if (!committed.has(k)) this.committed.delete(k);
@@ -4608,7 +4921,7 @@ export class PilotCadOps implements CadOps {
       // NuoCAD's own builders place parts (an assembly's import): component.create and occurrence.copy, in components
       // they made themselves.
       const placing = !def.extension && (g.command === "component.create" || g.command === "occurrence.copy");
-      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || isAppearanceStep(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isParameterCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || isAppearanceStep(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
       if (g.component !== undefined && (def.extension || !out.slice(0, i).some((x) => x.local === g.component && x.command === "component.create"))) return refused(`returned step ${g.local} in ${JSON.stringify(g.component)}, which is no component it made before`);
       if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
     }
@@ -4620,11 +4933,15 @@ export class PilotCadOps implements CadOps {
    *  records the local names and the step ids they got. One unit: a generated step refused or not built lands nothing. */
   private extensionStep(def: AnyCommandDef, values: Record<string, unknown>, meta: Meta): Result<OpResult> {
     return this.mutate(def.id, values, meta, () => {
-      const bad = validate(def.id, def.params, values ?? {}) ?? def.check?.(values) ?? null;
+      // Its values may hold expressions (decision 49): checked and built as the numbers they come to; the step keeps the
+      // texts, and a parameter change rebuilds it (changeParameters).
+      const numbers = this.extensionNumbers(def, values ?? {}, def.id, "");
+      if (!numbers.ok) return numbers;
+      const bad = validate(def.id, def.params, numbers.value) ?? def.check?.(numbers.value) ?? null;
       if (bad) return fail(bad);
       if (this.draft) return fail(disabled(def.id, "a preview shows one step, and an extension step lands several", "the step itself"));
       const stepId = this.mintStep();
-      const built = this.buildSteps(def, values, stepId);
+      const built = this.buildSteps(def, numbers.value, stepId);
       if (!built.ok) return built;
       const parentComp = this._activeComponent;
       const prior = this.state;
@@ -4671,24 +4988,39 @@ export class PilotCadOps implements CadOps {
     return ok((r as { ok: true; value: OpResult }).value.feature);
   }
 
+  /** An extension step's values with their expressions as the numbers they come to now, or the refusal naming the
+   *  first that does not evaluate (`who` and the pointer's `prefix`: the call's id, or an amend's `/params`). */
+  private extensionNumbers(def: AnyCommandDef, values: Record<string, unknown>, who: string, prefix: string): Result<Record<string, unknown>> {
+    const fields = exprFields(def.id, values, extensionSchema);
+    const long = fields.find((f) => new TextEncoder().encode(f.text).length > MAX_EXPRESSION_BYTES);
+    if (long) return fail(badParams(who, `${prefix}${long.pointer}`, `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
+    const r = evaluateStep(def.id, values, this.paramLookup(), extensionSchema);
+    return r.ok ? ok(r.params) : fail(badParams(who, `${prefix}${r.pointer}`, `a number or an expression that evaluates (\`${r.text}\`: ${r.error})`, r.text));
+  }
+
   /** An amend of an extension step: its new values built, the steps it owns changed by difference by local name (a
    *  changed one amended, a new one landed, a vanished one retracted, an unchanged one left alone), then the values
-   *  amended. One unit. The result's `changed.values` lists the values that changed, as JSON Pointers. */
-  private rebuildExtension(def: AnyCommandDef, stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+   *  amended. One unit. The result's `changed.values` lists the values that changed, as JSON Pointers. `was`: the step's
+   *  values and the parameters they read before a parameter change that rebuilds it (changeParameters), so the builder's
+   *  last output is worked out from the numbers it was built with. */
+  private rebuildExtension(def: AnyCommandDef, stepId: string, params: Record<string, unknown>, meta: Meta, was?: { readonly params: Record<string, unknown>; readonly lookup: Lookup }): Result<OpResult> {
     if (params === null || typeof params !== "object" || Array.isArray(params)) return fail(badParams("amend", "/params", "an object of the step's values", params));
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
     const values: Record<string, unknown> = { ...step.params, ...params };
     for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
-    const bad = validate(def.id, def.params, values) ?? def.check?.(values) ?? null;
+    const numbers = this.extensionNumbers(def, values, "amend", "/params");
+    if (!numbers.ok) return numbers;
+    const bad = validate(def.id, def.params, numbers.value) ?? def.check?.(numbers.value) ?? null;
     if (bad) return fail({ ...bad, context: { ...bad.context, amend: stepId } });
     if (this.draft) return fail(disabled("amend", "a preview shows one step, and an extension step rebuilds several", "the amend itself"));
-    const built = this.buildSteps(def, values, stepId);
+    const built = this.buildSteps(def, numbers.value, stepId);
     if (!built.ok) return built;
     const before = (step.decided?.["generated"] ?? {}) as Record<string, string>;
     // A builder is pure, so its last list is its output for the values as they were: a key it set then and leaves out
     // now is removed, while a key the command filled in itself (a sketch edit's open sketch) stays.
-    const was = this.buildSteps(def, step.params, stepId);
-    const builtBefore = new Map((was.ok ? was.value : []).map((g) => [g.local, g.params]));
+    const wasNumbers = evaluateStep(def.id, was?.params ?? step.params, was?.lookup ?? this.paramLookup(), extensionSchema);
+    const lastBuilt = this.buildSteps(def, wasNumbers.ok ? wasNumbers.params : step.params, stepId);
+    const builtBefore = new Map((lastBuilt.ok ? lastBuilt.value : []).map((g) => [g.local, g.params]));
     const valuesChanged = valueChanges(step.params, values);
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
@@ -4696,7 +5028,7 @@ export class PilotCadOps implements CadOps {
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
     // The same list as the steps it landed: a placement key a step holds otherwise was amended since by
     // occurrence.move, .ground or .reparent, which the builder does not own.
-    const landedBefore = new Map((was.ok ? was.value : []).map((g) => [g.local, withLocals(def, g, before, ownComp).params]));
+    const landedBefore = new Map((lastBuilt.ok ? lastBuilt.value : []).map((g) => [g.local, withLocals(def, g, before, ownComp).params]));
     const prior = this.state;
     return this.inUnit(meta, (next) => this.withActiveComponent(targetComp, () => {
       const outer = this.regenerating;
@@ -4910,10 +5242,19 @@ export class PilotCadOps implements CadOps {
     const ahead = AHEAD_COMMANDS.has(id) && this.aheadMint === null && (!this.draft || this.previewing) && !this.unit;
     if (ahead) this.aheadMint = { key: canonical([id, request, this.log.revision]), preview: this.previewing };
     let r: Result<OpResult>;
+    const outermost = this.rawFolded === null;
+    if (outermost) {
+      this.rawFolded = this.folded;
+      this.folded = this.evaluatedView(this.folded);
+    }
     try {
       r = run();
     } finally {
       if (ahead) this.aheadMint = null;
+      if (outermost) {
+        this.folded = this.rawFolded!;
+        this.rawFolded = null;
+      }
     }
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
@@ -5118,7 +5459,7 @@ export class PilotCadOps implements CadOps {
     // cancel retracts the opener, as upstream keeps the properties outside the timeline. So do a requirement and an
     // intended contact, with their amends and retracts: they build nothing and have no timeline row.
     const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command) || isAppearanceStep(s.command)).map((s) => s.stepId)]);
-    const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && e.entry.kind !== "requirement" && !inert.has(e.entry.stepId) && !(e.entry.kind === "op" && isMetadataCommand(e.entry.command))));
+    const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && e.entry.kind !== "requirement" && !inert.has(e.entry.stepId) && !(e.entry.kind === "op" && (isMetadataCommand(e.entry.command) || isParameterCommand(e.entry.command)))));
     return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
 
@@ -6389,6 +6730,7 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
+    if (this.exprTexts !== null) entry = withTexts(entry, this.exprTexts);
     entry = this.withSources(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
@@ -6405,8 +6747,11 @@ export class PilotCadOps implements CadOps {
     const state = this.replayer.replay(folded, this.draft && !ofRequirement ? this.state.requirements : undefined);
     if (this.draft) this.draft.state = state;
     else {
-      this.folded = folded;
       this.state = state;
+      if (this.rawFolded !== null) {
+        this.rawFolded = folded;
+        this.folded = this.evaluatedView(folded);
+      } else this.folded = folded;
       // An undo, redo or retract may leave the active component gone, or virtual again (it holds no geometry).
       if (!this.activatable(this._activeComponent)) this._activeComponent = ROOT_COMPONENT;
     }
@@ -6622,16 +6967,16 @@ function composeDecided(profiles: unknown, targets: unknown): Decided | undefine
  *  Object), a second side (Two Sides), a taper per side. */
 export interface ExtrudeParams {
   sketch?: string;
-  distance?: number;
+  distance?: Expr;
   extent?: "distance" | "symmetric" | "through_all";
   direction?: "positive" | "negative";
   through_all?: boolean;
   to?: [number, number, number] | { point: [number, number, number] } | { face: EntityRef } | { vertex: EntityRef };
-  to_offset?: number;
-  distance2?: number;
+  to_offset?: Expr;
+  distance2?: Expr;
   through_all2?: boolean;
-  taper?: number;
-  taper2?: number;
+  taper?: Expr;
+  taper2?: Expr;
   profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[];
   name?: string;
   operation?: "new" | "join" | "cut" | "intersect";
@@ -6748,6 +7093,47 @@ function keptMakers(names: unknown, makers: unknown): Map<string, string> {
     });
   }
   return out;
+}
+
+/** Every text in a step's values, nested ones included: what an expression of a step nothing describes may be. */
+function textsIn(v: unknown): string[] {
+  if (typeof v === "string") return [v];
+  if (Array.isArray(v)) return v.flatMap(textsIn);
+  if (v !== null && typeof v === "object") return Object.values(v).flatMap(textsIn);
+  return [];
+}
+
+/** An entry of the call `x` is running with the expression texts in place of the numbers they came to (expressed). A
+ *  value the call recorded otherwise is left alone; one it recorded negated (a dimension's value signed as the side it
+ *  kept) keeps the text negated. */
+function withTexts(entry: Entry, x: { readonly command: string; readonly stepId: string | undefined; readonly fields: readonly { readonly pointer: string; readonly text: string; readonly value: number }[] }): Entry {
+  const mine = x.stepId === undefined ? entry.kind === "op" && entry.command === x.command : entry.kind === "amend" && entry.stepId === x.stepId;
+  if (!mine || !("params" in entry)) return entry;
+  const params = entry.params as Record<string, unknown>;
+  const put: { pointer: string; value: unknown }[] = [];
+  for (const f of x.fields) {
+    const v = valueAt(params, f.pointer);
+    if (v === f.value) put.push({ pointer: f.pointer, value: f.text });
+    else if (typeof v === "number" && f.value !== 0 && v === -f.value) put.push({ pointer: f.pointer, value: `-(${f.text})` });
+  }
+  return put.length ? ({ ...entry, params: replaceAt(params, put) } as Entry) : entry;
+}
+
+/** How many steps' values came to other numbers between two states, and the steps that built before and fail now
+ *  (upstream's `recomputed` and `errors` of parameters.change). */
+function rebuiltSteps(before: ReplayState, after: ReplayState, foldedBefore: Folded, foldedAfter: Folded, lookupBefore: Lookup, lookupAfter: Lookup): { recomputed: number; errors: FailedFeature[] } {
+  const was = new Map(foldedBefore.steps.map((s) => [s.stepId, s]));
+  let recomputed = 0;
+  for (const s of foldedAfter.steps) {
+    if (isParameterCommand(s.command) || !exprFields(s.command, s.params, extensionSchema).length) continue;
+    const old = was.get(s.stepId);
+    const a = old ? evaluateStep(old.command, old.params, lookupBefore, extensionSchema) : null;
+    const b = evaluateStep(s.command, s.params, lookupAfter, extensionSchema);
+    if (!a || canonical(a.ok ? a.params : a) !== canonical(b.ok ? b.params : b)) recomputed++;
+  }
+  const status = new Map(before.steps.map((s) => [s.stepId, s.status]));
+  const errors = after.steps.filter((s) => s.status === "failed" && status.get(s.stepId) !== "failed" && !isParameterCommand(s.command)).map((s) => ({ feature: s.stepId, error: s.error ?? "failed" }));
+  return { recomputed, errors };
 }
 
 /** What a command's params must be, independent of the document's state (typed calls and amends share it). */
@@ -6889,8 +7275,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         oneOf(id, p, "mode", ["emboss", "deboss"]) ??
         (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
         (p["face"] === undefined || parseFaceRef(p["face"]) ? null : badParams(id, "/face", "a face of a step's body: {step, role} or {step, index} (upstream's point on the face is a pick, which NuoCAD names by reference)", brief(p["face"]))) ??
-        (["offset_x", "offset_y"] as const).map((k) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k]) <= MODEL_RANGE_MM) ? null : badParams(id, `/${k}`, `a number in mm within ±${MODEL_RANGE_MM} (expressions are not ported yet)`, p[k]))).find((e) => e) ??
-        (p["angle"] === undefined || (typeof p["angle"] === "number" && Number.isFinite(p["angle"]) && Math.abs(p["angle"]) <= MAX_EMBOSS_ANGLE) ? null : badParams(id, "/angle", `a number of degrees within ±${MAX_EMBOSS_ANGLE} (expressions are not ported yet)`, p["angle"]))
+        (["offset_x", "offset_y"] as const).map((k) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k]) <= MODEL_RANGE_MM) ? null : badParams(id, `/${k}`, `a number in mm within ±${MODEL_RANGE_MM} (this value takes no expression yet)`, p[k]))).find((e) => e) ??
+        (p["angle"] === undefined || (typeof p["angle"] === "number" && Number.isFinite(p["angle"]) && Math.abs(p["angle"]) <= MAX_EMBOSS_ANGLE) ? null : badParams(id, "/angle", `a number of degrees within ±${MAX_EMBOSS_ANGLE} (this value takes no expression yet)`, p["angle"]))
       );
     case "solid.engrave": {
       const tool = toolError(p["tool"], MIN_LENGTH_MM, MODEL_RANGE_MM);
@@ -6968,7 +7354,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const bodies = p["bodies"], t = p["thickness"];
       if (!(Array.isArray(bodies) && bodies.length > 0 && bodies.every((b) => typeof b === "string" && b.length > 0 && b.length <= MAX_ID_CHARS))) return badParams(id, "/bodies", "a list of one surface body name", bodies);
       if (bodies.length > 1) return badParams(id, "/bodies", "one body (thickening several in one step is not ported yet)", `${bodies.length} bodies`);
-      if (!(typeof t === "number" && Number.isFinite(t) && Math.abs(t) >= MIN_LENGTH_MM && Math.abs(t) <= MODEL_RANGE_MM)) return badParams(id, "/thickness", `a number in mm, ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} either way (negative: against the faces' normals; expressions are not ported yet)`, t);
+      if (!(typeof t === "number" && Number.isFinite(t) && Math.abs(t) >= MIN_LENGTH_MM && Math.abs(t) <= MODEL_RANGE_MM)) return badParams(id, "/thickness", `a number in mm, ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} either way (negative: against the faces' normals), or an expression that comes to one`, t);
       if (p["symmetric"] !== undefined && typeof p["symmetric"] !== "boolean") return badParams(id, "/symmetric", "true or false", p["symmetric"]);
       return solidOpParamsError(id, p);
     }
@@ -7061,6 +7447,21 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "document.metadata.set":
     case "document.metadata.remove":
       return metadataParamsError(id, p);
+    case "parameters.add":
+    case "parameters.change":
+    case "parameters.rename":
+    case "parameters.delete":
+    case "parameters.favorite":
+    case "parameters.move":
+    case "parameters.comment":
+    case "parameters.group.create":
+    case "parameters.group.rename":
+    case "parameters.group.delete":
+    case "parameters.group.assign":
+    case "parameters.name_driven":
+    case "parameters.import":
+      // Upstream's handlers read the rest (parameters.ts applyParameterCall), with their words.
+      return null;
     case "requirement.clearance":
     case "requirement.no_overlap":
     case "requirement.rationale":
@@ -7122,8 +7523,15 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
  *  hand replay nothing a call could not, and anything a call could, so a saved design always opens again. */
 export function loadedParamsError(id: string, params: Record<string, unknown>, sent?: Record<string, unknown>): string | null {
   const ext = isExtensionCommand(id) ? REGISTRY.get(id) : undefined;
-  if (ext?.build) return validate(id, ext.params, params)?.what ?? null;
+  // Values holding expressions come to their numbers only against the design's parameters, which replay folds from the
+  // whole log: here a text in a number's place is checked for its length, and replay checks the numbers it comes to
+  // (Replayer.valueCheck), failing the step as it would fail a later change of a parameter.
+  const texts = exprFields(id, params, extensionSchema);
+  const long = texts.find((f) => new TextEncoder().encode(f.text).length > MAX_EXPRESSION_BYTES);
+  if (long) return `${id}: ${long.pointer} must be an expression of at most ${MAX_EXPRESSION_BYTES} bytes`;
+  if (ext?.build) return texts.length ? null : (validate(id, ext.params, params)?.what ?? null);
   if (!(id in KEYS)) return null;
+  if (sent && isParameterCommand(id)) return `amend: ${id} changed the design's parameters, which an amend does not change`;
   // A property step is never amended (amend refuses it: change the properties with another call), so no file holds one.
   if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
   if (sent && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
@@ -7151,6 +7559,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
     if (!(typeof sketch === "string" && sketch.length > 0 && sketch.length <= MAX_ID_CHARS)) return "canvas.to_sketch: its step records `sketch`, the sketch it adds to";
     params = sent;
   }
+  if (texts.length) return null;
   const bad = paramsError(id as KeyedCommand, params);
   if (bad) return bad.what;
   const refs = id === "solid.fillet" ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
@@ -7224,7 +7633,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
   const vec = (k: string) => (inRangeVec(p[k], 2) ? null : badParams(id, `/${k}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, p[k]));
   const vec3 = (k: string) => (inRangeVec(p[k], 3) ? null : badParams(id, `/${k}`, `a point [x, y, z] in mm within ±${MODEL_RANGE_MM}`, p[k]));
   const sides = () => (p["sides"] === undefined || (typeof p["sides"] === "number" && Number.isInteger(p["sides"]) && p["sides"] >= 3 && p["sides"] <= MAX_POLYGON_SIDES) ? null : badParams(id, "/sides", `an integer from 3 to ${MAX_POLYGON_SIDES}`, p["sides"]));
-  const length = (k: string) => (typeof p[k] === "number" && p[k] >= MIN_LENGTH_MM && p[k] <= MODEL_RANGE_MM ? null : badParams(id, `/${k}`, `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p[k]));
+  const length = (k: string) => (typeof p[k] === "number" && p[k] >= MIN_LENGTH_MM && p[k] <= MODEL_RANGE_MM ? null : badParams(id, `/${k}`, `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (this value takes no expression yet)`, p[k]));
   /** A corner: `point`, `a` and `b`, or `points`, one of the three. */
   const corners = () => {
     const given = ["point", "points", "a"].filter((k) => p[k] !== undefined);
@@ -7267,7 +7676,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.ellipse": {
       // A number, as upstream takes one; expressions over parameters are not ported (a string is refused).
       if ((p["minor"] === undefined) === (p["minor_radius"] === undefined)) return badParams(id, "/minor", "a point [x, y] on the minor side, or minor_radius instead (one of them)", p["minor"]);
-      if (p["minor_radius"] !== undefined && !(typeof p["minor_radius"] === "number" && p["minor_radius"] >= MIN_LENGTH_MM && p["minor_radius"] <= MODEL_RANGE_MM)) return badParams(id, "/minor_radius", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p["minor_radius"]);
+      if (p["minor_radius"] !== undefined && !(typeof p["minor_radius"] === "number" && p["minor_radius"] >= MIN_LENGTH_MM && p["minor_radius"] <= MODEL_RANGE_MM)) return badParams(id, "/minor_radius", `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (this value takes no expression yet)`, p["minor_radius"]);
       return vec("center") ?? vec("major") ?? (p["minor"] !== undefined ? vec("minor") : null) ?? flags("axes", "construction", "connect");
     }
     case "sketch.spline.fit_point":
@@ -7345,7 +7754,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       const e = p["entities"];
       if (!(Array.isArray(e) && (e.length === 1 || e.length === 2) && e.every((x) => typeof x === "string" || isModelOperand(x)))) return badParams(id, "/entities", `one or two sketch entity ids, or model geometry (${MODEL})`, e);
       // A negative distance flips to the other side (upstream #17503); the edit refuses it for a length or radius.
-      if (p["value"] !== undefined && typeof p["value"] !== "number") return badParams(id, "/value", "a number in mm, negative for a distance on the other side (degrees for an angle; expressions are not ported yet)", p["value"]);
+      if (p["value"] !== undefined && typeof p["value"] !== "number") return badParams(id, "/value", "a number in mm, negative for a distance on the other side (degrees for an angle), or an expression that comes to one", p["value"]);
       if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
       // Upstream #26202: the circles or arcs among `entities` measured to their far edge.
       const far = p["far"];
@@ -7421,7 +7830,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.offset": {
       const cs = p["curves"];
       if (!(Array.isArray(cs) && cs.length > 0 && cs.length <= MAX_OFFSET_CURVES && cs.every((x) => typeof x === "string"))) return badParams(id, "/curves", `1 to ${MAX_OFFSET_CURVES} curve ids`, brief(cs));
-      const signed = (k: string, positive: boolean) => (typeof p[k] === "number" && (positive ? p[k] > 0 : p[k] !== 0) ? null : badParams(id, `/${k}`, `a ${positive ? "positive" : "nonzero"} length in mm (expressions are not ported yet)`, p[k]));
+      const signed = (k: string, positive: boolean) => (typeof p[k] === "number" && (positive ? p[k] > 0 : p[k] !== 0) ? null : badParams(id, `/${k}`, `a ${positive ? "positive" : "nonzero"} length in mm (this value takes no expression yet)`, p[k]));
       for (const k of ["param", "param2"]) if (p[k] !== undefined) return badParams(id, `/${k}`, "absent: parameters are not ported yet (the offset's dimension drives its distance)", p[k]);
       if (p["instances"] !== undefined && p["instances"] !== 1) return badParams(id, "/instances", "1: offsets stacked one behind another are not ported yet", p["instances"]);
       return signed("distance", false) ?? (p["distance2"] !== undefined ? signed("distance2", true) : null) ?? (p["side"] !== undefined ? vec("side") : null) ?? oneOf(id, p, "direction", ["one_side", "symmetric"]) ?? flags("chain", "symmetric", "flip");
@@ -7504,7 +7913,13 @@ function optionalString(id: string, params: object, key: string): ErrorBase | nu
 
 function positiveLength(id: string, params: object, key: string): ErrorBase | null {
   const v = (params as Record<string, unknown>)[key];
-  return typeof v === "number" && Number.isFinite(v) && v >= MIN_LENGTH_MM && v <= MODEL_RANGE_MM ? null : badParams(id, `/${key}`, `a number in mm from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} (expressions are not ported yet)`, v);
+  return typeof v === "number" && Number.isFinite(v) && v >= MIN_LENGTH_MM && v <= MODEL_RANGE_MM ? null : badParams(id, `/${key}`, `a number in mm from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM}${exprNote(id, key)}`, v);
+}
+
+/** What a refusal of a number says of expressions: the fields that take one (exprFields.ts HAND_FIELDS, decision 49 of
+ *  the extensions plan) take "an expression that comes to one"; the others take none yet. */
+function exprNote(id: string, key: string): string {
+  return HAND_FIELDS[id]?.[key] !== undefined ? ", or an expression that comes to one" : " (this value takes no expression yet)";
 }
 
 function oneOf(id: string, params: object, key: string, values: readonly string[]): ErrorBase | null {

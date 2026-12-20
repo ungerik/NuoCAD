@@ -128,6 +128,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "mesh.convert",
   "document.metadata",
   "document.metadata.set",
+  "parameters.change",
   "sketch.insert_svg",
   "sketch.insert_dxf",
   "canvas.insert",
@@ -243,6 +244,8 @@ export function matchScore(text: string, query: string): number {
  *  shown under the tool's name. */
 export const COMMAND_HELP: Readonly<Record<string, string>> = {
   // Six more (upstream f11ad0ce, #4592); the tools are not ported yet, so they show with the disabled reason.
+  // en.json help.parameters.change (upstream #2758).
+  "parameters.change": "Opens the table of named values and expressions that drive the dimensions of the design. Use it to change a size in one place and let every feature that uses it follow.",
   "solid.combine": "Joins bodies, cuts them out of a target body, or keeps only the volume they share, and can keep the tool bodies. Use it to merge parts, to cut one shape with another or to find where two bodies overlap.",
   "solid.loft": "Blends a smooth solid between two or more sketch profiles, or from a profile to a point. Use it for transitions, funnels, handles and any shape that changes section along its length.",
   "solid.mirror": "Makes a mirrored copy of the selected bodies or features across a plane, and can merge it with the original. Use it for symmetric parts, so that you model one half and get both.",

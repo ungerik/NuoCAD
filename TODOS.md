@@ -156,6 +156,34 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** a revised supplier part with one hole moved asks again for every pocket and fillet on it.
 - **Effort:** CC M.
 
+## P2 — Parameters: what the 2026-12-20 port (step P1) left
+
+- **What:** step P1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` landed (CHANGELOG "parameters and
+  expressions"). Left, each small unless said:
+  - Values that take no expression yet (decision 49 chose the registry's numbers and the tools' main fields): sketch
+    coordinates, pattern counts and spacings, emboss and engrave offsets, canvas values, `sketch.offset`'s `param` and
+    `param2` (still refused "parameters are not ported yet"), and the extrude dialog's other boxes; each is one
+    `HAND_FIELDS` line in `src/ops/exprFields.ts` plus its overlay schema and ledger note, S each.
+  - `part_number_expression` (`document.metadata.set` and `component.metadata.set`), a `bom_quantity` that names a
+    parameter (`src/ops/partprops.ts` `amount` evaluates without them), and `sketch.inspect`'s parameter fields, now
+    portable (the bill of materials, step L5, landed beside P1 and still refuses them), S each.
+  - Upstream's `sketch.toggle_driven` `name` (name a dimension as it is switched), S.
+  - A dimension whose expression comes to a negative value keeps the side its step recorded: a value edit typed negative
+    flips, an expression changing sign later does not (replay.ts `dimensionValued`), S-M.
+  - `ops.parameters.preview` runs no extension builder, so extension steps keep what they generated in a preview, S-M.
+  - The Parameters window's missing parts (upstream `params_dialog.rs`): the Named / Dimensions / Key parameters
+    views, groups shown and edited (`parameters.group.*` are calls only), sorting and filtering, held changes with Apply
+    and Cancel, sliders, the dependency graph, and completion under the expression boxes (`parameters.complete` is
+    ported), M.
+  - The parameters commands are not in a demo yet (`tests/sessions.test.ts` DEMO_UNCOVERED), S.
+  - A sketch dimension's expression is checked against the kind its own text has (`auto`), not the dimension's: an angle
+    dimension takes `W` (a length) as degrees, and `a = 30` typed there makes a parameter in mm. Checking needs the
+    dimension's kind when the call is made and again in replay (review finding of 2026-12-20, left open), S-M.
+  - Automatic `d1`, `d2`, … names stay out (decision 51, owner 2026-12-20); revisit only if the owner asks.
+  - `file.insert_step`'s placement `matrix` with expressions waits for step A1 (decision 53): whichever of P1 and A1
+    lands second wires it as upstream does.
+- **Context:** owner decisions 48 to 53 (2026-12-20) in the plan's "Parameters" section.
+
 ## P2 — Appearances: what AP1 to AP3 left (2026-12-20)
 
 - **What:** Steps AP1 (appearances core, viewport, Appearance dialog), AP2 (3MF colours) and AP3 (STEP colours both

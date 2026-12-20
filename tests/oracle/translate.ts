@@ -220,6 +220,7 @@ export const DIALECT = [
   { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the default), join/cut/intersect sent as they are; a new body's first body name as `name`, none for a join, cut or intersect (the body keeps its own)", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.combine `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.hole `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
+  { what: "sketch.constraint.coincident of two points the sketch already ties (a line drawn from the origin is tied to it as it is drawn)", how: "skipped: upstream answers `existing` and adds nothing (CoincidentMade::Existing), NuoCAD refuses it", owner: "the sketch port, if NuoCAD takes upstream's `existing` answer" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
 
@@ -298,9 +299,11 @@ const metaOf = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_r
 /** Sends the script through ops.execute, step by step as an agent would, and returns each step's result. */
 export function runScript(ops: PilotCadOps, script: readonly Step[]): OpResult[] {
   const names: Names = { entities: new Map(), sketches: new Map() };
-  return script.map((step, i) => {
+  return script.flatMap((step, i) => {
     const { command, params, mints } = adapt(step, names, ops);
     const r = ops.execute(command, params, metaOf(ops, `recipe step ${i}: ${step.command}`));
+    // Upstream answers a coincidence the sketch already holds with `existing` and adds nothing (DIALECT).
+    if (!r.ok && command === "sketch.constraint.coincident" && r.error.code === "BadParams" && /are already coincident/.test(r.error.what)) return [];
     if (!r.ok) throw new StepFailed(i, step, r.error.code, r.error.what);
     const v = r.value;
     if (v.evaluation.status !== "ok") throw new StepFailed(i, step, `evaluation ${v.evaluation.status}`, v.evaluation.error?.what ?? v.evaluation.reason ?? "");
@@ -308,7 +311,7 @@ export function runScript(ops: PilotCadOps, script: readonly Step[]): OpResult[]
     // The ids a drawing command was given name the curves it made (a point command: the point), in order.
     const made = command === "sketch.point" ? v.created?.points ?? [] : v.created?.curves ?? [];
     mints.forEach((id, k) => { if (made[k] !== undefined) names.entities.set(id, made[k]!); });
-    return v;
+    return [v];
   });
 }
 

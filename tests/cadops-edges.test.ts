@@ -266,6 +266,19 @@ describe("execute as the generic entry", () => {
       "selection.delete",
       "document.metadata.set",
       "document.metadata.remove",
+      "parameters.add",
+      "parameters.change",
+      "parameters.rename",
+      "parameters.delete",
+      "parameters.favorite",
+      "parameters.move",
+      "parameters.comment",
+      "parameters.group.create",
+      "parameters.group.rename",
+      "parameters.group.delete",
+      "parameters.group.assign",
+      "parameters.name_driven",
+      "parameters.import",
       "requirement.clearance",
       "requirement.no_overlap",
       "requirement.rationale",
@@ -308,6 +321,12 @@ describe("execute as the generic entry", () => {
       "component.metadata",
       "assembly.bom",
       "occurrence.properties",
+      "parameters.list",
+      "parameters.users",
+      "parameters.graph",
+      "parameters.export",
+      "parameters.complete",
+      "expr.evaluate",
       "appearance.library",
       "appearance.list",
       "appearance.chain",
@@ -545,14 +564,16 @@ describe("strict params, plane axes and body names", () => {
       { distance: 5, extent: "symetric" },
       { distance: 5, direction: "up" },
       { distance: true },
-      { distance: "5" },
+      // A text is an expression (decision 49 of the extensions plan): one of another kind, or one that does not parse, is refused.
+      { distance: "5 deg" },
+      { distance: "5 +" },
       { distance: 5, extent: "symmetric", direction: "negative" },
       { distance: 5, name: "" },
       { distance: 5, name: "Box" },
     ]) {
       refused(ops.execute("solid.extrude", params, meta(ops, "a malformed extrude")), "BadParams");
     }
-    refused(ops.solid.fillet({ edges: { all: "x" }, radius: "2" as unknown as number }, meta(ops, "a string radius")), "BadParams");
+    refused(ops.solid.fillet({ edges: { all: "x" }, radius: "2 deg" as unknown as number }, meta(ops, "an angle as a radius")), "BadParams");
     refused(ops.inspect.measure({ body: "Box", detail: true } as never), "BadParams");
     expect(ops.getState().revision).toBe(4);
   });

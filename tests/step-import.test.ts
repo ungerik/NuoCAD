@@ -145,6 +145,28 @@ describe("file.insert_step", () => {
     refused(ops.execute("file.insert_step", { path: asset, up: "x" }, meta(ops, "no such axis")), "BadParams");
   });
 
+  // Value: protects=file.insert_step's number takes an expression (step P1 of
+  // docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49: a builder step's numbers), the log keeps its text,
+  // and a parameter change rebuilds the import (one its build refuses is refused whole); `matrix` stays refused until step A1 (decision 53); fails_when=the import's
+  // values are checked before their expressions are evaluated, a change leaves the generated bodies as they were, or
+  // matrix is taken; why_new=the STEP import landed after the parameters port; seam=cadops expressed/changeParameters over
+  // the registry build; no_claim=`up` and `name` (a text and a choice, which take no expression).
+  it("takes an expression for body_index, follows a parameter change, and still refuses matrix", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    must(ops.parameters.add({ name: "pick", expression: "1", unit: "" }, meta(ops, "which body")));
+    const r = must(ops.execute("file.insert_step", { path: asset, body_index: "pick" }, meta(ops, "the body the parameter picks")));
+    expect(r.created_bodies).toEqual(["Peg"]);
+    expect(ops.foldedSteps().find((s) => s.command === "file.insert_step")!.params["body_index"]).toBe("pick");
+    const changed = must(ops.parameters.change({ name: "pick", expression: "0" }, meta(ops, "the other body")));
+    expect(changed.regenerated).toEqual([r.feature]);
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box"]);
+    // A change the import's build refuses is refused whole, as for an extension step: the design keeps the Box.
+    expect(refused(ops.parameters.change({ name: "pick", expression: "2" }, meta(ops, "past the file's bodies")), "BadParams").what).toContain("0 to 1, got 2");
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box"]);
+    refused(ops.execute("file.insert_step", { path: asset, body_index: "pick + 0.5" }, meta(ops, "half a body")), "BadParams");
+    refused(ops.execute("file.insert_step", { path: asset, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }, meta(ops, "placed")), "BadParams");
+  });
+
   // Value: protects=a file imported twice exports every body under its own name, though the replayer reads the file
   // once and both imports hold the same shapes; fails_when=the second body's name overwrites the first's in the file
   // and the copies go out unnamed; why_new=review finding (two bodies sharing one OCCT shape); seam=ReplicadKernel
@@ -889,6 +911,9 @@ describe("the MCP server's STEP files", () => {
     const asset = `assets/${createHash("sha256").update(twoBoxesStep()).digest("hex")}.step`;
     const again = await callTool(tools, "execute", { id: "file.insert_step", params: { path: asset, body_index: 1, name: "Spare" }, intent: "the peg again, by its asset", expected_revision: await revision() }, ctx);
     expect(again.structured).toMatchObject({ created_bodies: ["Peg"] });
+    // An agent's body_index may be an expression (step P1): the server passes the text through to the core.
+    const byExpr = await callTool(tools, "execute", { id: "file.insert_step", params: { path: asset, body_index: "3 - 2", name: "Spare again" }, intent: "the peg by an expression", expected_revision: await revision() }, ctx);
+    expect(byExpr.structured).toMatchObject({ created_bodies: ["Peg 2"] });
     fs.mkdirSync(path.join(dir, "parts"));
     fs.writeFileSync(path.join(dir, "parts", "Pin.v2.step"), twoBoxesStep());
     expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "parts/Pin.v2.step", body_index: 0 }, intent: "a file in a folder", expected_revision: await revision() }, ctx)).structured).not.toHaveProperty("error");

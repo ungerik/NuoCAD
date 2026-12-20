@@ -80,6 +80,11 @@ export function endRunningCommand(id: string, by: "button" | "key"): boolean {
     if (!s.busy) s.openProperties(null); // an applied change in flight keeps its window, as a dialog's does
     return true;
   }
+  // So does the Parameters window (toolbar.rs OpenWindow for parameters.change: params_dialog::close).
+  if (id === "parameters.change" && s.parameters) {
+    if (!s.busy) s.openParameters(null);
+    return true;
+  }
   if (activeCommand() !== id) return false;
   if (s.tool === id) endTool();
   else if (!s.busy) s.cancelDialog();

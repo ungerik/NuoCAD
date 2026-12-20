@@ -14,6 +14,7 @@ import { matchesCommand } from "../ops/ids.js";
 import { badParams, unknownCommand, type ErrorBase, type Result } from "../ops/errors.js";
 import type { AnyCommandDef } from "../ops/registry.js";
 import { toJsonSchema, validate } from "../ops/schema.js";
+import { registryTakesExpressions, withExpressionsJson } from "../ops/exprFields.js";
 import type { CommandDescription, CommandSummary } from "./protocol.js";
 
 /** How many commands were registered (extensions included): a client keeps the list it got per count. */
@@ -52,9 +53,11 @@ export function describeCommand(id: unknown): Result<CommandDescription> {
   if (!summary) return { ok: false, error: unknownCommand(id, nearestCommand(id, allIds())) };
   const def = REGISTRY.get(id);
   if (def) {
+    // A builder command's and a read's numbers also take an expression over the design's parameters (exprFields.ts).
+    const params = toJsonSchema(def.params);
     return {
       ok: true,
-      value: { ...summary, params: toJsonSchema(def.params), result: toJsonSchema(def.result), supported: [...(def.supported ?? [])], rejected: [...(def.rejected ?? [])], registered: true },
+      value: { ...summary, params: registryTakesExpressions(def) ? withExpressionsJson(params) : params, result: toJsonSchema(def.result), supported: [...(def.supported ?? [])], rejected: [...(def.rejected ?? [])], registered: true },
     };
   }
   const own = OWN_BY_ID.get(id);

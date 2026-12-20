@@ -16,6 +16,7 @@ import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
+import { ParametersWindow } from "../dialogs/ParametersDialog";
 import { DemosLink } from "../dialogs/DemosWindow";
 import { DemoBanner } from "./DemoBanner";
 import { Menu, type MenuItem } from "../shell/Menu";
@@ -1076,6 +1077,7 @@ export function Viewport() {
       <DialogDock />
       <SketchReportWindow />
       <DesignPropertiesWindow />
+      <ParametersWindow />
       <DemosLink />
       <DemoBanner />
       <WheelHintNotice />

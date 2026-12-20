@@ -25,7 +25,7 @@ import { parseFilletEdges } from "../../ops/edgeRefs";
 import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
-import { extrudeDirection, extrudeExtentFields, holeDialogFromParams } from "../dialogs/calls";
+import { extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -739,7 +739,8 @@ export async function editFeature(step: string): Promise<void> {
       kind: "extrude",
       sketch: String(p["sketch"]),
       profiles,
-      distance: p["distance"] === undefined ? "10 mm" : `${Number(p["distance"])} mm`,
+      // A stored expression shows as typed (fieldText), a number with its unit.
+      distance: fieldText(p["distance"], "mm", "10 mm"),
       direction: extrudeDirection(p),
       reverse: p["direction"] === "negative",
       ...extrudeExtentFields(p),
@@ -764,7 +765,7 @@ export async function editFeature(step: string): Promise<void> {
     // {all} back as it is (a rebind answering it stays keyed to it). Clear makes the selection explicit.
     const parsed = parseFilletEdges(p["edges"]);
     if (parsed?.all) {
-      s.openDialog({ kind: "fillet", edges: [], radius: `${Number(p["radius"])} mm`, editing: step, all: parsed.refs[0]!.step });
+      s.openDialog({ kind: "fillet", edges: [], radius: fieldText(p["radius"], "mm"), editing: step, all: parsed.refs[0]!.step });
       return;
     }
     const edges = Array.isArray(p["edges"])
@@ -774,7 +775,7 @@ export async function editFeature(step: string): Promise<void> {
           return { body: "", index: -1, ref, label: match?.role ?? ref.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
         })
       : [];
-    s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step });
+    s.openDialog({ kind: "fillet", edges, radius: fieldText(p["radius"], "mm"), editing: step });
     return;
   }
   if (params.command === "solid.combine") {

@@ -336,7 +336,9 @@ and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20). Degre
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
   solver }`. Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
 - `ExpressionEvaluator`: `evaluate(expr, parameters)` in mm and degrees, `references(expr)` for the
-  memo's input set. Not in the pilot.
+  memo's input set. Implementation: `expressionEvaluator` (`src/ops/exprFields.ts`) over the ported expression language
+  (`src/ops/expr.ts`, step P1 2026-12-20); the design evaluates through its parameter table, and replay's memo keys on
+  the numbers a step's expressions come to.
 
 ## 8. The example sequence on three surfaces
 
@@ -509,6 +511,6 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
-rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`. The extrude's `to`, `through_all`, `distance2`,
+rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,
 `through_all2`, `taper` and `taper2` were ported 2026-12-14 (CHANGELOG "Extrude extents"); `to2`, `from`, `to_next`
 and the start offset stay refused.
