@@ -9,6 +9,7 @@ import { refsBounds, resolveRef } from "../src/ui/agent/refs.js";
 import { pickRay, screenOf } from "../src/ui/agent/pick.js";
 import { labelledSketches, labelTable, pixelCandidates, sketchCandidates, type LabelCandidate } from "../src/ui/agent/labels.js";
 import { cameraFor } from "../src/ui/viewport/view.js";
+import { changedBodies, userViewOf } from "../src/ui/agent/userView.js";
 import { useAgentMarks } from "../src/ui/agent/marks.js";
 import * as THREE from "three";
 import { setComputeSettings } from "../src/ui/compute.js";
@@ -297,5 +298,41 @@ describe("a picture's labels", () => {
     ]);
     near(got[0]!.anchor, [100, 100], 1);
     expect(got[1]!.anchor[1]).toBeLessThan(100); // +y is up the picture
+  });
+});
+
+describe("where a change's bodies lie for the user", () => {
+  // Two boxes seen from straight above: A (0..10 square, z 0..10) and B over it (z 20..30), and C far off at x 500.
+  const box = (x0: number, y0: number, z0: number, size: number) => {
+    const p: number[] = [], idx: number[] = [];
+    const quad = (a: number[], b: number[], c: number[], d: number[]) => {
+      const n = p.length / 3;
+      p.push(...a, ...b, ...c, ...d);
+      idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    };
+    const [x1, y1, z1] = [x0 + size, y0 + size, z0 + size];
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]); // top
+    quad([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]); // bottom
+    return { positions: new Float32Array(p), indices: new Uint32Array(idx), faces: [{ start: 0, count: 12 }], lines: new Float32Array(), edges: [] };
+  };
+  const s = (hidden: string[] = []) =>
+    ({
+      hiddenBodies: new Set(hidden),
+      snapshot: { bodies: [{ name: "A", meshId: "a", faces: [], edges: [] }, { name: "B", meshId: "b", faces: [], edges: [] }, { name: "C", meshId: "c", faces: [], edges: [] }] },
+      meshes: new Map([["a", box(0, 0, 0, 10)], ["b", box(-5, -5, 20, 20)], ["c", box(500, 0, 0, 10)]]),
+    }) as never;
+  const cam = cameraFor(orbitCamera({ target: [5, 5, 0], yaw: 0, pitch: 90, distance: 200 }), 400, 400, { min: [-5, -5, 0], max: [15, 15, 30] });
+  const screen = screenOf(cam, 400, 400);
+
+  it("counts a body in sight, one behind another, and one outside the frame", () => {
+    view.bounds = { min: [-5, -5, 0], max: [15, 15, 30] };
+    expect(userViewOf(["B"], s(), screen, 400, 400)).toEqual({ visible: 1, outside: 0, hidden: 0 });
+    expect(userViewOf(["A"], s(), screen, 400, 400)).toEqual({ visible: 0, outside: 0, hidden: 1 });
+    expect(userViewOf(["C"], s(), screen, 400, 400)).toEqual({ visible: 0, outside: 1, hidden: 0 });
+    expect(userViewOf(["A", "B"], s(["B"]), screen, 400, 400)).toEqual({ visible: 1, outside: 0, hidden: 1 });
+  });
+
+  it("are the bodies with a new mesh, or new", () => {
+    expect(changedBodies(new Map([["A", "a"], ["B", "old"]]), s())).toEqual(["B", "C"]);
   });
 });

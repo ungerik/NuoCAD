@@ -191,6 +191,19 @@ export interface HighlightAnswer {
   readonly missing: readonly unknown[];
 }
 
+/** Where the bodies a change created or rebuilt lie for the user: in their frame, outside it, behind other bodies. */
+export interface UserView {
+  readonly visible: number;
+  readonly outside: number;
+  readonly hidden: number;
+}
+
+/** A change watched from before it is made: where its bodies lie for the user once the tab shows `revision` (null when
+ *  it does not in time). */
+export interface ChangeWatch {
+  userView(revision: number): Promise<UserView | null>;
+}
+
 export interface ViewEndpoint {
   render(r: RenderRequest): Promise<RenderAnswer>;
   /** Both cameras, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies. */
@@ -203,6 +216,8 @@ export interface ViewEndpoint {
   pick(r: PickRequest): Promise<PickAnswer>;
   /** Lights entities for the user in the agent's colour, with a note beside them (null `refs`: clears them). */
   highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer>;
+  /** Watches a change about to be made, for the userView its reply carries (absent: replies carry none). */
+  watch?(): ChangeWatch;
 }
 
 export const DEFAULT_WIDTH = 960;
@@ -361,6 +376,34 @@ export function withSelection(endpoint: ViewEndpoint): Wrapper {
       return r;
     }
   };
+}
+
+/** A wrapper that adds `userView` to the reply of every change to the design (a tool that is not read-only, not
+ *  destructive, not open-world), and a note when something it made is not in sight. */
+export function withUserView(endpoint: ViewEndpoint): Wrapper {
+  return async (call, next) => {
+    const a = call.tool.annotations;
+    const watch = a.readOnlyHint === false && !a.destructiveHint && !a.openWorldHint ? endpoint.watch?.() : undefined;
+    const r = await next(call);
+    if (!watch || r.isError || !isRecord(r.structured) || typeof r.structured["revision"] !== "number") return r;
+    let u: UserView | null;
+    try {
+      u = await watch.userView(r.structured["revision"]);
+    } catch {
+      return r;
+    }
+    if (!u || u.visible + u.outside + u.hidden === 0) return r;
+    const note = userViewNote(u);
+    return { ...r, structured: { ...r.structured, userView: u }, ...(note ? { notes: [...(r.notes ?? []), note] } : {}) };
+  };
+}
+
+/** The note a reply carries when the user cannot see all a change made, or null when they can. */
+export function userViewNote(u: UserView): string | null {
+  if (!u.outside && !u.hidden) return null;
+  const n = u.visible + u.outside + u.hidden;
+  const parts = [u.outside ? `${u.outside} outside it` : "", u.hidden ? `${u.hidden} behind other bodies or hidden` : ""].filter(Boolean);
+  return `[The user's view: of the ${n} ${n === 1 ? "body" : "bodies"} this change made or changed, ${parts.join(" and ")}${u.visible ? `, ${u.visible} in sight` : ""}. To show the user the work, view.fit with target "user", the refs and a short why.]`;
 }
 
 async function selectionResult(endpoint: ViewEndpoint): Promise<ToolResult> {

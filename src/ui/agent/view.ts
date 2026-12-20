@@ -11,6 +11,7 @@ import { cameraFor, userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
 import { labelledSketches, labelTable, MIN_PIXELS, pixelCandidates, sketchCandidates } from "./labels.js";
 import { setAgentMarks } from "./marks.js";
+import { watchChange } from "./userView.js";
 import { pickRay, screenOf } from "./pick.js";
 import { refsBounds, resolveRef } from "./refs.js";
 import { useStore } from "../store.js";
@@ -219,6 +220,8 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     async selection() {
       return selectionNow();
     },
+
+    watch: watchChange,
 
     async state(session: string | null): Promise<Record<string, unknown>> {
       const s = useStore.getState();

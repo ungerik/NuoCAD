@@ -11,7 +11,7 @@ import { errorText } from "../../util/error.js";
 import { toolContext, type ToolContext } from "../../mcp/context.js";
 import { nuocadResources } from "../../mcp/resources.js";
 import { nuocadTools } from "../../mcp/tools.js";
-import { viewResources, viewTools, withSelection } from "../../mcp/view.js";
+import { viewResources, viewTools, withSelection, withUserView } from "../../mcp/view.js";
 import { wrapTools } from "../../mcp/tool.js";
 import { useStore } from "../store.js";
 import { RuntimeClient, type Transport } from "../../runtime/client.js";
@@ -83,8 +83,8 @@ function start(s: ComputeSettings, takeover: boolean): void {
     bridgeUrl: s.bridgeUrl,
     token: s.bridgeToken,
     // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
-    // selection while something is selected (V3).
-    surface: { tools: wrapTools([...nuocadTools(), ...viewTools(endpoint)], withSelection(endpoint)), resources: [...nuocadResources(), ...viewResources(endpoint)], context: session.ctx },
+    // selection while something is selected, and every change's reply whether the user can see what it made (V3).
+    surface: { tools: wrapTools([...nuocadTools(), ...viewTools(endpoint)], withSelection(endpoint), withUserView(endpoint)), resources: [...nuocadResources(), ...viewResources(endpoint)], context: session.ctx },
     fetch: globalThis.fetch.bind(globalThis),
     takeover,
     onState: (state) => useAgent.setState({ link: state }),

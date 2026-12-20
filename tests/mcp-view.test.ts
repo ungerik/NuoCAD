@@ -9,8 +9,8 @@ import { answerMcp, callToolResult } from "../src/mcp/dispatch.js";
 import { nuocadResources } from "../src/mcp/resources.js";
 import { callTool } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
-import { wrapTools } from "../src/mcp/tool.js";
-import { MAX_LABELS, moveRequest, pickRequest, ViewRefused, renderRequest, renderResult, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type PickRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
+import { defineTool, wrapTools } from "../src/mcp/tool.js";
+import { MAX_LABELS, moveRequest, userViewNote, withUserView, type UserView, pickRequest, ViewRefused, renderRequest, renderResult, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type PickRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { DEBUG_SESSION } from "../src/bridge/relay.js";
 import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
@@ -392,5 +392,42 @@ describe("labels on a picture", () => {
     expect(r.text).toContain("sketch s9 curve l1");
     expect(r.text).toContain("unlabelled (no room): Plate face 5");
     expect(r.text).toContain(`7 more seen, past the ${MAX_LABELS} labels`);
+  });
+});
+
+describe("whether the user sees what a change made", () => {
+  const ctx = () => toolContext({ request: async () => ({}) } as never);
+  /** A tool that answers `structured`, with the annotations of a change (or of a read). */
+  const tool = (structured: unknown, readOnly = false, isError = false) =>
+    defineTool({ name: readOnly ? "look" : "change", description: "", inputSchema: { type: "object" }, annotations: { readOnlyHint: readOnly, destructiveHint: false, openWorldHint: false }, handler: async () => ({ structured, text: "done", ...(isError ? { isError } : {}) }) });
+  const endpoint = (u: UserView | null) => {
+    const asked: number[] = [];
+    return { asked, e: { ...({} as ViewEndpoint), watch: () => ({ userView: async (rev: number) => (asked.push(rev), u) }) } };
+  };
+
+  it("adds userView to a change's reply, and a note when something it made is out of sight", async () => {
+    const { asked, e } = endpoint({ visible: 1, outside: 1, hidden: 0 });
+    const r = await callTool(wrapTools([tool({ revision: 7 })], withUserView(e)), "change", {}, ctx());
+    expect(asked).toEqual([7]);
+    expect(r.structured).toEqual({ revision: 7, userView: { visible: 1, outside: 1, hidden: 0 } });
+    expect(r.notes).toEqual([userViewNote({ visible: 1, outside: 1, hidden: 0 })]);
+    expect(r.notes![0]).toContain("of the 2 bodies this change made or changed, 1 outside it, 1 in sight");
+  });
+
+  it("says nothing more when all is in sight, nothing changed, or the tab did not catch up", async () => {
+    for (const u of [{ visible: 2, outside: 0, hidden: 0 }, { visible: 0, outside: 0, hidden: 0 }, null]) {
+      const r = await callTool(wrapTools([tool({ revision: 3 })], withUserView(endpoint(u).e)), "change", {}, ctx());
+      expect(r.notes).toBeUndefined();
+      expect("userView" in (r.structured as object)).toBe(u !== null && u.visible > 0);
+    }
+  });
+
+  it("leaves reads, refusals and replies without a revision alone", async () => {
+    for (const [t, name] of [[tool({ revision: 3 }, true), "look"], [tool({ revision: 3 }, false, true), "change"], [tool({ value: 1 }), "change"]] as const) {
+      const { asked, e } = endpoint({ visible: 0, outside: 1, hidden: 0 });
+      const r = await callTool(wrapTools([t], withUserView(e)), name, {}, ctx());
+      expect(r.notes).toBeUndefined();
+      expect(asked).toEqual([]);
+    }
   });
 });
