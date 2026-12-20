@@ -56,8 +56,8 @@ import { parseSources, recordedSources, type RefSource, sourceText, staleSource 
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
-import { keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
-import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, type Mat34 } from "../geom/placement.js";
+import { componentInstances, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
+import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
 import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -1332,7 +1332,10 @@ export class Replayer {
         if ("result" in located) return located;
         const { info, geometry, at } = located;
         if (!geometry.plane) return stepFailed(base, `face ${info.role} of step ${located.ref.step} is curved: a canvas goes on a flat face or a plane`);
-        face = { frame: faceFrame(geometry.plane.origin, geometry.plane.normal), at, ref: located.ref };
+        // On another component's face: where its placement puts the face, seen from the canvas's component (A2).
+        const rel = relativeFrame(ctx, ownComp, located.component);
+        const own = faceFrame(geometry.plane.origin, geometry.plane.normal);
+        face = rel ? { frame: placeFrame(rel, own), at: applyPoint(rel, at), ref: located.ref } : { frame: own, at, ref: located.ref };
       }
       const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face, ownComp === ROOT_COMPONENT ? undefined : ownComp, componentFrame(ctx.components, ownComp));
       return "error" in r ? stepFailed(base, r.error) : { result: { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
@@ -1418,11 +1421,14 @@ export class Replayer {
         if (scope && "result" in scope) return scope;
         // Where it runs: Through All and To Object read the model as it stands at the step's place, so the span is read
         // again on every replay and keys the memo (the tool depends on nothing else of the model).
-        const spanned = this.extrudeSpanOf(step, folded, ctx, target.frame, operation, scope);
+        // Another component's sketch is extruded where its placement puts it, seen from the step's component (A2, live).
+        const profileRel = relativeFrame(ctx, ownComp, target.component);
+        const frame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
+        const spanned = this.extrudeSpanOf(step, folded, ctx, frame, operation, scope);
         if ("result" in spanned) return spanned;
         const extent = spanned.span;
-        const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), target.frame, extent);
-        const shape = [step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
+        const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), frame, extent);
+        const shape = [step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])];
         // Upstream crossing_loop_notes (f29a1ae335, #29849): an extrude of every profile says when an outline of its sketch
         // crosses itself. Read from the sketch as it stands on every replay, outside the memo, so it comes and goes with
         // the crossing and names the sketch and the feature as they are called now.
@@ -1443,7 +1449,7 @@ export class Replayer {
           if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
           return noted(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
         }
-        const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+        const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, ownComp, scope.targets)]);
         return noted(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
       }
       case "solid.combine": {
@@ -1467,9 +1473,11 @@ export class Replayer {
         const open = operation === "join" ? [target, ...toolBodies].find((b) => this.isSurface(b.body)) : toolBodies.find((b) => this.isSurface(b.body)) ?? (this.isSurface(target.body) ? target : undefined);
         if (open) return stepFailed(base, open === target || operation === "join" || isMeshBody(open.body) ? surfaceRefusal(open, operation) : `"${open.name}" isn't a closed solid (it has open edges), so it can't ${operation}. Thicken it first, or use a closed body as the tool`);
         const keep = p["keep_tools"] === true;
-        const key = hash([step.stepId, operation, keep, [target, ...toolBodies].map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+        const key = hash([step.stepId, operation, keep, [target, ...toolBodies].map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, toolBodies)]);
         return this.buildBodies(step, ctx, key, [target, ...toolBodies].map((t) => t.name), () => {
-          const made = this.kernel.boolean(operation, this.roled(ctx, target), toolBodies.map((t) => this.roled(ctx, t)));
+          // A tool of another component is moved into the target's (A2, upstream ToolFrames::install): where its placement
+          // puts it, seen from the target's component.
+          const made = this.kernel.boolean(operation, this.roled(ctx, target), toolBodies.map((t) => this.roledIn(ctx, t, target.component)));
           // Upstream: a combine's empty intersection is an error; a cut that removes all of the target removes the body.
           if (!made.body && operation === "intersect") throw new KernelFailure("boolean", emptyIntersection(target.name, "check that the tool bodies overlap"), "solid.combine");
           const warnings = [
@@ -1604,10 +1612,13 @@ export class Replayer {
         // Profiles are swept when picked, and by default when no curves are (upstream sheet_inputs): every profile, their
         // shared sides merged away. Index and point picks build the regions they named when the step landed.
         const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
-        const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? ""]);
+        // Another component's sketch, where its placement puts it (A2, live), as solid.extrude's.
+        const profileRel = relativeFrame(ctx, ownComp, target.component);
+        const frame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
+        const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])]);
         return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
           const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded));
-          return this.kernel.extrudeSheet(sheetChains(loops, curveChains(target.model, curves)), target.frame, extent);
+          return this.kernel.extrudeSheet(sheetChains(loops, curveChains(target.model, curves)), frame, extent);
         }));
       }
       case "surface.thicken": {
@@ -1633,7 +1644,11 @@ export class Replayer {
         }
         const made = ctx.bodyOfStep.get(current.step);
         if (!made) return stepFailed(base, `body ${source} has no topology`);
-        const shape = [step.stepId, t, symmetric, ctx.stepHash.get(current.step) ?? made.hash];
+        // The surface is thickened in its own component's coordinates: a new body is moved into the step's, a tool into
+        // each target's (applyTool), where the placements put them (A2, live).
+        const sourceComp = componentOfBody(ctx, made.parts[0]?.name ?? made.name, step.stepId);
+        const sheetRel = relativeFrame(ctx, ownComp, sourceComp);
+        const shape = [step.stepId, t, symmetric, ctx.stepHash.get(current.step) ?? made.hash, ...(sheetRel ? [["sheet frame", placementKey(sheetRel)]] : [])];
         const tool = () => this.kernel.thicken(current.body, t, symmetric, made.topology);
         // Upstream apply_traced: a join, cut or intersect applies the thickened solid to the bodies it targets, as an
         // extrude's does; the surface stays (a thicken leaves its own surface alone unless it names it).
@@ -1644,10 +1659,13 @@ export class Replayer {
           const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
           const holder = ctx.bodies.get(name);
           if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
-          return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+          return this.buildBody(step, ctx, hash(shape), name, step.stepId, () => {
+            const solid = tool();
+            return sheetRel ? { body: this.kernel.transform(solid.body, sheetRel), topology: mirroredTopology(solid.topology, sheetRel) } : solid;
+          });
         }
-        const key = hash([...shape, operation, scope.named, scope.targets.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
-        return this.buildBodies(step, ctx, key, scope.targets.map((b) => b.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+        const key = hash([...shape, operation, scope.named, scope.targets.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""]), ...crossKeys(ctx, sourceComp, scope.targets)]);
+        return this.buildBodies(step, ctx, key, scope.targets.map((b) => b.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named, undefined, sourceComp));
       }
       case "solid.fillet": {
         const radius = p["radius"];
@@ -1947,7 +1965,7 @@ export class Replayer {
    * took off the body is a conflict keyed by the face as the step names it; a producer that did not build skips the step;
    * a retract answering the conflict is `retracted` (the caller takes the step off the path).
    */
-  private locateFace(step: FoldedStep, face: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | { ref: EntityRef; part: StepPart; info: Topology["faces"][number]; now: Body; at: Vec3; geometry: NonNullable<ReturnType<GeometryKernel["faceGeometry"]>> } {
+  private locateFace(step: FoldedStep, face: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | { ref: EntityRef; part: StepPart; info: Topology["faces"][number]; now: Body; at: Vec3; geometry: NonNullable<ReturnType<GeometryKernel["faceGeometry"]>>; component: string } {
     const base = { stepId: step.stepId, command: step.command };
     let ref = face;
     const resolution = folded.resolutions.get(conflictKey(step.stepId, face));
@@ -2003,7 +2021,9 @@ export class Replayer {
       const still = part.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center));
       return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
     }
-    return { ref, part, info, now, at, geometry };
+    // `at` and `geometry` are in the coordinates of the face's own component (a reader in another one moves them,
+    // relativeFrame).
+    return { ref, part, info, now, at, geometry, component: componentOfBody(ctx, part.name, step.stepId) };
   }
 
   private sketchPlane(step: FoldedStep, folded: Folded, ctx: Ctx): { frame: Frame; onFace: boolean } | { result: StepResult } {
@@ -2011,6 +2031,7 @@ export class Replayer {
     const base = { stepId: step.stepId, command: step.command };
     const face = parseFacePlane(p["plane"]);
     let frame: Frame | null;
+    const comp = readerOf(ctx, step);
     if (face) {
       const located = this.locateFace(step, face, folded, ctx);
       if ("retracted" in located) {
@@ -2021,10 +2042,13 @@ export class Replayer {
       if ("result" in located) return located;
       const { info, geometry } = located;
       if (!geometry.plane) return stepFailed(base, `face ${info.role} of step ${located.ref.step} is curved: a sketch goes on a flat face or a plane`);
-      frame = faceFrame(geometry.plane.origin, geometry.plane.normal);
+      // A face of another component's body is where that component's placement puts it, seen from the sketch's own
+      // (A2, live): the sketch's hash holds the frame, so a move rebuilds what is built on it.
+      const own = faceFrame(geometry.plane.origin, geometry.plane.normal);
+      const rel = relativeFrame(ctx, comp, located.component);
+      frame = rel ? placeFrame(rel, own) : own;
     } else {
       const local = resolveFrame(p["plane"]);
-      const comp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
       frame = local ? composeFrame(componentFrame(ctx.components, comp), local) : null;
     }
     if (!frame) return stepFailed(base, `unknown plane ${JSON.stringify(p["plane"])}`);
@@ -2088,6 +2112,20 @@ export class Replayer {
       },
       order: (id) => ctx.order.get(id) ?? Infinity,
     };
+    // Geometry of another component is read where its placement puts it, seen from the sketch's component (A2, live):
+    // the sketch's plane is taken into the source's own coordinates for the read, which gives the same sketch geometry as
+    // moving the source onto the plane. What the read gives keys the step's memo, so a move rebuilds it.
+    const sourceOf = (r: LinkRef): string | null => {
+      if (r.kind === "origin" || r.kind === "axis" || r.kind === "plane") return null;
+      if (r.kind === "sketch") return findSketch(r.sketch)?.component ?? null;
+      const b = r.kind === "body" ? world.built(r.ref.step) : world.built(r.ref.step, r.kind === "vertex" ? "vertices" : r.kind === "edge" ? "edges" : "faces", r.ref);
+      return b ? componentOfBody(ctx, b.name, step.stepId) : null;
+    };
+    const worldOf = (r: LinkRef): LinkWorld => {
+      const source = sourceOf(r);
+      const rel = source === null ? null : relativeFrame(ctx, target.component, source);
+      return rel ? { ...world, frame: placeFrame(invertRigid(rel), target.frame) } : world;
+    };
     const refs: LinkRef[] = [];
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
     const detached = this.detachedRefs(step, folded, ctx);
@@ -2113,7 +2151,7 @@ export class Replayer {
       const effective = resolution && "rebind" in resolution ? rebound(parsed, resolution.rebind) : parsed;
       refs.push(effective);
       try {
-        geom.push(readLink(world, effective, stepLinkKind(command)));
+        geom.push(readLink(worldOf(effective), effective, stepLinkKind(command)));
       } catch (e) {
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
@@ -2493,6 +2531,9 @@ export class Replayer {
     const base = { stepId: step.stepId, command: step.command };
     const failed = (error: string) => stepFailed(base, error);
     const level = (q: Vec3) => dot([q[0] - frame.origin[0], q[1] - frame.origin[1], q[2] - frame.origin[2]], frame.normal);
+    // `frame` is in the step's component's coordinates: a face, corner or body of another component is read where its
+    // placement puts it (A2, live), and the span it gives keys the memo.
+    const reader = readerOf(ctx, step);
     let toLevel: number | undefined;
     if (p["to"] !== undefined) {
       const to = parseToObject(p["to"]);
@@ -2505,9 +2546,11 @@ export class Replayer {
           return stepRetracted(base);
         }
         if ("result" in located) return located;
-        if ("point" in located) toLevel = level(located.point);
+        const rel = relativeFrame(ctx, reader, located.component);
+        if ("point" in located) toLevel = level(rel ? applyPoint(rel, located.point) : located.point);
         else {
-          const plane = located.geometry.plane;
+          const own = located.geometry.plane;
+          const plane = own && rel ? { origin: applyPoint(rel, own.origin), normal: applyDir(rel, own.normal) } : own;
           if (!plane || Math.abs(dot(plane.normal, frame.normal)) < 1 - 1e-9) return failed(TO_NOT_PARALLEL);
           toLevel = level(plane.origin);
         }
@@ -2517,7 +2560,10 @@ export class Replayer {
     if (readsModel(p)) {
       const all = scope ?? this.extrudeScope(step, folded, ctx, "cut", false);
       if ("result" in all) return all;
-      bodies = all.targets.map((t) => this.measure(t.body).bbox);
+      bodies = all.targets.map((t) => {
+        const rel = relativeFrame(ctx, reader, t.component);
+        return (rel ? this.measurePlaced(t.body, rel) : this.measure(t.body)).bbox;
+      });
     }
     const r = extrudeSpan(p, operation, frame.origin, frame.normal, toLevel === undefined ? { bodies } : { toLevel, bodies });
     return "error" in r ? failed(r.error) : r;
@@ -2539,7 +2585,7 @@ export class Replayer {
 
   /** A corner an extrude runs to (`to: {vertex}`), as locateFace finds a face: its point on the step's body, while the body
    *  as it stands still has a corner there; a corner that is gone is a conflict a rebind or a retract answers. */
-  private locateVertex(step: FoldedStep, vertex: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | { ref: EntityRef; point: Vec3 } {
+  private locateVertex(step: FoldedStep, vertex: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | { ref: EntityRef; point: Vec3; component: string } {
     const base = { stepId: step.stepId, command: step.command };
     let ref = vertex;
     const resolution = folded.resolutions.get(conflictKey(step.stepId, vertex));
@@ -2562,7 +2608,8 @@ export class Replayer {
     if (now !== part.body && !(this.kernel.topology(now).vertices ?? []).some((v) => near(v.point))) {
       return conflictOf(corners.filter((v) => (this.kernel.topology(now).vertices ?? []).some((w) => Math.hypot(w.point[0] - v.point[0], w.point[1] - v.point[1], w.point[2] - v.point[2]) <= 1e-6)).map((v) => v.role), `corner ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
     }
-    return { ref, point: info.point };
+    // In the coordinates of the corner's own component, as locateFace's face.
+    return { ref, point: info.point, component: componentOfBody(ctx, part.name, step.stepId) };
   }
 
   /** The body a sketch's face is on, as it stands now (after the sketch's face resolution), or null for a sketch on a plane. */
@@ -2587,6 +2634,15 @@ export class Replayer {
     return { body: t.body, faceRoles };
   }
 
+  /** roled, the body moved into component `frame`'s coordinates from its own (relativeFrame): a boolean's operand of
+   *  another component, where that component's placement puts it. The kernel's transform keeps the order of faces, so
+   *  the roles stay on their faces. */
+  private roledIn(ctx: Ctx, t: ResolvedBody, frame: string): RoledBody {
+    const own = this.roled(ctx, t);
+    const m = relativeFrame(ctx, frame, t.component);
+    return m ? { body: this.placedBody(t.body, m), faceRoles: own.faceRoles } : own;
+  }
+
   /** Upstream's join, cut and intersect of an extruded tool with its targets. A join joins the targets the tool meets into
    *  the first of them (the first target when it meets none: the tool joins as a separate piece, as upstream, which says
    *  so) and removes the others; a cut cuts each target the tool meets and removes one it cuts away whole; an intersect
@@ -2594,18 +2650,24 @@ export class Replayer {
    *  intersection is an error. The tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on
    *  (upstream `F<feature>:<role>`, with the body: a cut across two bodies names each pocket's faces apart), so no face
    *  of the result takes the name of one of the body's own faces. */
-  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss" | "engrave"): Outcome {
+  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss" | "engrave", toolFrame: string = readerOf(ctx, step)): Outcome {
     const thicken = step.command === "surface.thicken";
+    // The tool is built in component `toolFrame`'s coordinates (the step's own unless the caller says): a target of
+    // another component gets it moved into its own (A2, upstream ToolFrames::install), where the placements put it.
+    const toolIn = (t: ResolvedBody): Body => {
+      const m = relativeFrame(ctx, t.component, toolFrame);
+      return m ? this.placedBody(tool.body, m) : tool.body;
+    };
     const toolOn = (t: ResolvedBody): RoledBody => {
       const faceRoles: string[] = [];
       for (const f of tool.topology.faces) faceRoles[f.index] = `${t.maker}:${step.stepId}:${f.role}`;
-      return { body: tool.body, faceRoles };
+      return { body: toolIn(t), faceRoles };
     };
     if (operation === "join") {
-      const met = targets.filter((t) => this.kernel.meets(t.body, tool.body));
+      const met = targets.filter((t) => this.kernel.meets(t.body, toolIn(t)));
       const first = met[0] ?? targets[0]!;
       const others = met.filter((t) => t !== first);
-      const made = this.kernel.boolean("join", this.roled(ctx, first), [toolOn(first), ...others.map((t) => this.roled(ctx, t))]);
+      const made = this.kernel.boolean("join", this.roled(ctx, first), [toolOn(first), ...others.map((t) => this.roledIn(ctx, t, first.component))]);
       // Upstream note_join_apart (#4434): a join that meets nothing still joins, to the first target as a separate piece.
       const apart = !met.length && made.pieces > 1;
       return {
@@ -2618,7 +2680,7 @@ export class Replayer {
     const changes: Outcome["changes"][number][] = [];
     const warnings: string[] = [];
     for (const t of targets) {
-      const meets = this.toolMeets(t.body, tool.body);
+      const meets = this.toolMeets(t.body, toolIn(t));
       if (!meets && operation === "cut") continue;
       // A surface body left in a cut's scope (boolScope) is cut only by a tool that misses it, which leaves it alone.
       if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t, operation), step.command);
@@ -2685,8 +2747,12 @@ export class Replayer {
       if (Array.isArray(decided) ? decided.length !== 1 || decided[0] !== body.maker : names !== undefined && (names.length !== 1 || names[0] !== body.name)) {
         return failed(`an emboss on a face keeps the face's body, ${body.name}, as its one target`);
       }
-      const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
-      return this.buildBodies(step, ctx, key, [body.name], () => this.embossOnFace(ctx, step, body, located.at, located.info.role, target.frame, profiles(), depth, deboss));
+      // The face's body is worked in its own component's coordinates: the sketch is taken there, where the placements
+      // put it (A2, live), and the face's point and the body stay as they are.
+      const sketchRel = relativeFrame(ctx, body.component, target.component);
+      const frame = sketchRel ? placeFrame(sketchRel, target.frame) : target.frame;
+      const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? "", ...(sketchRel ? [["sketch frame", placementKey(sketchRel)]] : [])]);
+      return this.buildBodies(step, ctx, key, [body.name], () => this.embossOnFace(ctx, step, body, located.at, located.info.role, frame, profiles(), depth, deboss));
     }
     const all = this.extrudeScope(step, folded, ctx, deboss ? "cut" : "join", false);
     if ("result" in all) return all;
@@ -2694,15 +2760,44 @@ export class Replayer {
     if (typeof solids === "string") return failed(solids);
     const scope = { targets: solids, named: all.named };
     if (!scope.targets.length) return failed("there is no body to emboss: the design has no body before this step");
-    const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    // With no face the tool is built in the sketch's component (upstream), and each target of another component reads it
+    // where the placements put it (applyTool).
+    const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, scope.targets)]);
     return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
       const placed = profiles();
-      // A deboss with only surface bodies in scope keeps them (solidScope), but a wall to wrap onto is a solid's.
-      const wrap = this.inferWrapTarget(scope.targets.filter((t) => !this.isSurface(t.body)), target.frame, placed, deboss ? -depth : depth);
-      if (wrap) return this.wrapOnWall(ctx, step, wrap.body, target.frame, placed, wrap.plan, depth, deboss);
+      // A deboss with only surface bodies in scope keeps them (solidScope), but a wall to wrap onto is a solid's. The walls
+      // are looked for on the targets as the sketch's component sees them.
+      const seen = this.seenFrom(ctx, target.component, scope.targets.filter((t) => !this.isSurface(t.body)));
+      const wrap = this.inferWrapTarget(seen.map((v) => v.seen), target.frame, placed, deboss ? -depth : depth);
+      if (wrap) {
+        const back = seen.find((v) => v.seen === wrap.body)!.back;
+        return this.homed(this.wrapOnWall(ctx, step, wrap.body, target.frame, placed, wrap.plan, depth, deboss), back);
+      }
       const tool = this.kernel.extrude(placed, target.frame, { type: "distance", distance: depth, direction: deboss ? "negative" : "positive" });
-      return this.applyTool(ctx, step, deboss ? "cut" : "join", tool, scope.targets, scope.named, deboss ? "deboss" : "emboss");
+      return this.applyTool(ctx, step, deboss ? "cut" : "join", tool, scope.targets, scope.named, deboss ? "deboss" : "emboss", target.component);
     });
+  }
+
+  /** `bodies` as component `frame` sees them (relativeFrame): each one of another component moved there (placedBody),
+   *  its topology moved with it so its faces keep their roles (roled), with `back`, the placement that returns what is
+   *  built on it to its own component (null for a body already in `frame`). For a step whose tool depends on the shape of
+   *  its targets (a hole's entry faces, an emboss's wall, an engrave's depth). */
+  private seenFrom(ctx: Ctx, frame: string, bodies: readonly ResolvedBody[]): { readonly seen: ResolvedBody; readonly back: Mat34 | null }[] {
+    return bodies.map((b) => {
+      const m = relativeFrame(ctx, frame, b.component);
+      if (!m) return { seen: b, back: null };
+      const body = this.placedBody(b.body, m);
+      const topology = ctx.topologyOf.get(b.body);
+      if (topology && !ctx.topologyOf.has(body)) ctx.topologyOf.set(body, mirroredTopology(topology, m));
+      return { seen: { ...b, body }, back: invertRigid(m) };
+    });
+  }
+
+  /** An outcome built on bodies seen from another component (seenFrom) returned to their own: each body it changed moved
+   *  by `back`, its topology with it. The identity (`back` null) returns it as it is. */
+  private homed(outcome: Outcome, back: Mat34 | null): Outcome {
+    if (!back) return outcome;
+    return { ...outcome, changes: outcome.changes.map((c) => (c.body ? { ...c, body: this.kernel.transform(c.body, back), ...(c.topology ? { topology: mirroredTopology(c.topology, back) } : {}) } : c)) };
   }
 
   /**
@@ -2813,20 +2908,23 @@ export class Replayer {
       if (Array.isArray(decided) ? decided.length !== 1 || decided[0] !== body.maker : names !== undefined && (names.length !== 1 || names[0] !== body.name)) {
         return failed(`an engrave on a face keeps the face's body, ${body.name}, as its one target`);
       }
-      const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+      // As an emboss on a face: the sketch is taken into the face's body's component (A2, live).
+      const sketchRel = relativeFrame(ctx, body.component, target.component);
+      const sketchFrame = sketchRel ? placeFrame(sketchRel, target.frame) : target.frame;
+      const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? "", ...(sketchRel ? [["sketch frame", placementKey(sketchRel)]] : [])]);
       const role = located.info.role;
       return shown(this.buildBodies(step, ctx, key, [body.name], () => {
         const geometry = this.reads.faceGeometry(body.body, located.at);
         if (!geometry) throw new RangeError(`face ${role} is not on ${body.name}`);
         if (!geometry.plane) throw new NotPorted(`face ${role} is curved: an engrave on a curved face (a cylinder wall, a round, a ring of faces tangent to each other) is not ported yet; pick a flat face, or leave out face to cut from the sketch's plane`);
         const n = unitVec(geometry.plane.normal);
-        const along = n[0] * target.frame.normal[0] + n[1] * target.frame.normal[1] + n[2] * target.frame.normal[2];
+        const along = n[0] * sketchFrame.normal[0] + n[1] * sketchFrame.normal[1] + n[2] * sketchFrame.normal[2];
         if (Math.abs(along) < 1 - 1e-9) throw new RangeError(`the sketch is not parallel to face ${role}: an engrave lays the curves on the face along the sketch's normal, so the sketch's plane must be parallel to the face`);
-        const frame = frameOnPlane(target.frame, geometry.plane.origin);
+        const frame = frameOnPlane(sketchFrame, geometry.plane.origin);
         const polys = facePolygons(geometry, frame);
         const off = pathSamples(pieces).find((q) => !onFacePolygons(polys, q.at, 1e-5));
         if (off) throw new RangeError(`curve ${off.curveId} runs off face ${role} at (${mm(off.at[0])}, ${mm(off.at[1])}) in the sketch: the curves of an engrave on a face must lie on it`);
-        return this.engraveInto(ctx, step, frame, n, pieces, tool, [body], true);
+        return this.engraveInto(ctx, step, frame, n, pieces, tool, [body], true, body.component);
       }));
     }
     const all = this.extrudeScope(step, folded, ctx, "cut", false);
@@ -2835,24 +2933,26 @@ export class Replayer {
     if (typeof solids === "string") return failed(solids);
     const scope = { targets: solids, named: all.named };
     if (!scope.targets.length) return failed("there is no body to engrave: the design has no body before this step");
-    const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    // With no face the groove is cut from the sketch's plane in the sketch's component, as an emboss's tool (A2).
+    const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, target.component, scope.targets)]);
     return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
-      this.refuseEngraveOnWalls(scope.targets, target.frame, pieces);
-      return this.engraveInto(ctx, step, target.frame, target.frame.normal, pieces, tool, scope.targets, scope.named);
+      this.refuseEngraveOnWalls(this.seenFrom(ctx, target.component, scope.targets).map((v) => v.seen), target.frame, pieces);
+      return this.engraveInto(ctx, step, target.frame, target.frame.normal, pieces, tool, scope.targets, scope.named, target.component);
     }));
   }
 
   /** The groove cut from the targets: refused where a curve bends tighter than the groove's half width (the swept section
    *  would cross itself), or where the tool would cut through a target it meets (as deep as the target is thick below the
    *  face, measured along the normal over its bounding box). */
-  private engraveInto(ctx: Ctx, step: FoldedStep, frame: Frame, normal: Vec3, pieces: readonly PathPiece[], tool: EngraveTool, targets: readonly ResolvedBody[], named: boolean): Outcome {
+  private engraveInto(ctx: Ctx, step: FoldedStep, frame: Frame, normal: Vec3, pieces: readonly PathPiece[], tool: EngraveTool, targets: readonly ResolvedBody[], named: boolean, toolFrame: string): Outcome {
     const w = grooveWidth(tool) / 2;
     const tight = tightBend(pieces, w * (1 + 1e-9));
     if (tight) {
       throw new RangeError(`curve ${tight.curveId} bends with a radius of ${mm(tight.radius)} mm at (${mm(tight.at[0])}, ${mm(tight.at[1])}) in the sketch, tighter than the groove's half width: the tool needs a radius of more than ${mm(w)} mm there (a narrower tool, a shallower V, or a wider curve)`);
     }
     const made = this.engraveTool(frame, normal, pieces, tool);
-    for (const t of targets) {
+    // `frame` is in component `toolFrame`'s coordinates: the targets are read as it sees them (seenFrom).
+    for (const { seen: t } of this.seenFrom(ctx, toolFrame, targets)) {
       // A surface body the groove meets is refused by applyTool, naming it; it has no thickness to cut through.
       if (this.isSurface(t.body) || !this.kernel.meets(t.body, made.body)) continue;
       const { min, max } = this.measure(t.body).bbox;
@@ -2863,7 +2963,7 @@ export class Replayer {
       }
       if (tool.depth >= below - 1e-9) throw new RangeError(`the tool cuts ${mm(tool.depth)} mm deep, through \`${t.name}\`, which is ${mm(Math.max(0, below))} mm thick below the face: an engrave cuts a groove into a body, not through it; make the depth less than ${mm(Math.max(0, below))} mm`);
     }
-    return this.applyTool(ctx, step, "cut", made, targets, named, "engrave");
+    return this.applyTool(ctx, step, "cut", made, targets, named, "engrave", toolFrame);
   }
 
   /**
@@ -2903,6 +3003,16 @@ export class Replayer {
     }
     if (!scope.targets.length) return failed("there is no body to drill: the design has no body before this step");
 
+    // The tools are built in the sketch's component (upstream), or the step's for a hole at `position`; `position`,
+    // `direction` and a `to` point are the step's. The targets are read as that component sees them (seenFrom) and each
+    // target of another one gets the tools moved into its own coordinates for the cut (A2, live).
+    const ownComp = readerOf(ctx, step);
+    const sketchState = useSketch ? ctx.sketches.get(String(p["sketch"])) : undefined;
+    const toolComp = sketchState?.component ?? ownComp;
+    const paramRel = relativeFrame(ctx, toolComp, ownComp);
+    const seenAll = this.seenFrom(ctx, toolComp, scope.targets);
+    const viewed = seenAll.map((v) => v.seen);
+
     // Resolve To Object (if given), with conflict/retract support matching solid.extrude.
     let toTarget: { kind: "point"; point: Vec3 } | { kind: "plane"; origin: Vec3; normal: Vec3 } | null = null;
     let toKey: unknown = null;
@@ -2910,7 +3020,7 @@ export class Replayer {
       const to = parseToObject(p["to"]);
       if (!to) return failed("to must be a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}");
       if ("point" in to) {
-        toTarget = { kind: "point", point: to.point };
+        toTarget = { kind: "point", point: paramRel ? applyPoint(paramRel, to.point) : to.point };
         toKey = to;
       } else if ("vertex" in to) {
         const located = this.locateVertex(step, to.vertex, folded, ctx);
@@ -2919,8 +3029,10 @@ export class Replayer {
           return stepRetracted(base);
         }
         if ("result" in located) return located;
-        toTarget = { kind: "point", point: located.point };
-        toKey = ["vertex", located.ref, located.point];
+        const rel = relativeFrame(ctx, toolComp, located.component);
+        const point = rel ? applyPoint(rel, located.point) : located.point;
+        toTarget = { kind: "point", point };
+        toKey = ["vertex", located.ref, point];
       } else {
         const located = this.locateFace(step, to.face, folded, ctx);
         if ("retracted" in located) {
@@ -2928,15 +3040,18 @@ export class Replayer {
           return stepRetracted(base);
         }
         if ("result" in located) return located;
-        const plane = located.geometry.plane;
-        if (!plane) return failed("to face must be a flat face");
+        const own = located.geometry.plane;
+        if (!own) return failed("to face must be a flat face");
+        const rel = relativeFrame(ctx, toolComp, located.component);
+        const plane = rel ? { origin: applyPoint(rel, own.origin), normal: applyDir(rel, own.normal) } : own;
         toTarget = { kind: "plane", origin: plane.origin, normal: normalize(plane.normal) };
         toKey = ["face", located.ref, plane.origin, plane.normal];
       }
     }
 
     // Resolve spots and drill direction.
-    const explicitDir = parseVec3Param(p["direction"]);
+    const givenDir = parseVec3Param(p["direction"]);
+    const explicitDir = givenDir && paramRel ? applyDir(paramRel, givenDir) : givenDir;
     let sketchHash = "";
     let spots: { at: Vec3; point: string | null }[] = [];
     let dir: Vec3;
@@ -2973,23 +3088,23 @@ export class Replayer {
         if (explicitDir) {
           dir = explicitDir;
         } else {
-          const entry = this.findHoleEntryFace(scope.targets, spots[0]!.at);
+          const entry = this.findHoleEntryFace(viewed, spots[0]!.at);
           if (!entry) return failed("no face at `position`; give `direction`");
           if (!entry.outwardNormal) return failed("cannot infer drilling direction on this curved face; pass an explicit `direction`");
           dir = [-entry.outwardNormal[0] || 0, -entry.outwardNormal[1] || 0, -entry.outwardNormal[2] || 0];
         }
       } else {
-        const baseDir = this.sketchHoleDir(scope.targets, spots.map((s) => s.at), target.frame.normal);
+        const baseDir = this.sketchHoleDir(viewed, spots.map((s) => s.at), target.frame.normal);
         dir = flip ? [-baseDir[0] || 0, -baseDir[1] || 0, -baseDir[2] || 0] : [baseDir[0] || 0, baseDir[1] || 0, baseDir[2] || 0];
       }
       // Upstream holes_on_surface: snap floating sketch points in air forward along `dir` to the first entry face
       // they reach, so blind depths and counterbore shoulders measure from the material surface rather than air.
       // Points already on a face or strictly inside a body stay where placed.
-      spots = spots.map((s) => ({ ...s, at: this.snapSpotToEntryFace(scope.targets, s.at, dir) }));
+      spots = spots.map((s) => ({ ...s, at: this.snapSpotToEntryFace(viewed, s.at, dir) }));
     } else {
       const pos = parseVec3Param(p["position"], false);
       if (!pos) return failed("`position` must be [x, y, z] (or give `sketch` and `points`)");
-      const entry = this.findHoleEntryFace(scope.targets, pos);
+      const entry = this.findHoleEntryFace(viewed, pos);
       if (fromPosition) {
         if (entry) return failed("the hole's position is already on a face. Omit from_position");
         if (!explicitDir) return failed("`from_position` needs `direction`");
@@ -3022,12 +3137,13 @@ export class Replayer {
       sketchHash,
       scope.named,
       scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]),
+      ...crossKeys(ctx, toolComp, scope.targets),
     ]);
 
     const res = this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
       // Overall scale of the bodies in scope for run-on & through-all reach.
       let maxDiag = 1;
-      for (const t of scope.targets) {
+      for (const t of viewed) {
         const { min, max } = this.measure(t.body).bbox;
         const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
         if (Number.isFinite(diag) && diag > maxDiag) maxDiag = diag;
@@ -3071,7 +3187,7 @@ export class Replayer {
           // Through All: reach past every target body whose solid intersects this hole's cylinder along `dir`
           // (ignoring laterally or diagonally disjoint bodies so an unrelated tall body cannot defeat #9088).
           let maxAhead = 0;
-          for (const t of scope.targets) {
+          for (const t of viewed) {
             const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
             if (span && span[1] > maxAhead) maxAhead = span[1];
           }
@@ -3099,7 +3215,7 @@ export class Replayer {
           let exitsFace = false;
           let entersNext = false;
           let nextGap = Infinity;
-          for (const t of scope.targets) {
+          for (const t of viewed) {
             if (this.isSurface(t.body)) continue;
             const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
             if (span && span[0] > spotDepth + 1e-4 && span[0] - spotDepth < nextGap) {
@@ -3136,7 +3252,7 @@ export class Replayer {
           let entering: { outwardNormal: Vec3 | null; isCurved: boolean } | null = null;
           let backed = false;
           let backGap = Infinity;
-          for (const t of scope.targets) {
+          for (const t of viewed) {
             if (this.isSurface(t.body)) continue;
             const backSpan = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, negDir, maxRadius);
             if (backSpan && backSpan[0] > 1e-4 && backSpan[0] < backGap) backGap = backSpan[0];
@@ -3171,7 +3287,7 @@ export class Replayer {
               }
             }
             const wantTop = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1)) + rise;
-            for (const t of scope.targets) {
+            for (const t of viewed) {
               if (this.isSurface(t.body)) continue;
               const fg = this.nearestFaceGapAlong(t.body, this.reads.faceSurfaces(t.body), spot.at, negDir, maxRadius, wantTop + 0.5);
               if (fg < backGap) backGap = fg;
@@ -3194,26 +3310,32 @@ export class Replayer {
       const warnings: string[] = [];
       const threads: ThreadInfo[] = [];
 
-      for (const t of scope.targets) {
-        const hitting = spotData.filter((sd) => this.toolMeets(t.body, sd.body));
+      for (const [i, t] of scope.targets.entries()) {
+        // Into the target's own coordinates (A2): `into` carries the tool component's there.
+        const into = seenAll[i]!.back;
+        const toolIn = (b: Body) => (into ? this.placedBody(b, into) : b);
+        const hitting = spotData.filter((sd) => this.toolMeets(t.body, toolIn(sd.body)));
         if (!hitting.length) continue;
         if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t, "cut"), step.command);
         const tools: RoledBody[] = hitting.map((sd) => ({
-          body: sd.body,
+          body: toolIn(sd.body),
           faceRoles: sd.faceRoles.map((r) => `${t.maker}:${step.stepId}:${r}`),
         }));
         const made = this.kernel.boolean("cut", this.roled(ctx, t), tools);
         changes.push({ name: t.name, maker: t.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) });
         if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
         if (threadSpec && made.body && !this.sameVolume(t.body, made.body)) {
-          const bbox = this.measure(t.body).bbox;
+          const bbox = this.measure(viewed[i]!.body).bbox;
+          // The thread's axis is the bore's on the cut body, in the body's own coordinates.
+          const axisDir = into ? applyDir(into, dir) : dir;
           for (const sd of hitting) {
+            const axisAt = into ? applyPoint(into, sd.spot.at) : sd.spot.at;
             // Prefer exact axial extent of the surviving cylindrical bore face (accurate for oblique and multi-body
             // cuts); fall back to the ray-bbox interval only if no matching cylinder face survived.
-            const boreSpan = this.threadBoreSpan(made.body, sd.spot.at, dir, diameter / 2);
+            const boreSpan = this.threadBoreSpan(made.body, axisAt, axisDir, diameter / 2);
             const fallbackSpan = rayHitsBboxSpan(bbox, sd.spot.at, dir, maxRadius);
             const bodyStart = boreSpan ? Math.max(0, boreSpan[0]) : fallbackSpan ? Math.max(0, fallbackSpan[0]) : 0;
-            const bodyEnd = boreSpan ? Math.max(0, boreSpan[1]) : fallbackSpan ? Math.max(0, fallbackSpan[1]) : Math.max(0, aheadOf(t, sd.spot.at));
+            const bodyEnd = boreSpan ? Math.max(0, boreSpan[1]) : fallbackSpan ? Math.max(0, fallbackSpan[1]) : Math.max(0, aheadOf(viewed[i]!, sd.spot.at));
             const wallStart = Math.max(recess, bodyStart);
             const wallEnd = sd.finiteDepth ? Math.min(sd.depth, bodyEnd) : bodyEnd;
             if (!boreSpan || wallEnd <= wallStart + 1e-6) {
@@ -3244,8 +3366,8 @@ export class Replayer {
               pitch: threadSpec.parsed.pitch,
               drill_diameter: diameter,
               internal: true,
-              axis_point: sd.spot.at,
-              axis: dir,
+              axis_point: axisAt,
+              axis: axisDir,
               start: wallStart,
               end,
               ...(threadSpec.threadClass ? { class: threadSpec.threadClass } : {}),
@@ -5015,4 +5137,52 @@ function mirroredTopology(t: Topology, m: Mat34): Topology {
     edges: t.edges.map((e) => ({ ...e, midpoint: applyPoint(m, e.midpoint) })),
     ...(t.vertices ? { vertices: t.vertices.map((v) => ({ ...v, point: applyPoint(m, v.point) })) } : {}),
   };
+}
+
+/** The component a step builds in and reads for (`"root"` or a component's stepId), after component.move_features. */
+function readerOf(ctx: Ctx, step: FoldedStep): string {
+  return ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
+}
+
+/** The component body `name` belongs to as it stands just before step `at` (bodyEntryAt), else as it stands now; the
+ *  root for a body replay does not know (the read that wants it fails on its own). */
+function componentOfBody(ctx: Ctx, name: string, at: string): string {
+  return bodyEntryAt(ctx, name, at)?.component ?? ctx.bodies.get(name)?.component ?? ROOT_COMPONENT;
+}
+
+/**
+ * The placement that carries geometry from `source`'s own coordinates into `reader`'s (step A2, upstream
+ * `component_transform_in` read live, `profile_in_frame` and `state_in_frame` at b01cd951): inv(W(reader)) · W(source),
+ * W(c) being c's world transform through its first placement and its parents' first placements (componentInstances;
+ * the root and a component placed nowhere stand at the identity). Taken again at every replay, so a read follows both
+ * placements. Null when it is the identity (one component, or two at the same place): such a read is not moved, and its
+ * memo key and result are what they were before placements were read.
+ */
+function relativeFrame(ctx: Ctx, reader: string, source: string): Mat34 | null {
+  if (reader === source) return null;
+  const instances = componentInstances(ctx.occurrences);
+  const world = (c: string): Mat34 => (c === ROOT_COMPONENT ? IDENTITY_MAT : (instances.get(c)?.[0]?.world ?? IDENTITY_MAT));
+  const m = mulMat(invertRigid(world(reader)), world(source));
+  return isIdentityMat(m) ? null : m;
+}
+
+/** A placement as a memo key holds it (upstream hash_placement): the translation on a 1e-6 mm grid, the rotation on a
+ *  1e-9 one, -0 as 0, so a move rebuilds what reads across it and rounding noise does not. */
+function placementKey(m: Mat34): number[] {
+  return m.map((v, i) => {
+    const r = Math.round(v / (i % 4 === 3 ? 1e-6 : 1e-9));
+    return r === 0 ? 0 : r;
+  });
+}
+
+/** What a step's memo key adds for the bodies it works on in other components than `from` (the frame its tool is built
+ *  in): each such body's maker with the placement between the two (placementKey); none when every body is in `from`'s
+ *  frame, so the key of a step within one component is what it was. */
+function crossKeys(ctx: Ctx, from: string, bodies: readonly ResolvedBody[]): unknown[] {
+  const out: unknown[] = [];
+  for (const b of bodies) {
+    const m = relativeFrame(ctx, from, b.component);
+    if (m) out.push([b.maker, placementKey(m)]);
+  }
+  return out.length ? [["frames", out]] : [];
 }
