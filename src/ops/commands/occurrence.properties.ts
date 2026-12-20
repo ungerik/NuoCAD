@@ -6,9 +6,8 @@
 // component.properties; `with` (other placements measured together) waits too.
 
 import type { Vec3 } from "../../kernel/types.js";
-import { ROOT_COMPONENT } from "../../log/document.js";
-import { axisAngleOf, type Mat34 } from "../../geom/placement.js";
-import { componentInstances, instanceAt, occurrenceName, occurrenceRefused, resolveOccurrence } from "../occurrences.js";
+import { axisAngleOf, MAX_PLACEMENT_DEPTH, type Mat34 } from "../../geom/placement.js";
+import { componentInstances, componentNameOf, instanceAt, occurrenceName, occurrenceRefused, resolveOccurrence } from "../occurrences.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, number, object, optional, point3, string, text, type Infer } from "../schema.js";
 import { bodyPropsSchema, measurePlaced, scopeOf, totalPropsSchema } from "./component.properties.js";
@@ -22,10 +21,10 @@ const poseSchema = object({
 
 export const occurrencePropertiesParams = object({
   occurrence: text(200, "the occurrence, by id or name (`Bracket:2`)"),
-  path: optional(array(text(), { min: 1, max: 64 }, "the exact placement, occurrence ids from the design down (needed when its parent stands in more than one place)")),
+  path: optional(array(text(), { min: 1, max: MAX_PLACEMENT_DEPTH }, "the exact placement, occurrence ids from the design down (needed when its parent stands in more than one place)")),
   descendants: optional(flag("include the placements inside it (default true)")),
   about: optional(point3("point [x, y, z] in mm for inertia calculation (not ported yet)")),
-  with: optional(array(array(text(), { min: 1, max: 64 }), { min: 1, max: 64 }, "other placements measured together with this one (not ported yet)")),
+  with: optional(array(array(text(), { min: 1, max: MAX_PLACEMENT_DEPTH }), { min: 1, max: MAX_PLACEMENT_DEPTH }, "other placements measured together with this one (not ported yet)")),
 });
 
 export const occurrencePropertiesResult = object({
@@ -49,8 +48,8 @@ export type OccurrencePropertiesParams = Infer<typeof occurrencePropertiesParams
 export type OccurrencePropertiesResult = Infer<typeof occurrencePropertiesResult>;
 
 function pose(m: Mat34): Infer<typeof poseSchema> {
-  const { axis, angle, position } = axisAngleOf(m);
-  return { position: [...position] as Vec3, axis: [...axis] as Vec3, angle_deg: (angle * 180) / Math.PI, matrix: [...m] };
+  const { axis, angleRad, position } = axisAngleOf(m);
+  return { position: [...position] as Vec3, axis: [...axis] as Vec3, angle_deg: (angleRad * 180) / Math.PI, matrix: [...m] };
 }
 
 export const occurrenceProperties = defineCommand({
@@ -77,7 +76,7 @@ export const occurrenceProperties = defineCommand({
   },
   read: (p, doc) => {
     const { state } = doc;
-    const nameOf = (c: string) => (c === ROOT_COMPONENT ? state.rootName : (state.components.get(c)?.name ?? c));
+    const nameOf = (c: string) => componentNameOf(state, c);
     const r = resolveOccurrence(state.occurrences, nameOf, p.occurrence);
     if ("error" in r) return { ok: false, error: occurrenceRefused("occurrence.properties", "/occurrence", r.error, p.occurrence) };
     const occ = state.occurrences.get(r.id)!;

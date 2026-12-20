@@ -37,6 +37,7 @@ import {
   Vector,
   type Shape3D,
 } from "replicad";
+import { IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import {
@@ -1511,7 +1512,7 @@ export class ReplicadKernel implements GeometryKernel {
       const label = (i: number, depth: number): Occ | null => {
         if (labels.has(i)) return labels.get(i)!;
         const p = products[i];
-        if (!p || depth > MAX_STEP_ASSEMBLY_DEPTH) throw new KernelFailure("writeStepAssembly", p ? `the assembly is more than ${MAX_STEP_ASSEMBLY_DEPTH} levels deep, or holds itself` : `a product is placed that is not in the list (${i})`, summary);
+        if (!p || depth > MAX_PLACEMENT_DEPTH) throw new KernelFailure("writeStepAssembly", p ? `the assembly is more than ${MAX_PLACEMENT_DEPTH} levels deep, or holds itself` : `a product is placed that is not in the list (${i})`, summary);
         labels.set(i, null);
         const kids: { label: Occ; placement: readonly number[]; name: string }[] = [];
         for (const c of p.children) {
@@ -1524,7 +1525,7 @@ export class ReplicadKernel implements GeometryKernel {
           made = tool.NewShape();
           o.TDataStd_Name.Set(made, w.text(p.name));
           // An assembly's shape is its components': its own bodies are a part of its name, placed where it stands.
-          if (p.bodies.length) w.place(made, w.part(p.name, p.bodies), IDENTITY_PLACEMENT, p.name);
+          if (p.bodies.length) w.place(made, w.part(p.name, p.bodies), IDENTITY_MAT, p.name);
           for (const k of kids) w.place(made, k.label, k.placement, k.name);
         }
         labels.set(i, made);
@@ -1704,12 +1705,6 @@ function locationOf(shape: Occ): readonly number[] | null {
     loc.delete?.();
   }
 }
-
-/** How deep writeStepAssembly follows products placed in products (NuoCAD's own placements stop at 64). */
-const MAX_STEP_ASSEMBLY_DEPTH = 64;
-
-/** A placement that leaves a part where it stands. */
-const IDENTITY_PLACEMENT: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 /** What writeXcaf's `fill` builds the document with: a part of named bodies (its label), and a label placed in an
  *  assembly under an instance name. */

@@ -21,10 +21,11 @@ export interface MoveOccurrenceState {
   /** Where the placement's own origin stands in its parent (the turn is about it): from occurrence.properties. */
   readonly origin: readonly [number, number, number];
   readonly grounded: boolean;
+  readonly path?: readonly string[];
 }
 
-export function newMoveOccurrence(occurrence: string, name: string, origin: readonly [number, number, number], grounded: boolean): MoveOccurrenceState {
-  return { kind: "moveOccurrence", occurrence, name, space: "local", x: "0", y: "0", z: "0", axis: "Z", angle: "0", origin, grounded };
+export function newMoveOccurrence(occurrence: string, name: string, origin: readonly [number, number, number], grounded: boolean, path?: readonly string[]): MoveOccurrenceState {
+  return { kind: "moveOccurrence", occurrence, name, space: "local", x: "0", y: "0", z: "0", axis: "Z", angle: "0", origin, grounded, ...(path ? { path } : {}) };
 }
 
 /** The occurrence.move call the fields make, or why they make none. */
@@ -43,6 +44,7 @@ export function moveOccurrenceCall(d: MoveOccurrenceState): OpCall | string {
   const axis = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }[d.axis];
   const params: Record<string, unknown> = {
     occurrence: d.occurrence,
+    ...(d.path ? { path: [...d.path] } : {}),
     ...(d.space === "world" ? { space: "world" } : {}),
     ...(translate ? { translate: [x, y, z] } : {}),
     // About the placement's own origin in the parent's frame (local); world turns are about the world's origin.

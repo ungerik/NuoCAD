@@ -6,7 +6,7 @@
 
 import type { Body } from "../kernel/types.js";
 import { IDENTITY_MAT, type Mat34 } from "../geom/placement.js";
-import { componentInstances, occurrenceName, placementLabel, type OccurrenceState } from "./occurrences.js";
+import { componentInstances, occurrenceName, placementLabel, samePath, type OccurrenceState } from "./occurrences.js";
 import { ROOT_COMPONENT } from "../log/document.js";
 import type { Replayer, ReplayState } from "./replay.js";
 
@@ -97,7 +97,7 @@ export function sameCopy(occurrences: ReadonlyMap<string, Readonly<OccurrenceSta
  *  placed component of the design (the same first occurrence); a body of the design itself is always kept. */
 export function skipKeepsPair(skip: "occurrence" | "component" | null | undefined, a: readonly string[], b: readonly string[]): boolean {
   if (!skip || a.length === 0) return true;
-  if (skip === "occurrence") return a.length !== b.length || a.some((x, k) => x !== b[k]);
+  if (skip === "occurrence") return !samePath(a, b);
   return a[0] !== b[0];
 }
 

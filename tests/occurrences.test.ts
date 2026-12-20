@@ -758,3 +758,110 @@ describe("the app's command line and search box (plan A1)", () => {
     expect(IMPLEMENTED.has("occurrence.properties")).toBe(true);
   });
 });
+
+describe("mp:code-review fixes for occurrences (plan A1)", () => {
+  it("accepts 4×4 and nested 3×4 transform matrices on component.create and occurrence.copy, and paste_new by occurrence alone", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const mat4x4 = [1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30, 0, 0, 0, 1];
+    const nested3x4 = [[1, 0, 0, 40], [0, 1, 0, 0], [0, 0, 1, 0]];
+    const c = must(ops.component.create({ name: "Bracket", transform: mat4x4 }, meta(ops, "4x4 create")));
+    box(ops, "Block", [10, 10, 5]);
+    const copy = must(ops.occurrence.copy({ component: c.component!, transform: nested3x4 }, meta(ops, "nested 3x4 copy")));
+    expect(ops.getState().occurrences!.find((o) => o.id === c.component!)!.transform).toEqual([1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30]);
+    expect(ops.getState().occurrences!.find((o) => o.id === copy.occurrence)!.transform).toEqual([1, 0, 0, 40, 0, 1, 0, 0, 0, 0, 1, 0]);
+    // paste_new with occurrence alone (no component param).
+    const pasted = must(ops.component.pasteNew({ occurrence: copy.occurrence, translate: [0, 25, 0] }, meta(ops, "paste by occurrence")));
+    expect(pasted.placements).toHaveLength(1);
+    expect(ops.getState().components!.map((x) => x.name)).toContain("Bracket (copy)");
+  });
+
+  it("refuses opposite_hand mirror of a subassembly, follows moved bodies in mirror.body, and mirrors pairwise-symmetric multi-body parts", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    // 1. Subassembly refused for opposite_hand.
+    const sub = must(ops.component.create({ name: "Sub" }, meta(ops, "subassembly"))).component!;
+    must(ops.component.create({ name: "Leaf", parent: sub }, meta(ops, "leaf")));
+    box(ops, "LeafBody", [10, 10, 5]);
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    expect(refused(ops.component.mirror({ components: [sub], plane: "YZ", as: "opposite_hand" }, meta(ops, "mirror sub")), "BadParams").what).toMatch(/nested placements/);
+
+    // 2. Pairwise-symmetric multi-body component (neither body is self-symmetric about X=15) succeeds as instance mirror.
+    const pair = must(ops.component.create({ name: "Pair" }, meta(ops, "pair"))).component!;
+    for (const [name, x0] of [["Left", 0], ["Right", 20]] as const) {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, `sketch ${name}`)));
+      must(ops.sketch.rectangleTwoPoint({ p0: [x0, 0], p1: [x0 + 10, 10] }, meta(ops, `rect ${name}`)));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.extrude({ distance: 5, name }, meta(ops, `extrude ${name}`)));
+    }
+    const inst = must(ops.component.mirror({ components: [pair], plane: "YZ" }, meta(ops, "mirror pair")));
+    expect(inst.placements?.[0]?.as).toBe("instance");
+
+    // 3. Body moved into a component via component.from_bodies still follows later edits in its mirror.
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    const madeBox = box(ops, "Moved", [20, 10, 5]);
+    must(ops.component.fromBodies({ bodies: ["Moved"] }, meta(ops, "wrap moved")));
+    const wrapped = ops.getState().components!.find((c) => c.name === "Moved")!.id;
+    const mir = must(ops.component.mirror({ components: [wrapped], plane: "YZ", as: "opposite_hand" }, meta(ops, "mirror moved")));
+    const mirComp = mir.placements![0]!.component;
+    const volBefore = (must(ops.read("component.properties", { component: mirComp })) as { total: { volume_mm3: number } }).total.volume_mm3;
+    expect(volBefore).toBeCloseTo(1000, 1);
+    // Edit the source extrude distance -> mirror follows!
+    must(ops.amend(madeBox.feature, { distance: 10 }, meta(ops, "taller")));
+    const volAfter = (must(ops.read("component.properties", { component: mirComp })) as { total: { volume_mm3: number } }).total.volume_mm3;
+    expect(volAfter).toBeCloseTo(2000, 1);
+  });
+
+  it("allows deleting a parent when a kept child had a body transferred out, requires path on multi-placed parents, and validates parent_path", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const frame = must(ops.component.create({ name: "Frame" }, meta(ops, "frame"))).component!;
+    const bolt = must(ops.component.create({ name: "Bolt", parent: frame }, meta(ops, "bolt"))).component!;
+    box(ops, "Shank", [4, 4, 10]);
+    // Place Bolt outside Frame too so Bolt is kept when Frame is deleted.
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    const outside = must(ops.occurrence.copy({ component: bolt, parent: "root", translate: [30, 0, 0] }, meta(ops, "bolt outside")));
+    // Transfer Shank out of Bolt to root; Bolt is kept, so deleting Frame must NOT be blocked by Bolt's transferred body.
+    must(ops.occurrence.move({ occurrence: outside.occurrence!, to: { position: [0, 0, 0] } }, meta(ops, "align")));
+    must(ops.component.activate({ component: bolt }, meta(ops, "bolt")));
+    must(ops.component.create({ name: "Spare", parent: "root" }, meta(ops, "spare")));
+    must(ops.component.delete({ component: frame }, meta(ops, "delete frame")));
+    expect(ops.getState().components!.some((c) => c.id === bolt)).toBe(true);
+
+    // Multi-placed parent requires path for world move / in_place copy / reparent / mirror, and validates parent_path.
+    const ops2 = new PilotCadOps(kernel, solver);
+    const axle = must(ops2.component.create({ name: "Axle" }, meta(ops2, "axle"))).component!;
+    const wheel = must(ops2.component.create({ name: "Wheel", parent: axle }, meta(ops2, "wheel"))).component!;
+    box(ops2, "Rim", [10, 10, 5]);
+    must(ops2.component.activate({ component: "root" }, meta(ops2, "root")));
+    const axle2 = must(ops2.occurrence.copy({ component: axle, translate: [50, 0, 0] }, meta(ops2, "second axle"))).occurrence!;
+    expect(refused(ops2.occurrence.move({ occurrence: wheel, space: "world", translate: [1, 0, 0] }, meta(ops2, "world move")), "BadParams").what).toMatch(/`path`/);
+    expect(refused(ops2.occurrence.copy({ occurrence: wheel, in_place: true }, meta(ops2, "in_place copy")), "BadParams").what).toMatch(/`path`/);
+    expect(refused(ops2.occurrence.reparent({ occurrence: wheel, parent: "root" }, meta(ops2, "reparent")), "BadParams").what).toMatch(/`path`/);
+    expect(refused(ops2.occurrence.copy({ component: axle, parent: "root", parent_path: [axle2] }, meta(ops2, "bad parent_path")), "BadParams").what).toMatch(/parent_path/);
+  });
+
+  it("clips long paste_new names, guards direct amend on occurrence.copy, and restores activePath on activate retry", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const longName = "A".repeat(126);
+    const c = must(ops.component.create({ name: longName }, meta(ops, "long name"))).component!;
+    box(ops, "B", [10, 10, 5]);
+    const pasted = must(ops.component.pasteNew({ component: c }, meta(ops, "paste long")));
+    const pastedName = ops.getState().components!.find((x) => x.id === pasted.feature)!.name;
+    expect(pastedName.length).toBeLessThanOrEqual(128);
+    expect(pastedName.endsWith(" (copy)")).toBe(true);
+
+    // Direct amend on occurrence.copy refuses unstored keys (even when transform is absent), component swap, and cycles.
+    const copy = must(ops.occurrence.copy({ component: c }, meta(ops, "copy"))).occurrence!;
+    expect(refused(ops.amend(copy, { translate: [1, 0, 0] }, meta(ops, "amend translate")), "BadParams").what).toMatch(/not stored/);
+    expect(refused(ops.amend(copy, { component: pasted.feature }, meta(ops, "amend comp")), "BadParams").what).toMatch(/unchanged/);
+    expect(refused(ops.amend(copy, { parent: c }, meta(ops, "amend cycle")), "BadParams").what).toMatch(/contain itself/);
+
+    // Idempotent retry of component.activate restores activePath.
+    const actMeta = meta(ops, "activate copy");
+    const first = must(ops.component.activate({ component: c, occurrence: copy }, actMeta));
+    expect(first.active_path).toEqual([copy]);
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    expect(ops.activePath).toEqual([]);
+    const retry = must(ops.component.activate({ component: c, occurrence: copy }, actMeta));
+    expect(retry.active_path).toEqual([copy]);
+    expect(ops.activePath).toEqual([copy]);
+  });
+});

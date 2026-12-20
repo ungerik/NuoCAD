@@ -32,8 +32,9 @@
 // - Export is refused while a step does not build or a requirement fails, conflicts or is unknown (docs/design.md, the
 //   failure table; docs/plans/2026-12-16-clearance-requirements.md), as every NuoCAD export is.
 
+import { IDENTITY_MAT } from "../../geom/placement.js";
 import { KernelFailure, type Body, type StepProduct } from "../../kernel/types.js";
-import { componentInstances, occurrenceName, placementLabel } from "../occurrences.js";
+import { componentInstances, componentNameOf, occurrenceName, placementLabel } from "../occurrences.js";
 import { exportGateError } from "../dxfops.js";
 import { unmetRow } from "../requirement-params.js";
 import { requirementsGate, unmetRequirements } from "../requirements.js";
@@ -47,8 +48,6 @@ import { withProductData, withStepHeader } from "../step.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
 const ID = "file.export_step";
-
-const IDENTITY: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 const params = object({
   path: optional(nullable(text(1000, EXPORT_PATH))),
@@ -109,8 +108,12 @@ export const fileExportStep = defineCommand({
     // In the design's order, each once.
     const names = asked.length ? all.filter((n) => asked.includes(n)) : all;
     const m = doc.state.metadata;
-    const placed = doc.state.occurrences.size > 0;
-    const assembly = placed && !asked.length && !products;
+    const instances = componentInstances(doc.state.occurrences);
+    const hasPlacedChildBody = names.some((n) => {
+      const c = doc.state.bodies.get(n)!.component;
+      return c !== ROOT_COMPONENT && (instances.get(c)?.length ?? 0) > 0;
+    });
+    const assembly = doc.state.occurrences.size > 0 && hasPlacedChildBody && !asked.length && !products;
     // A flat file's one product is the design, or the one component every body exported is in: its properties go into
     // the product. An assembly's root product is the design's.
     const holders = new Set(names.map((n) => doc.state.bodies.get(n)!.component));
@@ -120,8 +123,7 @@ export const fileExportStep = defineCommand({
     const text = (key: string) => (part ? partText(props, key) : textOf(m, key));
     const name = p.name ?? part?.name ?? textOf(m, PROJECT) ?? (assembly ? doc.state.rootName : names.length === 1 ? names[0]! : "design");
     if (!name.trim()) return fail(badParams(ID, "/name", "a name with a character other than white space", p.name));
-    const instances = componentInstances(doc.state.occurrences);
-    const nameOf = (c: string) => (c === ROOT_COMPONENT ? doc.state.rootName : (doc.state.components.get(c)?.name ?? c));
+    const nameOf = (c: string) => componentNameOf(doc.state, c);
     const solidOf = (b: Body) => doc.replayer.measure(b).closed;
     // Where each body stands: once where it was built (the design's own, a component placed nowhere), else once per place
     // its component stands in the world, each further one named by the placement.
@@ -149,7 +151,7 @@ export const fileExportStep = defineCommand({
           const { body, component } = doc.state.bodies.get(n)!;
           const at = index.get(component);
           if (at === undefined) continue;
-          if (component !== ROOT_COMPONENT && !instances.has(component)) nowhere.add(nameOf(component));
+          if (component !== ROOT_COMPONENT && !instances.has(component)) nowhere.add(component);
           list[at]!.bodies.push({ name: n, body });
           listed.push({ name: n, solid: solidOf(body) });
         }
@@ -160,8 +162,8 @@ export const fileExportStep = defineCommand({
           const named = suffix ? occurrenceName(nameOf(o.component), o.number) : nameOf(o.component);
           list[parent]!.children.push({ product: child, placement: o.transform, name: named });
         }
-        for (const c of nowhere) warnings.push(`component ${c} is placed nowhere in the design: its bodies were left out`);
-        if (nowhere.size) listed = listed.filter((b) => !nowhere.has(nameOf(doc.state.bodies.get(b.name)!.component)));
+        for (const c of nowhere) warnings.push(`component ${nameOf(c)} is placed nowhere in the design: its bodies were left out`);
+        if (nowhere.size) listed = listed.filter((b) => !nowhere.has(doc.state.bodies.get(b.name)!.component));
         written = doc.replayer.stepAssemblyText(list, 0);
       } else if (products) {
         // A product per body, in its component's frame, placed where each of its placements puts it.
@@ -172,7 +174,7 @@ export const fileExportStep = defineCommand({
           const at = places(n);
           const k = list.length + 1;
           list.push({ name: n, bodies: [{ name: n, body: at[0]!.body }], children: [] });
-          for (const x of at) root.push({ product: k, placement: x.world ?? IDENTITY, name: x.placement ? `${n} (${x.placement})` : n });
+          for (const x of at) root.push({ product: k, placement: x.world ?? IDENTITY_MAT, name: x.placement ? `${n} (${x.placement})` : n });
           listed.push({ name: n, solid: solidOf(at[0]!.body) });
         }
         written = doc.replayer.stepAssemblyText([{ name, bodies: [], children: root }, ...list], 0);

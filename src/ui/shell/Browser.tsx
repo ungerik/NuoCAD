@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
 import { Menu, type MenuItem } from "./Menu";
-import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, start } from "../actions";
+import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, start } from "../actions";
 import { newMoveOccurrence } from "../dialogs/occurrenceMove";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
@@ -199,11 +199,32 @@ export function Browser() {
 
   // A component's placements (step A1): every row runs an occurrence command through the registry (agent parity).
   const allOccurrences = snap?.state.occurrences ?? [];
+  const pathsOf = (o: (typeof allOccurrences)[number]): string[][] => {
+    const out: string[][] = [];
+    const walk = (comp: string, tail: string[], depth: number) => {
+      if (comp === ROOT_COMPONENT) { out.push(tail); return; }
+      if (depth >= 64) return;
+      for (const p of allOccurrences) {
+        if (p.component === comp) walk(p.parent, [p.id, ...tail], depth + 1);
+      }
+    };
+    walk(o.parent, [o.id], 0);
+    return out;
+  };
+  const pathLabel = (path: readonly string[]) => path.map((id) => allOccurrences.find((x) => x.id === id)?.name ?? id).join("/");
   const occurrenceMenu = (o: (typeof allOccurrences)[number]): MenuItem[] => {
     const m = (id: string, params: Record<string, unknown>, intent: string) => void s.mutate({ op: "execute", id, params }, intent);
+    const paths = pathsOf(o);
+    const activePath = snap?.state.activePath ?? [];
+    const preferredPath = paths.length > 1 ? (paths.find((p) => p.length === activePath.length && p.every((x, k) => x === activePath[k])) ?? paths[0]) : paths[0];
+    const pathParam = preferredPath && paths.length > 1 ? { path: preferredPath } : {};
+    const activateItems: MenuItem[] = paths.length > 1
+      ? paths.map((path): MenuItem => ({ label: `Activate ${pathLabel(path)}`, icon: "component", run: () => m("component.activate", { component: o.component, occurrence: o.id, path }, `activate ${pathLabel(path)}`) }))
+      : [{ label: "Activate Placement", icon: "component", run: () => m("component.activate", { component: o.component, occurrence: o.id }, `activate ${o.name}`) }];
     const items: MenuItem[] = [
-      { label: "Activate Placement", icon: "component", run: () => m("component.activate", { component: o.component, occurrence: o.id }, `activate ${o.name}`) },
-      { label: "Move…", icon: "move", run: () => s.openDialog(newMoveOccurrence(o.id, o.name, [o.transform[3]!, o.transform[7]!, o.transform[11]!], o.grounded)) },
+      ...activateItems,
+      { label: "Properties", icon: "measure", run: () => void showOccurrenceProperties(o.id, paths.length > 1 ? preferredPath : undefined) },
+      { label: "Move…", icon: "move", run: () => s.openDialog(newMoveOccurrence(o.id, o.name, [o.transform[3]!, o.transform[7]!, o.transform[11]!], o.grounded, paths.length > 1 ? preferredPath : undefined)) },
       { label: o.grounded ? "Unground" : "Ground", icon: "component", run: () => m("occurrence.ground", { occurrence: o.id, grounded: !o.grounded }, `${o.grounded ? "unground" : "ground"} ${o.name}`) },
       { label: "Copy Instance", icon: "component", tip: "place the same component again, on top of this placement: move it after", run: () => m("occurrence.copy", { occurrence: o.id }, `place ${o.name} again`) },
       { label: "Paste New", icon: "component", tip: "an independent copy of the component and its history", run: () => m("component.paste_new", { component: o.component, occurrence: o.id }, `paste a new copy of ${o.name}`) },
@@ -212,7 +233,11 @@ export function Browser() {
       ...(["YZ", "XZ", "XY"] as const).map((plane): MenuItem => ({ label: `Mirror Opposite Hand across ${plane}`, icon: "mirror", tip: "a new mirrored part that follows this one", run: () => m("component.mirror", { components: [o.id], plane, as: "opposite_hand" }, `mirror ${o.name} across ${plane} as the opposite hand`) })),
     ];
     const dests = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== o.parent && d.id !== o.component);
-    if (dests.length) items.push({ heading: "Move to" }, ...dests.map((d): MenuItem => ({ label: `Move to ${d.name}`, icon: "component", run: () => m("occurrence.reparent", { occurrence: o.id, parent: d.id }, `move ${o.name} into ${d.name}`) })));
+    if (dests.length) items.push({ heading: "Move to" }, ...dests.map((d): MenuItem => ({ label: `Move to ${d.name}`, icon: "component", run: () => m("occurrence.reparent", { occurrence: o.id, ...pathParam, parent: d.id }, `move ${o.name} into ${d.name}`) })));
+    const occStep = snap?.steps.find((st) => st.stepId === o.id);
+    if (o.id !== o.component && occStep && occStep.owner === undefined) {
+      items.push({ label: "Remove Placement", icon: "delete", run: () => void s.mutate({ op: "retract", stepId: o.id }, `remove placement ${o.name}`) });
+    }
     return items;
   };
 
@@ -338,7 +363,7 @@ export function Browser() {
                 label={o.name}
                 title={`${o.name}: placed in ${o.parent === ROOT_COMPONENT ? rootLabel : (allComponents.find((c) => c.id === o.parent)?.name ?? o.parent)}${o.grounded ? ", grounded" : ""}`}
                 selected={activePath.at(-1) === o.id}
-                badges={o.grounded ? <span className="badge" title="Grounded" aria-label="grounded" role="img">📌</span> : undefined}
+                badges={o.grounded ? <span className="badge" title="Grounded" aria-label="grounded"><Pin /></span> : undefined}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   setMenu({ x: e.clientX, y: e.clientY, items: occurrenceMenu(o) });
@@ -523,6 +548,14 @@ function Padlock() {
     <svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true">
       <rect x="1.5" y="5.5" width="8" height="6" rx="1" fill="var(--text_dim)" />
       <path d="M3 5.5 V3.8 a2.5 2.5 0 0 1 5 0 V5.5" fill="none" stroke="var(--text_dim)" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+function Pin() {
+  return (
+    <svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true">
+      <path d="M3.5 1.5 h4 l-.7 3.5 1.7 1.5 v1 h-2.5 v3.5 l-.5 1 -.5 -1 v-3.5 h-2.5 v-1 l1.7 -1.5 z" fill="var(--text_dim)" />
     </svg>
   );
 }

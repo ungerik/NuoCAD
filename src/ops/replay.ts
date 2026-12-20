@@ -56,7 +56,7 @@ import { parseSources, recordedSources, type RefSource, sourceText, staleSource 
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
-import { MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
+import { keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, type Mat34 } from "../geom/placement.js";
 import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
@@ -592,16 +592,17 @@ export class Replayer {
     return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
   }
 
-  /** Whether every body is its own image under the reflection `m` (upstream symmetric_about): each closed body overlaps
-   *  its image by its whole volume, as the kernel finds it. A body that is not closed, or that the kernel cannot decide,
-   *  is not. */
+  /** Whether a component's bodies as a whole are their own image under the reflection `m` (upstream symmetric_about):
+   *  each closed body's reflected image overlaps the component's bodies by its whole volume, as the kernel finds it. A
+   *  body that is not closed, or that the kernel cannot decide, is not. */
   symmetricIn(bodies: readonly Body[], m: Mat34): boolean {
     try {
+      const tools = bodies.map((o) => ({ body: o, faceRoles: [] }));
       for (const b of bodies) {
         const ms = this.measure(b);
         if (!ms.closed || !ms.volume_mm3) return false;
         const image = this.kernel.transform(b, m);
-        const shared = this.kernel.boolean("intersect", { body: b, faceRoles: [] }, [{ body: image, faceRoles: [] }]);
+        const shared = this.kernel.boolean("intersect", { body: image, faceRoles: [] }, tools);
         const v = shared.body ? (this.kernel.measure(shared.body).volume_mm3 ?? 0) : 0;
         if (Math.abs(v - ms.volume_mm3) > 1e-6 * Math.max(1, ms.volume_mm3)) return false;
       }
@@ -639,8 +640,11 @@ export class Replayer {
     }
     switch (step.command) {
       case "component.create": {
-        const parent = typeof p["parent"] === "string" && p["parent"] !== ROOT_COMPONENT ? [p["parent"]] : [];
-        return withComp(parent);
+        const deps: string[] = [];
+        if (typeof p["parent"] === "string" && p["parent"] !== ROOT_COMPONENT) deps.push(p["parent"]);
+        const mirror = mirrorSpecOf(p);
+        if (mirror && mirror.of !== step.stepId) deps.push(mirror.of);
+        return withComp(deps);
       }
       case "component.rename":
       case "component.metadata.set": {
@@ -649,15 +653,25 @@ export class Replayer {
       }
       case "occurrence.copy": {
         const ids = [p["component"], p["parent"]].filter((x): x is string => typeof x === "string" && x !== ROOT_COMPONENT);
+        const mirror = mirrorSpecOf(p);
+        if (mirror && mirror.of !== step.stepId) ids.push(mirror.of);
         return withComp(ids);
       }
       case "component.mirror.body": {
-        // It follows its source body: it waits for every step of the source body's component, wherever it stands in the
-        // log, and reads the body as it is once they have run.
+        // It follows its source body: it waits for every step of the source body's effective component (accounting for
+        // component.from_bodies / .move_bodies / .move_features), wherever it stands in the log, and reads the body as
+        // it is once they have run.
         const maker = typeof p["source"] === "string" ? p["source"] : "";
-        const sourceComp = folded.steps.find((s) => s.stepId === maker)?.component ?? ROOT_COMPONENT;
-        const deps = folded.steps.filter((s) => s !== step && s.stepId !== step.component && (s.stepId === maker || (s.component ?? ROOT_COMPONENT) === sourceComp) && !PLACING_COMMANDS.has(s.command)).map((s) => s.stepId);
-        return withComp(deps);
+        const { component: sourceComp, moveSteps } = effectiveStepComponent(folded, maker);
+        const deps = new Set<string>(moveSteps);
+        if (maker && maker !== step.stepId) deps.add(maker);
+        for (const s of folded.steps) {
+          if (s === step || s.stepId === step.component) continue;
+          if (PLACING_COMMANDS.has(s.command) || s.command === "component.delete" || s.command === "component.mirror.body") continue;
+          const sc = effectiveStepComponent(folded, s.stepId).component;
+          if (sc === sourceComp && sc !== (step.component ?? ROOT_COMPONENT)) deps.add(s.stepId);
+        }
+        return withComp([...deps]);
       }
       case "component.delete": {
         const target = typeof p["component"] === "string" ? p["component"] : "";
@@ -1019,15 +1033,7 @@ export class Replayer {
         // A component made inside it that is also placed outside it stays, with everything inside it (upstream
         // component_removal.rs components_kept_by_outside_placements: "they go with the last placement"); only its
         // placements inside the deleted tree go, and it moves up to the component the deleted one sat in.
-        const kept = new Set<string>();
-        for (;;) {
-          const before = kept.size;
-          for (const o of ctx.occurrences.values()) {
-            if (o.component !== target && gone.has(o.component) && !(gone.has(o.parent) && !kept.has(o.parent))) kept.add(o.component);
-          }
-          for (const k of [...kept]) for (const c of componentsWithin(ctx.components, k)) kept.add(c);
-          if (kept.size === before) break;
-        }
+        const kept = keptByOutsidePlacements(ctx.components, ctx.occurrences, target, gone);
         for (const k of kept) gone.delete(k);
         // Guard: refuse deleting a component if a body transferred out of it (or modified by it) still lives outside,
         // or was consumed by a live non-delete step outside the deleted subtree.
@@ -4171,15 +4177,45 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
   return out;
 }
 
-/** Static component subtree of `target` from `component.create` entries before `before` (for `producersOf`). */
+/** Effective component of `stepId` after any non-retracted `component.move_bodies` / `component.move_features` in log order. */
+function effectiveStepComponent(folded: Folded, stepId: string): { component: string; moveSteps: string[] } {
+  let comp = folded.steps.find((s) => s.stepId === stepId)?.component ?? ROOT_COMPONENT;
+  const moveSteps: string[] = [];
+  for (const s of folded.steps) {
+    if (folded.retracted.has(s.stepId)) continue;
+    if (s.command === "component.move_bodies") {
+      const makers = Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"] : [];
+      if (makers.includes(stepId)) {
+        comp = typeof s.params["component"] === "string" ? s.params["component"] : (s.component ?? ROOT_COMPONENT);
+        moveSteps.push(s.stepId);
+      }
+    } else if (s.command === "component.move_features") {
+      const feats = Array.isArray(s.params["features"]) ? s.params["features"] : [];
+      if (feats.includes(stepId)) {
+        comp = typeof s.params["component"] === "string" ? s.params["component"] : (s.component ?? ROOT_COMPONENT);
+        moveSteps.push(s.stepId);
+      }
+    }
+  }
+  return { component: comp, moveSteps };
+}
+
+/** Static component subtree of `target` from `component.create` entries before `before` (for `producersOf`),
+ *  iterated to a fixed point so components created earlier and reparented into a later child of `target` are caught. */
 function staticSubtree(folded: Folded, target: string, before: FoldedStep): Set<string> {
   const gone = new Set<string>(target ? [target] : []);
   if (!target) return gone;
+  const creates: { id: string; parent: string }[] = [];
   for (const s of folded.steps) {
     if (s === before) break;
     if (s.command !== "component.create") continue;
     const parent = typeof s.params["parent"] === "string" ? s.params["parent"] : (s.component ?? ROOT_COMPONENT);
-    if (gone.has(parent)) gone.add(s.stepId);
+    creates.push({ id: s.stepId, parent });
+  }
+  for (;;) {
+    const size = gone.size;
+    for (const c of creates) if (gone.has(c.parent)) gone.add(c.id);
+    if (gone.size === size) break;
   }
   return gone;
 }

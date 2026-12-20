@@ -14,6 +14,7 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
+import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
@@ -71,6 +72,16 @@ export async function deleteComponent(id: string, label: string): Promise<void> 
   const owner = s.snapshot ? ownerOfComponent(s.snapshot, id) : null;
   if (owner) await s.mutate({ op: "retract", stepId: owner }, `delete ${label}`);
   else await s.mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
+}
+
+/** Reads occurrence.properties and announces the summary in the status bar. */
+export async function showOccurrenceProperties(occurrence: string, path?: readonly string[]): Promise<void> {
+  const s = useStore.getState();
+  const r = await s.read("occurrence.properties", { occurrence, ...(path ? { path: [...path] } : {}) });
+  if (!r.ok) return s.say(`Occurrence Properties: ${r.error.what}`, true);
+  const v = r.value as { name: string; body_count: number; placement: { world: { position: readonly number[] } }; total: { volume_mm3: number; area_mm2: number } };
+  const [x, y, z] = v.placement.world.position;
+  s.say(`${v.name}: at (${x!.toFixed(1)}, ${y!.toFixed(1)}, ${z!.toFixed(1)}) mm, ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
 }
 
 /** Reads component.properties and announces the summary in the status bar. */
@@ -198,6 +209,15 @@ export function disabledReason(id: string): string | null {
     case "component.list":
     case "component.properties":
       return null;
+    case "occurrence.properties":
+      return state.occurrences?.length ? null : "there are no component placements yet";
+    case "occurrence.copy":
+    case "occurrence.move":
+    case "occurrence.ground":
+    case "occurrence.reparent":
+    case "component.paste_new":
+    case "component.mirror":
+      return sketching ? "finish the open sketch first" : state.occurrences?.length ? null : "there are no component placements yet";
     default:
       return null;
   }
@@ -560,6 +580,35 @@ export async function start(id: string): Promise<void> {
       return;
     case "component.move_features":
       s.say(`${label(id)}: right-click a sketch or feature in the browser`);
+      return;
+    case "occurrence.move":
+    case "occurrence.ground":
+    case "occurrence.copy":
+    case "occurrence.properties":
+    case "component.paste_new": {
+      const occs = state.occurrences ?? [];
+      const activeId = state.activePath?.at(-1);
+      const selComp = s.selection.find((x) => x.kind === "component");
+      const preferredComp = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
+      const o = occs.find((x) => x.id === activeId) ?? occs.find((x) => x.component === preferredComp) ?? occs[0];
+      if (!o) return s.say(`${label(id)}: there are no component placements yet`, true);
+      const activePath = state.activePath?.length && state.activePath.at(-1) === o.id ? state.activePath : undefined;
+      if (id === "occurrence.move") {
+        s.openDialog(newMoveOccurrence(o.id, o.name, [o.transform[3]!, o.transform[7]!, o.transform[11]!], o.grounded, activePath));
+      } else if (id === "occurrence.ground") {
+        await s.mutate({ op: "execute", id: "occurrence.ground", params: { occurrence: o.id, grounded: !o.grounded } }, `${o.grounded ? "unground" : "ground"} ${o.name}`);
+      } else if (id === "occurrence.copy") {
+        await s.mutate({ op: "execute", id: "occurrence.copy", params: { occurrence: o.id } }, `place ${o.name} again`);
+      } else if (id === "component.paste_new") {
+        await s.mutate({ op: "execute", id: "component.paste_new", params: { occurrence: o.id } }, `paste a new copy of ${o.name}`);
+      } else {
+        await showOccurrenceProperties(o.id, activePath);
+      }
+      return;
+    }
+    case "occurrence.reparent":
+    case "component.mirror":
+      s.say(`${label(id)}: right-click a placement under Placements in the browser`);
       return;
   }
 }

@@ -14,8 +14,12 @@
 // child's representation onto one of the parent's. What it does not follow (MAPPED_ITEM placements, a
 // FUNCTIONALLY_DEFINED_TRANSFORMATION, representations in several length units) is a reason the import comes in flat.
 
+import { IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, mulMat, type Mat34 } from "../geom/placement.js";
+import type { Vec3 } from "../geom/types.js";
+import { cross, dot, scale, sub } from "../geom/vec3.js";
+
 /** A rigid placement, row-major 3×4, in mm. */
-export type Placement = readonly number[];
+export type Placement = Mat34;
 
 /** One placement of a product in another (a NEXT_ASSEMBLY_USAGE_OCCURRENCE). */
 export interface StepUse {
@@ -159,15 +163,16 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
     const a = axes.get(axis);
     if (!a || a[0] === null) return null;
     const p = vectors.get(a[0]);
-    const z = unit(a[1] === null ? [0, 0, 1] : vectors.get(a[1]));
-    const x0 = a[2] === null ? [1, 0, 0] : vectors.get(a[2]);
-    if (!p || p.length < 3 || !p.every(Number.isFinite) || !z || !x0) return null;
+    const z = unitVec(a[1] === null ? [0, 0, 1] : vectors.get(a[1]));
+    const x0Raw = a[2] === null ? [1, 0, 0] : vectors.get(a[2]);
+    if (!p || p.length < 3 || !p.every(Number.isFinite) || !z || !x0Raw || x0Raw.length < 3 || !x0Raw.slice(0, 3).every(Number.isFinite)) return null;
+    const x0: Vec3 = [x0Raw[0]!, x0Raw[1]!, x0Raw[2]!];
     // The reference direction made square to the axis (ISO 10303-42 first_proj_axis); a parallel one falls back to X or Y.
-    let x = unit(sub(x0, scale(z, dot(x0, z))));
-    if (!x) x = unit(Math.abs(z[0]!) < 0.9 ? sub([1, 0, 0], scale(z, z[0]!)) : sub([0, 1, 0], scale(z, z[1]!)));
+    let x = unitVec(sub(x0, scale(z, dot(x0, z))));
+    if (!x) x = unitVec(Math.abs(z[0]) < 0.9 ? sub([1, 0, 0], scale(z, z[0])) : sub([0, 1, 0], scale(z, z[1])));
     if (!x) return null;
     const y = cross(z, x);
-    return [x[0]!, y[0]!, z[0]!, p[0]! * mm, x[1]!, y[1]!, z[1]!, p[1]! * mm, x[2]!, y[2]!, z[2]!, p[2]! * mm];
+    return [x[0], y[0], z[0], p[0]! * mm, x[1], y[1], z[1], p[1]! * mm, x[2], y[2], z[2], p[2]! * mm];
   };
 
   // Every placement: the child's frame mapped onto the parent's.
@@ -208,7 +213,7 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
     const a = frame(from);
     const b = frame(to);
     if (!a || !b) return { error: `an axis placement of NEXT_ASSEMBLY_USAGE_OCCURRENCE #${id} cannot be read` };
-    parent.uses.push({ id, child: use.child, placement: mul(b, invert(a)) });
+    parent.uses.push({ id, child: use.child, placement: mulMat(b, invertRigid(a)) });
   }
   const placed = new Set([...nauo.values()].map((u) => u.child));
   const roots = [...parts.keys()].filter((pd) => !placed.has(pd)).sort((a, b) => a - b);
@@ -406,34 +411,10 @@ function lengthUnitOf(inst: Instance): number | null {
 const SI_PREFIX: Record<string, number> = { null: 1000, ".MILLI.": 1, ".CENTI.": 10, ".DECI.": 100, ".MICRO.": 1e-3, ".NANO.": 1e-6, ".KILO.": 1e6 };
 const NAMED_UNITS: Record<string, number> = { INCH: 25.4, IN: 25.4, FOOT: 304.8, FT: 304.8, MILLIMETRE: 1, MILLIMETER: 1, MM: 1, METRE: 1000, METER: 1000, M: 1000, CENTIMETRE: 10, CENTIMETER: 10, CM: 10 };
 
-const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
-const sub = (a: readonly number[], b: readonly number[]) => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
-const scale = (a: readonly number[], k: number) => [a[0]! * k, a[1]! * k, a[2]! * k];
-const cross = (a: readonly number[], b: readonly number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
-function unit(v: readonly number[] | undefined): number[] | null {
+function unitVec(v: readonly number[] | undefined): Vec3 | null {
   if (!v || v.length < 3 || !v.slice(0, 3).every(Number.isFinite)) return null;
   const l = Math.hypot(v[0]!, v[1]!, v[2]!);
   return l > 1e-12 ? [v[0]! / l, v[1]! / l, v[2]! / l] : null;
-}
-
-/** a · b of two rigid row-major 3×4 placements. */
-export function mul(a: Placement, b: Placement): Placement {
-  const out: number[] = [];
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 4; c++) {
-      let v = c === 3 ? a[r * 4 + 3]! : 0;
-      for (let k = 0; k < 3; k++) v += a[r * 4 + k]! * b[k * 4 + c]!;
-      out.push(v);
-    }
-  }
-  return out;
-}
-
-/** The inverse of a rigid placement. */
-export function invert(m: Placement): Placement {
-  const r = [m[0]!, m[4]!, m[8]!, m[1]!, m[5]!, m[9]!, m[2]!, m[6]!, m[10]!];
-  const t = [m[3]!, m[7]!, m[11]!];
-  return [r[0]!, r[1]!, r[2]!, -(r[0]! * t[0]! + r[1]! * t[1]! + r[2]! * t[2]!), r[3]!, r[4]!, r[5]!, -(r[3]! * t[0]! + r[4]! * t[1]! + r[5]! * t[2]!), r[6]!, r[7]!, r[8]!, -(r[6]! * t[0]! + r[7]! * t[1]! + r[8]! * t[2]!)];
 }
 
 /** A part as an import brings it in: its name, the bodies of the kernel's read it holds (0-based, the first placement
@@ -450,8 +431,8 @@ export interface StepPlan {
   readonly top: number;
 }
 
-/** The deepest tree an import follows (NuoCAD's placements stop at 64 levels). */
-const MAX_PLAN_DEPTH = 64;
+/** The deepest tree an import follows (the import's own component already takes 1 level of MAX_PLACEMENT_DEPTH). */
+const MAX_PLAN_DEPTH = MAX_PLACEMENT_DEPTH - 1;
 /** The virtual part above several top products. */
 export const PLAN_TOP = -1;
 
@@ -474,19 +455,19 @@ export function stepAssemblyPlan(assembly: StepAssembly, entities: readonly (num
     });
   }
   const top = assembly.roots.length === 1 ? assembly.roots[0]! : PLAN_TOP;
-  if (top === PLAN_TOP) parts.set(PLAN_TOP, { name: "", solids: [], uses: assembly.roots.map((pd, k) => ({ id: -1 - k, child: pd, placement: IDENTITY })) });
+  if (top === PLAN_TOP) parts.set(PLAN_TOP, { name: "", solids: [], uses: assembly.roots.map((pd, k) => ({ id: -1 - k, child: pd, placement: IDENTITY_MAT })) });
   // Where the tree puts each part, from the top down.
   const places = new Map<number, Placement[]>();
   const walk = (pd: number, at: Placement, depth: number): string | null => {
     if (depth > MAX_PLAN_DEPTH) return `its tree is more than ${MAX_PLAN_DEPTH} levels deep, or holds itself`;
     places.set(pd, [...(places.get(pd) ?? []), at]);
     for (const u of parts.get(pd)!.uses) {
-      const why = walk(u.child, mul(at, u.placement), depth + 1);
+      const why = walk(u.child, mulMat(at, u.placement), depth + 1);
       if (why) return why;
     }
     return null;
   };
-  const why = walk(top, IDENTITY, 0);
+  const why = walk(top, IDENTITY_MAT, 0);
   if (why) return { error: why };
   const plan = new Map<number, PlanPart>();
   for (const [pd, p] of parts) {
@@ -500,7 +481,7 @@ export function stepAssemblyPlan(assembly: StepAssembly, entities: readonly (num
       // Each place the tree gives the part holds one of the kernel's copies of the solid.
       const left = [...mine];
       for (const m of at) {
-        const k = left.findIndex((x) => near(locations[x] ?? IDENTITY, m));
+        const k = left.findIndex((x) => near(locations[x] ?? IDENTITY_MAT, m));
         if (k < 0) return { error: `solid #${e} stands where the tree places no copy of its part` };
         left.splice(k, 1);
       }
@@ -514,11 +495,9 @@ export function stepAssemblyPlan(assembly: StepAssembly, entities: readonly (num
   return { parts: plan, top };
 }
 
-const IDENTITY: Placement = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-
 /** Whether a placement leaves things where they are (within rounding). */
 export function isIdentity(m: Placement): boolean {
-  return near(m, IDENTITY);
+  return near(m, IDENTITY_MAT);
 }
 
 /** Two placements alike within rounding: 1e-6 on the rotation, 1e-5 mm on the translation (relative past 100 mm). */

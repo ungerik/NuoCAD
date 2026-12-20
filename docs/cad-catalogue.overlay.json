@@ -3065,7 +3065,8 @@
       ],
       "rejectedModes": [
         "follow: false (a mirror always follows its source and the plane)",
-        "a construction plane (construction planes are not ported)"
+        "a construction plane (construction planes are not ported)",
+        "as: opposite_hand on a subassembly holding nested placements (mirror each leaf part on its own)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3177,7 +3178,8 @@
         "transfers one or more existing bodies into a target component"
       ],
       "rejectedModes": [
-        "component_path and from_path (moving geometry with its placement is not ported with A1)"
+        "component_path and from_path (moving geometry with its placement is not ported with A1)",
+        "moving between differently-placed or multi-placed components"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3244,7 +3246,8 @@
       ],
       "rejectedModes": [
         "moving a recorded body transfer (component.move_bodies)",
-        "moving a feature whose body was transferred via component.move_bodies"
+        "moving a feature whose body was transferred via component.move_bodies",
+        "moving between differently-placed or multi-placed components"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3339,7 +3342,8 @@
       ],
       "rejectedModes": [
         "materials and styles (not ported)",
-        "a component holding an extension step that lies outside the copy"
+        "a component holding an extension step that lies outside the copy",
+        "a component whose history contains component.move_bodies or component.move_features (waits for step A2)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3347,10 +3351,17 @@
         "additionalProperties": false,
         "properties": {
           "component": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "description": "the component to copy with its history"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "the component to copy with its history (`\"root\"` or `0` is refused)"
           },
           "occurrence": {
             "type": "string",
@@ -3370,10 +3381,17 @@
             "description": "the source placement's exact path"
           },
           "parent": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "description": "component the copy goes in"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "component the copy goes in (`\"root\"` or `0` for the design)"
           },
           "in_place": {
             "type": "boolean"
@@ -8767,9 +8785,16 @@
         "additionalProperties": false,
         "properties": {
           "component": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "const": 0
+              }
+            ],
             "description": "component id or name: its first placement is copied"
           },
           "occurrence": {
@@ -8790,10 +8815,17 @@
             "description": "the selected placement's exact path (occurrence ids from the design down)"
           },
           "parent": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "description": "component the copy goes in (default: the same parent)"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "component the copy goes in (`\"root\"` or `0` for the design; default: the same parent)"
           },
           "translate": {
             "type": "array",
@@ -9897,10 +9929,17 @@
             "description": "the exact placement"
           },
           "parent": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "description": "the new parent component"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "the new parent component (`\"root\"` or `0` for the design)"
           },
           "parent_path": {
             "type": "array",

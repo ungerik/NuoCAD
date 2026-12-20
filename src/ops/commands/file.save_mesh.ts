@@ -28,7 +28,7 @@
 import { KernelFailure, type PrintTessellation } from "../../kernel/types.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { applyPoint, isIdentityMat, type Mat34 } from "../../geom/placement.js";
-import { componentInstances, placementLabel } from "../occurrences.js";
+import { componentInstances, componentNameOf, placementLabel } from "../occurrences.js";
 import { exportGateError } from "../dxfops.js";
 import { unmetRow } from "../requirement-params.js";
 import { requirementsGate, unmetRequirements } from "../requirements.js";
@@ -155,7 +155,7 @@ export const fileSaveMesh = defineCommand({
     const bodies: { name: string; placement?: string; triangles: number; chord: number }[] = [];
     // A component's body once per place it stands in the world (step A1), moved there.
     const instances = componentInstances(doc.state.occurrences);
-    const nameOf = (c: string) => (c === ROOT_COMPONENT ? doc.state.rootName : (doc.state.components.get(c)?.name ?? c));
+    const nameOf = (c: string) => componentNameOf(doc.state, c);
     for (const name of names) {
       const { body, component } = doc.state.bodies.get(name)!;
       const { min, max } = doc.replayer.measure(body).bbox;

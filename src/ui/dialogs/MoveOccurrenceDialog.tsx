@@ -12,7 +12,7 @@ export function MoveOccurrenceDialog({ d }: { d: MoveOccurrenceState }) {
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(null);
-  }, [JSON.stringify(call), revision]);
+  }, [d.occurrence, d.space, d.x, d.y, d.z, d.axis, d.angle, d.grounded, d.path?.join("/"), revision]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;

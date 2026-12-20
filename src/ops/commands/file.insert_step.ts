@@ -38,9 +38,10 @@
 //   as part properties when the step lands (src/ops/replay.ts importPartProperties, step.ts stepPartProperties); a
 //   component.metadata.set after it changes them, and an amend to another file reads them again.
 
-import { isIdentityMat, orthonormalised, tidyMat } from "../../geom/placement.js";
+import { isIdentityMat, mulMat, orthonormalised, tidyMat, type Mat34 } from "../../geom/placement.js";
+import { MAX_COMPONENT_NAME } from "../components.js";
 import { headerLine, MAX_GENERATED_STEPS_IMPORT, MAX_IMPORTED_NAME, placeholderName, stepBodyNames, type StepText } from "../step.js";
-import { mul, type Placement, type StepPlan } from "../stepAssembly.js";
+import type { StepPlan } from "../stepAssembly.js";
 import { badParams } from "../errors.js";
 import { BuildRefused, BUILDER_RESULT, defineCommand, type GeneratedStep } from "../registry.js";
 import { flag, integer, object, oneOf, optional, text, type Infer } from "../schema.js";
@@ -96,7 +97,7 @@ export const fileInsertStep = defineCommand({
 });
 
 /** A quarter turn about X, Y becoming Z (`up: y`), as the kernel turns a body read Y up. */
-const Y_UP: Placement = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0];
+const Y_UP: Mat34 = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0];
 
 /** The steps that bring an assembly in (stepAssemblyPlan): the top part's bodies in the import's own component, a
  *  component.create per part where the file first places it, an occurrence.copy per further placement, each part's
@@ -104,17 +105,18 @@ const Y_UP: Placement = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0];
 function assemblySteps(path: string, up: "z" | "y", plan: StepPlan, text: StepText, entities: readonly (number | null)[], fallback: string, taken: ReadonlySet<string>): GeneratedStep[] {
   const out: GeneratedStep[] = [];
   const used = new Set(taken);
-  const clip = (name: string) => (name.length > MAX_IMPORTED_NAME ? name.slice(0, MAX_IMPORTED_NAME).trimEnd() : name);
+  const clip = (name: string, max: number) => (name.length > max ? name.slice(0, max).trimEnd() : name);
   const unique = (w: string) => {
     let name = w;
     for (let k = 2; used.has(name); k++) name = `${w} ${k}`;
     used.add(name);
     return name;
   };
-  const said = (name: string) => (placeholderName(name) ? null : clip(headerLine(name)));
+  const said = (name: string, max = MAX_IMPORTED_NAME) => (placeholderName(name) ? null : clip(headerLine(name), max) || null);
+  const compFallback = clip(fallback, MAX_COMPONENT_NAME) || "Import";
   const made = new Map<number, string>();
   const tag = (n: number) => (n < 0 ? `top${-n}` : String(n));
-  const emit = (pd: number, local: string | null, depth: number) => {
+  const emit = (pd: number, local: string | null) => {
     const part = plan.parts.get(pd)!;
     for (const k of part.bodies) {
       const entity = entities[k];
@@ -130,22 +132,22 @@ function assemblySteps(path: string, up: "z" | "y", plan: StepPlan, text: StepTe
     }
     for (const u of part.uses) {
       // What stands in the import's own component is turned with it.
-      const at = tidyMat(orthonormalised(local === null && up === "y" ? mul(Y_UP, u.placement) : u.placement));
+      const at = tidyMat(orthonormalised(local === null && up === "y" ? mulMat(Y_UP, u.placement) : u.placement));
       const parent = local === null ? "$component" : `$${local}`;
       const child = plan.parts.get(u.child)!;
-      const name = said(child.name) ?? fallback;
+      const name = said(child.name, MAX_COMPONENT_NAME) ?? compFallback;
       const mine = made.get(u.child);
       if (mine === undefined) {
         const childLocal = `part-${tag(u.child)}`;
         made.set(u.child, childLocal);
         out.push({ local: childLocal, command: "component.create", params: { name, parent, activate: false, ...(isIdentityMat(at, 1e-12) ? {} : { transform: at }) }, ...(local ? { component: local } : {}), intent: `part ${name} of the STEP file` });
-        if (depth < 64) emit(u.child, childLocal, depth + 1);
+        emit(u.child, childLocal);
       } else {
         out.push({ local: `use-${tag(u.id)}`, command: "occurrence.copy", params: { component: `$${mine}`, parent, transform: at }, ...(local ? { component: local } : {}), intent: `part ${name} placed again` });
       }
     }
   };
-  emit(plan.top, null, 0);
+  emit(plan.top, null);
   if (out.length > MAX_GENERATED_STEPS_IMPORT) throw new BuildRefused(badParams(ID, "/path", `a file the import makes at most ${MAX_GENERATED_STEPS_IMPORT} steps of (this one needs ${out.length}); bring it in with flatten: true, or one body with body_index`, path));
   return out;
 }

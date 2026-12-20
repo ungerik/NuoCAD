@@ -744,8 +744,9 @@ per body.
 
 - **Export** (`file.export_step`, `ReplicadKernel.writeStepAssembly`): XCAF, a label per component holding its bodies
   in its own frame, written once however often it is placed, an `AddComponent` per occurrence with its transform and
-  name. Listed `bodies` write flat, each body once per placement where it stands (a further one named
-  `<body> (<component>:<n>)`, as `file.save_mesh` names it). The reply says which `structure` it wrote. XCAF keeps an
+  name. Listed `bodies` write flat, each body once per placement where it stands (named
+  `<body> (<component>:<n>)` for every placement when the component stands in more than one place, as `file.save_mesh`
+  names it). The reply says which `structure` it wrote. XCAF keeps an
   assembly's shape to its components, so a product with bodies and components holds its bodies as a part of its own
   name placed where it stands (upstream writes them into the assembly product).
 - **Import** (`file.insert_step`, `src/ops/stepAssembly.ts`): the product tree read from the text (products, product

@@ -356,4 +356,22 @@ describe("a nested STEP assembly", () => {
     expect(st.occurrences!.map((o) => o.name).sort()).toEqual(["Axle:1", "Axle:2", "Cart:1", "Wheel:1", "Wheel:2"]);
     expect(worldBoxes(back.ops)).toEqual(before);
   });
+
+  it("clips long STEP product names to 128 chars on assembly import and reports flat when child components are empty", () => {
+    // 1. Root body + empty child component writes a flat STEP file and reports structure: "flat".
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, "Base", [20, 10, 5]);
+    must(ops.component.create({ name: "EmptyChild", activate: false }, meta(ops, "empty child")));
+    const exp = exported(ops);
+    expect(exp.structure).toBe("flat");
+    expect(lines(exp.data, "NEXT_ASSEMBLY_USAGE_OCCURRENCE")).toHaveLength(0);
+
+    // 2. Assembly with a 150-char product name imports as an assembly with component name clipped to <= 128 chars.
+    const longProd = "P".repeat(150);
+    const step = new TextDecoder().decode(fixture("cylinder_twice.step")).replaceAll("'cylinder_twice'", `'${longProd}'`);
+    const imp = withStep(new TextEncoder().encode(step));
+    must(imp.ops.execute("file.insert_step", { path: imp.asset, name: "LongAsm" }, meta(imp.ops, "import long product")));
+    const names = imp.ops.getState().components!.map((c) => c.name);
+    expect(names.some((n) => n.length === 128 && n === "P".repeat(128))).toBe(true);
+  });
 });

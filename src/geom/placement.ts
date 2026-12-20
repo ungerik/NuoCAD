@@ -12,6 +12,8 @@ export const IDENTITY_MAT: Mat34 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 /** The largest translation a placement may hold, in mm (upstream `is_placement`: within 1e9 mm). */
 export const MAX_PLACEMENT_MM = 1e9;
+/** Maximum component / placement nesting depth (upstream `component.rs:655`). */
+export const MAX_PLACEMENT_DEPTH = 64;
 /** The default largest |RᵀR − I| a matrix may show and still count as a rotation (upstream `occurrence.move`'s
  *  `tolerance` default); at most `MAX_ROTATION_TOLERANCE`. */
 export const ROTATION_TOLERANCE = 1e-9;
@@ -63,12 +65,12 @@ export function translationMat(t: Vec3): Mat34 {
   return [1, 0, 0, t[0], 0, 1, 0, t[1], 0, 0, 1, t[2]];
 }
 
-/** A turn by `angle` radians about the line through `origin` along `axis` (right-handed), or null for a zero axis. */
-export function rotationMat(axis: Vec3, angle: number, origin: Vec3 = [0, 0, 0]): Mat34 | null {
+/** A turn by `angleRad` radians about the line through `origin` along `axis` (right-handed), or null for a zero axis. */
+export function rotationMat(axis: Vec3, angleRad: number, origin: Vec3 = [0, 0, 0]): Mat34 | null {
   const len = Math.hypot(axis[0], axis[1], axis[2]);
   if (!(len > 0) || !Number.isFinite(len)) return null;
   const [x, y, z] = [axis[0] / len, axis[1] / len, axis[2] / len];
-  const c = Math.cos(angle), s = Math.sin(angle), k = 1 - c;
+  const c = Math.cos(angleRad), s = Math.sin(angleRad), k = 1 - c;
   const r = [
     c + x * x * k, x * y * k - z * s, x * z * k + y * s,
     y * x * k + z * s, c + y * y * k, y * z * k - x * s,
@@ -151,12 +153,18 @@ export function readMat(v: unknown): Mat34 | null {
   return null;
 }
 
-/** The axis (unit), angle (radians, 0…π) and translation of a placement: what a reply and a dialog show. */
-export function axisAngleOf(m: Mat34): { readonly axis: Vec3; readonly angle: number; readonly position: Vec3 } {
+/** A rigid placement read from a param (flat 12, flat 16, nested 3×4 or 4×4), or null. */
+export function rigidPlacement(v: unknown, tolerance = ROTATION_TOLERANCE): Mat34 | null {
+  const m = readMat(v);
+  return m && isPlacement(m, tolerance) ? m : null;
+}
+
+/** The axis (unit), angle (`angleRad`, radians, 0…π) and translation of a placement: what a reply and a dialog show. */
+export function axisAngleOf(m: Mat34): { readonly axis: Vec3; readonly angleRad: number; readonly position: Vec3 } {
   const trace = m[0]! + m[5]! + m[10]!;
-  const angle = Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2)));
+  const angleRad = Math.acos(Math.max(-1, Math.min(1, (trace - 1) / 2)));
   const position: Vec3 = [m[3]!, m[7]!, m[11]!];
-  if (angle < 1e-12) return { axis: [0, 0, 1], angle: 0, position };
+  if (angleRad < 1e-12) return { axis: [0, 0, 1], angleRad: 0, position };
   let axis: Vec3 = [m[9]! - m[6]!, m[2]! - m[8]!, m[4]! - m[1]!];
   let len = Math.hypot(axis[0], axis[1], axis[2]);
   if (len < 1e-9) {
@@ -165,7 +173,7 @@ export function axisAngleOf(m: Mat34): { readonly axis: Vec3; readonly angle: nu
     axis = cols.reduce((a, b) => (Math.hypot(...b) > Math.hypot(...a) ? b : a));
     len = Math.hypot(axis[0], axis[1], axis[2]);
   }
-  return { axis: [axis[0] / len, axis[1] / len, axis[2] / len], angle, position };
+  return { axis: [axis[0] / len, axis[1] / len, axis[2] / len], angleRad, position };
 }
 
 /** A placement with rounding noise taken out, so the log stores what was meant: entries within 1e-12 of an integer
