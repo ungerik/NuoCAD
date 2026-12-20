@@ -36,6 +36,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { build as vite } from "vite";
+import { DESKTOP_ASSETS } from "../src/ui/desktop.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const STAGE = path.join(ROOT, "dist/desktop-app");
@@ -142,12 +143,19 @@ if (release && !visitor) fail("the release build does not bundle the visitor wor
 if (!release && visitor) fail("a local package bundles the visitor wording, which only the release has");
 
 // --- The packages ---------------------------------------------------------------------------------------------------
+const entitlements = path.join(ROOT, "src/electron/resources/entitlements.mac.plist");
 if (signed && !(process.env["APPLE_API_KEY"] || process.env["APPLE_ID"])) fail("CSC_LINK is set but no notarization credentials (APPLE_API_KEY… or APPLE_ID…)");
+if (signed && !fs.existsSync(entitlements)) fail(`missing entitlements file: ${entitlements}`);
+const stem = (file: string) => file.replace(/\.[^.]+$/, "");
+const macStem = stem(DESKTOP_ASSETS.mac.file);
+const winStem = stem(DESKTOP_ASSETS.windows.file);
+const linuxStem = stem(DESKTOP_ASSETS.linux.file);
 const config: Configuration = {
   appId: "com.nuocad.app",
   productName: "NuoCAD",
   copyright: "Copyright © 2026 Erik Unger",
   electronVersion,
+  forceCodeSigning: signed,
   directories: { app: STAGE, output: OUT, buildResources: path.join(ROOT, "src/electron/resources") },
   files: ["**/*"],
   asar: true,
@@ -162,21 +170,21 @@ const config: Configuration = {
       { target: "dmg", arch: ["arm64"] },
       { target: "zip", arch: ["arm64"] },
     ],
-    artifactName: "NuoCAD-mac-arm64.${ext}",
+    artifactName: `${macStem}.\${ext}`,
     category: "public.app-category.graphics-design",
     icon: "icon.png",
     darkModeSupport: true,
     extendInfo: { NSMicrophoneUsageDescription: "NuoCAD records the voice notes you start." },
     ...(signed
-      ? { hardenedRuntime: true, entitlements: "entitlements.mac.plist", entitlementsInherit: "entitlements.mac.plist", notarize: true }
+      ? { hardenedRuntime: true, entitlements, entitlementsInherit: entitlements, notarize: true }
       : { identity: "-", hardenedRuntime: false }),
   },
-  dmg: { artifactName: "NuoCAD-mac-arm64.${ext}" },
-  win: { target: [{ target: "nsis", arch: ["x64"] }], artifactName: "NuoCAD-win-x64.${ext}", icon: "icon.png" },
-  nsis: { artifactName: "NuoCAD-win-x64.${ext}", oneClick: true, perMachine: false, deleteAppDataOnUninstall: false },
+  dmg: { artifactName: `${macStem}.\${ext}` },
+  win: { target: [{ target: "nsis", arch: ["x64"] }], artifactName: `${winStem}.\${ext}`, icon: "icon.png" },
+  nsis: { artifactName: `${winStem}.\${ext}`, oneClick: true, perMachine: false, deleteAppDataOnUninstall: false },
   linux: {
     target: [{ target: "AppImage", arch: ["x64"] }],
-    artifactName: "NuoCAD-linux-x64.${ext}",
+    artifactName: `${linuxStem}.\${ext}`,
     category: "Graphics",
     syncDesktopName: true,
     icon: "icon.png",
@@ -191,6 +199,10 @@ await build({ targets: platform.createTarget(dirOnly ? "dir" : null), config, pu
 // The files the release workflow uploads, by the names the web app links (src/ui/desktop.ts).
 const expected = dirOnly
   ? []
-  : { "--mac": ["NuoCAD-mac-arm64.dmg", "NuoCAD-mac-arm64.zip", "latest-mac.yml"], "--win": ["NuoCAD-win-x64.exe", "NuoCAD-win-x64.exe.blockmap", "latest.yml"], "--linux": ["NuoCAD-linux-x64.AppImage", "latest-linux.yml"] }[system]!;
+  : {
+      "--mac": [DESKTOP_ASSETS.mac.file, `${macStem}.zip`, "latest-mac.yml"],
+      "--win": [DESKTOP_ASSETS.windows.file, `${DESKTOP_ASSETS.windows.file}.blockmap`, "latest.yml"],
+      "--linux": [DESKTOP_ASSETS.linux.file, "latest-linux.yml"],
+    }[system]!;
 for (const f of expected) if (!fs.existsSync(path.join(OUT, f))) fail(`dist/desktop/${f} was not built`);
 console.log(`desktop ${pkg.version}${release ? " release" : ""}, updates ${updates} (${system.slice(2)}${system === "--mac" ? (signed ? ", signed and notarized" : ", signed ad hoc") : ""}): ${dirOnly ? "unpacked in dist/desktop" : expected.map((f) => `dist/desktop/${f}`).join(", ")}`);

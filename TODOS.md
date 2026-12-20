@@ -28,11 +28,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's
   decisions 1 to 4), the notices, legal links and wording the same day (decisions 5 to 7), and asked for the newest
-  stable Electron (45.8.2) and downloads straight from GitHub Releases.
-  EL6 waits for PR #69 (agent views V5, V7 to V10) in `main`. macOS signing needs the owner's Apple Developer ID and
-  its secrets in the repository.
-- **Effort:** human ~4 weeks / CC ~4.5 days, per the plan's table. **Priority:** P1. **Depends on:** nothing for EL1 to
-  EL5; #69 for EL6.
+  stable Electron (45.8.2) and downloads straight from GitHub Releases. All six steps (EL1 to EL6) are built; macOS
+  signing needs the owner's Apple Developer ID and its secrets in the repository.
+- **Effort:** human ~4 weeks / CC ~4.5 days, per the plan's table. **Priority:** P1. **Depends on:** Apple Developer ID
+  secrets in the repository for a signed, notarized macOS release.
 
 ## P1 — What can be built in parallel (analysis of 2026-11-24)
 

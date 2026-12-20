@@ -3,6 +3,10 @@
 // integration off, context isolation and the sandbox on, IPC senders and payloads validated). Types and channel names
 // only, no Electron: the preload, the main process and the app all import this file.
 
+import type { ComputeErrorCode } from "../compute/errors.js";
+import type { Progress } from "../compute/types.js";
+import type { Delivered } from "../ui/agent/answerer.js";
+
 /** The IPC channels, each one way and named here only. */
 export const CHANNELS = {
   /** renderer → main, once: the app mounted and its runtime answered (null) or did not start (why). */
@@ -49,7 +53,7 @@ export const CHANNELS = {
   agentEvent: "nuocad:agent.event",
   /** renderer ⇄ main: open the MCP debug window; answers why not, or null. */
   agentDebug: "nuocad:agent.debug",
-  /** renderer ⇄ main: the client setup commands, the credential left out; with true, copied whole to the clipboard. */
+  /** renderer ⇄ main: copies the client setup commands whole to the clipboard and returns them with `<credential>` in place of the credential. */
   agentSetup: "nuocad:agent.setup",
 } as const;
 
@@ -98,7 +102,7 @@ export interface DesktopComputeConfig {
 }
 
 /** A job's end, as it crosses IPC (an Error's class and fields do not). */
-export type JobAnswer = { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly code: string; readonly message: string; readonly retryable: boolean };
+export type JobAnswer = { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly code: ComputeErrorCode; readonly message: string; readonly retryable: boolean };
 
 /** Whether the main process keeps an HF token, and how. */
 export interface TokenState {
@@ -108,13 +112,7 @@ export interface TokenState {
 }
 
 /** A running job's progress, as compute/types.ts Progress has it. */
-export interface JobProgress {
-  readonly phase: string;
-  readonly message: string;
-  readonly tokens?: number;
-  readonly chars?: number;
-  readonly fraction?: number;
-}
+export type JobProgress = Progress;
 
 /** Compute in the main process (EL3; docs/compute-bridge.md "Electron"): the page sends tasks and gets results, and the
  *  token goes in once and never comes back out. */
@@ -144,7 +142,7 @@ export interface AgentDown {
 }
 
 /** What became of an answer the window sent (src/ui/agent/answerer.ts Delivered). */
-export type AgentDelivered = { readonly kind: "ok" } | { readonly kind: "too_large"; readonly max: number | null } | { readonly kind: "gone" };
+export type AgentDelivered = Delivered;
 
 /** Agent access in the desktop app (EL6): the main process listens for local agents and forwards their MCP requests
  *  to this window, which answers them with NuoCAD's tools as a tab does. The client credential never enters the page. */
@@ -158,9 +156,9 @@ export interface DesktopAgent {
   event(changed: "revision" | "commands" | "selection"): void;
   /** Opens the MCP debug window: null, or why it did not open. */
   openDebugWindow(): Promise<string | null>;
-  /** The commands that add NuoCAD to Claude Code and Codex, `<credential>` in place of the credential; with `copy`
-   *  they go to the clipboard whole. Null while nothing listens. */
-  setup(copy: boolean): Promise<string | null>;
+  /** Copies the commands that add NuoCAD to Claude Code and Codex whole to the clipboard, and returns them with
+   *  `<credential>` in place of the credential. Null while nothing listens. */
+  setup(): Promise<string | null>;
 }
 
 /** The longest design name the window's title takes. */

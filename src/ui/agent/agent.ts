@@ -27,6 +27,7 @@ import { uiTools } from "../../mcp/ui.js";
 import { tabUiEndpoint } from "./input.js";
 import { APP_FILE_TOOL, appLinkHandlers, withAppLinkStates } from "./links.js";
 import { startWindowLink } from "./windowLink.js";
+import { desktop } from "../desktop.js";
 import type { AgentServerState, DesktopAgent } from "../../electron/api.js";
 
 interface AgentState {
@@ -46,7 +47,7 @@ interface AgentState {
 export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, showing: null, debugProblem: null, found: null, server: null }));
 
 /** The desktop app's Agent access, or null in the browser (or a desktop app without it). */
-const desktopAgent = (): DesktopAgent | null => (typeof window !== "undefined" ? (window.nuocadDesktop?.agent ?? null) : null);
+const desktopAgent = (): DesktopAgent | null => desktop()?.agent ?? null;
 
 /** The address the last look for the bridge was made for: one look while the link stays unreachable. */
 let lookedFor: string | null = null;
@@ -149,18 +150,44 @@ function start(s: ComputeSettings, takeover: boolean): void {
 
 /** The port the desktop's listener was last asked for, on or off (null: not asked yet). */
 let configured: { on: boolean; port: number } | null = null;
+let configureSeq = 0;
 
-/** The desktop app: its listener follows Agent access and the port, and the window links while it is on. */
+/** Keeps the window's link aligned with the desktop listener: only linked while the listener is actually listening. */
+function applyDesktopServer(server: AgentServerState): void {
+  useAgent.setState({ server });
+  const s = useCompute.getState().settings;
+  const wantOn = s.agentAccess && runtime !== null;
+  if (wantOn && server.state === "listening") {
+    if (!running) start(s, false);
+  } else {
+    stop();
+    useAgent.setState({ link: wantOn && server.state === "starting" ? { state: "connecting" } : { state: "off" } });
+  }
+}
+
+/** The desktop app: its listener follows Agent access and the port, and the window links only while it is listening. */
 function followDesktop(d: DesktopAgent, s: ComputeSettings): void {
   const want = { on: s.agentAccess && runtime !== null, port: s.agentPort };
   if (!configured || configured.on !== want.on || configured.port !== want.port) {
     configured = want;
-    void d.configure(want).then((server) => useAgent.setState({ server }));
+    const seq = ++configureSeq;
+    if (!want.on) {
+      stop();
+      useAgent.setState({ link: { state: "off" } });
+    } else if (!running) {
+      useAgent.setState({ link: { state: "connecting" } });
+    }
+    void d.configure(want).then((server) => {
+      if (seq === configureSeq) applyDesktopServer(server);
+    });
+    return;
   }
   if (!want.on) {
     stop();
     useAgent.setState({ link: { state: "off" } });
-  } else if (!running) start(s, false);
+  } else if (!running && useAgent.getState().server?.state === "listening") {
+    start(s, false);
+  }
 }
 
 /** Links when Agent access is on and the tab is paired, unlinks when either goes; a changed bridge address or token
@@ -186,7 +213,7 @@ let unsubscribe: (() => void) | null = null;
 export function attachAgentAccess(onRuntime: Transport | Worker): () => void {
   runtime = onRuntime;
   unsubscribe?.();
-  desktopAgent()?.onState((server) => useAgent.setState({ server }));
+  desktopAgent()?.onState((server) => applyDesktopServer(server));
   unsubscribe = useCompute.subscribe((state, before) => {
     if (state.settings !== before.settings) follow(state.settings);
   });
@@ -199,6 +226,7 @@ export function attachAgentAccess(onRuntime: Transport | Worker): () => void {
     const d = desktopAgent();
     if (d && configured?.on) void d.configure({ on: false, port: configured.port });
     configured = null;
+    configureSeq++;
     useAgent.setState({ link: { state: "off" } });
   };
 }
@@ -228,6 +256,25 @@ export async function openDebugWindow(): Promise<void> {
   } catch (e) {
     w.close();
     useAgent.setState({ debugProblem: `The MCP debug window did not open: ${errorText(e)}` });
+  }
+}
+
+/** What the desktop's MCP listener says to the user. */
+export function desktopServerText(v: AgentServerState): { readonly text: string; readonly good: boolean } {
+  switch (v.state) {
+    case "off":
+      return { text: "Not listening.", good: false };
+    case "starting":
+      return { text: `Starting on port ${v.port}…`, good: false };
+    case "listening":
+      return { text: `Listening at http://127.0.0.1:${v.port}/mcp · ${v.sessions} agent session${v.sessions === 1 ? "" : "s"}.`, good: true };
+    case "taken":
+      return {
+        text: `Port ${v.port} is in use by ${v.holder === "nuocad-bridge" ? "nuocad-bridge (agents set up for it reach the bridge, not this window): stop it, or" : v.holder ? `${v.holder}: stop it, or` : "another program:"} use another port.`,
+        good: false,
+      };
+    case "failed":
+      return { text: `NuoCAD could not listen on port ${v.port}: ${v.message}`, good: false };
   }
 }
 

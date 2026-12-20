@@ -48,12 +48,6 @@ export interface AgentServerOptions {
   readonly onState: (state: AgentServerState) => void;
   /** The client credential (tests); by default the bridge's, kept in `stateDir`. */
   readonly mcpToken?: string;
-  /** The relay's waits (tests): a call before Running, a list, the upper bound of every request. */
-  readonly timeoutMs?: number;
-  readonly listTimeoutMs?: number;
-  readonly maxCallMs?: number;
-  /** Who answers at a port this listener could not take, and whether a port is free (tests). */
-  readonly holder?: (port: number) => Promise<string | null>;
   /** The largest answer the window may send (tests); default MAX_ANSWER_BYTES. */
   readonly maxAnswerBytes?: number;
 }
@@ -137,9 +131,6 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
     toolsFile: o.toolsFile,
     peer: WINDOW_PEER,
     noLink: NO_WINDOW,
-    ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}),
-    ...(o.listTimeoutMs !== undefined ? { listTimeoutMs: o.listTimeoutMs } : {}),
-    ...(o.maxCallMs !== undefined ? { maxCallMs: o.maxCallMs } : {}),
   });
   const debug: Debug = createDebug({ version: o.version, tap, relay: () => relay, relayProblem: () => null, log: o.log });
 
@@ -163,7 +154,7 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
   let server: http.Server | null = null;
   let port: number | null = null;
   /** The configure in progress: one at a time, in the order asked. */
-  let line: Promise<unknown> = Promise.resolve();
+  let configureQueue: Promise<unknown> = Promise.resolve();
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     try {
@@ -214,7 +205,7 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
       });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") return { state: "failed", port: want, message: errorText(e) };
-      const holder = await (o.holder ?? portHolder)(want);
+      const holder = await portHolder(want);
       let free: number | null = null;
       for (let p = want + 1; p < Math.min(65536, want + BRIDGE_PORT_RANGE); p++) {
         if (await portFree(p)) {
@@ -250,8 +241,8 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
   return {
     mcpToken,
     configure(c) {
-      const next = line.then(() => configure(c)).then((s) => (set(s), s));
-      line = next.catch(() => undefined);
+      const next = configureQueue.then(() => configure(c)).then((s) => (set(s), s));
+      configureQueue = next.catch(() => undefined);
       return next;
     },
     state: () => state,

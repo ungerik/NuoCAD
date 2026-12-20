@@ -7,7 +7,7 @@
 // project file, and every message shown passes through compute/errors.ts `redact` with them.
 
 import { create } from "zustand";
-import { DEFAULT_BRIDGE_PORT, DEFAULT_BRIDGE_URL } from "../compute/bridgeProtocol.js";
+import { DEFAULT_BRIDGE_PORT, DEFAULT_BRIDGE_URL, isValidPort } from "../compute/bridgeProtocol.js";
 import { pairBridge } from "../compute/bridgeClient.js";
 import { isComputeError, redact } from "../compute/errors.js";
 import { DEFAULT_SPACE } from "../compute/hfSpace.js";
@@ -89,7 +89,7 @@ export function parseComputeSettings(text: string | null): ComputeSettings {
     agentAccess: o["agentAccess"] === true,
     agentMovesView: o["agentMovesView"] !== false,
     agentInput: o["agentInput"] === true,
-    agentPort: Number.isInteger(o["agentPort"]) && (o["agentPort"] as number) >= 1024 && (o["agentPort"] as number) <= 65535 ? (o["agentPort"] as number) : DEFAULT_COMPUTE.agentPort,
+    agentPort: isValidPort(o["agentPort"]) ? o["agentPort"] : DEFAULT_COMPUTE.agentPort,
   };
 }
 
@@ -272,8 +272,8 @@ function desktopUnready(s: ComputeSettings): string | null {
 
 const DESKTOP_LABELS: Readonly<Record<string, string>> = { hfEndpoint: "HF Endpoint", hfSpace: "HF Space", local: "this computer" };
 
-function thrown(a: { code: string; message: string; retryable: boolean }): ComputeError {
-  return new ComputeError(a.code as ComputeErrorCode, a.message, { retryable: a.retryable });
+function toComputeError(a: { code: ComputeErrorCode; message: string; retryable: boolean }): ComputeError {
+  return new ComputeError(a.code, a.message, { retryable: a.retryable });
 }
 
 function desktopHost(d: DesktopApi, s: ComputeSettings): ComputeHost {
@@ -285,8 +285,8 @@ function desktopHost(d: DesktopApi, s: ComputeSettings): ComputeHost {
       if (options.signal?.aborted) throw new ComputeError("cancelled", "Cancelled.");
       options.signal?.addEventListener("abort", cancel, { once: true });
       try {
-        const a = await d.compute.run(job, task, (p) => options.onProgress?.(p as Parameters<NonNullable<typeof options.onProgress>>[0]));
-        if (!a.ok) throw thrown(a);
+        const a = await d.compute.run(job, task, (p) => options.onProgress?.(p));
+        if (!a.ok) throw toComputeError(a);
         return a.output as never;
       } finally {
         options.signal?.removeEventListener("abort", cancel);
@@ -294,7 +294,7 @@ function desktopHost(d: DesktopApi, s: ComputeSettings): ComputeHost {
     },
     async check() {
       const a = await d.compute.check();
-      if (!a.ok) throw thrown(a);
+      if (!a.ok) throw toComputeError(a);
       return String(a.output);
     },
   };

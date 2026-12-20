@@ -423,8 +423,8 @@ export function createRelay(options: RelayOptions): Relay {
         reject(new TabUnavailable(`the ${peer} did not answer within ${formatWait(maxCallMs)}`, "unknown"));
       }, maxCallMs);
       bound.unref?.();
-      const settle = <T>(f: (v: T) => void) => (v: T) => (clearTimeout(bound), f(v));
-      waiting.set(id, { tabId: t.id, method, resolve: settle(resolve), reject: settle(reject) });
+      const finish = <T>(f: (v: T) => void) => (v: T) => (clearTimeout(bound), f(v));
+      waiting.set(id, { tabId: t.id, method, resolve: finish(resolve), reject: finish(reject) });
       t.send("request", { id, method, params, ...(session !== undefined ? { session } : {}) });
     });
     return { id, landed };

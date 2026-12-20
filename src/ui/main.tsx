@@ -14,8 +14,8 @@ import { openGiven } from "./file";
 import { unsaved, useStore } from "./store";
 import { setUnportedWording } from "./unported";
 import { VISITOR_WORDING } from "./unportedVisitor";
+import { desktop } from "./desktop";
 import { followUpdates } from "./updates";
-import type {} from "../electron/api.js";
 
 const NUOCAD_COM_RELEASE = import.meta.env.VITE_LEGAL_LINKS === "nuocad.com";
 
@@ -28,24 +28,28 @@ setDemoCatalog(appDemos());
 // The desktop edition (src/electron/) is told when the runtime answered or why it did not start, and then hands over
 // the designs the system asked it to open.
 // The web edition offers it for download (Help, About).
-const desktop = window.nuocadDesktop;
-if (desktop) {
+const d = desktop();
+if (d) {
   // A design the system hands the app (a .nuocad file opened with it) opens as File › Open's would.
-  desktop.onOpenFile((file) => void openGiven(file));
+  d.onOpenFile((file) => void openGiven(file));
   // Updates (EL5): the main process checks and installs; the page says so and offers Help › Restart to Update.
-  followUpdates(desktop);
-  void mounted.ready.then(() => desktop.ready(useStore.getState().startError));
+  followUpdates(d);
+  void mounted.ready.then(() => d.ready(useStore.getState().startError));
   // The window's title names the design and whether it has unsaved changes.
-  let shown = "";
+  let shown: { name: string; edited: boolean } | null = null;
   const tell = () => {
     const s = useStore.getState();
-    const now = `${s.doc.name}\n${unsaved(s)}`;
-    if (now !== shown) (shown = now), desktop.document(s.doc.name, unsaved(s));
+    const name = s.doc.name;
+    const edited = unsaved(s);
+    if (!shown || shown.name !== name || shown.edited !== edited) {
+      shown = { name, edited };
+      d.document(name, edited);
+    }
   };
   tell();
   useStore.subscribe(tell);
 } else setDesktopDownloads(true);
 // The desktop app links them too, on the site: nuocad.com's operator distributes it (docs/plans/2026-12-20-electron-
 // edition.md, decision 6). Its build (scripts/electron-package.ts) sets VITE_EDITION.
-if (import.meta.env.VITE_EDITION === "desktop") desktop && setLegalLinks(NUOCAD_COM_ONLINE);
+if (import.meta.env.VITE_EDITION === "desktop") d && setLegalLinks(NUOCAD_COM_ONLINE);
 else if (NUOCAD_COM_RELEASE) setLegalLinks(NUOCAD_COM);

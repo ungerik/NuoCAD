@@ -103,10 +103,11 @@ jobs:
           CSC_KEY_PASSWORD: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           APPLE_API_KEY_ID: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ matrix.system == 'mac' && github.event_name == 'push' && secrets.APPLE_API_ISSUER || '' }}
-          # Never look for a certificate in the runner's keychain: signed means the secrets above.
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           [ "${{ matrix.system }}" != mac ] || [ -n "$CSC_LINK" ] || echo "::warning::the macOS app is signed ad hoc: the repository has no MAC_CSC_LINK secret (docs/plans/2026-12-20-electron-edition.md, decision 2)"
+          # Never look for a certificate in the runner's keychain unless CSC_LINK was provided (electron-builder imports
+          # CSC_LINK into a temporary keychain and needs auto-discovery enabled to find the identity inside it).
+          [ -n "$CSC_LINK" ] || export CSC_IDENTITY_AUTO_DISCOVERY=false
           bun run package:desktop --${{ matrix.system }} --release
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

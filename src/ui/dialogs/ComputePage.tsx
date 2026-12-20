@@ -4,12 +4,11 @@
 // and kept in this browser's storage only; the desktop app keeps its own outside the page.
 
 import { useEffect, useState } from "react";
-import { DEFAULT_BRIDGE_URL } from "../../compute/bridgeProtocol";
+import { DEFAULT_BRIDGE_URL, isValidPort } from "../../compute/bridgeProtocol";
 import { DEFAULT_SPACE } from "../../compute/hfSpace";
-import { agentLinkText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
+import { agentLinkText, desktopServerText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
 import { desktopProviders, forgetToken, pairWithBridge, setComputeSettings, setDesktopToken, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
 import { desktop } from "../desktop";
-import type { AgentServerState } from "../../electron/api";
 
 const CHOICES: readonly { value: ProviderChoice; label: string; sub?: string }[] = [
   { value: "none", label: "None" },
@@ -189,23 +188,35 @@ function BridgeRows() {
   );
 }
 
-/** What the desktop's MCP listener says to the user. */
-function serverText(v: AgentServerState): { readonly text: string; readonly good: boolean } {
-  switch (v.state) {
-    case "off":
-      return { text: "Not listening.", good: false };
-    case "starting":
-      return { text: `Starting on port ${v.port}…`, good: false };
-    case "listening":
-      return { text: `Listening at http://127.0.0.1:${v.port}/mcp · ${v.sessions} agent session${v.sessions === 1 ? "" : "s"}.`, good: true };
-    case "taken":
-      return {
-        text: `Port ${v.port} is in use by ${v.holder === "nuocad-bridge" ? "nuocad-bridge (agents set up for it reach the bridge, not this window): stop it, or" : v.holder ? `${v.holder}: stop it, or` : "another program:"} use another port.`,
-        good: false,
-      };
-    case "failed":
-      return { text: `NuoCAD could not listen on port ${v.port}: ${v.message}`, good: false };
-  }
+/** The agent's view and input permissions, shared between the desktop and browser sections. */
+function AgentPermissionRows({ target }: { target: "window" | "tab" }) {
+  const { settings: s } = useCompute();
+  if (!s.agentAccess) return null;
+  return (
+    <>
+      <div className="prow" title="An agent looks through a camera of its own and never moves your view to look. To show you its work (a new body outside your view, a feature on the back) it may move your view, animated, and the Agent chip says why; never while you are moving it.">
+        <label className="pcheck">
+          <input type="checkbox" checked={s.agentMovesView} onChange={(e) => setComputeSettings({ agentMovesView: e.target.checked })} />
+          <span>Let the agent move my view to show its work</span>
+        </label>
+      </div>
+      <div className="prow" title={`For tests and debugging: the agent clicks, drags, presses keys and types in this ${target} as you would, to check what a person's input does. It moves your pointer focus and types into whatever has focus. Development builds allow it regardless.`}>
+        <label className="pcheck">
+          <input type="checkbox" checked={s.agentInput} onChange={(e) => setComputeSettings({ agentInput: e.target.checked })} />
+          <span>Let the agent use the mouse and keyboard</span>
+        </label>
+      </div>
+    </>
+  );
+}
+
+function DebugProblem({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <div className="prow pnote bad" role="alert">
+      {message}
+    </div>
+  );
 }
 
 /** Agent access in the desktop app (EL6): the app listens for agents itself, no bridge, no pairing. */
@@ -218,13 +229,16 @@ function DesktopAgentAccess() {
   // The setting changed from elsewhere (Cancel, Restore page defaults, another window): the field shows it, so a later
   // blur does not put the old port back.
   useEffect(() => setPort(String(s.agentPort)), [s.agentPort]);
-  const [setup, setSetup] = useState<{ text: string; copied: boolean } | null>(null);
+  const [setup, setSetup] = useState<string | null>(null);
+  const listeningPort = server?.state === "listening" ? server.port : null;
+  // Clear any copied setup preview once Agent access turns off, the port changes, or the listener leaves the listening state.
+  useEffect(() => setSetup(null), [s.agentAccess, s.agentPort, server?.state, listeningPort]);
   const said = agentLinkText(link);
-  const heard = server ? serverText(server) : null;
+  const heard = server ? desktopServerText(server) : null;
   const usePort = (p: number) => (setPort(String(p)), setComputeSettings({ agentPort: p }));
   const copy = async () => {
-    const text = await window.nuocadDesktop?.agent.setup(true);
-    setSetup(text ? { text, copied: true } : null);
+    const text = await desktop()?.agent.setup();
+    setSetup(text ?? null);
   };
   return (
     <section className="prefs-section">
@@ -241,22 +255,7 @@ function DesktopAgentAccess() {
           and Codex, with the credential they need; <code>nuocad-bridge</code>, if you use it too, takes the same ones.
         </span>
       </div>
-      {s.agentAccess && (
-        <div className="prow" title="An agent looks through a camera of its own and never moves your view to look. To show you its work (a new body outside your view, a feature on the back) it may move your view, animated, and the Agent chip says why; never while you are moving it.">
-          <label className="pcheck">
-            <input type="checkbox" checked={s.agentMovesView} onChange={(e) => setComputeSettings({ agentMovesView: e.target.checked })} />
-            <span>Let the agent move my view to show its work</span>
-          </label>
-        </div>
-      )}
-      {s.agentAccess && (
-        <div className="prow" title="For tests and debugging: the agent clicks, drags, presses keys and types in this window as you would, to check what a person's input does. It moves your pointer focus and types into whatever has focus. Development builds allow it regardless.">
-          <label className="pcheck">
-            <input type="checkbox" checked={s.agentInput} onChange={(e) => setComputeSettings({ agentInput: e.target.checked })} />
-            <span>Let the agent use the mouse and keyboard</span>
-          </label>
-        </div>
-      )}
+      <AgentPermissionRows target="window" />
       {s.agentAccess && (
         <div className="prow" title="The port NuoCAD listens on, at 127.0.0.1 only. nuocad-bridge's by default, so an agent set up for one reaches the other; only one of them can listen on a port.">
           <span className="plabel">Port</span>
@@ -270,7 +269,7 @@ function DesktopAgentAccess() {
             onChange={(e) => setPort(e.target.value)}
             onBlur={() => {
               const p = Number(port);
-              if (Number.isInteger(p) && p >= 1024 && p <= 65535) setComputeSettings({ agentPort: p });
+              if (isValidPort(p)) setComputeSettings({ agentPort: p });
               else setPort(String(s.agentPort));
             }}
           />
@@ -302,19 +301,15 @@ function DesktopAgentAccess() {
           </button>
         </div>
       )}
-      {s.agentAccess && setup && (
+      {s.agentAccess && server?.state === "listening" && setup && (
         <div className="prow pnote" role="status">
           <span>
             Copied, with the credential where <code>&lt;credential&gt;</code> stands:
-            <pre className="psetup">{setup.text}</pre>
+            <pre className="psetup">{setup}</pre>
           </span>
         </div>
       )}
-      {debugProblem && (
-        <div className="prow pnote bad" role="alert">
-          {debugProblem}
-        </div>
-      )}
+      <DebugProblem message={debugProblem} />
     </section>
   );
 }
@@ -346,22 +341,7 @@ function BrowserAgentAccess() {
           commands that add the bridge to Claude Code and Codex.
         </span>
       </div>
-      {s.agentAccess && (
-        <div className="prow" title="An agent looks through a camera of its own and never moves your view to look. To show you its work (a new body outside your view, a feature on the back) it may move your view, animated, and the Agent chip says why; never while you are moving it.">
-          <label className="pcheck">
-            <input type="checkbox" checked={s.agentMovesView} onChange={(e) => setComputeSettings({ agentMovesView: e.target.checked })} />
-            <span>Let the agent move my view to show its work</span>
-          </label>
-        </div>
-      )}
-      {s.agentAccess && (
-        <div className="prow" title="For tests and debugging: the agent clicks, drags, presses keys and types in this tab as you would, to check what a person's input does. It moves your pointer focus and types into whatever has focus. Development builds allow it regardless.">
-          <label className="pcheck">
-            <input type="checkbox" checked={s.agentInput} onChange={(e) => setComputeSettings({ agentInput: e.target.checked })} />
-            <span>Let the agent use the mouse and keyboard</span>
-          </label>
-        </div>
-      )}
+      <AgentPermissionRows target="tab" />
       {s.agentAccess && s.provider !== "bridge" && <BridgeRows />}
       {s.agentAccess && (
         <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
@@ -391,11 +371,7 @@ function BrowserAgentAccess() {
           </button>
         </div>
       )}
-      {debugProblem && (
-        <div className="prow pnote bad" role="alert">
-          {debugProblem}
-        </div>
-      )}
+      <DebugProblem message={debugProblem} />
     </section>
   );
 }

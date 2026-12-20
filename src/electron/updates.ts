@@ -10,6 +10,7 @@
 //
 // No Electron import: main.ts hands in electron-updater's autoUpdater and the IPC, the tests a stand-in.
 
+import { errorText } from "../util/error.js";
 import type { UpdateMode, UpdateState } from "./api.js";
 
 /** electron-updater's AppUpdater, as this module uses it. */
@@ -54,6 +55,7 @@ export function parseMode(text: string | null): UpdateMode {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+const shortError = (err: unknown) => errorText(err).slice(0, 300);
 
 /** The version an updater event names. */
 function versionOf(info: unknown): string | undefined {
@@ -79,7 +81,7 @@ export function createUpdates(o: UpdatesOptions): Updates {
     if (typeof percent === "number" && state.phase === "downloading") set({ percent: Math.max(0, Math.min(100, Math.round(percent))) });
   });
   u.on("update-downloaded", (info) => set({ phase: "ready", version: versionOf(info) ?? state.version, percent: 100 }));
-  u.on("error", (err) => state.phase !== "ready" && set({ phase: "error", message: (err instanceof Error ? err.message : String(err)).slice(0, 300) }));
+  u.on("error", (err) => state.phase !== "ready" && set({ phase: "error", message: shortError(err) }));
 
   let first: ReturnType<typeof setTimeout> | null = null;
   let daily: ReturnType<typeof setInterval> | null = null;
@@ -101,7 +103,7 @@ export function createUpdates(o: UpdatesOptions): Updates {
       .checkForUpdates()
       .then(
         () => state,
-        (err: unknown) => (set({ phase: "error", message: (err instanceof Error ? err.message : String(err)).slice(0, 300) }), state),
+        (err: unknown) => (set({ phase: "error", message: shortError(err) }), state),
       )
       .finally(() => (running = null));
     return running;

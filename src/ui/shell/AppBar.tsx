@@ -18,7 +18,7 @@ import { Menu, type MenuItem } from "./Menu";
 import { unported } from "../unported";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
-import { agentLinkText, useAgent } from "../agent/agent";
+import { agentLinkText, desktopServerText, useAgent } from "../agent/agent";
 import { useCompute } from "../compute";
 import { openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
@@ -44,8 +44,18 @@ export function historyTip(base: string, next: HistoryStepView | null | undefine
 /** Agent access's chip: the link's state, and the call the agent is making (its intent when it gave one). */
 function AgentChip() {
   const on = useCompute((c) => c.settings.agentAccess);
-  const { link, call, showing } = useAgent();
+  const { link, call, showing, server } = useAgent();
   if (!on) return null;
+  if (server && server.state !== "listening") {
+    const heard = desktopServerText(server);
+    const label = server.state === "starting" ? "Agent…" : server.state === "taken" ? "Agent: port in use" : "Agent: not listening";
+    return (
+      <button className={`agentchip ${server.state === "starting" ? "" : "bad"}`} title={`${heard.text} (Preferences › Compute › Agent access)`} onClick={() => openPreferences("Compute")}>
+        <span className="dot" />
+        <span className="what">{label}</span>
+      </button>
+    );
+  }
   const said = agentLinkText(link);
   // While the agent moves the user's view, the chip says why (V3).
   const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";

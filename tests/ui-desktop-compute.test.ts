@@ -26,7 +26,7 @@ interface Fake {
   answer: (job: string, onProgress: (p: JobProgress) => void) => Promise<JobAnswer>;
 }
 
-const setupCalls: boolean[] = [];
+let setupCalls = 0;
 const fake: Fake = { configs: [], tokens: [], runs: [], cancelled: [], answer: async () => ({ ok: true, output: { svg: "<svg/>" } }) };
 let kept: TokenState = { hasToken: false, encrypted: true };
 const api: DesktopApi = {
@@ -53,7 +53,7 @@ const api: DesktopApi = {
     answer: async () => ({ kind: "gone" }),
     event: () => undefined,
     openDebugWindow: async () => null,
-    setup: async (copy) => (setupCalls.push(copy), 'claude mcp add --transport http nuocad http://127.0.0.1:8766/mcp --header "Authorization: Bearer <credential>"'),
+    setup: async () => (setupCalls++, 'claude mcp add --transport http nuocad http://127.0.0.1:8766/mcp --header "Authorization: Bearer <credential>"'),
   },
 };
 
@@ -154,8 +154,41 @@ describe("compute in the desktop edition", () => {
       expect(host.textContent).toContain("works in this window");
       const copy = [...host.querySelectorAll("button")].find((b) => b.textContent === "Copy Setup Commands")!;
       await act(async () => copy.click());
-      expect(setupCalls).toEqual([true]);
+      expect(setupCalls).toBe(1);
       expect(host.querySelector("pre")?.textContent).toContain("Bearer <credential>");
+      // Switching to another port or leaving the listening state clears the stale setup preview.
+      act(() => m.setComputeSettings({ agentPort: 8767 }));
+      expect(host.querySelector("pre")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  // Value: protects=the AppBar's Agent chip never glows green while the desktop listener's port is taken or failed;
+  // fails_when=AgentChip reads only link state and ignores server state; why_new=EL6 review regression; seam=useAgent.
+  it("shows Agent chip as bad when the desktop port is taken or failed, and linked only when listening", async () => {
+    const { AppBar } = await import("../src/ui/shell/AppBar");
+    const { useAgent } = await import("../src/ui/agent/agent");
+    m.setComputeSettings({ agentAccess: true, agentPort: 8765 });
+    useAgent.setState({ server: { state: "taken", port: 8765, holder: "nuocad-bridge", free: 8766 }, link: { state: "linked" } });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(AppBar)));
+    try {
+      const chip = () => host.querySelector<HTMLButtonElement>("button.agentchip")!;
+      expect(chip().className).toContain("bad");
+      expect(chip().className).not.toContain("linked");
+      expect(chip().textContent).toContain("Agent: port in use");
+      expect(chip().title).toContain("nuocad-bridge");
+      act(() => useAgent.setState({ server: { state: "failed", port: 8765, message: "EACCES" } }));
+      expect(chip().className).toContain("bad");
+      expect(chip().textContent).toContain("Agent: not listening");
+      act(() => useAgent.setState({ server: { state: "listening", port: 8766, linked: true, sessions: 0 }, link: { state: "linked" } }));
+      expect(chip().className).toContain("linked");
+      expect(chip().className).not.toContain("bad");
+      expect(chip().textContent).toBe("Agent");
     } finally {
       act(() => root.unmount());
       host.remove();

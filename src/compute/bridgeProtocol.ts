@@ -27,6 +27,11 @@ export const DEFAULT_BRIDGE_URL = `http://127.0.0.1:${DEFAULT_BRIDGE_PORT}`;
  *  the app looks for it among the same ones. */
 export const BRIDGE_PORT_RANGE = 10;
 
+/** Whether `port` is a valid non-privileged TCP port (1024..65535). */
+export function isValidPort(port: unknown): port is number {
+  return typeof port === "number" && Number.isInteger(port) && port >= 1024 && port <= 65535;
+}
+
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface AdapterHealth {

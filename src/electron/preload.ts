@@ -111,8 +111,8 @@ const api: DesktopApi = {
     openDebugWindow() {
       return ipcRenderer.invoke(CHANNELS.agentDebug) as Promise<string | null>;
     },
-    setup(copy) {
-      return ipcRenderer.invoke(CHANNELS.agentSetup, copy === true) as Promise<string | null>;
+    setup() {
+      return ipcRenderer.invoke(CHANNELS.agentSetup) as Promise<string | null>;
     },
   },
 };
