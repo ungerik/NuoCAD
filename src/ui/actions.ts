@@ -8,7 +8,7 @@ import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { applyGridChoice } from "./sketch/grid";
-import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
+import { activeSketch, endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
@@ -454,7 +454,8 @@ export async function start(id: string): Promise<void> {
       // Move/Copy Sketch Entities (sketch_modify_ui.rs start): the selection becomes its entities, and as a pick dialog
       // (dialogs.rs wants_picks) it keeps the selection for its Cancel.
       const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
-      s.openDialog(newMoveDialog(entities), true);
+      // In a sketch with 3D on, Z Distance shows (sketch_modify_ui.rs start: three_d, taken when the window opens).
+      s.openDialog(newMoveDialog(entities, activeSketch()?.options?.three_d === true), true);
       return;
     }
     case "sketch.offset": {

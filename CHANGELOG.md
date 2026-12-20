@@ -27,9 +27,24 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   the sketch's plane and its component's placement.
 - **Not sent:** upstream's `curves` list (NuoCAD's reply names new 3D curves in `created.wires`), `released` and `added`
   for the planar form, `{x, y, z}` objects for the world form's coordinates.
+- **In the app** (`src/ui/dialogs/sketchMove3d.ts`, `src/ui/viewport/Triad.tsx`, as upstream's sketch_move_ui.rs and
+  gizmo.rs): Move/Copy's **3D Manipulator** toggle swaps the plane's fields for X, Y and Z Distance and X, Y and Z
+  Rotation about the world axes, with upstream's note, and its call is `spatial` with all three keys. On the canvas the
+  world triad: X, Y and Z arrows, the three squares, the ball in the view's plane and, unless Move Anchor is on, the
+  X, Y and Z rings; distances snap to a tenth of the sketch grid with Snap on and turns to 5°, a ring's turn going on
+  top of the turn so far and written back as the three angles. The pivot is the middle of the picks (3D curves too) until
+  a Center is picked (the handles go to it), the anchor moves or a handle is dragged. Move Anchor places the handles in
+  space: Anchor X, Y and Z, a click or a drag onto a line as the sketch shows it (its ends and middle first), else the
+  sketch grid. In a sketch with 3D on, **Z Distance** (the planar `z`) shows, and the plane's handles get the Z arrow,
+  the XZ and YZ squares and a ball moving in the view's plane. NuoCAD's differences: Move Anchor serves both forms
+  (upstream has it in the 3D Manipulator only), From and To hide while the 3D Manipulator is on (they fill the plane
+  form only), a still pose is refused in the dialog (the command's in-plane shortcut refuses it), the pivot follows the
+  picks until the first drag (upstream fixes it once the picks are known), and ring angles are written to 1e-9°.
 - **Tests:** `tests/sketch-move-3d.test.ts` (upstream's oracles: the lifted rectangle, the in-plane shortcut, a second
   move, the exact circle and arc, copies, fixed geometry, splines and ellipses, every `z` case, the refusals), the
-  recording `tests/sessions/sketch-move-3d`.
+  recording `tests/sessions/sketch-move-3d`; in the app `tests/ui-sketch-move-3d.test.ts` (turns, the anchor, the
+  call and the wire it makes, Z Distance) and `tests/sketch-move-triad-overlay.test.ts` (the X ring's 5° steps, the Z
+  arrows).
 
 ## Unreleased: 3D sketch curves (step W1 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 

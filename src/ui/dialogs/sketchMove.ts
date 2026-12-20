@@ -18,16 +18,23 @@
 // x or y, the square and the ball onto a line or across the plane; Anchor X and Anchor Y take them to a typed place.
 // Turned off, the arrows and the ring move and turn about the new pivot. A Center picked moves the pivot the same way.
 //
-// Not ported: the 3D manipulator (`spatial`: moves about world X, Y and Z, which make 3D curves of the geometry; NuoCAD
-// has no 3D sketches, overlay rejectedModes) and expressions in the fields. From and To write the distances once, when
+// In a sketch with 3D on when the dialog opens (sketch_modify_ui.rs Move three_d), Z Distance moves the entities along
+// the sketch's normal as well (`sketch.move` `z`), and the handles get a Z arrow and the XZ and YZ squares. The 3D
+// Manipulator (sketch_move_ui.rs, step W2 of docs/plans/2026-12-18-3d-sketches.md) moves and turns about world X, Y and
+// Z instead: its rules are in sketchMove3d.ts. Move Anchor serves both: upstream has it in the 3D Manipulator only, and
+// NuoCAD took it into the plane earlier.
+//
+// Not ported: expressions in the fields. From and To write the distances once, when
 // the second of them is picked: upstream writes them on every frame while both are picked, so a typed distance does
 // not hold; NuoCAD's does. The anchor snaps to the sketch's lines as upstream's does, not to its other curves.
 
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
+import type { Vec3 } from "../../geom/types";
 import { curvePoints, ORIGIN } from "../../sketch/model";
 import { formatLength, parseAngle, parseLength } from "../sketch/snap";
 import { formatDragLength } from "./extrudeArrow";
+import { placeAnchor3, spatialCall, sketchWorld } from "./sketchMove3d";
 
 type Vec2 = readonly [number, number];
 type Px = { readonly x: number; readonly y: number };
@@ -53,15 +60,33 @@ export interface SketchMoveDialogState {
   readonly anchor: boolean;
   /** Anchor X and Anchor Y as typed, while they differ from where the pivot is; null shows where it is. */
   readonly anchorText: readonly [string, string] | null;
-  /** The value the canvas box beside the handles holds: 0 X Distance, 1 Y Distance, 2 Angle (dialogs_move.rs
-   *  value_field: the field of the arrow or ring last dragged). */
-  readonly field: 0 | 1 | 2;
+  /** The value the canvas box beside the handles holds: 0 X Distance, 1 Y Distance, 2 Angle, 3 Z Distance
+   *  (dialogs_move.rs value_field: the field of the arrow or ring last dragged). */
+  readonly field: 0 | 1 | 2 | 3;
+  /** The sketch had 3D on when the dialog opened (sketch_modify_ui.rs Move three_d): Z Distance shows. */
+  readonly threeD: boolean;
+  /** Z Distance: along the sketch's normal, with `threeD`. */
+  readonly z: string;
+  /** 3D Manipulator (sketch_move_ui.rs spatial_mode): the move about world X, Y and Z (sketchMove3d.ts). */
+  readonly spatial: boolean;
+  /** Its X, Y and Z Distance, and X, Y and Z Rotation, as typed. */
+  readonly move3: readonly [string, string, string];
+  readonly turn3: readonly [string, string, string];
+  /** Its pivot in world mm once kept (a Center picked, the anchor moved, a handle dragged); null: from the picks. */
+  readonly pivot3: Vec3 | null;
+  /** Its Anchor X, Y and Z as typed, while they differ from where the handles are; null shows where they are. */
+  readonly anchorText3: readonly [string, string, string] | null;
+  /** The value its canvas box holds: 0–2 the distances, 3–5 the rotations (sketchMove3d.ts BOX_FIELDS3). */
+  readonly field3: 0 | 1 | 2 | 3 | 4 | 5;
 }
 
 /** The dialog as Move opens it (sketch_modify_ui.rs start): the selection becomes its entities; with some, a click
  *  fills Center next. */
-export function newMoveDialog(entities: readonly string[]): SketchMoveDialogState {
-  return { kind: "sketchMove", entities: [...entities], center: null, from: null, to: null, input: entities.length ? 1 : 0, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false, anchor: false, anchorText: null, field: 0 };
+export function newMoveDialog(entities: readonly string[], threeD = false): SketchMoveDialogState {
+  return {
+    kind: "sketchMove", entities: [...entities], center: null, from: null, to: null, input: entities.length ? 1 : 0, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false, anchor: false, anchorText: null, field: 0,
+    threeD, z: "0 mm", spatial: false, move3: ["0 mm", "0 mm", "0 mm"], turn3: ["0 deg", "0 deg", "0 deg"], pivot3: null, anchorText3: null, field3: 0,
+  };
 }
 
 /** The pivot, the move and the turn (degrees) the dialog stages (sketch_move_ui.rs Pose). */
@@ -69,6 +94,8 @@ export interface Pose {
   readonly c: Vec2;
   readonly t: Vec2;
   readonly a: number;
+  /** Along the sketch's normal, in a 3D sketch (Z Distance); absent is none. */
+  readonly z?: number;
 }
 
 /** Where the handles stand: the pivot, moved (Pose::at). */
@@ -93,14 +120,14 @@ export function placed(p: Pose, q: Vec2): Vec2 {
  *  `target` and the move what takes it there, so nothing staged moves. */
 export function withAnchor(p: Pose, target: Vec2): Pose {
   const c = turned([target[0] - p.t[0], target[1] - p.t[1]], p.c, -p.a);
-  return { c, t: [target[0] - c[0], target[1] - c[1]], a: p.a };
+  return { c, t: [target[0] - c[0], target[1] - c[1]], a: p.a, ...(p.z !== undefined ? { z: p.z } : {}) };
 }
 
 /** The same placement turned about `c` instead: the move becomes what keeps every staged point where it was, so a
  *  Center picked after a turn moves nothing (the pivot is the picked point, as `sketch.move` gets it). */
 export function aboutPivot(p: Pose, c: Vec2): Pose {
   const at = placed(p, c);
-  return { c, t: [at[0] - c[0], at[1] - c[1]], a: p.a };
+  return { c, t: [at[0] - c[0], at[1] - c[1]], a: p.a, ...(p.z !== undefined ? { z: p.z } : {}) };
 }
 
 /** A field's value: empty reads as none (sketch_move_ui.rs vector), else the number it says, or null. */
@@ -149,16 +176,23 @@ export function poseOf(d: SketchMoveDialogState, sk: SketchView): Pose | string 
   if (x === null) return "X Distance must be a length such as 5 or 5 mm (parameter expressions are not ported yet)";
   if (y === null) return "Y Distance must be a length such as 5 or 5 mm (parameter expressions are not ported yet)";
   if (a === null) return "Angle must be a number of degrees such as 30 or 30 deg (parameter expressions are not ported yet)";
-  return { c, t: [x, y], a };
+  if (!d.threeD) return { c, t: [x, y], a };
+  const z = read(d.z, parseLength);
+  if (z === null) return "Z Distance must be a length such as 5 or 5 mm (parameter expressions are not ported yet)";
+  return { c, t: [x, y], a, z };
 }
 
 /** The call the dialog makes, or why it cannot yet (sketch_modify_ui.rs commands, Mod::Move): sketch.move with the
- *  entities, the move, and with a turn the turn and its pivot (the Center point by its id); Create Copy adds `copy`. */
+ *  entities, the move, with a turn the turn and its pivot (the Center point by its id), with a Z Distance `z`; Create
+ *  Copy adds `copy`. The 3D Manipulator makes its own (sketchMove3d.ts spatialCall). */
 export function moveCall(d: SketchMoveDialogState, sk: SketchView): OpCall | string {
+  if (d.spatial) return spatialCall(d, sk);
   const p = poseOf(d, sk);
   if (typeof p === "string") return p;
-  if (Math.abs(p.t[0]) < 1e-9 && Math.abs(p.t[1]) < 1e-9 && Math.abs(p.a) < 1e-9) return "Type a distance or an angle to move by";
-  const params: { entities: string[]; translate: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean } = { entities: [...d.entities], translate: [p.t[0], p.t[1]] };
+  const z = p.z ?? 0;
+  if (Math.abs(p.t[0]) < 1e-9 && Math.abs(p.t[1]) < 1e-9 && Math.abs(p.a) < 1e-9 && Math.abs(z) < 1e-9) return "Type a distance or an angle to move by";
+  const params: { entities: string[]; translate: [number, number]; angle?: number; center?: [number, number] | string; z?: number; copy?: boolean } = { entities: [...d.entities], translate: [p.t[0], p.t[1]] };
+  if (Math.abs(z) >= 1e-9) params.z = z;
   if (Math.abs(p.a) >= 1e-9) {
     params.angle = p.a;
     params.center = d.center && "point" in d.center ? d.center.point : [p.c[0], p.c[1]];
@@ -215,8 +249,10 @@ export function pickIntoMove(d: SketchMoveDialogState, sk: SketchView, hit: { ki
   const name = d.input === 1 ? "Center" : d.input === 2 ? "From" : "To";
   if (hit.kind !== "skpoint") return `${name}: pick a sketch point (an end, a centre, the origin or a point)`;
   if (d.input === 1) {
-    if (d.center && "point" in d.center && d.center.point === hit.id) return clearCenter(d, sk);
+    if (d.center && "point" in d.center && d.center.point === hit.id) return d.spatial ? { center: null } : clearCenter(d, sk);
     const at = pos(sk, hit.id);
+    // The 3D Manipulator: the handles go to the point, the staged geometry stays (sketch_move_ui.rs refresh, save_anchor).
+    if (d.spatial) return { center: { point: hit.id }, ...(at ? placeAnchor3(d, sk, sketchWorld(sk, at)) ?? {} : {}) };
     const p = poseOf(d, sk);
     if (!at || typeof p === "string") return { center: { point: hit.id } };
     return { center: { point: hit.id }, ...poseFields(aboutPivot(p, at)) };
@@ -256,32 +292,41 @@ export interface DragStart {
   readonly y: number;
   readonly a: number;
   readonly text: readonly [string, string];
+  /** Z Distance at the press and its text, in a 3D sketch. */
+  readonly z?: number;
+  readonly zText?: string;
 }
 
 /** The values a drag starts from (sketch_move_drag's drag0), or null while a field does not read. */
 export function dragStart(d: SketchMoveDialogState): DragStart | null {
   const x = read(d.x, parseLength), y = read(d.y, parseLength), a = read(d.angle, parseAngle);
-  return x === null || y === null || a === null ? null : { x, y, a, text: [d.x, d.y] };
+  if (x === null || y === null || a === null) return null;
+  if (!d.threeD) return { x, y, a, text: [d.x, d.y] };
+  const z = read(d.z, parseLength);
+  return z === null ? null : { x, y, a, text: [d.x, d.y], z, zText: d.z };
 }
 
 /** `v` on the step, unless free (gizmo.rs snap). */
 const snapTo = (v: number, step: number, free: boolean): number => (free || step <= 0 ? v : Math.round(v / step) * step);
 
 /**
- * X and Y Distance after a drag of the arrows (`axes` the one it moves along) or of the square or the ball (both) by
- * `delta` in the sketch (canvas.rs sketch_move_drag): each moved distance is its value at the press plus the drag,
- * snapped to `step` (snap_step at the view's zoom) unless `free`; a distance the drag does not move keeps its text.
- * An arrow shows its distance in the canvas box (show_handle_value); the square and the ball leave the box alone.
+ * X, Y and Z Distance after a drag of the arrows (`axes` the one it moves along) or of a square or the ball by `delta`
+ * along the sketch's x, y and normal (canvas.rs sketch_move_drag): each moved distance is its value at the press plus
+ * the drag, snapped to `step` (snap_step at the view's zoom) unless `free`; a distance the drag does not move keeps its
+ * text. Z Distance moves only in a 3D sketch. An arrow shows its distance in the canvas box (show_handle_value); the
+ * squares and the ball leave the box alone.
  */
-export function translateDrag(start: DragStart, axes: readonly [boolean, boolean], delta: Vec2, step: number, free: boolean): Partial<SketchMoveDialogState> {
-  const write = (i: 0 | 1): string => {
-    const v = snapTo(delta[i], step, free);
-    if (!axes[i] || v === 0) return start.text[i];
-    const mm = (i === 0 ? start.x : start.y) + v;
+export function translateDrag(start: DragStart, axes: readonly boolean[], delta: readonly number[], step: number, free: boolean): Partial<SketchMoveDialogState> {
+  const value = [start.x, start.y, start.z ?? 0], text = [start.text[0], start.text[1], start.zText ?? ""];
+  const write = (i: 0 | 1 | 2): string => {
+    const v = snapTo(delta[i] ?? 0, step, free);
+    if (!axes[i] || v === 0) return text[i]!;
+    const mm = value[i]! + v;
     return free ? formatLength(mm) : formatDragLength(mm, step);
   };
-  const patch: Partial<SketchMoveDialogState> = { x: write(0), y: write(1) };
-  return axes[0] !== axes[1] ? { ...patch, field: axes[0] ? 0 : 1 } : patch;
+  const patch: Partial<SketchMoveDialogState> = { x: write(0), y: write(1), ...(start.zText !== undefined ? { z: write(2) } : {}) };
+  const moved = [0, 1, 2].filter((i) => axes[i]);
+  return moved.length === 1 ? { ...patch, field: moved[0] === 2 ? 3 : (moved[0] as 0 | 1) } : patch;
 }
 
 /** Angle after the ring has turned `turned` radians since the press, in TURN_STEP_DEG steps unless `free`, written to
@@ -300,7 +345,7 @@ export function turnBetween(last: number, now: number): number {
 }
 
 /** The canvas box's label and the field it writes. */
-export const BOX_FIELDS: readonly { readonly label: string; readonly key: "x" | "y" | "angle" }[] = [{ label: "X Distance", key: "x" }, { label: "Y Distance", key: "y" }, { label: "Angle", key: "angle" }];
+export const BOX_FIELDS: readonly { readonly label: string; readonly key: "x" | "y" | "angle" | "z" }[] = [{ label: "X Distance", key: "x" }, { label: "Y Distance", key: "y" }, { label: "Angle", key: "angle" }, { label: "Z Distance", key: "z" }];
 
 // ---- the anchor's snaps (sketch_move_ui.rs anchor_on_line, anchor_on_grid, grid_step) -------------------------------
 

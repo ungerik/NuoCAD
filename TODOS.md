@@ -658,9 +658,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Circle-line fillet leftovers:** a line whose part past the circle is held (or whose length is held) is
     refused until the T-junction work (#28556) is ported; `end` (which of two crossings) is not ported; the UI
     Fillet tool does not send its click as `at`.
-  - **Sketch Move/Copy leftovers:** the 3D manipulator (the Z arrow and X/Y rings, needing `sketch.move` `spatial`
-    and `rotation` and 3D sketch curves; planned as steps W1 and W2 of `docs/plans/2026-12-18-3d-sketches.md`), `sketch_move_classic`, expressions in the fields, Tab between fields,
-    arrows giving way head-on, the anchor snapping to points and non-line curves.
+  - **Sketch Move/Copy leftovers:** `sketch_move_classic`, expressions in the fields, Tab between fields, arrows giving
+    way head-on in the flat plane form, the anchor snapping to points and non-line curves, the nearer of two rings
+    seen on top of each other taking a press (the 3D Manipulator itself landed with step W2 of
+    `docs/plans/2026-12-18-3d-sketches.md`).
   - **UI leftovers:** V on a feature row or canvas is caught by the voice-note listener's default V key (owner
     question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
     sketch's grid choice lasts for the session only (upstream saves it with `sketch.options`, which NuoCAD lacks);

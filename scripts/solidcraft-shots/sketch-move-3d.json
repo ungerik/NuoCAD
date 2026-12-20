@@ -1,0 +1,287 @@
+{
+  "name": "sketch-move-3d",
+  "size": [
+    1280,
+    800
+  ],
+  "start": "empty",
+  "steps": [
+    {
+      "execute": "sketch.create",
+      "params": {
+        "plane": "XY",
+        "name": "Path"
+      },
+      "note": "a sketch on the XY plane"
+    },
+    {
+      "execute": "sketch.line",
+      "params": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            40,
+            0
+          ],
+          [
+            40,
+            30
+          ],
+          [
+            80,
+            30
+          ]
+        ]
+      },
+      "note": "a flat three-line route: l1, l2, l3"
+    },
+    {
+      "camera": {
+        "yaw": -0.45,
+        "pitch": 0.4,
+        "target": [
+          75,
+          25,
+          15
+        ],
+        "distance": 200
+      }
+    },
+    {
+      "settle": true
+    },
+    {
+      "still": "01-flat-path.png",
+      "note": "the route drawn flat in the sketch plane"
+    },
+    {
+      "execute": "select.set",
+      "params": {
+        "items": [
+          {
+            "type": "sketch_curve",
+            "sketch": 1,
+            "id": "l2"
+          },
+          {
+            "type": "sketch_curve",
+            "sketch": 1,
+            "id": "l3"
+          }
+        ]
+      },
+      "note": "select the last two lines"
+    },
+    {
+      "control": "ui.start",
+      "params": {
+        "command": "sketch.move"
+      },
+      "note": "Move/Copy Sketch Entities on the two lines (a control step: the start action always sends params, which sketch.move refuses)"
+    },
+    {
+      "settle": true
+    },
+    {
+      "wait": 1.0
+    },
+    {
+      "still": "02-planar-manipulator.png",
+      "note": "the planar manipulator NuoCAD already has: X/Y arrows, XY square, one ring about the normal"
+    },
+    {
+      "wait": 0.5
+    },
+    {
+      "click": "move:3d_toggle",
+      "note": "tick 3D manipulator"
+    },
+    {
+      "wait": 0.8
+    },
+    {
+      "click": "move:anchor_toggle",
+      "note": "Move anchor on"
+    },
+    {
+      "wait": 0.8
+    },
+    {
+      "click": {
+        "sketch": [
+          40,
+          0
+        ]
+      },
+      "note": "put the anchor on the corner where l1 meets l2"
+    },
+    {
+      "wait": 0.8
+    },
+    {
+      "click": "move:anchor_toggle",
+      "note": "Move anchor off: the move now turns about the corner"
+    },
+    {
+      "wait": 0.8
+    },
+    {
+      "settle": true
+    },
+    {
+      "still": "03-3d-manipulator.png",
+      "note": "the 3D manipulator: world X/Y/Z arrows, three plane squares, three rings"
+    },
+    {
+      "record": "start",
+      "file": "04-tip-up.mp4",
+      "fps": 10
+    },
+    {
+      "click": "dialog:X rotation",
+      "note": "X rotation field"
+    },
+    {
+      "key": "A",
+      "cmd": true
+    },
+    {
+      "text": "20"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "wait": 1.2
+    },
+    {
+      "click": "dialog:X rotation"
+    },
+    {
+      "key": "A",
+      "cmd": true
+    },
+    {
+      "text": "40"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "wait": 1.2
+    },
+    {
+      "click": "dialog:X rotation"
+    },
+    {
+      "key": "A",
+      "cmd": true
+    },
+    {
+      "text": "60"
+    },
+    {
+      "key": "Tab",
+      "note": "60 degrees about X: the two lines tip up out of the plane"
+    },
+    {
+      "wait": 1.5
+    },
+    {
+      "record": "stop",
+      "gif_width": 900,
+      "hold": 1.0
+    },
+    {
+      "still": "05-preview-60deg.png",
+      "note": "the preview at 60 degrees, the dialog's note about 3D curves"
+    },
+    {
+      "click": "dialog:OK",
+      "note": "OK: l2 and l3 become 3D curves"
+    },
+    {
+      "execute": "sketch.finish",
+      "params": {}
+    },
+    {
+      "camera": {
+        "yaw": -0.3,
+        "pitch": 0.15,
+        "target": [
+          40,
+          12,
+          12
+        ],
+        "distance": 150
+      },
+      "note": "a low front view: the climb shows as a step up"
+    },
+    {
+      "settle": true
+    },
+    {
+      "still": "06-3d-path.png",
+      "note": "the finished route: flat first leg, then rising out of the plane"
+    },
+    {
+      "execute": "solid.pipe",
+      "params": {
+        "path_sketch": "Path",
+        "path": [
+          "l1",
+          "l2",
+          "l3"
+        ],
+        "diameter": 6,
+        "operation": "new",
+        "body_name": "Tube"
+      },
+      "note": "Pipe along the route"
+    },
+    {
+      "settle": true
+    },
+    {
+      "still": "07-tube.png",
+      "note": "the tube that follows the 3D route, with its shadow on the ground"
+    },
+    {
+      "camera": {
+        "yaw": -0.9,
+        "pitch": 0.35,
+        "target": [
+          40,
+          12,
+          12
+        ],
+        "distance": 150
+      }
+    },
+    {
+      "settle": true
+    },
+    {
+      "still": "08-tube-other-side.png",
+      "note": "the same tube from higher up and to the side"
+    },
+    {
+      "record": "start",
+      "file": "09-tube-orbit.mp4",
+      "fps": 10
+    },
+    {
+      "orbit": {
+        "angle": 6.283,
+        "seconds": 8
+      }
+    },
+    {
+      "record": "stop",
+      "gif_width": 900
+    }
+  ]
+}
