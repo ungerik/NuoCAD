@@ -186,7 +186,7 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
       if (!str("stepId") || !obj("params") || !optObj("decided")) return bad("a requirement entry has a string stepId, a params object and an optional decided object");
       return e["check"] === undefined || (REQUIREMENT_CHECKS as readonly unknown[]).includes(e["check"]) ? null : bad(`a requirement's check is ${REQUIREMENT_CHECKS.join(" or ")}, or absent (rationale)`);
     case "resolution":
-      return str("conflictKey") && obj("choice") && optObj("decided") ? null : bad("a resolution entry has a string conflictKey, a choice object and an optional decided object");
+      return str("conflictKey") && obj("choice") && optObj("decided") && (e["sources"] === undefined || Array.isArray(e["sources"])) ? null : bad("a resolution entry has a string conflictKey, a choice object, an optional decided object and an optional sources list");
     case "head":
       return Number.isInteger(e["to"]) ? null : bad("a head entry's `to` is an integer");
     default:

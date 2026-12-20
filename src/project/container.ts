@@ -123,8 +123,16 @@ export function readDesignFile(bytes: Uint8Array): DesignRead {
   return { ok: true, project: newProject(text), zip: false };
 }
 
+/** A project writeProject will not write because readProject would refuse it (E_PROJECT_BOUNDS): thrown before any byte
+ *  is written anywhere, so a save never replaces a file with one that does not open again. */
+export class ProjectBoundsError extends Error {
+  readonly code = PROJECT_CODES.bounds;
+}
+
 /** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); the JSON
- *  parts are deflated, assets stored as they are (an image is compressed already). */
+ *  parts are deflated, assets stored as they are (an image is compressed already) but a STEP file, which is text.
+ *  Throws ProjectBoundsError for a project past the bounds readProject keeps (entries, a part, the parts in total, the
+ *  file itself): several large STEP files may each be within them and together not. */
 export function writeProject(project: Project): Uint8Array {
   const enc = new TextEncoder();
   const mtime = new Date(1980, 0, 1);
@@ -133,9 +141,19 @@ export function writeProject(project: Project): Uint8Array {
   parts[LOG] = [enc.encode(project.log), { level: 6, mtime }];
   for (const name of [...project.files.keys()].sort()) {
     if (name === MANIFEST || name === LOG) continue;
-    parts[name] = [project.files.get(name)!, { level: name.startsWith("assets/") ? 0 : 6, mtime }];
+    parts[name] = [project.files.get(name)!, { level: name.startsWith("assets/") && !name.endsWith(".step") ? 0 : 6, mtime }];
   }
-  return zipSync(parts);
+  const entries = Object.entries(parts);
+  if (entries.length > MAX_ENTRIES) throw new ProjectBoundsError(`the project would have ${entries.length} parts, more than the ${MAX_ENTRIES} a project may hold`);
+  let total = 0;
+  for (const [name, [bytes]] of entries as [string, [Uint8Array, unknown]][]) {
+    if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`${name} is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a part may be`);
+    total += bytes.length;
+  }
+  if (total > MAX_TOTAL_BYTES) throw new ProjectBoundsError(`the project's parts are ${total} bytes together, more than the ${MAX_TOTAL_BYTES} a project may hold: a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own`);
+  const zip = zipSync(parts);
+  if (zip.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the project file would be ${zip.length} bytes, more than the ${MAX_PART_BYTES} a project may be: a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own`);
+  return zip;
 }
 
 /** Reads a project file, refusing what the bounds and checks above refuse. */

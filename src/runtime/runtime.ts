@@ -10,7 +10,7 @@ import { ROOT_COMPONENT, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered } from "../ops/commands/index.js";
-import { AssetStore } from "../ops/assets.js";
+import { AssetStore, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
@@ -20,7 +20,7 @@ import type { StepResult } from "../ops/replay.js";
 const MESH_TOLERANCE = 0.01;
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
-const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole"]);
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "file.import_body"]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -205,11 +205,13 @@ export class CadRuntime {
         return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
-        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: req.assets === false ? {} : Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
       case "asset.add": {
         const r = this._ops.addAsset(req.bytes);
         return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
       }
+      case "asset.drop":
+        return { kind: "asset.dropped", dropped: typeof req.name === "string" && this._ops.dropAsset(req.name) };
       case "asset": {
         // The design the session is shown: a replay's canvases show the replayed file's images.
         const bytes = typeof req.name === "string" ? this.viewFor(session).assets.get(req.name) : undefined;
@@ -285,7 +287,7 @@ export class CadRuntime {
         this.disconnect(session);
         return { kind: "disconnected" };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset.drop, asset, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
     }
   }
 
@@ -505,20 +507,25 @@ export function onPolyline(p: Vec3, lines: Float32Array, start: number, count: n
 }
 
 /** A file's assets as `open` and `replay.begin` take them, and the warnings of reading its log and them: one not named by
- *  its bytes' SHA-256 is left out, and one a canvas step names but the file lacks leaves that canvas without its image. */
+ *  its bytes' SHA-256 is left out, one a canvas step names but the file lacks leaves that canvas without its image, and
+ *  a STEP file a STEP import names but the file lacks leaves the import's bodies unbuilt. */
 function loadAssets(given: unknown, entries: readonly Entry[], logWarnings: readonly string[]): { assets: AssetStore; warnings: string[] } {
   const assets = new AssetStore();
   const files = given !== null && typeof given === "object" ? Object.entries(given as Record<string, Uint8Array>) : [];
   const warnings = [...logWarnings, ...assets.load(files).map((n) => `asset ${n} is not named by its bytes' SHA-256, so it is left out`)];
-  for (const name of missingAssets(entries, assets)) warnings.push(`E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
+  for (const name of missingAssets(entries, assets)) {
+    warnings.push(STEP_ASSET.test(name)
+      ? `E_ASSET_MISSING: asset ${name} is not in the file, so the STEP import that names it builds no bodies`
+      : `E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
+  }
   return { assets, warnings };
 }
 
-/** The assets a log's canvas steps name (as sent or amended) that `assets` does not hold. */
+/** The assets a log's canvas and STEP import steps name (as sent or amended) that `assets` does not hold. */
 function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] {
   const out = new Set<string>();
   for (const e of entries) {
-    if (!((e.kind === "op" && e.command === "canvas.insert") || e.kind === "amend")) continue;
+    if (!((e.kind === "op" && (e.command === "canvas.insert" || e.command === "file.insert_step" || e.command === "file.import_body")) || e.kind === "amend")) continue;
     const path = e.params["path"];
     if (typeof path === "string" && path.startsWith("assets/") && !assets.has(path)) out.add(path);
   }

@@ -93,7 +93,8 @@ export function nuocadResources(options: NuocadResourcesOptions = {}): Resource[
       mimeType: "application/jsonl",
       changesWith: ["revision"],
       async read(_uri, _vars, ctx) {
-        const r = await ctx.request({ kind: "log" });
+        // The log alone: its assets (STEP files, images) would be copied at each revision and never read.
+        const r = await ctx.request({ kind: "log", assets: false });
         if (r.kind !== "log") throw new Error(r.kind === "failed" ? r.error.what : `unexpected runtime answer ${r.kind}`);
         return r.log;
       },

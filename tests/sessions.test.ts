@@ -21,8 +21,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { COMMAND_IDS, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
+import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Fingerprint, type Golden } from "../src/ops/player.js";
+import { AssetStore } from "../src/ops/assets.js";
 import { assetsOf, newProject, readProject, writeProject } from "../src/project/container.js";
 import { decodeOwnPng } from "../src/project/png.js";
 import { logIdOf } from "../src/project/track-file.js";
@@ -45,10 +46,13 @@ const nameOf = (file: string) => path.relative(SESSIONS, file).startsWith("..") 
 function load(file: string) {
   const r = readProject(new Uint8Array(fs.readFileSync(file)));
   if (!r.ok) throw new Error(`${r.error.code}: ${r.error.what}`);
-  const parsed = parseLog(r.project.log, COMMAND_IDS, loadedParamsError);
+  const parsed = parseLog(r.project.log, loadableCommands(), loadedParamsError);
   if (!parsed.ok) throw new Error(`${parsed.error.code}: ${parsed.error.what}`);
   const golden = JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".golden.json"), "utf8")) as Golden;
-  return { project: r.project, log: parsed.log, entries: parsed.log.entries.map((x) => x.entry), golden };
+  // The assets its steps name (canvas images, STEP files), as Open loads them.
+  const assets = new AssetStore();
+  assets.load(Object.entries(assetsOf(r.project)));
+  return { project: r.project, log: parsed.log, entries: parsed.log.entries.map((x) => x.entry), golden, assets };
 }
 
 /** The design a fingerprint describes, without where the head and the revision counter stand (the path and an undo/redo
@@ -74,8 +78,8 @@ describe("recorded sessions", () => {
   for (const file of recordings) {
     describe(nameOf(file), () => {
       it("builds what it recorded, entry by entry", () => {
-        const { entries, golden } = load(file);
-        const failed = checkGolden(new LogPlayer(kernel, solver), entries, golden);
+        const { entries, golden, assets } = load(file);
+        const failed = checkGolden(new LogPlayer(kernel, solver, assets), entries, golden);
         expect(failed, failed ?? "").toBeNull();
       });
 
@@ -88,25 +92,25 @@ describe("recorded sessions", () => {
       });
 
       it("steps back to the start through the recorded designs, and builds the end cold", () => {
-        const { entries, golden } = load(file);
-        const player = new LogPlayer(kernel, solver);
+        const { entries, golden, assets } = load(file);
+        const player = new LogPlayer(kernel, solver, assets);
         for (let k = entries.length; k >= 1; k--) {
           const diff = compareFingerprints(golden.entries[k - 1]!.fingerprint, fingerprint(player.at(entries, k)), golden.tolerances);
           expect(diff, `stepping back, entry ${k - 1} ("${entries[k - 1]!.intent}")`).toEqual([]);
         }
-        const cold = fingerprint(replayLog(kernel, solver, entries));
+        const cold = fingerprint(new LogPlayer(kernel, solver, assets).at(entries, entries.length));
         expect(compareFingerprints(golden.entries.at(-1)!.fingerprint, cold, golden.tolerances)).toEqual([]);
       });
 
       it("builds the same design from its final path alone", () => {
-        const { log, golden } = load(file);
+        const { log, golden, assets } = load(file);
         const path = historyOf(log.entries, "path");
-        expect(designDiff(golden.entries.at(-1)!.fingerprint, fingerprint(replayLog(kernel, solver, path)))).toEqual([]);
+        expect(designDiff(golden.entries.at(-1)!.fingerprint, fingerprint(new LogPlayer(kernel, solver, assets).at(path, path.length)))).toEqual([]);
       });
 
       it("undoes every step and redoes them all back to the same design", () => {
-        const { entries, golden } = load(file);
-        const ops = PilotCadOps.fromEntries(kernel, solver, entries);
+        const { entries, golden, assets } = load(file);
+        const ops = PilotCadOps.fromEntries(kernel, solver, entries, { assets });
         let n = 0;
         while (ops.getState().head >= 0) must(ops.undo(meta(ops, `undo ${++n}`)));
         expect([ops.getState().bodies.length, ops.getState().steps.length]).toEqual([0, 0]);
@@ -188,7 +192,8 @@ describe("demos", () => {
       const picture = file.replace(/\.nuocad$/, ".png");
       expect(fs.existsSync(picture), "a demo's picture is recorded beside it: record it again").toBe(true);
       const stored = decodeOwnPng(new Uint8Array(fs.readFileSync(picture)));
-      const fresh = decodeOwnPng(demoThumbnail(kernel, solver, load(file).project.log));
+      const { project } = load(file);
+      const fresh = decodeOwnPng(demoThumbnail(kernel, solver, project.log, assetsOf(project)));
       expect([stored.width, stored.height]).toEqual([THUMB_WIDTH, THUMB_HEIGHT]);
       let moved = 0, drawn = 0;
       for (let i = 0; i < fresh.rgba.length; i += 4) {
@@ -233,6 +238,10 @@ const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   "requirement.rationale",
   "assembly.intended_contact.add",
   "assembly.intended_contact.remove",
+  // STEP import (docs/plans/2026-11-18-extensions-mesh-assemblies.md, step X2): its demo waits for a look at Insert STEP
+  // in the app (TODOS.md, "Feature demos"); tests/sessions/step-import covers both.
+  "file.insert_step",
+  "file.import_body",
 ]);
 
 describe("demo coverage", () => {
@@ -240,7 +249,7 @@ describe("demo coverage", () => {
   // some demo in the gallery (owner, 2026-12-14: a handful of demos covering every major construction feature), and the
   // list of gaps only shrinks; fails_when=a command is added without a demo that shows it, or a gap is closed without
   // taking it off the list; why_new=the demo gallery's coverage (plan step D5); seam=the demos' logs against cadops.ts
-  // COMMAND_IDS; no_claim=which parameters a demo calls a command with.
+  // loadableCommands(); no_claim=which parameters a demo calls a command with.
   it("shows every command and entry kind in some demo, and lists only real gaps", () => {
     const seen = new Set<string>();
     for (const file of demos) {
@@ -250,7 +259,7 @@ describe("demo coverage", () => {
         if (e.kind === "requirement") seen.add(e.check ? `requirement.${e.check}` : "requirement.rationale");
       }
     }
-    const wanted = [...[...COMMAND_IDS].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "head"].map((k) => `entry:${k}`)];
+    const wanted = [...[...loadableCommands()].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "head"].map((k) => `entry:${k}`)];
     const missing = wanted.filter((c) => !seen.has(c) && !DEMO_UNCOVERED.has(c));
     const closed = [...DEMO_UNCOVERED].filter((c) => seen.has(c));
     expect(missing, "no demo shows these: add them to the demo of their group (demos/README.md)").toEqual([]);
@@ -273,7 +282,7 @@ describe("recording coverage", () => {
   // Value: protects=every command a log can name, and every entry kind, is replayed by some recording, so the golden and
   // invariant checks above guard it; and the list of gaps only shrinks; fails_when=a command is added to the core without
   // a recording that uses it, or a gap is closed without taking it off the list; why_new=owner request 2026-11-18 (future
-  // work keeps the replay tests); seam=the corpus's logs against cadops.ts COMMAND_IDS; no_claim=which params a command
+  // work keeps the replay tests); seam=the corpus's logs against cadops.ts loadableCommands(); no_claim=which params a command
   // was called with.
   it("covers every command and entry kind, and lists only real gaps", () => {
     const seen = new Set<string>();
@@ -285,7 +294,7 @@ describe("recording coverage", () => {
         if (e.kind === "requirement") seen.add(e.check ? `requirement.${e.check}` : "requirement.rationale");
       }
     }
-    const wanted = [...[...COMMAND_IDS].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "retract", "resolution", "head", "requirement"].map((k) => `entry:${k}`)];
+    const wanted = [...[...loadableCommands()].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "retract", "resolution", "head", "requirement"].map((k) => `entry:${k}`)];
     const missing = wanted.filter((c) => !seen.has(c) && !UNCOVERED.has(c));
     const closed = [...UNCOVERED].filter((c) => seen.has(c));
     expect(missing, "no recording uses these: add one (tests/sessions/README.md)").toEqual([]);

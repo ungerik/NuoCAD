@@ -28,11 +28,12 @@
 
 import fs from "node:fs";
 import { parseLog } from "../src/log/file.js";
-import { COMMAND_IDS, loadedParamsError } from "../src/ops/cadops.js";
+import { loadableCommands, loadedParamsError } from "../src/ops/cadops.js";
 import { checkGolden, goldenOf, goldenText, LogPlayer, type Golden } from "../src/ops/player.js";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
-import { newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
+import { AssetStore } from "../src/ops/assets.js";
+import { assetsOf, newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { addAudio, AUDIO_INDEX, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
 import { evidenceOf, findEvidence } from "../src/project/evidence.js";
@@ -85,12 +86,12 @@ if (cmd === "record") {
   const r = recordCalls(kernel, solver, calls);
   if (!r.ok) refuse("E_RECORD_CALL", `${file}: ${r.what}`);
   const out = file.replace(/\.calls\.json$/, ".nuocad");
-  const parsed = parseLog(r.log, COMMAND_IDS);
+  const parsed = parseLog(r.log, loadableCommands());
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   const entries = parsed.log.entries.map((x) => x.entry);
   // Everything is made before anything is written: a refusal leaves the files of the recording before as they were.
   const project = writeProject(recordedProject(out, r.log, r.assets, r.track));
-  const golden = goldenText(goldenOf(new LogPlayer(kernel, solver), entries));
+  const golden = goldenText(goldenOf(new LogPlayer(kernel, solver, storeOf(r.assets)), entries));
   const picture = r.track === undefined ? null : out.replace(/\.nuocad$/, ".png");
   let png: Uint8Array | null = null;
   try {
@@ -105,7 +106,7 @@ if (cmd === "record") {
   process.exit(0);
 }
 const { project, zip } = readFile(file);
-const parsed = parseLog(project.log, COMMAND_IDS, loadedParamsError);
+const parsed = parseLog(project.log, loadableCommands(), loadedParamsError);
 if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
 const kinds = new Map<string, number>();
 for (const r of parsed.log.entries) kinds.set(r.entry.kind, (kinds.get(r.entry.kind) ?? 0) + 1);
@@ -202,7 +203,7 @@ function addAudioCommand(file: string | undefined, args: readonly string[]): nev
   if (!opts.has("--at") || !Number.isInteger(at) || at < 0) usage("audio needs --at <revision>: the log revision the note belongs to (0: before the first step)");
   const { project, zip } = readFile(file);
   if (!zip) usage(`audio adds to a project (.nuocad); ${file} is a bare log: open it in the app and Save it as a project first`);
-  const parsed = parseLog(project.log, COMMAND_IDS, loadedParamsError);
+  const parsed = parseLog(project.log, loadableCommands(), loadedParamsError);
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   if (at > parsed.log.entries.length) refuse("E_AUDIO", `revision ${at} is past the log's ${parsed.log.entries.length}`);
   let bytes: Uint8Array;
@@ -223,6 +224,13 @@ function addAudioCommand(file: string | undefined, args: readonly string[]): nev
   process.exit(0);
 }
 
+/** An asset store holding `files` (hash-checked as Open checks them). */
+function storeOf(files: Readonly<Record<string, Uint8Array>>): AssetStore {
+  const store = new AssetStore();
+  store.load(Object.entries(files));
+  return store;
+}
+
 /** Where a recording's golden file lives: beside it, `<name>.golden.json`. */
 function goldenPath(file: string): string {
   return file.replace(/\.(nuocad|jsonl)$/, "") + ".golden.json";
@@ -230,7 +238,8 @@ function goldenPath(file: string): string {
 
 if (cmd === "golden" || cmd === "replay") {
   const [kernel, solver] = await Promise.all([initReplicadKernel(), initPlanegcsSolver()]);
-  const player = new LogPlayer(kernel, solver);
+  // The assets its steps name (canvas images, STEP files), as Open loads them.
+  const player = new LogPlayer(kernel, solver, storeOf(assetsOf(project)));
   const entries = parsed.log.entries.map((r) => r.entry);
   const out = goldenPath(file);
   if (cmd === "golden") {

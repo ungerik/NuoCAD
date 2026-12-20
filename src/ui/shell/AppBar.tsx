@@ -81,7 +81,7 @@ export function AppBar() {
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },
     "sep",
-    { label: "Export STEP…", disabled: NOT_YET },
+    { label: "Export STEP…", disabled: disabledReason("file.export_step"), tip: "Save the selected bodies (all when none is selected) as a STEP file, each an exact solid named after its body", run: () => void start("file.export_step") },
     { label: "Save as mesh…", disabled: disabledReason("file.save_mesh"), tip: "Save bodies as an STL (binary or ASCII) or a 3MF file, at a mesh quality and unit you choose", run: () => void start("file.save_mesh") },
     "sep",
     { label: "Design Properties…", disabled: disabledReason("document.metadata"), tip: "The design's project, part number, revision, author, organization, description, material, finish and license; a 3MF export carries some of them", run: () => void start("document.metadata") },

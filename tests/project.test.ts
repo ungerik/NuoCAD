@@ -10,7 +10,7 @@ import { COMMAND_IDS, loadedParamsError, PilotCadOps, type OpsOptions } from "..
 import type { History } from "../src/ops/player.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 import { crc32 } from "../src/util/crc32.js";
-import { assetName, isZip, MAX_ENTRIES, MAX_PART_BYTES, newProject, PROJECT_CODES, readDesignFile, readProject, sessionsOf, writeProject } from "../src/project/container.js";
+import { assetName, isZip, MAX_ENTRIES, MAX_PART_BYTES, MAX_TOTAL_BYTES, newProject, PROJECT_CODES, ProjectBoundsError, readDesignFile, readProject, sessionsOf, writeProject } from "../src/project/container.js";
 import { CadRuntime, growCall } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
@@ -516,3 +516,30 @@ describe("the loader's amend check, round 4", () => {
     expect(performance.now() - t0).toBeLessThan(10_000);
   });
 });
+
+describe("writeProject's bounds", () => {
+  // Value: protects=a save never writes a project readProject refuses: too many parts, one part past MAX_PART_BYTES, or
+  // parts within it one by one that together pass MAX_TOTAL_BYTES (three 180 MiB STEP files) are refused before any
+  // byte is written, with E_PROJECT_BOUNDS; fails_when=the writer zips them and the save replaces a good file with one
+  // that does not open again; why_new=the 2026-12-20 outside review (finding 5); seam=writeProject; no_claim=the
+  // compressed-size bound (the same check after zipping).
+  it("refuses what the reader would refuse", () => {
+    const refused = (files: Map<string, Uint8Array>) => {
+      try {
+        writeProject({ ...newProject(""), files });
+      } catch (e) {
+        expect(e).toBeInstanceOf(ProjectBoundsError);
+        return (e as ProjectBoundsError).code;
+      }
+      return null;
+    };
+    const many = new Map(Array.from({ length: MAX_ENTRIES }, (_, k) => [`sessions/${k}.jsonl`, new Uint8Array(1)] as const));
+    expect(refused(many)).toBe(PROJECT_CODES.bounds);
+    expect(refused(new Map([["assets/a.step", new Uint8Array(MAX_PART_BYTES + 1)]]))).toBe(PROJECT_CODES.bounds);
+    const third = Math.ceil(MAX_TOTAL_BYTES / 3) + 1;
+    expect(third).toBeLessThan(MAX_PART_BYTES);
+    expect(refused(new Map(["a", "b", "c"].map((n) => [`assets/${n}.step`, new Uint8Array(third)] as const)))).toBe(PROJECT_CODES.bounds);
+    expect(refused(new Map([["assets/a.step", new Uint8Array(10)]]))).toBeNull();
+  });
+});
+

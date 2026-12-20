@@ -46,8 +46,9 @@ describe("read(id, params)", () => {
       expect(e.context).toMatchObject({ pointer: "/", expected: "a read: call read(id, params); it takes no meta" });
     }
     const ids = ops.listCommands().map((c) => c.id);
-    // The file-io commands are the host's to run, so the ops list none of them.
-    for (const d of DEFINITIONS) expect(ids.filter((id) => id === d.id), d.id).toHaveLength(d.effects === "read-only" ? 1 : 0);
+    // The file-io commands are the host's to run, so the ops list none of them; a step that makes its own
+    // (file.insert_step) is the ops' to run.
+    for (const d of DEFINITIONS) expect(ids.filter((id) => id === d.id), d.id).toHaveLength(d.effects === "read-only" || d.build ? 1 : 0);
     expect(ops.listCommands().find((c) => c.id === "sketch.solve")).toEqual({ id: "sketch.solve", method: "ops.sketch.solve", toolName: "sketch_solve" });
   });
 
@@ -170,8 +171,9 @@ describe("read(id, params)", () => {
       const empty = untimed(ops.read(d.id, {}));
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
-      // file.save_mesh needs a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap have required params: each refuses {} as absent.
-      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh" && d.id !== "inspect.gap" && d.id !== "sketch.sweep") must(empty);
+      // file.save_mesh and file.export_step need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap have
+      // required params: each refuses {} as absent.
+      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh" && d.id !== "file.export_step" && d.id !== "inspect.gap" && d.id !== "sketch.sweep") must(empty);
     }
   });
 });

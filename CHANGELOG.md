@@ -4,6 +4,96 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: STEP export and import (steps X1 and X2), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **X1 (STEP
+export)** and **X2 (STEP import)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, with the owner's decisions
+of 2026-12-20: a STEP file's solids come in as one body each, and an imported body's faces and edges may be referenced
+by later steps.
+
+- **`file.export_step` (`src/ops/commands/file.export_step.ts`, `src/ops/step.ts`, `ReplicadKernel.writeStep`):** a read
+  (no log entry) that answers with the STEP text, as `file.save_mesh` does. Upstream's flat structure: one product named
+  after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, written by OCCT's
+  `STEPCAFControl_Writer`. The header is upstream's (`step_header`, `product_header`): `FILE_NAME` with the design's
+  author and organization and NuoCAD as the system, an empty time stamp (the same design gives the same bytes),
+  `FILE_DESCRIPTION` from the design's description (`NuoCAD model` without one). Characters past ASCII are written as
+  `\X2\`/`\X4\` escapes (OCCT writes raw UTF-8). `bodies`, `name`, `proceed`; `path` refused (the core writes no files);
+  refused while a step does not build or a requirement is not met. Not ported: `structure: products`, face names,
+  colours, `stamp`, `instance_suffix`, `writer: cadmpeg`, PMI.
+- **`file.insert_step` and `file.import_body` (`src/ops/commands/file.insert_step.ts`, `src/ops/replay.ts`,
+  `ReplicadKernel.readStep`):** the import is a step that owns others, as an extension step does: a component of its
+  own named by `name` (the app and the MCP server give the file's name), and one `file.import_body` step per body, owned
+  and locked. The STEP file is a design asset (`assets/<sha256>.step`, deflated in the project file), so the design
+  replays from the same bytes; a file without it opens with an `E_ASSET_MISSING` warning and the import's bodies unbuilt.
+  Bodies are named as upstream's `names: auto` (a solid's own name, else the one product's, else the import's; made
+  unique with ` 2`); faces `f1`, `f2`… in the file's order, edges and corners by their faces. `up: y` turns a Y-up file,
+  `body_index` picks one body; a closed shell outside any solid comes in as a solid, an open one as a surface body. An
+  amend rebuilds by difference, and a new name now renames the owned component (extension steps too); a retract takes
+  everything. Not ported: IGES, FreeCAD and Rhino files, the product structure (an assembly comes in flat), colours,
+  `names` other than auto, `split_to_files`, `matrix`, `tolerance`, `link`, `history`, `reader`, PMI.
+- **App (`src/ui/stepFile.ts`):** File › Export STEP… saves the selected bodies (every body when none is selected)
+  named after the design and keeps an evidence record; SOLID › INSERT › Insert STEP picks a `.step`/`.stp` file and
+  imports it. An import shows in the timeline as one Import feature; its bodies' faces and edges are pickable.
+- **MCP server (`src/mcp/tools.ts`, `src/mcp/files.ts`):** `file.insert_step`'s `path` may name a STEP file inside
+  the server's root (`nodeStepReader`, up to 256 MiB); the server puts it in the design's assets and names the import
+  after the file. OCCT's standard output is dropped, so its STEP statistics no longer reach a stdio server's protocol
+  stream.
+- **Owner steps and the library (all builder steps, extensions too):** an amend or retract of a step that owns others
+  now answers with the bodies the whole change made, changed and removed (it answered with its own entry's, which
+  builds none). The `nuocad` library exports `loadableCommands()` and `loadedParamsError` beside `COMMAND_IDS`, which
+  holds the pilot's own commands only: a log with an import parses with `parseLog(text, loadableCommands())`.
+- **Found in review before landing:** names reached the file whole only on a body that is one solid and a name OCCT did
+  not wrap (a filleted body went out unnamed; a long name, or a wide one, came back with a line break or U+FFFD);
+  an import kept a view of a Node Buffer's bytes; the app's kept export could be saved for a design opened since;
+  amending a `file.import_body` could take another body's name. A solid OCCT cannot read is now warned of rather than
+  dropped without a word.
+- **Found in the outside review (Codex) and the adversarial pass, 2026-12-20:**
+  - *A reference records the file it was picked on* (`src/ops/sources.ts`): a step that names a face, edge or corner of
+    an imported body keeps `sources` in its decided values, the file's sha256 and the solid's number. An amend of the
+    import to another file turns each such reference into a conflict ("picked on solid 1 of STEP file 3f2a…, and the
+    import now reads …: pick the face again"), answered by a rebind or a retract as any orphan; before, a pocket on the
+    old file's top face moved to whatever face the new file listed at that number, every step `ok`. A reference records
+    every import its role reaches (`imports`, by import step): a later feature keeps the import's face numbers (a cut
+    names the kept top `<import>:f6`, a fillet keeps `f6`), so a sketch on a cut's or a fillet's face is asked for again
+    too. A rebind records the files it was picked on in its resolution entry (`sources`), and asks again, under the
+    same conflict key, when the file changes once more.
+  - *Names by entity:* each body takes the name of its own solid's entity in the file (OCCT's transfer of that entity,
+    matched by `IsPartner`), not the names in entity-number order paired with OCCT's solids by position.
+  - *A closed shell outside a solid is numbered with the solids*, before the open shells, whatever order the file lists
+    them in; a failed read frees every OCCT handle it made.
+  - *Read once:* the replayer reads a STEP file behind the body memo and keeps its text with the read, so a design of
+    many imports reads each file once (it read ten files 67 times).
+  - *Bounds on save:* `writeProject` refuses (`ProjectBoundsError`) a project its own reader would refuse (entries, a
+    part, the total, the archive), before the old file is replaced; the MCP server's save refuses it in words.
+  - *Confined reads* (`readConfined`, `src/mcp/files.ts`): the MCP server opens a file once (no symlink followed, no
+    blocking on a FIFO), then checks that handle's file is the one inside the root and reads at most the cap through
+    it.
+  - *Refused imports drop their assets:* the runtime's `asset.drop` request removes an asset no step names; the MCP tools
+    and the app send it when an import is refused.
+  - *Builder steps declare their reply* (`BUILDER_RESULT`, `openObject`, exported by the library): an `OpResult` with
+    `generated` and `component`, not an empty closed object.
+  - *Delete an import in the app:* the timeline shows the import as one Import feature (its `file.insert_step`, the
+    bodies' steps folded into it), and Delete on it, or on the component it made, retracts it; snapshot steps carry their
+    `owner`.
+  - *The MCP log resource* asks the runtime for the log alone (`{kind: "log", assets: false}`), without copying every
+    asset at each revision.
+- **Found in the read-only review, 2026-12-20:** a face picked again by a rebind recorded no file, and a face of a later
+  feature was never checked (both above). A design keeps every file its log names (an import undone, deleted or amended
+  to another file included), so `asset.add` refuses a file that would take them past the 512 MiB a project file holds,
+  and the save's bound errors say so instead of advising a retract that frees nothing. An amend that records only files
+  no longer drops the step's earlier decision (`prior`). Only an owner with a row of its own (an import) folds its
+  generated steps in the timeline, and only a component an import made is deleted through it. Insert STEP lets go of
+  a picked file that is no STEP file; the MCP server's `.jsonl` save names the STEP files a bare log cannot hold.
+- **Found in the final read-only review, 2026-12-20:** an import amended to a revised file whose bodies trade names
+  (Box and Peg listed the other way round) was refused, each body's new name checked against its sibling that still held
+  it; an amend that moved a reference off an imported face (a canvas's, whose amend copies its decision) kept that
+  face's file, and a later change of the file raised a conflict about a face the step no longer used; an import whose
+  STEP file was missing stayed failed after the file was added, until the design was opened again.
+- **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
+  `tests/ui-step-import.test.ts`, sessions
+  `tests/sessions/step-import`, `tests/sessions/step-import-changed-file` and `tests/sessions/step-import-swapped-names`; the session checks and `scripts/project.ts` now replay a recording with its project's
+  assets.
+
 ## Unreleased: the package's type declarations check again (2026-12-20)
 
 - **`nuocad/ui`'s declarations no longer import the theme tokens' JSON**, which the package does not ship: `ThemeName`

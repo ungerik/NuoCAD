@@ -13,7 +13,7 @@ export { RuntimeClient, type Transport } from "../runtime/client.js";
 export { registerExtension, registeredExtensions } from "../ops/commands/index.js";
 
 // The operations under the runtime, called directly (as tests and agents do).
-export { COMMAND_IDS, PilotCadOps, type CadOps, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+export { COMMAND_IDS, loadableCommands, loadedParamsError, PilotCadOps, type CadOps, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 export { initReplicadKernel } from "../kernel/replicad.js";
 export { initPlanegcsSolver } from "../sketch/planegcs.js";
 

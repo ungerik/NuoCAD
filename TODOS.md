@@ -107,6 +107,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P2 — STEP: what the 2026-12-20 port left
+
+- **What:** STEP export and import landed (steps X1 and X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
+  `CHANGELOG.md`). Left: the product structure on import (an assembly comes in flat, a repeated part once per
+  placement; occurrences wait for A1) and `structure: products` on export; colours and materials both ways (NuoCAD's
+  bodies have none yet); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
+  OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`); a demo; the STEP product data
+  candidate (part number, project, revision) in the plan's "Design properties in exports".
+- **Why:** Parts from suppliers and other CAD come as STEP assemblies with colours; a flat import loses which solids
+  are one part.
+- **Depends on:** A1 for occurrences; body appearances for colours.
+
+## P3 — STEP: carry references across a changed file
+
+- **What:** an amend of `file.insert_step` to another file now turns every reference picked on the old file into a
+  conflict (`src/ops/sources.ts`: each reference records, per import its role reaches, the file's sha256 and solid; an
+  amend that sends the same reference again keeps the old file, so a conflict is answered by a rebind). A face that is
+  still there in the new file (same plane or surface, same place) could be matched by geometry and rebound without
+  asking, as the sketch-on-face rebinding does.
+- **Why:** a revised supplier part with one hole moved asks again for every pocket and fillet on it.
+- **Effort:** CC M.
+
 ## P2 — Design properties: what the 2026-12-17 port left
 
 - **What:** upstream's design properties landed (`document.metadata*`, File › Design Properties…, 3MF Title, Designer,
@@ -115,7 +137,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   wait for components (step C1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`); `part_number_expression` (a
   part number that follows the parameters), which waits for parameters (P1); `cache_level` (how hard a save
   compresses) and `also_export` (Also save as: STL, 3MF or STEP written beside the design file), which need the app to
-  write files beside the design; the STEP header and product data, which come with the STEP export.
+  write files beside the design. The STEP header (author, organization, description) came with the STEP export
+  (2026-12-20, as upstream's); the product data (part number, project, revision) upstream does not write, a candidate
+  in the plan's "Design properties in exports".
 - **Decision open (owner):** which metadata beyond upstream's to add. The plan's section "Design properties in exports"
   weighs each candidate (the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
   not to add) with its cost.
@@ -128,8 +152,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
 - **Done (2026-12-07):** S1 and S2 (`surface.extrude`, `surface.thicken`; its join, cut and intersect 2026-12-13,
   after the booleans landed). **Left of S1:** a
-  surface's faces and edges in `model.faces` / `model.edges`, and STEP export, wait for those commands' own ports
-  (none exists yet). Fillet edges, sketches on a face and projections take roles of extrude, fillet and combine steps
+  surface's faces and edges in `model.faces` / `model.edges` wait for those commands' own ports (none exists yet); STEP
+  export writes a surface body as a named surface model (2026-12-20). Fillet edges, sketches on a face and projections take roles of extrude, fillet and combine steps
   only, so a surface's or a thickened body's roles cannot be referenced yet. One body per thicken; `bodies` with several waits
   for a decision on how the new bodies are named. Upstream's STL and 3MF write a surface's mesh, while NuoCAD's print
   tessellation refuses it: an open question for the owner once export is ported.
@@ -186,6 +210,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Done 2026-12-13, D2 (the generated track):** `record` writes `sessions/demo.jsonl` from the calls (captions, tools, dialog cards, clicks; `src/runtime/demo-track.ts`), and the replay overlay and the video export show each step's caption. 
 - **Done 2026-12-14, D3 (the gallery):** Help › Demos… and the empty design's link list the bundled demos by group and play the one picked at the demo pace (a step every 1.5 s), the person's pace put back after; app only (`src/ui/demoCatalog.ts` from `main.tsx`), the library build has none. Next: D4 (Take over).
 - **Done 2026-12-14, D5 (the other demos, owner: "a handful", several groups to a demo):** six demos in all (sketch basics, shapes and curves, constraints and dimensions, sketch editing, solid modeling, sketching on a part), together showing every command a log could hold then (the plan-scans commands merged from `main` later wait for their own demo, below), which the demo coverage gate in `tests/sessions.test.ts` keeps; each is replayed as fast as possible and its final picture compared with the stored one. Still open: the `AGENTS.md` rule that a new command lands with a demo (waits for the owner).
+- **Waiting for a demo:** STEP import (`file.insert_step`, `file.import_body`, 2026-12-20) is in `DEMO_UNCOVERED`
+  until its demo is watched in the app (a demo needs a STEP asset in its calls file, as `tests/sessions/step-import`
+  has).
 - **Done 2026-12-14, D4 (Take over, owner: a prominent demo notice and Stop button):** a banner over the viewport while a demo plays, with Stop (Space); stopped, Resume or Continue from here myself, which opens the design shown as an unsaved `<title> (from demo)` whose undo walks back through the demo's steps; at the end Take over and Watch again. Left: keeping the rest of the demo as redo after Take over (the plan's "Not in this plan").
 - **Open, a demo for the plan-scans commands** (merged from `main` 2026-12-14, PR #47): no demo shows SVG and DXF import, the canvas commands (insert, edit, frame, calibrate, straighten, delete, trace) or emboss and engrave, so `DEMO_UNCOVERED` in `tests/sessions.test.ts` lists them. A demo of them needs an image asset in its calls file (as `tests/sessions/canvases.calls.json` has), dialog cards for the Insert SVG/DXF, canvas, Emboss and Engrave dialogs in `src/runtime/demo-track.ts`, and a picture of a part with a canvas.
 - **Effort:** CC L in all (D1 to D4 CC S to M each, D5 CC L). **Priority:** P1. **Depends on:** nothing.

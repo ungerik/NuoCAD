@@ -4,7 +4,7 @@
 // an extension's params are checked and described as NuoCAD's are. It loads no kernel and no DOM. Registering the
 // extension is the runtime's: `registerExtension` from `nuocad` (or `nuocad/worker`, in the worker that serves it).
 
-export { defineCommand, type BuildContext, type CommandDef, type Effects, type ExtensionDef, type GeneratedStep, type ReadContext } from "../ops/registry.js";
+export { BUILDER_RESULT, defineCommand, type BuildContext, type CommandDef, type Effects, type ExtensionDef, type GeneratedStep, type ReadContext } from "../ops/registry.js";
 export {
   angle,
   array,
@@ -18,6 +18,7 @@ export {
   literal,
   nullable,
   number,
+  openObject,
   object,
   oneOf,
   optional,

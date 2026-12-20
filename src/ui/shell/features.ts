@@ -3,7 +3,9 @@
 // steps, so those are folded into the sketch.create step's item. A sketch shows by its name, as upstream's rows show
 // a feature's stored name (browser.rs, timeline.rs: `feature.name`): the one its sketch.create step was given (a traced
 // "Canvas1 sketch", a renamed one), else Sketch<n> by its place among the sketches, as the core names it
-// (cadops.ts inspectOf). References never go by this name: they hold the sketch's step id.
+// (cadops.ts inspectOf). References never go by this name: they hold the sketch's step id. A STEP import is one row too:
+// its file.insert_step, which generated a file.import_body step per body and the component holding them, all folded into
+// it, so Delete retracts the import as a whole (a generated step refuses an amend or a retract of its own).
 
 import type { StepStatus } from "../../ops/replay";
 import type { Snapshot } from "../../runtime/protocol";
@@ -20,9 +22,9 @@ export interface FeatureItem {
 }
 
 /** Timeline icons by command (timeline.rs:40-115 by FeatureKind). */
-const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine", "solid.emboss": "emboss", "solid.engrave": "engrave", "solid.hole": "hole", "surface.extrude": "surface_extrude", "surface.thicken": "surface_thicken" };
+const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine", "solid.emboss": "emboss", "solid.engrave": "engrave", "solid.hole": "hole", "surface.extrude": "surface_extrude", "surface.thicken": "surface_thicken", "file.import_body": "import", "file.insert_step": "import" };
 /** Feature names by command: upstream's type names (document.rs type_name), numbered per kind. */
-const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine", "solid.emboss": "Emboss", "solid.engrave": "Engrave", "solid.hole": "Hole", "surface.extrude": "SurfaceExtrude", "surface.thicken": "Thicken" };
+const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine", "solid.emboss": "Emboss", "solid.engrave": "Engrave", "solid.hole": "Hole", "surface.extrude": "SurfaceExtrude", "surface.thicken": "Thicken", "file.import_body": "Import", "file.insert_step": "Import" };
 
 /** The browser's Features folder: the features other than sketches, which have their own folder (browser/features.rs,
  *  upstream #3584); the folder is shown only when there are any. */
@@ -43,24 +45,33 @@ export function sketchName(snap: Pick<Snapshot, "steps" | "sketches">, stepId: s
   return sketchNames(snap).get(stepId) ?? null;
 }
 
+/** The live owner steps whose row stands for the steps they generated (an import's file.insert_step): those steps are
+ *  folded into it. Another extension's generated steps, its owner having no row, keep rows of their own. */
+function folding(snap: Pick<Snapshot, "steps">): Set<string> {
+  return new Set(snap.steps.flatMap((s) => (!s.retracted && s.command in ICON ? [s.stepId] : [])));
+}
+
 export function featureList(snap: Snapshot): FeatureItem[] {
   const sketches = sketchNames(snap);
   const status = new Map(snap.state.steps.map((s) => [s.stepId, s]));
   const counts = new Map<string, number>();
   const out: FeatureItem[] = [];
+  const rowOwners = folding(snap);
   for (const s of snap.steps) {
-    if (s.retracted || !(s.command in ICON)) continue;
+    if (s.retracted || !(s.command in ICON) || (s.owner !== undefined && rowOwners.has(s.owner))) continue;
     const st = status.get(s.stepId);
     const kind = KIND[s.command]!;
     const n = (counts.get(kind) ?? 0) + 1;
     counts.set(kind, n);
     // A sketch is broken when any of its own steps is: the finish carries the solve. A step with an item of its own (an
-    // extrude or a surface extrude that reads the sketch) shows its status there.
+    // extrude or a surface extrude that reads the sketch) shows its status there. An import is broken when a body it
+    // generated is.
     let worst: StepStatus = st?.status ?? "ok";
     let error = st?.error;
-    if (s.command === "sketch.create") {
+    if (s.command === "sketch.create" || s.command === "file.insert_step") {
       for (const own of snap.steps) {
-        if (own.params["sketch"] !== s.stepId || own.retracted || own.command in ICON) continue;
+        const folded = s.command === "sketch.create" ? own.params["sketch"] === s.stepId && !(own.command in ICON) : own.owner === s.stepId;
+        if (!folded || own.retracted) continue;
         const o = status.get(own.stepId);
         if (o && o.status !== "ok" && o.status !== "retracted") (worst = o.status), (error = o.error);
       }
@@ -76,5 +87,18 @@ export function featureList(snap: Snapshot): FeatureItem[] {
  *  built it, as upstream's `feature`). Sketches have their own visibility and make no body. */
 export function bodiesMadeBy(snap: Pick<Snapshot, "state" | "steps">, steps: readonly string[]): string[] {
   const features = new Set(steps.filter((id) => snap.steps.some((s) => s.stepId === id && s.command !== "sketch.create" && !s.retracted)));
+  // An import's row stands for the bodies its generated steps made.
+  const rowOwners = folding(snap);
+  for (const s of snap.steps) if (s.owner !== undefined && features.has(s.owner) && rowOwners.has(s.owner) && !s.retracted) features.add(s.stepId);
   return snap.state.bodies.filter((b) => features.has(b.step)).map((b) => b.name);
+}
+
+/** The live extension step (an import's file.insert_step) that generated `component`, or null when the user made it:
+ *  deleting a generated component is retracting that step, as only its owner's retract removes what it generated. */
+export function ownerOfComponent(snap: Pick<Snapshot, "steps">, component: string): string | null {
+  // The component is its component.create step's id: generated, that step names its owner. A user's component holding
+  // generated steps (an extension run inside it) is the user's still.
+  const create = snap.steps.find((s) => s.stepId === component && s.command === "component.create" && !s.retracted);
+  const owner = create?.owner;
+  return owner !== undefined && snap.steps.some((s) => s.stepId === owner && !s.retracted) ? owner : null;
 }

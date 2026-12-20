@@ -30,10 +30,10 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepRead, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
-import { conflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
+import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -49,6 +49,8 @@ import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
+import { readStepText, type StepText } from "./step.js";
+import { parseSources, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -74,6 +76,11 @@ const MEMO_LIMIT = 200;
 export const DETERMINED_PROBES = 150;
 /** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
 const DISPLAY_CACHE_LIMIT = 50;
+/** NuoCAD's own steps that build nothing themselves and own the steps their builder generated, as an extension step
+ *  does (the registry's `build`): file.insert_step. */
+export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
+/** STEP files whose bodies the replayer keeps read (stepFile). */
+const STEP_READS_LIMIT = 8;
 /** A step's error text is cut to this many characters (describe). */
 const ERROR_CHARS = 400;
 
@@ -286,6 +293,10 @@ interface Ctx {
   threads: ThreadInfo[];
 }
 
+/** What the replayer read of a STEP file: the kernel's read, the names its text holds (read once with it), and how many
+ *  solids the text names that the kernel did not bring (OCCT drops a solid it cannot read without a word). */
+export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText };
+
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
   private readonly memo = new Map<string, Memo>();
@@ -310,10 +321,55 @@ export class Replayer {
   private readonly readCache = new WeakMap<Body, Map<string, unknown>>();
   private readsMade?: GeometryKernel;
 
+  /** The design's STEP files, by asset name (useAssets). */
+  private assetBytes: (name: string) => Uint8Array | undefined = () => undefined;
+  /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
+   *  (a small cache: each entry holds every body of the file). */
+  private readonly stepReads = new Map<string, StepFileRead | { readonly error: string }>();
+
   constructor(
     private readonly kernel: GeometryKernel,
     private readonly solver: SketchSolver,
   ) {}
+
+  /** Where file.import_body steps read their STEP files: the design's assets (cadops passes its AssetStore). */
+  useAssets(bytes: (name: string) => Uint8Array | undefined): void {
+    this.assetBytes = bytes;
+  }
+
+  /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
+   *  design holds no such asset or the kernel cannot read it. */
+  stepFile(name: string, up: StepUp): StepFileRead | { readonly error: string } {
+    const key = `${name}\u0000${up}`;
+    const known = this.stepReads.get(key);
+    if (known) {
+      // Most recently used last, so the oldest goes first.
+      this.stepReads.delete(key);
+      this.stepReads.set(key, known);
+      return known;
+    }
+    const bytes = this.assetBytes(name);
+    if (!bytes) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    let read: StepFileRead | { readonly error: string };
+    try {
+      const shapes = this.kernel.readStep(bytes, up);
+      // OCCT leaves out a solid it cannot read (a shell it cannot find, an entity it does not know) and says nothing: the
+      // solids the text names and the reader did not bring are counted, so the import says so.
+      const text = readStepText(bytes);
+      read = { ...shapes, text, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      read = { error: `the STEP file cannot be read: ${e.detail}` };
+    }
+    this.stepReads.set(key, read);
+    while (this.stepReads.size > STEP_READS_LIMIT) this.stepReads.delete(this.stepReads.keys().next().value!);
+    return read;
+  }
+
+  /** Forgets what was read of the STEP asset `name` (dropped from the design's assets). */
+  forgetStepFile(name: string): void {
+    for (const key of [...this.stepReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.stepReads.delete(key);
+  }
 
   /** The kernel with its body reads cached, made on first use (a test may construct the ops before its kernel loads). */
   private get reads(): GeometryKernel {
@@ -668,6 +724,50 @@ export class Replayer {
     return out;
   }
 
+  /**
+   * A reference to an imported body picked on another file than the import reads now (src/ops/sources.ts): a conflict
+   * on that reference, as an orphaned one is, with the roles of the body the import makes now as candidates; answered by
+   * a rebind (the face meant, in the new file) or a retract. A reference a rebind answered is checked against the files
+   * the rebind was picked on, and asks again under the same key; one a retract answered is not checked. Null when every
+   * reference names the file it was picked on.
+   */
+  private staleReference(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } | null {
+    const look = { step: (id: string) => folded.steps[ctx.order.get(id) ?? -1], maker: (id: string) => ctx.makerOf.get(id) };
+    const answered = folded.resolutionSources;
+    // Each reference with the files to check: its own, or, once a rebind answered it, the rebind's.
+    const checks: { ref: EntityRef; sources: RefSource[] }[] = [];
+    const seen = new Set<string>();
+    for (const s of recordedSources(step)) {
+      const ref: EntityRef = s.role !== undefined ? { step: s.step, role: s.role } : { step: s.step, index: s.index ?? 0 };
+      const key = conflictKey(step.stepId, ref);
+      seen.add(key);
+      const res = folded.resolutions.get(key);
+      if (!res) checks.push({ ref, sources: [s] });
+      else if ("rebind" in res) checks.push({ ref, sources: parseSources(answered?.get(key)) });
+    }
+    // A rebind of a reference that named no imported body may name one.
+    for (const [key, sources] of answered ?? []) {
+      if (seen.has(key) || !key.startsWith(`${step.stepId}:`) || !("rebind" in (folded.resolutions.get(key) ?? {}))) continue;
+      const ref = refOfConflictKey(key, step.stepId);
+      if (ref) checks.push({ ref, sources: parseSources(sources) });
+    }
+    for (const { ref, sources } of checks) {
+      const stale = staleSource(sources, look);
+      if (!stale) continue;
+      const picked = stale.ref;
+      const topology = ctx.bodyOfStep.get(picked.step)?.topology;
+      // A corner is named by three faces or more, an edge by two, a face by none.
+      const bars = (picked.role ?? ref.role ?? "").split("|").length - 1;
+      const kind = bars === 0 ? "face" : bars === 1 ? "edge" : "corner";
+      const candidates = topology ? (kind === "face" ? topology.faces : kind === "edge" ? topology.edges : (topology.vertices ?? [])).map((x) => x.role) : [];
+      const named = (r: EntityRef) => `${kind} ${r.role ?? r.index} of step ${r.step}`;
+      const again = conflictKey(step.stepId, picked) === conflictKey(step.stepId, ref) ? "" : ` (picked again for ${named(ref)})`;
+      const error = `${named(picked)}${again} was picked on ${sourceText(stale.was)}, and the import now reads ${sourceText(stale.now)}: pick the ${kind} again`;
+      return { result: { stepId: step.stepId, command: step.command, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false } };
+    }
+    return null;
+  }
+
   /** Runs a logged component tree step (`component.create`, `.rename`, `.delete`, `.move_features`, `.move_bodies`). */
   private runComponentStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
     const p = step.params;
@@ -874,6 +974,8 @@ export class Replayer {
     }
     ctx.stepComponent.set(step.stepId, ownComp);
     if (isLoggedComponentCommand(step.command)) return this.runComponentStep(step, folded, ctx);
+    const stale = this.staleReference(step, folded, ctx);
+    if (stale) return stale;
     /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. A step of
      *  the sketch itself (an edit, its finish) whose sketch.create was retracted (Delete, Cancel Sketch) is gone with it,
      *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. A sketch.create a
@@ -897,8 +999,8 @@ export class Replayer {
     if (editsSketch(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
     // An extension step builds nothing itself: the steps its builder generated are ordinary steps of the log, which
     // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
-    // steps in the log"). Opening never runs a builder.
-    if (step.command.includes("/")) return { result: { ...base, status: "ok", memoHit: false } };
+    // steps in the log"). Opening never runs a builder. NuoCAD's own owner steps (file.insert_step) are such steps too.
+    if (step.command.includes("/") || OWNER_COMMANDS.has(step.command)) return { result: { ...base, status: "ok", memoHit: false } };
     // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
     // nothing a memo keys. The whole object's limits are a call's: a step a retract of an earlier one leaves past them still
     // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).
@@ -1089,6 +1191,37 @@ export class Replayer {
         return this.engrave(step, folded, ctx, noSketch);
       case "solid.hole":
         return this.hole(step, folded, ctx, noSketch);
+      case "file.import_body": {
+        // One body of a STEP file (a design asset, fixed by its hash), as the kernel reads it: the solid or surface body
+        // `solid` (1-based, in the reader's order), turned `up`. Made by file.insert_step, one step per body.
+        const path = p["path"];
+        const k = p["solid"];
+        const up = p["up"] ?? "z";
+        if (typeof path !== "string") return stepFailed(base, "path must name a STEP asset of the design (assets/<sha256>.step)");
+        if (!(typeof k === "number" && Number.isSafeInteger(k) && k >= 1)) return stepFailed(base, "solid must be a whole number of at least 1");
+        if (up !== "z" && up !== "y") return stepFailed(base, `up must be "z" or "y", not ${JSON.stringify(up)}`);
+        const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+        const holder = ctx.bodies.get(name);
+        if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
+        // The file is read inside the build, behind the memo: a replay that finds the body built reads no file (a design
+        // of more imports than the read cache holds would read them all again on every change otherwise).
+        // Whether the file is there is part of the key: a build that failed for want of it is built when it comes.
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, this.assetBytes(path) !== undefined]), [name], () => {
+          const read = this.stepFile(path, up);
+          if ("error" in read) throw new Error(read.error);
+          const shape = read.shapes[k - 1];
+          if (!shape) throw new Error(`the STEP file holds ${read.shapes.length} bodies, not ${k}`);
+          // Loose faces and edges (construction geometry, reference surfaces) belong to no body: every Import step of
+          // the file says so, and file.insert_step's reply says it once.
+          const warnings = [
+            ...(shape.valid ? [] : [`OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`]),
+            ...(read.leftOut > 0 ? [`the STEP file also holds ${read.leftOut} loose faces and edges in no solid or shell; they were left out`] : []),
+            ...(read.missing > 0 ? [`the STEP file names ${read.missing} more solids than OCCT could read; they were left out`] : []),
+          ];
+          const warning = warnings.length ? warnings.join("; ") : undefined;
+          return { changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) };
+        });
+      }
       case "surface.extrude": {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
@@ -3375,6 +3508,12 @@ export class Replayer {
     return this.kernel.tessellate(body, "print", tolerance);
   }
 
+  /** STEP text of `bodies` as named solids of one product (the kernel's writeStep), its header OCCT's. A KernelFailure when
+   *  the kernel cannot write them. */
+  stepText(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string {
+    return this.kernel.writeStep(product, bodies);
+  }
+
   /** The shortest distance between two bodies, or chosen faces of each (by index), on their exact faces: cached per pair
    *  of bodies, as bodies are immutable. A KernelFailure when the kernel cannot measure it. */
   distanceBetween(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
@@ -3886,6 +4025,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.hole": "Hole",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
+  "file.import_body": "Import",
 };
 export const FEATURE_COMMANDS: ReadonlySet<string> = new Set(Object.keys(FEATURE_KIND_NAMES));
 
@@ -3977,7 +4117,7 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
 }
 
 /** The commands that make a new body and name it with their `name` param. */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken", "file.import_body"]);
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
  *  entry that records none. */

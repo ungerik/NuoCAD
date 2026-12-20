@@ -53,7 +53,9 @@ export type Entry =
   /** `weaken`: a requirement retracted while not met, and why (requirements.ts). */
   | ({ readonly kind: "retract"; readonly stepId: string; readonly weaken?: { readonly reason: string; readonly while: string } } & EntryMeta)
   /** `decided`: a rebind by index recorded as the role it meant. */
-  | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice; readonly decided?: ResolutionChoice } & EntryMeta)
+  | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice; readonly decided?: ResolutionChoice; /** A rebind's
+       *  reference to an imported body with the file it was picked on (src/ops/sources.ts), so a later change of that
+       *  import's file asks again. */ readonly sources?: readonly unknown[] } & EntryMeta)
   | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
 
 /** The checks a requirement entry may carry (design.md §Requirements, the typed form). */
@@ -110,10 +112,26 @@ export interface Folded {
   readonly requirements?: readonly FoldedRequirement[];
   readonly retracted: ReadonlySet<string>;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
+  /** Per conflict key, the sources its latest resolution recorded (src/ops/sources.ts); absent: none recorded. */
+  readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
 }
 
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
   return `${ownerStepId}:${ref.step}:${ref.role ?? `#${ref.index ?? "?"}`}`;
+}
+
+/** The reference a conflict key of `ownerStepId` names (conflictKey read back), or null for a key of another step or of
+ *  another shape. A role may hold colons (an operand's face a boolean qualified); a step id holds none. */
+export function refOfConflictKey(key: string, ownerStepId: string): EntityRef | null {
+  if (!key.startsWith(`${ownerStepId}:`)) return null;
+  const rest = key.slice(ownerStepId.length + 1);
+  const colon = rest.indexOf(":");
+  if (colon <= 0 || colon === rest.length - 1) return null;
+  const step = rest.slice(0, colon);
+  const tail = rest.slice(colon + 1);
+  if (!tail.startsWith("#")) return { step, role: tail };
+  const index = Number(tail.slice(1));
+  return Number.isInteger(index) && index >= 0 ? { step, index } : null;
 }
 
 export class DocumentLog {
@@ -230,6 +248,7 @@ export class DocumentLog {
     const byStep = new Map<string, number>();
     const retracted = new Set<string>();
     const resolutions = new Map<string, ResolutionChoice>();
+    const resolutionSources = new Map<string, readonly unknown[]>();
     const requirements: FoldedRequirement[] = [];
     const byRequirement = new Map<string, number>();
     for (const rec of this.path()) {
@@ -264,8 +283,13 @@ export class DocumentLog {
             // An amend sets keys; a key set to null is removed (an optional param goes back to its default).
             const params: Record<string, unknown> = { ...s.params, ...copy(e.params) };
             for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-            const was = decided ?? prior;
-            steps[i] = { ...s, params, amended: true, ...(e.decided ? { decided: copy(e.decided) } : was ? { prior: was } : {}) };
+            // A step's decision that holds only the files its references were picked on decides nothing a later amend
+            // would keep as `prior`: the earlier prior stays.
+            const was = decided && Object.keys(decided).some((k) => k !== "sources") ? decided : prior;
+            // An amend that records only the files its references were picked on (src/ops/sources.ts) decides nothing
+            // else: the step decides again, as after an amend without `decided`.
+            const decides = e.decided !== undefined && Object.keys(e.decided).some((k) => k !== "sources");
+            steps[i] = { ...s, params, amended: true, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
           }
           break;
         }
@@ -276,13 +300,15 @@ export class DocumentLog {
           // A log written by hand may carry anything: a choice of another shape leaves the conflict open.
           const choice = isRoleRebind(e.decided) ? e.decided : isResolutionChoice(e.choice) ? e.choice : null;
           if (choice) resolutions.set(e.conflictKey, copy(choice)); // latest on the path wins
+          if (choice && Array.isArray(e.sources) && e.sources.length) resolutionSources.set(e.conflictKey, copy(e.sources));
+          else if (choice) resolutionSources.delete(e.conflictKey);
           break;
         }
         case "head":
           break;
       }
     }
-    return { steps, retracted, resolutions, ...(requirements.length ? { requirements } : {}) };
+    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(requirements.length ? { requirements } : {}) };
   }
 }
 

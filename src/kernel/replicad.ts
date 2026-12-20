@@ -59,6 +59,9 @@ import {
   type Frame,
   type GeometryKernel,
   type Measures,
+  type StepRead,
+  type StepShape,
+  type StepUp,
   type Profile,
   type ProfileLoop,
   type ProfileSegment,
@@ -92,7 +95,9 @@ let oc: { getExceptionMessage?: (e: unknown) => unknown } | null = null;
 export async function initReplicadKernel(options?: { locateFile?: (file: string) => string }): Promise<ReplicadKernel> {
   if (!ocReady) {
     ocReady = (async () => {
-      const instance = await (options ? opencascade(options as never) : opencascade());
+      // OCCT's STEP reader and writer print their progress and statistics to standard output (an MCP server's stdout
+      // is its protocol stream): its stdout is dropped; its error stream stays.
+      const instance = await opencascade({ ...options, print: () => {} } as never);
       setOC(instance);
       oc = instance as typeof oc;
     })();
@@ -1363,6 +1368,286 @@ export class ReplicadKernel implements GeometryKernel {
       throw explain("silhouette", e, `along ${JSON.stringify(frame.normal)}`);
     }
   }
+
+  readStep(bytes: Uint8Array, up: StepUp): StepRead {
+    refuseIfTrapped("readStep");
+    const summary = `STEP file of ${bytes.length} bytes, ${up} up`;
+    if (!(bytes instanceof Uint8Array) || !bytes.length) throw new KernelFailure("readStep", "the file is empty", summary);
+    if (up !== "z" && up !== "y") throw new KernelFailure("readStep", `up must be "z" or "y", not ${JSON.stringify(up)}`, summary);
+    const o = occ();
+    const file = scratchFile("step");
+    const temp: Occ[] = [];
+    const keep = <T extends Occ>(x: T): T => (temp.push(x), x);
+    let whole: Occ | null = null;
+    // Every handle this read made, freed on the way out however it ends: the explorer's always, the bodies' when the
+    // read fails before it hands them over.
+    const explored: Occ[] = [];
+    const shapes: StepShape[] = [];
+    let done = false;
+    try {
+      o.FS.writeFile(file, bytes);
+      const reader = keep(new o.STEPControl_Reader());
+      const status = reader.ReadFile(file);
+      if (status !== o.IFSelect_ReturnStatus.IFSelect_RetDone) {
+        throw new KernelFailure("readStep", "OCCT could not read the file as STEP (ISO 10303-21)", summary);
+      }
+      reader.TransferRoots(keep(new o.Message_ProgressRange()));
+      whole = reader.OneShape();
+      if (!whole || whole.IsNull()) throw new KernelFailure("readStep", "the file holds no shape OCCT can read", summary);
+      const solids = exploreAvoiding(whole, "TopAbs_SOLID", null);
+      explored.push(...solids);
+      const shells = exploreAvoiding(whole, "TopAbs_SHELL", "TopAbs_SOLID");
+      explored.push(...shells);
+      const looseFaces = exploreAvoiding(whole, "TopAbs_FACE", "TopAbs_SHELL");
+      explored.push(...looseFaces);
+      const looseEdges = exploreAvoiding(whole, "TopAbs_EDGE", "TopAbs_FACE");
+      explored.push(...looseEdges);
+      const leftOut = looseFaces.length + looseEdges.length;
+      // Each solid's and shell's entity in the file (#id), in the order solids then shells.
+      const entities = stepEntities(reader, solids, shells, keep);
+      const add = (handle: Occ, solid: boolean, entity: number | null) => {
+        let shape = cast(handle as never) as unknown as Shape3D;
+        try {
+          if (up === "y") shape = turnYUp(shape);
+          const faces = shape.faces;
+          const raw = faces.map((f, k) => ({ index: k, role: `f${k + 1}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+          free(...faces);
+          const topology = namedTopology(shape, raw);
+          shapes.push({ body: { __brand: "Body", shape } as ReplicadBody, topology, solid, valid: validShape(shape), entity });
+        } catch (e) {
+          free(shape);
+          throw e;
+        }
+      };
+      solids.forEach((solid, k) => add(solid, true, entities[k] ?? null));
+      // A shell that closes is a solid the file did not say was one (some writers leave the solid out): made one, so it
+      // has a volume, and numbered with the solids, before the open ones, which are surface bodies.
+      const closed = shells.map((shell) => {
+        const probe = cast(shell as never) as unknown as Shape3D;
+        try {
+          return openEdgeCount(probe) === 0;
+        } finally {
+          free(probe);
+        }
+      });
+      shells.forEach((shell, j) => {
+        if (!closed[j]) return;
+        const fix = keep(new o.ShapeFix_Solid());
+        add(keep(fix.SolidFromShell(o.TopoDS.Shell(shell))), true, entities[solids.length + j] ?? null);
+      });
+      shells.forEach((shell, j) => {
+        if (!closed[j]) add(shell, false, entities[solids.length + j] ?? null);
+      });
+      if (!shapes.length) throw new KernelFailure("readStep", leftOut ? `the file holds no solid or shell, only ${leftOut} loose faces and edges` : "the file holds no solid or shell", summary);
+      done = true;
+      return { shapes, leftOut };
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw stepOutOfMemory(explain("readStep", e, summary), bytes.length);
+    } finally {
+      try {
+        o.FS.unlink(file);
+      } catch {
+        /* never written */
+      }
+      // The explorer's handles: each body holds a cast of its own.
+      freeAll(explored);
+      if (!done) free(...shapes.map((x) => (x.body as ReplicadBody).shape));
+      for (const t of temp.reverse()) t.delete();
+      whole?.delete?.();
+    }
+  }
+
+  writeStep(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string {
+    refuseIfTrapped("writeStep");
+    const summary = `${bodies.length} bodies as ${JSON.stringify(product)}`;
+    if (!bodies.length) throw new KernelFailure("writeStep", "no body to write", summary);
+    const o = occ();
+    const file = scratchFile("step");
+    const temp: Occ[] = [];
+    const keep = <T extends Occ>(x: T): T => (temp.push(x), x);
+    const text = (t: string) => keep(new o.TCollection_ExtendedString(t, true));
+    const copies: Shape3D[] = [];
+    try {
+      const builder = keep(new o.TopoDS_Builder());
+      const compound = keep(new o.TopoDS_Compound());
+      builder.MakeCompound(compound);
+      // Two bodies may hold one shape (a STEP file imported twice shares the bodies the replayer read once): the second a
+      // copy, so each is its own sub-shape and keeps its own name.
+      const shapes: Occ[] = [];
+      for (const b of bodies) {
+        const shape = (b.body as ReplicadBody).shape;
+        const wrapped = shape.wrapped as unknown as Occ;
+        if (!shapes.some((s) => s.IsSame(wrapped))) {
+          shapes.push(wrapped);
+          continue;
+        }
+        // replicad's clone() wraps the same shape again; a transform that copies (translate) makes new topology.
+        const copy = shape.clone().translate([0, 0, 0]) as Shape3D;
+        copies.push(copy);
+        shapes.push(copy.wrapped as unknown as Occ);
+      }
+      for (const s of shapes) builder.Add(compound, s);
+      const doc = keep(new o.TDocStd_Document(text("XmlOcaf")));
+      o.XCAFDoc_ShapeTool.SetAutoNaming(false);
+      const tool = o.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
+      // One part (upstream's flat export): the compound is its shape, each body a named sub-shape, which OCCT writes as
+      // the name of its MANIFOLD_SOLID_BREP or SHELL_BASED_SURFACE_MODEL.
+      const top = tool.AddShape(compound, false, false);
+      o.TDataStd_Name.Set(top, text(product));
+      // A body whose shape is a compound (a fillet's or a boolean's answer) names each solid in it, or each shell when it
+      // holds none: OCCT writes a name only on a solid's or shell's own entity, never on a compound's.
+      bodies.forEach((b, k) => {
+        const shape = shapes[k]!;
+        const kind = shape.ShapeType();
+        const single = kind !== o.TopAbs_ShapeEnum.TopAbs_COMPOUND && kind !== o.TopAbs_ShapeEnum.TopAbs_COMPSOLID;
+        let parts = single ? [shape] : exploreAvoiding(shape, "TopAbs_SOLID", null);
+        if (!parts.length) parts = exploreAvoiding(shape, "TopAbs_SHELL", "TopAbs_SOLID");
+        if (!single) temp.push(...parts);
+        for (const part of parts.length ? parts : [shape]) {
+          const label = tool.AddSubShape(top, part);
+          if (!label.IsNull()) o.TDataStd_Name.Set(label, text(b.name));
+        }
+      });
+      const session = keep(new o.XSControl_WorkSession());
+      const writer = keep(new o.STEPCAFControl_Writer(session, false));
+      writer.SetNameMode(true);
+      writer.SetColorMode(false);
+      writer.SetLayerMode(false);
+      // Set after the writer is made: making the first one sets the STEP controller's defaults (AP214, no sub-shape names).
+      o.Interface_Static.SetIVal("write.step.schema", 5);
+      o.Interface_Static.SetCVal("write.step.unit", "MM");
+      o.Interface_Static.SetIVal("write.stepcaf.subshapes.name", 1);
+      o.Interface_Static.SetIVal("write.surfacecurve.mode", 1);
+      o.Interface_Static.SetIVal("write.precision.mode", 0);
+      if (!writer.Perform(doc, file, keep(new o.Message_ProgressRange()))) throw new KernelFailure("writeStep", "OCCT's STEP writer refused the bodies", summary);
+      return new TextDecoder().decode(joinWrappedStrings(o.FS.readFile(file) as unknown as Uint8Array));
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("writeStep", e, summary);
+    } finally {
+      try {
+        o.FS.unlink(file);
+      } catch {
+        /* never written */
+      }
+      for (const t of temp.reverse()) t.delete();
+      free(...copies);
+    }
+  }
+}
+
+/** STEP text with every line break inside a string taken out. OCCT's writer breaks long lines wherever they reach its
+ *  width, inside a string too and even inside one UTF-8 character, which then decodes as two U+FFFD; ISO 10303-21 reads a
+ *  string's line breaks as nothing, so joining them at the byte level, before the text is decoded, loses nothing. */
+export function joinWrappedStrings(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(bytes.length);
+  let n = 0;
+  let quoted = false;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    if (!quoted && b === 0x2f && bytes[i + 1] === 0x2a) {
+      // A comment outside a string: copied whole, a quote in it no string.
+      let j = i + 2;
+      while (j < bytes.length && !(bytes[j] === 0x2a && bytes[j + 1] === 0x2f)) j++;
+      const end = Math.min(j + 2, bytes.length);
+      out.set(bytes.subarray(i, end), n);
+      n += end - i;
+      i = end - 1;
+      continue;
+    }
+    if (b === 0x27) quoted = !quoted;
+    else if (quoted && (b === 0x0a || b === 0x0d)) continue;
+    out[n++] = b;
+  }
+  return out.subarray(0, n);
+}
+
+let scratchFiles = 0;
+/** A file name in the WASM module's own file system, for OCCT's readers and writers that take a path. */
+function scratchFile(ext: string): string {
+  return `/nuocad-${++scratchFiles}.${ext}`;
+}
+
+/** The sub-shapes of `shape` of one type that lie in no sub-shape of type `avoid` (null: all of them), in explorer order. */
+function exploreAvoiding(shape: Occ, type: "TopAbs_SOLID" | "TopAbs_SHELL" | "TopAbs_FACE" | "TopAbs_EDGE", avoid: "TopAbs_SOLID" | "TopAbs_SHELL" | "TopAbs_FACE" | null): Occ[] {
+  const o = occ();
+  const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum[type], o.TopAbs_ShapeEnum[avoid ?? "TopAbs_SHAPE"]);
+  const out: Occ[] = [];
+  try {
+    for (; ex.More(); ex.Next()) out.push(ex.Current());
+  } finally {
+    ex.delete();
+  }
+  return out;
+}
+
+/** The STEP entities that hold names (a solid's, a surface model's): what they are called in the file. */
+const NAMED_ENTITIES = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL"]);
+
+/**
+ * The number (`#n`) of the STEP entity each solid, then each shell, came from, or null where none is found. OCCT's reader
+ * keeps no names and no map from shape to entity that this build exposes, so each named entity is transferred once more
+ * on its own: the reader answers with the shape it made for it the first time, the same TShape (IsPartner) as the one in
+ * the file's whole shape. Names then pair with bodies by the entity, not by position (the file's numbers and OCCT's
+ * traversal order are unrelated; a 2026-12-20 review found names swapped).
+ */
+function stepEntities(reader: Occ, solids: readonly Occ[], shells: readonly Occ[], keep: <T extends Occ>(x: T) => T): (number | null)[] {
+  const o = occ();
+  const out: (number | null)[] = [...solids.map(() => null), ...shells.map(() => null)];
+  const model = reader.StepModel();
+  const m = (typeof (model as unknown as { get?: unknown }).get === "function" ? (model as unknown as { get(): Occ }).get() : model) as Occ;
+  try {
+    const n = Number(m.NbEntities());
+    for (let i = 1; i <= n && out.includes(null); i++) {
+      const entity = m.Value(i);
+      try {
+        const type = String(m.TypeName(entity, true));
+        if (!NAMED_ENTITIES.has(type)) continue;
+        const before = Number(reader.NbShapes());
+        if (!reader.TransferEntity(entity, keep(new o.Message_ProgressRange()))) continue;
+        const after = Number(reader.NbShapes());
+        if (after <= before) continue;
+        const made = reader.Shape(after);
+        try {
+          const label = Number(m.IdentLabel(entity));
+          const mine = type === "SHELL_BASED_SURFACE_MODEL" ? exploreAvoiding(made, "TopAbs_SHELL", null) : exploreAvoiding(made, "TopAbs_SOLID", null);
+          try {
+            const ours = type === "SHELL_BASED_SURFACE_MODEL" ? shells : solids;
+            const offset = type === "SHELL_BASED_SURFACE_MODEL" ? solids.length : 0;
+            for (const x of mine) {
+              ours.forEach((y, k) => {
+                if (out[offset + k] === null && y.IsPartner(x)) out[offset + k] = label;
+              });
+            }
+          } finally {
+            freeAll(mine);
+          }
+        } finally {
+          made.delete();
+        }
+      } finally {
+        entity.delete?.();
+      }
+    }
+  } finally {
+    model.delete?.();
+  }
+  return out;
+}
+
+/** A read that ran out of memory (OCCT's Standard_OutOfMemory or a failed allocation; the WASM heap ends at 4 GiB) said
+ *  so in words. Measured 2026-12-20: a 274 MB file of 15,800 solids read in 123 s with about 3 GB more memory at its
+ *  peak, so a file under the 256 MiB cap reads unless it is denser than that or the design already fills the heap. */
+function stepOutOfMemory(failure: KernelFailure, size: number): KernelFailure {
+  if (!/OutOfMemory|bad_alloc|out of memory|Cannot enlarge memory|\bOOM\b/iu.test(failure.detail)) return failure;
+  const mib = (size / 2 ** 20).toFixed(1);
+  return new KernelFailure("readStep", `the file (${mib} MiB) needs more memory than the kernel has left (${failure.detail}); split it, or import it into a new design`, failure.inputSummary);
+}
+
+/** `shape` turned a quarter turn about X, so a file's Y axis becomes Z (upstream's `up: y`). */
+function turnYUp(shape: Shape3D): Shape3D {
+  return (shape as unknown as { rotate(angle: number, position: number[], direction: number[]): Shape3D }).rotate(90, [0, 0, 0], [1, 0, 0]);
 }
 
 /** The OCCT classes the section reads (replicad's own wrappers do not expose a plane section). */
@@ -2195,7 +2480,12 @@ type OccMember =
   | "BRepOffsetAPI_MakeOffsetShape" | "BRepOffsetAPI_ThruSections" | "BRepPrimAPI_MakePrism" | "Message_ProgressRange"
   | "ReplicadShapeHasher" | "ShapeFix_Face" | "ShapeFix_Solid" | "BRepBuilderAPI_MakeFace" | "TopExp_Explorer" | "TopoDS" | "gp_Vec"
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
-  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE";
+  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE" | "TopAbs_COMPOUND" | "TopAbs_COMPSOLID"
+  | "FS" | "STEPControl_Reader" | "IFSelect_ReturnStatus" | "IFSelect_RetDone" | "ReadFile" | "TransferRoots" | "OneShape" | "StepModel" | "NbEntities" | "Value" | "TypeName" | "TransferEntity" | "NbShapes" | "IdentLabel" | "IsPartner" | "IsNull"
+  | "SolidFromShell" | "TopoDS_Builder" | "TopoDS_Compound" | "MakeCompound" | "TDocStd_Document" | "TCollection_ExtendedString"
+  | "XCAFDoc_ShapeTool" | "XCAFDoc_DocumentTool" | "ShapeTool" | "Main" | "SetAutoNaming" | "AddShape" | "AddSubShape" | "TDataStd_Name"
+  | "Set" | "Interface_Static" | "SetIVal" | "SetCVal" | "XSControl_WorkSession" | "STEPCAFControl_Writer" | "SetNameMode" | "SetColorMode"
+  | "SetLayerMode" | "writeFile" | "readFile" | "unlink";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;

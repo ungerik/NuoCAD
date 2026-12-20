@@ -48,9 +48,13 @@ export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext)
  *  why not. */
 export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array } | { readonly error: ErrorBase }>;
 
-/** A canvas image's asset name, as src/ops/canvas.ts CANVAS_ASSET has it (repeated here: src/lib/mcp.ts loads no op
- *  layer): a path in this form is already in the design and goes through as it is. */
-const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg)$/;
+/** A canvas image's or a STEP file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts STEP_ASSET
+ *  have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already in the design and goes
+ *  through as it is. */
+const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg|step)$/;
+/** The commands whose `path` names a STEP file (file.insert_step): a file path given there is read (options.stepFiles),
+ *  and the file's name becomes the import's `name` when the call gives none, as upstream names it after the file. */
+export const STEP_PATH_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
 /** The commands whose `path` names a canvas image, as src/ops/canvasops.ts IMAGE_PATH_COMMANDS has them (repeated here
  *  for the same reason; tests/mcp-extensions.test.ts holds the two equal): a file path given there is read. */
 export const IMAGE_PATH_COMMANDS: ReadonlySet<string> = new Set(["canvas.decal", "canvas.insert"]);
@@ -77,6 +81,9 @@ export interface NuocadToolsOptions {
    *  step): the server puts its bytes in the design's assets (the runtime's asset.add) and the command names the asset,
    *  so a canvas goes in with one call. Without it, `path` must name an asset already in the design. */
   readonly images?: ImageReader;
+  /** Reads the STEP file a file.insert_step names by a file path (nodeStepReader in files.ts), as `images` reads a canvas
+   *  image. Without it, `path` must name a STEP asset already in the design. */
+  readonly stepFiles?: ImageReader;
 }
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -152,21 +159,38 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const p = args["params"] ?? {};
     return typeof p === "object" && !Array.isArray(p) && p !== null ? { ok: true, value: p as Record<string, unknown> } : { ok: false, error: badParams(tool, "/params", "an object of the command's params", p) };
   };
-  /** The `path` of a command that takes a canvas image (IMAGE_PATH_COMMANDS) when it names a file rather than an asset:
-   *  the file read (options.images), its bytes put in the design's assets, and the params naming the asset. Other params
-   *  come back as they are. */
-  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string): Promise<Result<Record<string, unknown>>> => {
+  /** The `path` of a command that takes a canvas image (IMAGE_PATH_COMMANDS) or a STEP file (STEP_PATH_COMMANDS) when it
+   *  names a file rather than an asset: the file read (options.images, options.stepFiles), its bytes put in the design's
+   *  assets, and the params naming the asset. A new STEP import (`nameFromFile`; an amend keeps the name it has) is named
+   *  after the file when the params give no name. Other params come back as they are; `added` names the asset put in
+   *  (dropped again when the call is refused). */
+  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true): Promise<Result<{ params: Record<string, unknown>; added: string | null }>> => {
     const file = params["path"];
-    if (typeof id !== "string" || !IMAGE_PATH_COMMANDS.has(id) || !options.images || typeof file !== "string" || !file || ASSET_PATH.test(file)) return { ok: true, value: params };
-    const read = await options.images(file);
+    const step = typeof id === "string" && STEP_PATH_COMMANDS.has(id);
+    const reader = step ? options.stepFiles : options.images;
+    if (typeof id !== "string" || !(IMAGE_PATH_COMMANDS.has(id) || step) || !reader || typeof file !== "string" || !file || ASSET_PATH.test(file)) return { ok: true, value: { params, added: null } };
+    const read = await reader(file);
     if ("error" in read) return { ok: false, error: { ...read.error, context: { ...read.error.context, pointer } } };
     const r = await ctx.request({ kind: "asset.add", bytes: read.bytes });
-    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, "an image the runtime takes", file) };
+    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, step ? "a STEP file the runtime takes" : "an image the runtime takes", file) };
     if (!r.ok) return { ok: false, error: { ...r.error, what: `${file}: ${r.error.what}`, context: { ...r.error.context, pointer } } };
-    return { ok: true, value: { ...params, path: r.asset.asset } };
+    if (step && r.asset.format !== "step") {
+      await dropAssets(ctx, [r.asset.asset]);
+      return { ok: false, error: badParams(nameOf("execute"), pointer, "a STEP file (ISO 10303-21 text)", file) };
+    }
+    // Upstream names the import after the file: its name without the folders and the extension, cut to the 200
+    // characters a name holds.
+    const stem = file.split(/[\\/]/u).at(-1)!.replace(/\.[^.]*$/u, "").slice(0, 200).trim();
+    return { ok: true, value: { params: { ...params, path: r.asset.asset, ...(step && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}) }, added: r.asset.asset } };
   };
-  const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta): Promise<ToolResult> => {
+  /** Lets the assets a refused call put in go again (the runtime keeps any a log entry names), so refused files, up to
+   *  256 MiB each, do not pile up in memory. */
+  const dropAssets = async (ctx: ToolContext, names: readonly string[]): Promise<void> => {
+    for (const name of names) await ctx.request({ kind: "asset.drop", name });
+  };
+  const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta, added: readonly string[] = []): Promise<ToolResult> => {
     const r = await ctx.mutate(call, meta);
+    if (!r.ok) await dropAssets(ctx, added);
     return r.ok ? answer({ ...r.value, operationId: meta.operationId }) : refusal(r.error);
   };
   /** A step's command, when the pick holds it: amend and retract change a step of that command. */
@@ -248,7 +272,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (isError(meta)) return refusal(meta);
         const withAsset = await withImageAsset(ctx, args["id"], params.value, "/params/path");
         if (!withAsset.ok) return refusal(withAsset.error);
-        return mutation(ctx, { op: "execute", id: args["id"] as string, params: withAsset.value }, meta);
+        return mutation(ctx, { op: "execute", id: args["id"] as string, params: withAsset.value.params }, meta, withAsset.value.added ? [withAsset.value.added] : []);
       },
     },
     batch: {
@@ -279,24 +303,27 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         const steps = args["steps"];
         if (!Array.isArray(steps) || steps.length === 0) return refusal(badParams(tool, "/steps", "a list of steps {id, params?, intent?}", steps));
         const out: BatchStep[] = [];
+        const added: string[] = [];
+        const refuse = async (e: ErrorBase): Promise<ToolResult> => (await dropAssets(ctx, added), refusal(e));
         for (const [i, st] of steps.entries()) {
-          if (st === null || typeof st !== "object" || Array.isArray(st)) return refusal(badParams(tool, `/steps/${i}`, "a step {id, params?, intent?}", st));
+          if (st === null || typeof st !== "object" || Array.isArray(st)) return refuse(badParams(tool, `/steps/${i}`, "a step {id, params?, intent?}", st));
           const step = st as Record<string, unknown>;
           const extra = Object.keys(step).find((k) => k !== "id" && k !== "params" && k !== "intent");
-          if (extra !== undefined) return refusal(badParams(tool, `/steps/${i}/${extra}`, "absent: a step takes id, params and intent", step[extra]));
+          if (extra !== undefined) return refuse(badParams(tool, `/steps/${i}/${extra}`, "absent: a step takes id, params and intent", step[extra]));
           const bad = await lookUp(ctx, step["id"], "mutating", tool);
-          if (bad) return refusal({ ...bad, context: { ...bad.context, index: i } });
+          if (bad) return refuse({ ...bad, context: { ...bad.context, index: i } });
           let stepParams = step["params"] as Record<string, unknown> | undefined;
           if (stepParams !== null && typeof stepParams === "object" && !Array.isArray(stepParams)) {
             const withAsset = await withImageAsset(ctx, step["id"], stepParams, `/steps/${i}/params/path`);
-            if (!withAsset.ok) return refusal({ ...withAsset.error, context: { ...withAsset.error.context, index: i } });
-            stepParams = withAsset.value;
+            if (!withAsset.ok) return refuse({ ...withAsset.error, context: { ...withAsset.error.context, index: i } });
+            if (withAsset.value.added) added.push(withAsset.value.added);
+            stepParams = withAsset.value.params;
           }
           out.push({ command: step["id"] as string, ...(stepParams !== undefined ? { params: stepParams } : {}), ...(step["intent"] !== undefined ? { intent: step["intent"] as string } : {}) });
         }
         const meta = metaOf(ctx, tool, args);
-        if (isError(meta)) return refusal(meta);
-        return mutation(ctx, { op: "batch", steps: out }, meta);
+        if (isError(meta)) return refuse(meta);
+        return mutation(ctx, { op: "batch", steps: out }, meta, added);
       },
     },
     list_commands: {
@@ -397,15 +424,15 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (!params.ok) return refusal(params.error);
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refusal(meta);
-        // A new `path` of a canvas.insert step (a decal's too) may name a file, as in execute.
+        // A new `path` of a canvas.insert step (a decal's too) or a file.insert_step may name a file, as in execute.
         let command: string | undefined;
-        if (typeof params.value["path"] === "string" && options.images) {
+        if (typeof params.value["path"] === "string" && (options.images || options.stepFiles)) {
           const state = await ctx.state();
           command = state.ok ? state.value.steps.find((s) => s.stepId === args["step_id"])?.command : undefined;
         }
-        const withAsset = await withImageAsset(ctx, command, params.value, "/params/path");
+        const withAsset = await withImageAsset(ctx, command, params.value, "/params/path", false);
         if (!withAsset.ok) return refusal(withAsset.error);
-        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value }, meta);
+        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params }, meta, withAsset.value.added ? [withAsset.value.added] : []);
       },
     },
     retract: {

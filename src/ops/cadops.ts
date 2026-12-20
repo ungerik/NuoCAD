@@ -23,10 +23,11 @@ import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, ty
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
+import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
 import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepUp, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, resolvePoint, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
@@ -36,7 +37,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, NESTED, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
@@ -60,7 +61,9 @@ import type { InterferenceParams, InterferenceResult } from "./commands/inspect.
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
-import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
+import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
+import { recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
+import { STEP_ASSET } from "./assets.js";
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
@@ -68,7 +71,7 @@ import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, R
 import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, requirementsGate, unmetRequirements, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fillOutline, freeCanvasName, originPlaneName, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
-import { AssetStore, type ImageAsset } from "./assets.js";
+import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
@@ -603,6 +606,14 @@ export interface CadOps {
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
     saveMesh(params?: SaveMeshParams): Result<SavedMesh>;
+    /** file.export_step, a read (src/ops/commands/file.export_step.ts): the bodies as a STEP file, no log entry. */
+    exportStep(params?: ExportStepParams): Result<ExportedStep>;
+    /** NuoCAD's own file.import_body: one body of a STEP asset (`solid`, 1-based, in the kernel's order), named `name`
+     *  (default the next free BodyN), turned `up`. file.insert_step generates one per body of the file. */
+    importBody(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** file.insert_step (src/ops/commands/file.insert_step.ts): a STEP asset's bodies in a new component, one
+     *  file.import_body step per body, owned and locked by this step. */
+    insertStep(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   /** Canvases, reference images on planes (canvasops.ts). */
   readonly canvas: {
@@ -695,6 +706,8 @@ const KEYS = {
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
+  // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
+  "file.import_body": ["path", "solid", "name", "up"],
   "inspect.measure": ["body", "count_only", "limit", "offset"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -711,7 +724,7 @@ type KeyedCommand = keyof typeof KEYS;
 /** The same commands named as the catalogue overlay names them, then the registry's reads that have no keys here (NuoCAD's
  *  own, at load: an extension's commands are listed by the runtime, src/runtime/commands.ts). */
 // The registry's file-io commands are the host's to run (the MCP file tool), so the ops do not list them.
-const COMMANDS: readonly { id: string; method: string; toolName: string }[] = [...Object.keys(KEYS), ...[...REGISTRY.values()].filter((d) => !(d.id in KEYS) && d.effects === "read-only").map((d) => d.id)].map((id) => {
+const COMMANDS: readonly { id: string; method: string; toolName: string }[] = [...Object.keys(KEYS), ...[...REGISTRY.values()].filter((d) => !(d.id in KEYS) && (d.effects === "read-only" || d.build)).map((d) => d.id)].map((id) => {
   const [ns, ...rest] = id.split(".");
   return { id, method: `ops.${ns}.${rest.join("_").replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}`, toolName: id.replace(/\./g, "_") };
 });
@@ -800,7 +813,8 @@ export interface OpsOptions {
   readonly assets?: AssetStore;
 }
 
-/** The commands a log may name, as the pilot implements them: a loaded op entry naming another is refused. */
+/** The commands the pilot implements itself. A log may also name the registry's builder steps (file.insert_step, extension
+ *  steps): parse a log with loadableCommands(), not with these alone. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set(Object.keys(KEYS));
 
 /**
@@ -880,6 +894,8 @@ export class PilotCadOps implements CadOps {
   constructor(kernel: GeometryKernel, solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
     this.assets = options.assets ?? new AssetStore();
+    // A file.import_body step reads its STEP file from the design's assets as it replays.
+    this.replayer.useAssets((name) => this.assets.stepBytes(name));
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;
   }
@@ -1359,6 +1375,27 @@ export class PilotCadOps implements CadOps {
 
   readonly file = {
     saveMesh: (params: SaveMeshParams = {}): Result<SavedMesh> => this.read("file.save_mesh", params) as Result<SavedMesh>,
+    exportStep: (params: ExportStepParams = {}): Result<ExportedStep> => this.read("file.export_step", params) as Result<ExportedStep>,
+    insertStep: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_step", params, meta),
+    importBody: (params: Record<string, unknown>, meta: Meta): Result<OpResult> =>
+      this.mutate("file.import_body", params, meta, () => {
+        const id = "file.import_body";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const path = params["path"] as string;
+        const up = (params["up"] ?? "z") as StepUp;
+        const read = this.replayer.stepFile(path, up);
+        if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path));
+        const solid = params["solid"] as number;
+        if (solid > read.shapes.length) return fail(badParams(id, "/solid", `a body of the file: 1 to ${read.shapes.length}`, solid));
+        const name = (params["name"] as string | undefined) ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { path, solid, name };
+        if (params["up"] !== undefined) p["up"] = params["up"];
+        return this.appendOp(id, p, meta, this.mintStep());
+      }),
   };
 
   /**
@@ -2151,10 +2188,11 @@ export class PilotCadOps implements CadOps {
     return ok({ ...rest, ...report, operationId: meta.operationId });
   }
 
-  /** An image's bytes into the design's assets (assets.ts), checked as a canvas image: the asset's name for
-   *  canvas.insert's `path`, its format and size. Not a step: an asset no step names is not saved. */
-  addAsset(bytes: Uint8Array): Result<ImageAsset> {
-    return this.assets.addImage(bytes);
+  /** An image's or a STEP file's bytes into the design's assets (assets.ts), an image checked as a canvas image: the
+   *  asset's name for canvas.insert's or file.insert_step's `path`, its format and size. Not a step: an asset no step
+   *  names is not saved. One that would take the files a save keeps past what a project file holds is refused. */
+  addAsset(bytes: Uint8Array): Result<Asset> {
+    return this.assets.add(bytes, this.assetNames());
   }
 
   /** The canvases as the viewport draws them (canvas.ts CanvasView), anchors read against the sketches as solved now. */
@@ -2165,12 +2203,21 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** The asset names the log's live entries name (canvas.insert's `path`, as sent or amended): what a save keeps. */
+  /** Lets an asset go that no log entry names (one added for a call that was refused): its bytes leave the store and
+   *  the replayer's cache. Whether it went; an asset an entry names, undone ones included, stays (a redo reads it). */
+  dropAsset(name: string): boolean {
+    if (typeof name !== "string" || this.assetNames().includes(name)) return false;
+    this.replayer.forgetStepFile(name);
+    return this.assets.drop(name);
+  }
+
+  /** The asset names the log's entries name (canvas.insert's, file.insert_step's and file.import_body's `path`, as sent
+   *  or amended): what a save keeps. */
   assetNames(): string[] {
     const out = new Set<string>();
     for (const r of this.log.all()) {
       const e = r.entry;
-      if ((e.kind === "op" && e.command === "canvas.insert") || e.kind === "amend") {
+      if ((e.kind === "op" && (e.command === "canvas.insert" || e.command === "file.import_body" || e.command === "file.insert_step")) || e.kind === "amend") {
         const path = e.params["path"];
         if (typeof path === "string" && this.assets.has(path)) out.add(path);
       }
@@ -2638,6 +2685,7 @@ export class PilotCadOps implements CadOps {
       case "solid.hole": return this.solid.hole(params as unknown as HoleParams, meta);
       case "surface.extrude": return this.surface.extrude(params as { distance: number }, meta);
       case "surface.thicken": return this.surface.thicken(params as { bodies: string[]; thickness: number }, meta);
+      case "file.import_body": return this.file.importBody(params, meta);
       case "edit.undo":
       case "edit.redo": {
         const bad = shapeError(id, params);
@@ -2871,7 +2919,9 @@ export class PilotCadOps implements CadOps {
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
         if (role) decided = { rebind: role };
       }
-      const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
+      // A rebind to an imported body records the files it was picked on, as an op's references do (src/ops/sources.ts).
+      const sources = "rebind" in choice ? sourcesFor(decided ?? choice, this.sourceLookup(), []) : [];
+      const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), ...(sources.length ? { sources: json(sources) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
       if ("rebind" in choice && (linked || onFace || onTo)) {
@@ -3022,7 +3072,7 @@ export class PilotCadOps implements CadOps {
    *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
    *  A surface extrude's or engrave's `curves` are the list as later cuts left them (StepResult.followed), as upstream's
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } }[] {
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
         for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
@@ -3057,7 +3107,7 @@ export class PilotCadOps implements CadOps {
       const params = followed ? { ...structuredClone(s.params), curves: [...followed] } : structuredClone(s.params);
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
     });
   }
 
@@ -3294,11 +3344,29 @@ export class PilotCadOps implements CadOps {
     }
   }
 
+  /** What a STEP asset holds, for file.insert_step's builder (BuildContext.stepFile): the kernel's bodies counted, the
+   *  names its text holds, and the body names in use outside the steps `owner` generated (an amend renames its own
+   *  bodies freely). */
+  private stepFileInfo(asset: string, up: StepUp, owner: string): ReturnType<NonNullable<BuildContext["stepFile"]>> {
+    if (!STEP_ASSET.test(asset)) return { error: badParams("file.insert_step", "/path", "a STEP asset of this design, assets/<sha256>.step: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
+    const read = this.replayer.stepFile(asset, up);
+    if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
+    // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
+    // name, so neither may free a name another body holds.
+    const own = new Set(this.folded.steps.filter((s) => s.owner === owner && s.command === "file.import_body" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId)).map((s) => s.stepId));
+    const taken = this.namesHeld();
+    for (const s of this.folded.steps) if (own.has(s.stepId) && typeof s.params["name"] === "string") taken.delete(s.params["name"]);
+    for (const [name, b] of this.state.bodies) if (own.has(b.maker)) taken.delete(name);
+    return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken };
+  }
+
   /** The refusal of an amend or retract of a step an extension step generated, unless its owner's rebuild makes it. */
   private ownedLock(id: string, stepId: string): ErrorBase | null {
     const owner = this.folded.steps.find((s) => s.stepId === stepId)?.owner;
     if (owner === undefined || owner === this.regenerating) return null;
-    return disabled(id, `step ${stepId} was generated by extension step ${owner}, which manages it`, `an amend of ${owner} (its values), or a retract of it`);
+    const command = this.folded.steps.find((s) => s.stepId === owner)?.command;
+    const by = command !== undefined && OWNER_COMMANDS.has(command) ? `the ${command} step` : "extension step";
+    return disabled(id, `step ${stepId} was generated by ${by} ${owner}, which manages it`, `an amend of ${owner} (its values), or a retract of it`);
   }
 
   /** The steps an extension's builder makes of `values`, checked: unique local names, NuoCAD's own mutating commands that
@@ -3312,8 +3380,11 @@ export class PilotCadOps implements CadOps {
       const all = this.folded.steps;
       const first = all.findIndex((s) => s.owner === stepId || s.stepId === stepId);
       const steps = (first < 0 ? all : all.slice(0, first)).filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
-      out = def.build!(structuredClone(values), { stepId, steps });
+      // NuoCAD's own builders read STEP assets (file.insert_step); an extension's sees no kernel.
+      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up) => this.stepFileInfo(asset, up, stepId) };
+      out = def.build!(structuredClone(values), ctx);
     } catch (e) {
+      if (e instanceof BuildRefused) return fail(e.error);
       return refused(`failed: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!Array.isArray(out) || out.length > MAX_GENERATED_STEPS) return refused(`returned ${Array.isArray(out) ? `${out.length} steps, more than ${MAX_GENERATED_STEPS}` : "no list of steps"}`);
@@ -3340,12 +3411,11 @@ export class PilotCadOps implements CadOps {
       const built = this.buildSteps(def, values, stepId);
       if (!built.ok) return built;
       const parentComp = this._activeComponent;
+      const prior = this.state;
       return this.inUnit(meta, (next) => this.withActiveComponent(parentComp, () => {
         let ownComp: string | undefined;
         if (def.component === "own") {
-          const rawName = typeof values["name"] === "string" ? values["name"].trim() : "";
-          const compName = rawName ? rawName : (def.id.split("/").at(-1) ?? def.id);
-          const made = this.generate(def, stepId, { local: "$component", command: "component.create", params: { name: compName, parent: parentComp, activate: false } }, next());
+          const made = this.generate(def, stepId, { local: "$component", command: "component.create", params: { name: ownComponentName(def, values), parent: parentComp, activate: false } }, next());
           if (!made.ok) return made;
           ownComp = made.value;
           this._activeComponent = ownComp;
@@ -3358,7 +3428,11 @@ export class PilotCadOps implements CadOps {
         }
         const decided: Decided = { extension: def.extension?.version ?? null, generated, ...(ownComp ? { component: ownComp } : {}) };
         const r = this.appendOp(def.id, values, next(), stepId, decided, parentComp);
-        return r.ok ? ok({ ...r.value, operationId: meta.operationId, generated, ...(ownComp ? { component: ownComp } : {}) }) : r;
+        if (!r.ok) return r;
+        // The unit's bodies, not only the last entry's (which builds nothing itself), and what its steps warned of.
+        const ids = new Set(Object.values(generated));
+        const warned = [...new Set(this.state.steps.filter((s) => ids.has(s.stepId) && s.warning).map((s) => s.warning!))];
+        return ok({ ...r.value, ...this.unitBodies(prior), warnings: [...warned, ...r.value.warnings], operationId: meta.operationId, generated, ...(ownComp ? { component: ownComp } : {}) });
       }));
     });
   }
@@ -3401,12 +3475,19 @@ export class PilotCadOps implements CadOps {
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
+    const prior = this.state;
     return this.inUnit(meta, (next) => this.withActiveComponent(targetComp, () => {
       const outer = this.regenerating;
       this.regenerating = stepId;
       try {
         const ownsGenerated = (local: string, id: unknown): id is string =>
           typeof id === "string" && this.folded.steps.some((s) => s.stepId === id && s.owner === stepId && s.local === local);
+        // A new name renames the step's own component, as the name named it when the step landed.
+        const compName = ownComponentName(def, values);
+        if (ownCompStep && this.state.components.has(ownCompStep.stepId) && ownCompStep.params["name"] !== compName) {
+          const r = this.amend(ownCompStep.stepId, { name: compName }, next());
+          if (!r.ok) return fail({ ...r.error, what: `${def.id}: its component: ${r.error.what}` });
+        }
         const generated: Record<string, string> = {};
         for (const g of built.value) {
           const rawId = before[g.local];
@@ -3443,7 +3524,7 @@ export class PilotCadOps implements CadOps {
         const entry: Entry = { kind: "amend", stepId, params: json(params), decided: json({ extension: def.extension?.version ?? null, generated, ...(ownComp ? { component: ownComp } : {}) }), ...this.entryMeta(next()) };
         const r = this.appendEntry(entry, meta, stepId);
         if (!r.ok) return r;
-        return ok({ ...r.value, operationId: meta.operationId, generated, changed: { ...r.value.changed, values: valuesChanged } });
+        return ok({ ...r.value, ...this.unitBodies(prior), operationId: meta.operationId, generated, changed: { ...r.value.changed, values: valuesChanged } });
       } finally {
         this.regenerating = outer;
       }
@@ -3459,6 +3540,7 @@ export class PilotCadOps implements CadOps {
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
+    const prior = this.state;
     return this.inUnit(meta, (next) => {
       const outer = this.regenerating;
       const outerRetracting = this.retractingExtension;
@@ -3476,12 +3558,51 @@ export class PilotCadOps implements CadOps {
           if (!r.ok) return r;
         }
         const r = this.appendEntry({ kind: "retract", stepId, ...this.entryMeta(next()) }, meta, stepId);
-        return r.ok ? ok({ ...r.value, operationId: meta.operationId }) : r;
+        return r.ok ? ok({ ...r.value, ...this.unitBodies(prior), operationId: meta.operationId }) : r;
       } finally {
         this.regenerating = outer;
         this.retractingExtension = outerRetracting;
       }
     });
+  }
+
+  /** An op or amend with the files its references to imported bodies were picked on (src/ops/sources.ts), recorded in
+   *  its `decided`: a reference the amend leaves as it was keeps the file it was picked on. */
+  private withSources(entry: Entry): Entry {
+    if (entry.kind !== "op" && entry.kind !== "amend") return entry;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    if (entry.kind === "amend" && !held) return entry;
+    let params = entry.params;
+    if (held) {
+      const merged: Record<string, unknown> = { ...held.params, ...entry.params };
+      for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+      params = merged;
+    }
+    const sources = sourcesFor(params, this.sourceLookup(), held ? recordedSources(held) : []);
+    // The files are those of the references the entry holds now: an amend that copies the step's decision (a canvas's)
+    // carries no record of a face it moved off.
+    if (entry.decided === undefined || !(SOURCES in entry.decided)) return sources.length ? { ...entry, decided: { ...(entry.decided ?? {}), [SOURCES]: sources } } : entry;
+    const { [SOURCES]: _old, ...rest } = entry.decided;
+    void _old;
+    if (sources.length) return { ...entry, decided: { ...rest, [SOURCES]: sources } };
+    if (Object.keys(rest).length) return { ...entry, decided: rest };
+    const { decided: _was, ...bare } = entry;
+    void _was;
+    return bare;
+  }
+
+  /** The steps and makers a reference's role is traced through to the imports it reaches (src/ops/sources.ts). */
+  private sourceLookup(): SourceLookup {
+    const steps = new Map(this.folded.steps.map((s) => [s.stepId, s]));
+    return { step: (id) => steps.get(id), maker: (id) => this.state.makerOf.get(id) };
+  }
+
+  /** The bodies a unit of several entries made, changed and removed since `prior`: an extension step's own entry builds
+   *  nothing, so its reply names what its generated steps did. */
+  private unitBodies(prior: ReplayState): Pick<OpResult, "created_bodies" | "changed_bodies" | "removed_bodies"> {
+    const bodies = [...bodyChanges(prior, this.state)];
+    const named = (change: "created" | "changed" | "removed") => bodies.filter(([, c]) => c === change).map(([n]) => n);
+    return { created_bodies: named("created"), changed_bodies: named("changed"), removed_bodies: named("removed") };
   }
 
   /** The meta fields an entry records for `meta`. */
@@ -4271,6 +4392,11 @@ export class PilotCadOps implements CadOps {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
+    // An import's body takes a name no other body holds, as every body maker's amend does: two bodies of one name would
+    // leave one of them out of the design.
+    if (command === "file.import_body" && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
+      return badParams("amend", "/name", "a name no other body uses", params["name"]);
+    }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
     if (command === "sketch.constraint.fix" && params["fixed"] === null) return badParams("amend", "/fixed", "true or false: a fix records whether it fixed or unfixed", null);
     if (command === "sketch.construction" && params["value"] === null) return badParams("amend", "/value", "true or false: a construction switch records the value it set", null);
@@ -4781,6 +4907,19 @@ export class PilotCadOps implements CadOps {
     return target && tools.every((t) => typeof t === "string") ? { target, tools } : undefined;
   }
 
+  /** Names an import's body may not take on an amend (namesHeld). While its owner rebuilds it, the owner's other body
+   *  steps are left out: their names were chosen with this one's (stepFileInfo's `taken`), and they take their new ones
+   *  in turn, so bodies that trade names (a revised file listing them the other way round) do not refuse each other. */
+  private importNamesHeld(stepId: string): Set<string> {
+    const held = this.namesHeld(stepId);
+    const owner = this.folded.steps.find((s) => s.stepId === stepId)?.owner;
+    if (owner === undefined || owner !== this.regenerating) return held;
+    const siblings = new Set(this.folded.steps.filter((s) => s.owner === owner && s.command === "file.import_body" && s.stepId !== stepId).map((s) => s.stepId));
+    for (const s of this.folded.steps) if (siblings.has(s.stepId) && typeof s.params["name"] === "string") held.delete(s.params["name"]);
+    for (const [name, b] of this.state.bodies) if (siblings.has(b.maker)) held.delete(name);
+    return held;
+  }
+
   /** Names a new or renamed body may not take: every built body, and every step on the path that names one (an extrude, a
    *  surface extrude or a thicken; built or not). */
   private namesHeld(exceptStep?: string): Set<string> {
@@ -4836,6 +4975,7 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
+    entry = this.withSources(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
@@ -4998,7 +5138,14 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
 
 /** The commands whose faces, edges and corners carry roles: an extrude's from its profiles, a fillet's kept from its input
  *  and its rounds named after the edges they replaced, a boolean's (combine, emboss, engrave) from its operands' faces. */
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole"]);
+/** The name a step that makes its own component (registry `component: "own"`) gives it: its `name` value, else the
+ *  command's componentName, else the extension's own name. */
+function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): string {
+  const raw = typeof values["name"] === "string" ? values["name"].trim() : "";
+  return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
+}
+
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "file.import_body"]);
 
 /**
  * A face, edge or corner of a step that names them only by position on its body is refused as a reference: the numbering
@@ -5355,6 +5502,13 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null)
       );
     }
+    case "file.import_body":
+      return (
+        (typeof p["path"] === "string" && STEP_ASSET.test(p["path"]) ? null : badParams(id, "/path", "a STEP asset of this design, assets/<sha256>.step (the runtime's asset.add names it)", brief(p["path"]))) ??
+        (Number.isSafeInteger(p["solid"]) && (p["solid"] as number) >= 1 ? null : badParams(id, "/solid", "a whole number of at least 1: which body of the file, in the kernel's order", p["solid"])) ??
+        optionalString(id, p, "name") ??
+        oneOf(id, p, "up", ["z", "y"])
+      );
     case "inspect.measure":
       // Upstream read_limit and read_offset (711a833fe1): whole numbers, limit at least 1; null is absent there, refused here
       // as every NuoCAD key refuses null.
