@@ -149,10 +149,14 @@ export function readStepText(bytes: Uint8Array): StepText {
   let i = 0;
   const n = text.length;
   let start = 0;
+  // Whether the instance since `start` holds anything but white space and comments (a comment before its name moves
+  // `start` past it), kept as the text is read so a run of comments stays linear.
+  let begun = false;
   let strings: string[] = [];
   while (i < n) {
     const c = text.charCodeAt(i);
     if (c === 0x27) {
+      begun = true;
       // A string: up to the quote that is not doubled.
       let j = i + 1;
       for (; j < n; j++) {
@@ -168,9 +172,8 @@ export function readStepText(bytes: Uint8Array): StepText {
     if (c === 0x2f && text.charCodeAt(i + 1) === 0x2a) {
       // A comment /* … */; one before an instance's name is not part of its head.
       const end = text.indexOf("*/", i + 2);
-      const blank = /^\s*$/u.test(text.slice(start, i));
       i = end < 0 ? n : end + 2;
-      if (blank) start = i;
+      if (!begun) start = i;
       continue;
     }
     if (c === 0x3b) {
@@ -193,7 +196,8 @@ export function readStepText(bytes: Uint8Array): StepText {
       }
       strings = [];
       start = i + 1;
-    }
+      begun = false;
+    } else if (c > 0x20) begun = true;
     i++;
   }
   const byId = (a: [number, string], b: [number, string]) => a[0] - b[0];

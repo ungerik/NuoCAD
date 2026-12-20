@@ -3421,7 +3421,7 @@ export class PilotCadOps implements CadOps {
         const bodies = [...bodyChanges(prior, this.state)];
         const named = (change: "created" | "changed" | "removed") => bodies.filter(([, c]) => c === change).map(([n]) => n);
         const ids = new Set(Object.values(generated));
-        const warned = this.state.steps.filter((s) => ids.has(s.stepId) && s.warning).map((s) => s.warning!);
+        const warned = [...new Set(this.state.steps.filter((s) => ids.has(s.stepId) && s.warning).map((s) => s.warning!))];
         return ok({ ...r.value, created_bodies: named("created"), changed_bodies: named("changed"), removed_bodies: named("removed"), warnings: [...warned, ...r.value.warnings], operationId: meta.operationId, generated, ...(ownComp ? { component: ownComp } : {}) });
       }));
     });

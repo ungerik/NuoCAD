@@ -1146,7 +1146,13 @@ export class Replayer {
         if ("error" in read) return stepFailed(base, read.error);
         const shape = read.shapes[k - 1];
         if (!shape) return stepFailed(base, `the STEP file holds ${read.shapes.length} bodies, not ${k}`);
-        const warning = shape.valid ? undefined : `OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`;
+        // Loose faces and edges (construction geometry, reference surfaces) belong to no body: every Import step of the file
+        // says so, and file.insert_step's reply says it once.
+        const warnings = [
+          ...(shape.valid ? [] : [`OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`]),
+          ...(read.leftOut > 0 ? [`the STEP file also holds ${read.leftOut} loose faces and edges in no solid or shell; they were left out`] : []),
+        ];
+        const warning = warnings.length ? warnings.join("; ") : undefined;
         return this.buildBodies(step, ctx, hash([step.stepId, path, k, up]), [name], () => ({ changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) }));
       }
       case "surface.extrude": {
