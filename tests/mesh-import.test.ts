@@ -15,7 +15,7 @@ import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers, nodeMeshReader } from "../src/lib/mcp-server.js";
 import { MESH_PATH_COMMANDS, STL_INPUT_COMMANDS } from "../src/mcp/tools.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { stlAscii, stlBinary } from "../src/ops/stl.js";
+import { float32Loss, stlAscii, stlBinary } from "../src/ops/stl.js";
 import { write3mf } from "../src/ops/threemf.js";
 import { weldMesh, type TriMesh } from "../src/mesh/trimesh.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -243,6 +243,59 @@ describe("a design with a mesh import, saved and opened", () => {
     const big = stlBinary(Array.from({ length: 100 }, (_, i) => cube(10, [20 * i, 0, 0])), "Many").bytes;
     const bigName = `assets/${createHash("sha256").update(big).digest("hex")}.stl`;
     expect(writeProject({ ...newProject(saved.log), files: new Map([[bigName, big]]) }).length).toBeLessThan(big.length / 2);
+  });
+});
+
+describe("mesh export at 32-bit float precision", () => {
+  /** A cuboid `size` mm from corner `o`, as OBJ text that keeps every digit (an STL would round it to 32 bits first). */
+  function cuboidObj(size: readonly [number, number, number], o: readonly [number, number, number]): string {
+    const c = (i: number) => [0, 1, 2].map((a) => o[a]! + (i & (1 << a) ? size[a]! : 0));
+    const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    const v = Array.from({ length: 8 }, (_, i) => `v ${c(i).join(" ")}`);
+    const f = quads.flatMap(([a, b, cc, d]) => [`f ${a! + 1} ${b! + 1} ${cc! + 1}`, `f ${a! + 1} ${cc! + 1} ${d! + 1}`]);
+    return [...v, ...f, ""].join("\n");
+  }
+  const insert = (obj: string) => {
+    const { ops, asset } = withAsset(new TextEncoder().encode(obj));
+    must(ops.execute("file.insert_mesh", { path: asset, name: "Foil", units: "mm", gap: 0 }, meta(ops, "the foil")));
+    return ops;
+  };
+
+  // Value: protects=a closed body that 32-bit coordinates flatten (thinner than a float resolves that far from the
+  // origin) is refused by STL, ASCII STL and 3MF export instead of written as an open surface with ok; fails_when=the
+  // export succeeds and writes the collapsed triangles, or the same body near the origin is refused; why_new=the
+  // adversarial review's finding 3 (four of twelve triangles written, no warning); seam=file.save_mesh, float32Loss.
+  it("refuses a body that 32-bit floats flatten, and writes it near the origin", () => {
+    const far = insert(cuboidObj([0.02, 10, 10], [900_000, 0, 0]));
+    expect(far.getState().bodies[0]!.measures.closed).toBe(true);
+    for (const p of [{}, { ascii: true }, { format: "3mf" }] as const) {
+      const e = refused(far.file.saveMesh(p as never), "KernelFailed");
+      expect(e.what).toMatch(/^file\.save_mesh: Foil: the mesh written is not a closed solid at the 32-bit float precision of (an STL|a 3MF) file in mm \(a part of it is thinner than a 32-bit float resolves this far from the origin, and flattens\)/);
+      expect(e.fix).toMatch(/^move Foil nearer the origin/);
+    }
+    const near = insert(cuboidObj([0.02, 10, 10], [0, 0, 0]));
+    expect(must(near.file.saveMesh()).triangles).toBe(12);
+    expect(must(near.file.saveMesh({ format: "3mf" } as never)).triangles).toBe(12);
+    // A body that vanishes beside one that is written is refused too, not left out.
+    const speck = must(near.addAsset(new TextEncoder().encode(cuboidObj([0.01, 0.01, 0.01], [900_000, 900_000, 900_000])))).asset;
+    must(near.execute("file.insert_mesh", { path: speck, name: "Speck", units: "mm", gap: 0 }, meta(near, "the speck")));
+    expect(refused(near.file.saveMesh(), "KernelFailed").what).toMatch(/^file\.save_mesh: Speck: the mesh written is not a closed solid .*\(every triangle collapses\)/);
+    expect(must(near.file.saveMesh({ bodies: ["Foil"] } as never)).triangles).toBe(12);
+    // A thick body that far out loses nothing.
+    expect(must(insert(cuboidObj([10, 10, 10], [900_000, 0, 0])).file.saveMesh()).triangles).toBe(12);
+  });
+
+  // Value: protects=the check passes a closed body with a void (an inward shell has negative volume) and names an open
+  // edge left by a collapsed triangle; fails_when=a hollow body is refused, or a mesh that loses its closure at 32 bits
+  // passes; why_new=float32Loss is new; seam=float32Loss.
+  it("passes a hollow body and finds edges left open", () => {
+    const outer = cube(10), inner = cube(4, [3, 3, 3]);
+    const inward = Array.from(inner.indices, (_, k) => inner.indices[k - (k % 3) + [0, 2, 1][k % 3]!]!);
+    const at = outer.positions.length / 3;
+    const hollow = { positions: [...outer.positions, ...inner.positions], indices: [...outer.indices, ...inward.map((i) => i + at)] };
+    expect(float32Loss(hollow, 1)).toBeNull();
+    expect(float32Loss({ positions: outer.positions, indices: Array.from(outer.indices).slice(3) }, 1)).toBe("3 edges are left open");
+    expect(float32Loss({ positions: [900_000, 0, 0, 900_000.01, 0, 0, 900_000, 1, 0], indices: [0, 1, 2] }, 1)).toBe("every triangle collapses");
   });
 });
 

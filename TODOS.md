@@ -138,9 +138,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - An insert reads the file twice: the builder's `meshFile` call leaves `units` out for a 3MF or glTF and the
     generated `file.import_mesh` steps record it, so the replayer's cache keys differ (`src/ops/replay.ts` meshFile).
     Key the cache by the unit and up axis the import took.
-  - STL and 3MF export write Float32 coordinates: a thin body far from the origin (0.02 mm thick at x 900,000 mm)
-    collapses to an open surface without a warning. Older than mesh bodies (any body exports this way); check closure
-    at the written precision and warn.
 - **Why:** scans and downloaded parts come as meshes; reconstruct turns them into editable features.
 - **Effort:** CC L for reconstruct, CC S to M for the rest.
 

@@ -18,6 +18,9 @@
 // - `ascii: true` with 3MF is refused (upstream ignores `ascii` unless the format is STL).
 // - Export is refused while a step does not build (docs/design.md, the failure table), and a body whose mesh is not
 //   closed is refused (docs/plans/2026-12-07-surfaces.md), with upstream's warning as the reason; upstream writes it.
+//   So is a body that is no closed solid at the 32-bit float precision the file is written in (src/ops/stl.ts
+//   float32Loss: a body thinner than a float resolves that far from the origin flattens, or vanishes beside bodies that
+//   are written); upstream leaves the collapsed triangles out without a word.
 // - A 3MF's metadata texts (Title, Designer, Description, LicenseTerms) and object names are cleaned and escaped so they read back as written (src/ops/threemf.ts xmlText),
 //   and `warnings` names each text that changed; upstream drops control characters without a word.
 // - `ascii` is read whenever the format is STL; upstream's save_mesh reads it only with `format: stl` given (with no
@@ -30,7 +33,7 @@ import { requirementsGate, unmetRequirements } from "../requirements.js";
 import { badParams, fail, kernelFailed, ok, unresolvedReference, disabled } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
-import { asciiWord, STL_UNITS, stlAscii, stlBinary, toBase64, type StlMesh, type StlUnit } from "../stl.js";
+import { asciiWord, float32Loss, NOTHING_WRITTEN, STL_UNITS, stlAscii, stlBinary, toBase64, type StlMesh, type StlUnit } from "../stl.js";
 import { write3mf } from "../threemf.js";
 import { PART_NUMBER, textOf, threemfMetadata } from "../metadata.js";
 import { partText } from "../partprops.js";
@@ -146,12 +149,17 @@ export const fileSaveMesh = defineCommand({
     const threeMf = p.format?.trim().toLowerCase() === "3mf";
     const meshes: StlMesh[] = [];
     const bodies = [];
+    const losses: [string, string | null][] = [];
     for (const name of names) {
       const body = doc.state.bodies.get(name)!.body;
       const { min, max } = doc.replayer.measure(body).bbox;
       const chord = chordFor(quality, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
       try {
         const mesh = doc.replayer.printMesh(body, chord);
+        // The file holds 32-bit floats: a body that is no closed solid at that precision is refused as an open one is,
+        // rather than written as a surface (NuoCAD's own; upstream writes it without a word). One that writes no
+        // triangle at all is refused below with upstream's words when no body writes any.
+        losses.push([name, float32Loss(mesh, STL_UNITS[units])]);
         meshes.push(mesh);
         bodies.push({ name, triangles: mesh.indices.length / 3, chord });
       } catch (e) {
@@ -161,6 +169,11 @@ export const fileSaveMesh = defineCommand({
         if (open) return fail(kernelFailed(ID, `${name}: the mesh written is not a clean closed surface (${open[1]}); ${threeMf ? "3MF" : "STL"} export takes closed solids only, as a slicer would report or repair it`, `leave ${name} out of \`bodies\`, or close it into a solid`, e.message));
         return fail(kernelFailed(ID, `${name}: ${e.detail}`, `leave ${name} out of \`bodies\`, or change it so it meshes`, e.message));
       }
+    }
+    const lost = losses.every(([, l]) => l === NOTHING_WRITTEN) ? undefined : losses.find(([, l]) => l !== null);
+    if (lost) {
+      const [name, why] = lost;
+      return fail(kernelFailed(ID, `${name}: the mesh written is not a closed solid at the 32-bit float precision of ${threeMf ? "a 3MF" : "an STL"} file in ${units} (${why}); ${threeMf ? "3MF" : "STL"} export takes closed solids only`, `move ${name} nearer the origin (a 32-bit float keeps about 7 significant digits) or make it thicker, or leave it out of \`bodies\``, why!));
     }
     const named = p.name ?? (names.length === 1 ? names[0]! : "design");
     if (threeMf) {

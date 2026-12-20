@@ -17,7 +17,9 @@ with the owner's decisions 39 to 42 of 2026-12-20: the design stores the mesh fi
   triangles as faces and volume only when closed; the viewport draws them with smooth regions split at 30°; a picked
   face selects the body. Fillet, booleans, thicken, a sketch on a face and distance refuse a mesh body in upstream's
   words; clearance and interference list a pair with a mesh body as unchecked, with the reason. STL and 3MF export
-  (`file.save_mesh`) write mesh bodies as they are.
+  (`file.save_mesh`) write mesh bodies as they are, and refuse a body (a mesh body or a solid) that is no closed solid
+  at the file's 32-bit float precision, naming it (a body thinner than a float resolves that far from the origin
+  flattens, and upstream writes it as an open surface without a word).
 - **`file.insert_mesh` and `file.import_mesh` (`src/ops/commands/file.insert_mesh.ts`, `src/ops/replay.ts`):** an owner
   step as `file.insert_step` is: a component of its own named after the file, one locked `file.import_mesh` step per
   mesh. The file is a design asset (`assets/<sha256>.<ext>`, deflated in the project file unless it is a 3MF), read
