@@ -18,7 +18,8 @@ filtered by the ledger's `scope` block (555 ids), with the overlay on top. From 
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
   `occurrence`, `material`, `mesh`, `canvas`, `assembly`; since 2026-12-04 the scope is one rule per namespace, porting
-  guide §1, and since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone), method name = upstream id
+  guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
+  `assembly.bom` too, with the bill of materials), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
@@ -90,7 +91,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.properties` through `read(id, params)` or
+`component.list`, `component.properties`, `component.metadata`, `assembly.bom` through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
@@ -116,12 +117,15 @@ minor radius), the ids it deleted, the constraints it made unasked (`inferred`: 
 recorded decision lists), its degrees of freedom (`null` where the sketch does not solve, as `sketch.inspect` and
 `sketch.solve` report it) and its profiles (count and area) before and after; per body created, changed or removed its
 volume and face and edge counts; the other steps whose status changed; and the keys of the design properties whose
-values differ (`metadata`, sorted, every key listed; 2026-12-17); and the requirements whose status changed
+values differ (`metadata`, sorted, every key listed; 2026-12-17); per component the keys of its part properties whose
+values differ (`part_properties`, a free property as `properties.<name>`; a component made or deleted is not listed;
+2026-12-20); and the requirements whose status changed
 (`requirements`: each with `before` and `after`, either absent for one that is new or gone; 2026-12-18). Every other
 list stops at 20 rows: `moved`,
 `resized`, each list of `deleted` and a notice's `entities` count the rest (`moved_omitted`, `resized_omitted`,
 `deleted_omitted` for the three lists together, `entities_omitted`), and so do the report's own `sketches`, `bodies`,
-`steps` and `requirements` (`sketches_omitted`, `bodies_omitted`, `steps_omitted`, `requirements_omitted`; only the
+`steps`, `part_properties` and `requirements` (`sketches_omitted`, `bodies_omitted`, `steps_omitted`,
+`part_properties_omitted`, `requirements_omitted`; only the
 bodies listed are measured). `notices` are
 rules over that diff: `profiles_changed` (the regions changed although no curve was added or removed), `open_ends` and
 `not_fully_constrained` on `sketch.finish`, `steps_broke` (a later step that built no longer does; it counts every such
@@ -247,7 +251,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `b01cd951` pin (no API key was available in the implementation session): 561 tools (555 catalogue
 + 6 non-catalogue), 112 params schemas, 443 of 555 fell
 back to a draft from the params doc (742 params were opaque and carry only a description; every draft
-validates as JSON Schema), 647,128 bytes of serialised tool definitions (643,460 on 2026-12-19, before the bill of
+validates as JSON Schema), 647,225 bytes of serialised tool definitions (643,460 on 2026-12-19, before the bill of
 materials (`assembly.bom`, `component.metadata`, `component.metadata.set`), STEP export and import and the registry
 schemas since; 641,844 on 2026-12-18 before `solid.hole`'s
 authored schema; 637,288 earlier that day, before the clearance, interference and requirement schemas and upstream's

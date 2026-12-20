@@ -86,7 +86,13 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, session/voice-note
   sidecars, and export evidence records), step-by-step construction playback, and the design properties (project,
   part number, revision, author, organization, description, material, finish and license: `document.metadata*` and
-  File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms).
+  File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms;
+  a 3MF also carries the design's dates and each object's part number, a STEP export its part number, description and
+  revision).
+- **Components and bill of materials** (`src/ops/components.ts`, `src/ops/partprops.ts`, `src/ops/bom.ts`): a component
+  tree (`component.*`, the browser's component tree), each component's part properties (part number, description,
+  revision, material, finish, bill of materials type and quantity, free properties: `component.metadata*`, recorded as
+  log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text.
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
@@ -102,8 +108,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product) and STEP import
-  (`file.insert_step`: each solid of the file a body in a component of its own, the file kept as a design asset, its
-  faces and edges usable by later steps).
+  (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
+  description and revision, the file kept as a design asset, its faces and edges usable by later steps).
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
@@ -140,8 +146,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
-- **Components, assemblies, parameters & mesh primitives**: component hierarchy, mirrored
-  occurrences, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
+- **Assemblies, part libraries, parameters & mesh primitives**: occurrences of components (mirrored too),
+  part libraries, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
