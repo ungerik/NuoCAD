@@ -150,9 +150,9 @@ export function writeProject(project: Project): Uint8Array {
     if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`${name} is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a part may be`);
     total += bytes.length;
   }
-  if (total > MAX_TOTAL_BYTES) throw new ProjectBoundsError(`the project's parts are ${total} bytes together, more than the ${MAX_TOTAL_BYTES} a project may hold: take out an import of a large file`);
+  if (total > MAX_TOTAL_BYTES) throw new ProjectBoundsError(`the project's parts are ${total} bytes together, more than the ${MAX_TOTAL_BYTES} a project may hold: a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own`);
   const zip = zipSync(parts);
-  if (zip.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the project file would be ${zip.length} bytes, more than the ${MAX_PART_BYTES} a project may be: take out an import of a large file`);
+  if (zip.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the project file would be ${zip.length} bytes, more than the ${MAX_PART_BYTES} a project may be: a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own`);
   return zip;
 }
 

@@ -62,7 +62,7 @@ import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } f
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
-import { recordedSources, SOURCES, sourcesFor } from "./sources.js";
+import { recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
 import { STEP_ASSET } from "./assets.js";
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
@@ -2190,9 +2190,9 @@ export class PilotCadOps implements CadOps {
 
   /** An image's or a STEP file's bytes into the design's assets (assets.ts), an image checked as a canvas image: the
    *  asset's name for canvas.insert's or file.insert_step's `path`, its format and size. Not a step: an asset no step
-   *  names is not saved. */
+   *  names is not saved. One that would take the files a save keeps past what a project file holds is refused. */
   addAsset(bytes: Uint8Array): Result<Asset> {
-    return this.assets.add(bytes);
+    return this.assets.add(bytes, this.assetNames());
   }
 
   /** The canvases as the viewport draws them (canvas.ts CanvasView), anchors read against the sketches as solved now. */
@@ -2919,7 +2919,9 @@ export class PilotCadOps implements CadOps {
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
         if (role) decided = { rebind: role };
       }
-      const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
+      // A rebind to an imported body records the files it was picked on, as an op's references do (src/ops/sources.ts).
+      const sources = "rebind" in choice ? sourcesFor(decided ?? choice, this.sourceLookup(), []) : [];
+      const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), ...(sources.length ? { sources: json(sources) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
       if ("rebind" in choice && (linked || onFace || onTo)) {
@@ -3576,9 +3578,14 @@ export class PilotCadOps implements CadOps {
       for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
       params = merged;
     }
-    const steps = new Map(this.folded.steps.map((s) => [s.stepId, s]));
-    const sources = sourcesFor(params, (id) => steps.get(id), held ? recordedSources(held) : []);
+    const sources = sourcesFor(params, this.sourceLookup(), held ? recordedSources(held) : []);
     return sources.length ? { ...entry, decided: { ...(entry.decided ?? {}), [SOURCES]: sources } } : entry;
+  }
+
+  /** The steps and makers a reference's role is traced through to the imports it reaches (src/ops/sources.ts). */
+  private sourceLookup(): SourceLookup {
+    const steps = new Map(this.folded.steps.map((s) => [s.stepId, s]));
+    return { step: (id) => steps.get(id), maker: (id) => this.state.makerOf.get(id) };
   }
 
   /** The bodies a unit of several entries made, changed and removed since `prior`: an extension step's own entry builds

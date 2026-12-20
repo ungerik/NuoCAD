@@ -12,6 +12,7 @@ import { useStore } from "../src/ui/store";
 import { bodiesMadeBy, featureList, ownerOfComponent } from "../src/ui/shell/features";
 import { box, kernel, must, solver } from "./support";
 import { connected, mutated } from "./ui-support";
+import { encodePng } from "./image-fixtures";
 
 afterEach(() => setFileIO(null));
 
@@ -67,6 +68,26 @@ describe("Insert › STEP… in the timeline", () => {
     expect(after.steps.find((s) => s.stepId === owner)!.retracted).toBe(true);
   });
 
+  // Value: protects=a file the STEP picker let through that is no STEP file leaves nothing in the design's assets;
+  // fails_when=the image it was taken for stays in memory until the design closes; why_new=finding 6 of the 2026-12-20
+  // read-only review; seam=insertStep's dropAsset; no_claim=an image a canvas already shows (dropAsset keeps it).
+  it("lets go of a picked file that is no STEP file", async () => {
+    await connected();
+    const bytes = encodePng(4, 4, new Uint8Array(4 * 4 * 4).fill(200));
+    setFileIO({ pick: async () => ({ name: "photo.step", bytes }), save: async () => null, confirm: () => true });
+    const dropped: string[] = [];
+    const real = useStore.getState().dropAsset;
+    useStore.setState({ dropAsset: async (name: string) => (dropped.push(name), real(name)) });
+    try {
+      await insertStep();
+    } finally {
+      useStore.setState({ dropAsset: real });
+    }
+    expect(useStore.getState().status).toMatchObject({ text: expect.stringContaining("photo.step is not a STEP file"), error: true });
+    expect(dropped).toEqual([expect.stringMatching(/^assets\/[0-9a-f]{64}\.png$/u)]);
+    expect(useStore.getState().snapshot!.steps).toEqual([]);
+  });
+
   it("keeps component.delete for a component the user made", async () => {
     await connected();
     await mutated({ op: "execute", id: "component.create", params: { name: "Mine" } }, "a component");
@@ -74,5 +95,28 @@ describe("Insert › STEP… in the timeline", () => {
     expect(ownerOfComponent(useStore.getState().snapshot!, comp)).toBeNull();
     await deleteComponent(comp, "Mine");
     expect(useStore.getState().snapshot!.state.components ?? []).toEqual([]);
+  });
+
+  // Value: protects=only an owner with a row of its own (an import's file.insert_step) folds the steps it generated,
+  // and only a component an owner's component.create made is deleted through that owner; fails_when=another
+  // extension's generated steps vanish from the timeline (its owner has no row to stand for them), or Delete on the
+  // user's component retracts an extension run inside it; why_new=findings 2 and 3 of the 2026-12-20 read-only review;
+  // seam=featureList, bodiesMadeBy, ownerOfComponent over a snapshot's step owners; no_claim=a row for other extensions.
+  it("folds only into an owner with a row, and deletes only a generated component through its owner", () => {
+    const step = (stepId: string, command: string, extra: Record<string, unknown> = {}) => ({ stepId, command, params: {}, intent: "", retracted: false, ...extra });
+    const steps = [
+      step("mine", "component.create"),
+      step("gear", "test.gear/make", { component: "mine" }),
+      step("tooth", "solid.extrude", { owner: "gear", component: "mine" }),
+      step("ins", "file.insert_step"),
+      step("fixture", "component.create", { owner: "ins" }),
+      step("boxStep", "file.import_body", { owner: "ins", component: "fixture" }),
+    ];
+    const snap = { steps, sketches: [], state: { steps: steps.map((s) => ({ stepId: s.stepId, command: s.command, status: "ok" })), bodies: [{ name: "Tooth", step: "tooth" }, { name: "Box", step: "boxStep" }] } } as never;
+    expect(featureList(snap).map((f) => [f.step, f.name])).toEqual([["tooth", "Extrude1"], ["ins", "Import1"]]);
+    expect(bodiesMadeBy(snap, ["ins"])).toEqual(["Box"]);
+    expect(bodiesMadeBy(snap, ["gear"])).toEqual([]);
+    expect(ownerOfComponent(snap, "mine")).toBeNull();
+    expect(ownerOfComponent(snap, "fixture")).toBe("ins");
   });
 });

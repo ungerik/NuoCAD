@@ -52,7 +52,11 @@ by later steps.
     an imported body keeps `sources` in its decided values, the file's sha256 and the solid's number. An amend of the
     import to another file turns each such reference into a conflict ("picked on solid 1 of STEP file 3f2a…, and the
     import now reads …: pick the face again"), answered by a rebind or a retract as any orphan; before, a pocket on the
-    old file's top face moved to whatever face the new file listed at that number, every step `ok`.
+    old file's top face moved to whatever face the new file listed at that number, every step `ok`. A reference records
+    every import its role reaches (`imports`, by import step): a later feature keeps the import's face numbers (a cut
+    names the kept top `<import>:f6`, a fillet keeps `f6`), so a sketch on a cut's or a fillet's face is asked for again
+    too. A rebind records the files it was picked on in its resolution entry (`sources`), and asks again, under the
+    same conflict key, when the file changes once more.
   - *Names by entity:* each body takes the name of its own solid's entity in the file (OCCT's transfer of that entity,
     matched by `IsPartner`), not the names in entity-number order paired with OCCT's solids by position.
   - *A closed shell outside a solid is numbered with the solids*, before the open shells, whatever order the file lists
@@ -73,9 +77,16 @@ by later steps.
     `owner`.
   - *The MCP log resource* asks the runtime for the log alone (`{kind: "log", assets: false}`), without copying every
     asset at each revision.
+- **Found in the read-only review, 2026-12-20:** a face picked again by a rebind recorded no file, and a face of a later
+  feature was never checked (both above). A design keeps every file its log names (an import undone, deleted or amended
+  to another file included), so `asset.add` refuses a file that would take them past the 512 MiB a project file holds,
+  and the save's bound errors say so instead of advising a retract that frees nothing. An amend that records only files
+  no longer drops the step's earlier decision (`prior`). Only an owner with a row of its own (an import) folds its
+  generated steps in the timeline, and only a component an import made is deleted through it. Insert STEP lets go of
+  a picked file that is no STEP file; the MCP server's `.jsonl` save names the STEP files a bare log cannot hold.
 - **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
-  `tests/ui-step-import.test.ts`, session
-  `tests/sessions/step-import`; the session checks and `scripts/project.ts` now replay a recording with its project's
+  `tests/ui-step-import.test.ts`, sessions
+  `tests/sessions/step-import` and `tests/sessions/step-import-changed-file`; the session checks and `scripts/project.ts` now replay a recording with its project's
   assets.
 
 ## Unreleased: the package's type declarations check again (2026-12-20)

@@ -11,12 +11,14 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMMAND_IDS, loadableCommands, loadCadRuntime, parseLog } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
-import { nodeStepReader } from "../src/lib/mcp-server.js";
+import { nodeFileHandlers, nodeStepReader } from "../src/lib/mcp-server.js";
 import { readConfined } from "../src/mcp/files.js";
 import { execFileSync } from "node:child_process";
 import { MAX_GENERATED_STEPS, PilotCadOps } from "../src/ops/cadops.js";
+import { AssetStore } from "../src/ops/assets.js";
+import { DocumentLog, refOfConflictKey } from "../src/log/document.js";
 import { MAX_GENERATED_STEPS_IMPORT } from "../src/ops/step.js";
-import { entityRefsIn, importSource, sourcesFor, staleSource } from "../src/ops/sources.js";
+import { entityRefsIn, importsBehind, importSource, parseSources, type SourceLookup, sourcesFor, staleSource } from "../src/ops/sources.js";
 import { STEP_PATH_COMMANDS } from "../src/mcp/tools.js";
 import { BUILDER_RESULT, defineCommand } from "../src/ops/registry.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
@@ -310,6 +312,64 @@ describe("file.insert_step", () => {
     must(ops.resolve(conflict.conflictKey, { rebind: { step: block, role: newTop } }, meta(ops, "the top face, in the new file")));
     expect(ops.getState().conflicts).toEqual([]);
     expect(bodies(ops)).toEqual([["Box", cut], ["Peg", 2000]]);
+
+    // The face picked again was picked on the new file: back on the old one, it is asked for again, under the same key.
+    must(ops.amend(r.feature, { path: asset }, meta(ops, "the old file after all")));
+    expect(ops.getState().steps.find((s) => s.stepId === sketch.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining(`face ${newTop} of step ${block} (picked again for face ${top} of step ${block}) was picked on`) });
+    expect(ops.getState().conflicts.map((c) => c.conflictKey)).toEqual([conflict.conflictKey]);
+    must(ops.resolve(conflict.conflictKey, { rebind: { step: block, role: top } }, meta(ops, "the top face, in the old file")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(bodies(ops)).toEqual([["Box", cut], ["Peg", 2000]]);
+  });
+
+  // Value: protects=a face of a later feature keeps the import's numbers (a cut names the box's top `<import>:f6`, a
+  // fillet of the import keeps `f6`), so a reference to it was picked on the import's file too and asks again when the
+  // import reads another; fails_when=only references naming the import step are checked, and a sketch on the cut's top
+  // moves to a side face in the new file; why_new=blocking finding B of the 2026-12-20 read-only review; seam=importsBehind
+  // through Replayer.roled's qualified roles and makerOf; no_claim=the faces a boolean makes itself (no import numbered them).
+  it("asks again for a face of a later feature that kept the import's numbers", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
+    const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
+    const block = r.generated!["body-1"]!;
+    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
+    // A hole through the box from the XY plane: no reference to the import.
+    must(ops.sketch.create({ plane: "XY" } as never, meta(ops, "on the ground")));
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 3 } as never, meta(ops, "a hole")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const hole = must(ops.solid.extrude({ distance: 50, operation: "cut", targets: ["Box"] } as never, meta(ops, "through")));
+    const topOf = (step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
+    const cutTop = topOf(hole.feature);
+    expect(cutTop).toMatch(new RegExp(`^${block}:f[0-9]+$`, "u"));
+    const sketch = must(ops.sketch.create({ plane: { face: { step: hole.feature, role: cutTop } } } as never, meta(ops, "on the cut's top")));
+    must(ops.sketch.circleCenter({ center: [5, 5], radius: 2 } as never, meta(ops, "a pin")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(ops.getState().steps.find((s) => s.stepId === sketch.feature)!.status).toBe("ok");
+
+    must(ops.amend(r.feature, { path: other }, meta(ops, "the supplier's new file")));
+    expect(ops.getState().steps.find((s) => s.stepId === hole.feature)!.status).toBe("ok");
+    expect(ops.getState().steps.find((s) => s.stepId === sketch.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining(`face ${cutTop} of step ${hole.feature} was picked on solid 1 of STEP file`) });
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === sketch.feature)!;
+    expect(conflict.candidates).toContain(topOf(hole.feature));
+    must(ops.resolve(conflict.conflictKey, { rebind: { step: hole.feature, role: topOf(hole.feature) } }, meta(ops, "the top, in the new file")));
+    expect(ops.getState().conflicts).toEqual([]);
+  });
+
+  it("asks again for a face a fillet of the import kept by its number", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
+    const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
+    const block = r.generated!["body-1"]!;
+    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
+    const fillet = must(ops.solid.fillet({ edges: [{ step: block, index: 0 }], radius: 1 } as never, meta(ops, "round an edge")));
+    const top = ops.getState().steps.find((s) => s.stepId === fillet.feature)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
+    expect(top).toMatch(/^f[0-9]+$/u);
+    const sketch = must(ops.sketch.create({ plane: { face: { step: fillet.feature, role: top } } } as never, meta(ops, "on the fillet's top")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(r.feature, { path: other }, meta(ops, "the supplier's new file")));
+    expect(ops.getState().steps.find((s) => s.stepId === sketch.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining(`face ${top} of step ${fillet.feature} was picked on`) });
   });
 
   // Value: protects=an amend to body_index retracts the body it leaves out and keeps the other's step (by difference),
@@ -460,28 +520,83 @@ describe("file.insert_step", () => {
 describe("the files references were picked on", () => {
   // Value: protects=the rules of src/ops/sources.ts: references are found at any depth (a sketch's plane, a fillet's
   // edges, a projection's links) but an {all} fillet and sketch entities are none; a reference an amend keeps keeps the
-  // file it was picked on, a new one takes the current file; a resolution answers a stale one; fails_when=an amend of
-  // the referencing step (a radius, a name) silently accepts the new file, or an index pick is missed; why_new=finding 1
-  // of the 2026-12-20 outside review; seam=entityRefsIn, sourcesFor, staleSource; no_claim=none beyond protects.
+  // file it was picked on, a new one takes the current file; fails_when=an amend of the referencing step (a radius, a
+  // name) silently accepts the new file, or an index pick is missed; why_new=finding 1 of the 2026-12-20 outside review;
+  // seam=entityRefsIn, sourcesFor, staleSource; no_claim=the replayer's conflict, tested below through the ops.
+  const a = "a".repeat(64), b = "b".repeat(64);
+  const imp = (sha: string, solid = 1) => ({ command: "file.import_body", params: { path: `assets/${sha}.step`, solid } });
+  const lookup = (steps: Map<string, { command: string; params: Record<string, unknown> }>, makers: Record<string, string> = {}): SourceLookup => ({ step: (id) => steps.get(id), maker: (id) => makers[id] ?? (steps.has(id) ? id : undefined) });
+
   it("records the file per reference and keeps it through an amend", () => {
-    const a = "a".repeat(64), b = "b".repeat(64);
-    const imp = (sha: string, solid = 1) => ({ stepId: "imp", command: "file.import_body", params: { path: `assets/${sha}.step`, solid }, intent: "" });
     expect(importSource(imp(a, 2))).toBe(`${a}#2`);
     expect(importSource({ command: "solid.extrude", params: {} })).toBeNull();
     const params = { plane: { face: { step: "imp", role: "f6" } }, edges: [{ step: "imp", index: 3 }, { step: "imp", role: "f6" }], links: [{ edge: { step: "x", role: "top" } }, { sketch: "s", curve: "c1" }], all: { all: "imp" } };
     expect(entityRefsIn(params)).toEqual([{ step: "imp", role: "f6" }, { step: "imp", index: 3 }, { step: "x", role: "top" }]);
-    const now = new Map([["imp", imp(a)]]);
-    const first = sourcesFor(params, (id) => now.get(id) as never, []);
-    expect(first).toEqual([{ step: "imp", role: "f6", file: `${a}#1` }, { step: "imp", index: 3, file: `${a}#1` }]);
+    const now = new Map<string, { command: string; params: Record<string, unknown> }>([["imp", imp(a)], ["x", { command: "solid.extrude", params: {} }]]);
+    const first = sourcesFor(params, lookup(now), []);
+    expect(first).toEqual([{ step: "imp", role: "f6", imports: { imp: `${a}#1` } }, { step: "imp", index: 3, imports: { imp: `${a}#1` } }]);
     // The import now reads another file: the kept reference keeps its file and is stale; a new one takes the new file.
     now.set("imp", imp(b));
-    const amended = sourcesFor({ ...params, edges: [{ step: "imp", role: "f1|f2" }] }, (id) => now.get(id) as never, first);
-    expect(amended).toEqual([{ step: "imp", role: "f6", file: `${a}#1` }, { step: "imp", role: "f1|f2", file: `${b}#1` }]);
-    expect(staleSource(amended, (id) => now.get(id) as never, () => false)).toEqual({ ref: { step: "imp", role: "f6" }, was: `${a}#1`, now: `${b}#1` });
-    expect(staleSource(amended, (id) => now.get(id) as never, (r) => r.role === "f6")).toBeNull();
+    const amended = sourcesFor({ ...params, edges: [{ step: "imp", role: "f1|f2" }] }, lookup(now), first);
+    expect(amended).toEqual([{ step: "imp", role: "f6", imports: { imp: `${a}#1` } }, { step: "imp", role: "f1|f2", imports: { imp: `${b}#1` } }]);
+    expect(staleSource(amended, lookup(now))).toEqual({ ref: { step: "imp", role: "f6" }, was: `${a}#1`, now: `${b}#1` });
+    expect(staleSource(amended.slice(1), lookup(now))).toBeNull();
     // Another solid of the same file is another source.
     now.set("imp", imp(a, 2));
-    expect(staleSource(first, (id) => now.get(id) as never, () => false)?.now).toBe(`${a}#2`);
+    expect(staleSource(first, lookup(now))?.now).toBe(`${a}#2`);
+    // An import no longer there is no change of file.
+    expect(staleSource(first, lookup(new Map()))).toBeNull();
+  });
+
+  it("follows a role through the steps that kept an import's face numbers", () => {
+    // A cut of the import names its kept faces `imp:f6`; a fillet after it keeps the cut's names; a fillet of the import
+    // keeps `f6` unqualified, its body's maker being the import; a combine of two imports names both.
+    const steps = new Map<string, { command: string; params: Record<string, unknown> }>([
+      ["imp", imp(a)],
+      ["imp2", imp(b, 2)],
+      ["cut", { command: "solid.extrude", params: {} }],
+      ["fil", { command: "solid.fillet", params: {} }],
+      ["box", { command: "solid.extrude", params: {} }],
+    ]);
+    const look = lookup(steps, { cut: "imp", fil: "imp" });
+    expect(importsBehind({ step: "cut", role: "imp:f6" }, look)).toEqual({ imp: `${a}#1` });
+    expect(importsBehind({ step: "fil", role: "imp:f6|face:3" }, look)).toEqual({ imp: `${a}#1` });
+    expect(importsBehind({ step: "fil", role: "f6" }, look)).toEqual({ imp: `${a}#1` });
+    expect(importsBehind({ step: "fil", index: 4 }, look)).toEqual({ imp: `${a}#1` });
+    expect(importsBehind({ step: "cut", role: "imp:f6|imp2:f1" }, look)).toEqual({ imp: `${a}#1`, imp2: `${b}#2` });
+    // Faces no import numbered reach none: a box's own face, a tool's new face.
+    expect(importsBehind({ step: "box", role: "f6" }, look)).toEqual({});
+    expect(importsBehind({ step: "cut", role: "face:3" }, look)).toEqual({});
+    expect(sourcesFor({ face: { step: "box", role: "top" } }, look, [])).toEqual([]);
+  });
+
+  // Value: protects=an amend that records only the files its references were picked on keeps the step's earlier
+  // decision as `prior`, and a rebind's files are kept per conflict key, the latest resolution's; fails_when=a second
+  // such amend makes `{sources}` the prior and the step's earlier decision (an emboss's targets) is lost, or an answer
+  // without files keeps an older answer's; why_new=finding 5 and blocking finding A of the 2026-12-20 read-only review;
+  // seam=DocumentLog.fold; no_claim=what the replayer does with a prior.
+  it("keeps a step's decision through amends that record only files, and a resolution's files per key", () => {
+    const at = { intent: "x", operationId: "", at: "2026-12-20T00:00:00Z" };
+    const log = new DocumentLog();
+    const src = [{ step: "imp", role: "f1", imports: { imp: `${a}#1` } }];
+    let n = 0;
+    const add = (e: Record<string, unknown>) => log.append({ ...at, operationId: `op${++n}`, ...e } as never);
+    add({ kind: "op", stepId: "e", command: "solid.emboss", params: { depth: 1 }, decided: { targets: ["imp"] } });
+    add({ kind: "amend", stepId: "e", params: { depth: 2 }, decided: { sources: src } });
+    add({ kind: "amend", stepId: "e", params: { depth: 3 }, decided: { sources: src } });
+    expect(log.fold().steps[0]).toMatchObject({ params: { depth: 3 }, decided: { sources: src }, prior: { targets: ["imp"] } });
+    add({ kind: "resolution", conflictKey: "e:imp:f1", choice: { rebind: { step: "imp", role: "f2" } }, sources: src });
+    expect(log.fold().resolutionSources?.get("e:imp:f1")).toEqual(src);
+    add({ kind: "resolution", conflictKey: "e:imp:f1", choice: { rebind: { step: "x", role: "top" } } });
+    expect(log.fold().resolutionSources).toBeUndefined();
+    expect(refOfConflictKey("e:imp:imp:f6|face:2", "e")).toEqual({ step: "imp", role: "imp:f6|face:2" });
+    expect(refOfConflictKey("e:imp:#3", "e")).toEqual({ step: "imp", index: 3 });
+    expect(refOfConflictKey("ee:imp:f1", "e")).toBeNull();
+  });
+
+  it("reads back only the shape it writes", () => {
+    expect(parseSources([{ step: "imp", role: "f1", imports: { imp: `${a}#1` } }, { step: "imp", role: "f1", file: `${a}#1` }, { step: 3, imports: {} }, null])).toEqual([{ step: "imp", role: "f1", imports: { imp: `${a}#1` } }]);
+    expect(parseSources("x")).toEqual([]);
   });
 });
 
@@ -548,6 +663,11 @@ describe("the MCP server's STEP files", () => {
     expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "../outside.step" }, intent: "outside", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { code: "BadParams", context: { pointer: "/params/path" } } });
     expect((await callTool(tools, "execute", { id: "file.insert_step", params: { path: "note.step" }, intent: "not STEP", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { context: { pointer: "/params/path" } } });
     expect([...STEP_PATH_COMMANDS]).toEqual(["file.insert_step"]);
+    // A bare log cannot carry the STEP file: the refusal says that, not that the design shows images (finding 7 of the
+    // 2026-12-20 read-only review).
+    const saved = await callTool(nuocadTools({ files: nodeFileHandlers({ root: dir }) }), "file", { id: "file.save", params: { path: "design.jsonl" } }, ctx);
+    expect(saved.structured).toMatchObject({ error: { what: expect.stringContaining("the design imports STEP files, which a bare log cannot hold") } });
+    expect(fs.existsSync(path.join(dir, "design.jsonl"))).toBe(false);
     // Value: protects=a refused import lets go of the file it put in the design's assets (up to 256 MiB each), while a
     // file a step names stays; fails_when=refused files pile up in the runtime's memory until the design closes;
     // why_new=the 2026-12-20 outside review (finding 16); seam=the MCP tools' dropAssets over the runtime's asset.drop;
@@ -621,5 +741,24 @@ describe("asset.drop", () => {
     const spare = must(ops.addAsset(new TextEncoder().encode(twoBoxesStep("Spare")))).asset;
     expect(ops.dropAsset(spare)).toBe(true);
     expect(ops.dropAsset(spare)).toBe(false);
+  });
+
+  // Value: protects=a design never takes on more files than its project file can hold: the files its log names (an
+  // import amended away included) and the new one are counted, a file refused is not kept, and one already kept costs
+  // nothing again; fails_when=repeated large imports leave a design no save can write, its error advising a retract that
+  // frees nothing; why_new=finding 4 of the 2026-12-20 read-only review; seam=AssetStore.add's kept bound through
+  // PilotCadOps.addAsset; no_claim=the real 512 MiB bound, given smaller here.
+  it("refuses a file that would take the kept files past what a project holds", () => {
+    const files = ["A", "B", "C"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
+    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore(Math.round(files[0]!.length * 2.5)) });
+    const a = must(ops.addAsset(files[0]!)).asset;
+    const r = must(ops.execute("file.insert_step", { path: a }, meta(ops, "the first file")));
+    const b = must(ops.addAsset(files[1]!)).asset;
+    must(ops.amend(r.feature, { path: b }, meta(ops, "the second file")));
+    expect(ops.assetNames()).toEqual([a, b].sort());
+    const refusal = ops.addAsset(files[2]!);
+    expect(refusal).toMatchObject({ ok: false, error: { code: "BadParams", what: expect.stringContaining("imports undone, deleted or amended to another file included") } });
+    expect(ops.assets.has(`assets/${createHash("sha256").update(files[2]!).digest("hex")}.step`)).toBe(false);
+    expect(must(ops.addAsset(files[0]!)).asset).toBe(a);
   });
 });

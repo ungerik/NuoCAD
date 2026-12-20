@@ -7,6 +7,7 @@
 import { badParams, type ErrorBase, type Result } from "./errors.js";
 import { sha256Bytes } from "../util/sha256.js";
 import { canvasImage, type ImageFormat } from "./canvas.js";
+import { MAX_TOTAL_BYTES } from "../project/container.js";
 
 /** An asset's name as the project file stores it (container.ts reads and hash-checks it). */
 export const ASSET_NAME = /^assets\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/;
@@ -50,6 +51,9 @@ export class AssetStore {
   private readonly held = new Map<string, Uint8Array>();
   private readonly images = new Map<string, ImageAsset>();
 
+  /** `maxKept`: the most bytes the assets a save keeps may hold together (add); a test gives a smaller bound. */
+  constructor(private readonly maxKept = MAX_TOTAL_BYTES) {}
+
   /** An image's bytes in, checked as a canvas image (PNG or JPEG, its bytes and declared pixels capped): its name, held
    *  once per hash, or why it is no canvas image. The bytes are copied, so the caller may reuse its buffer. */
   addImage(bytes: unknown): Result<ImageAsset> {
@@ -64,10 +68,22 @@ export class AssetStore {
   }
 
   /** An image's or a STEP file's bytes in (asset.add): a STEP file (ISO 10303-21 text, isStepFile) as a STEP asset,
-   *  anything else checked as a canvas image (addImage). */
-  add(bytes: unknown): Result<Asset> {
-    if (bytes instanceof Uint8Array && isStepFile(bytes)) return this.addStep(bytes);
-    return this.addImage(bytes);
+   *  anything else checked as a canvas image (addImage). `kept` names the assets a save keeps now (the ones the log
+   *  names): one that would take them past what a project file holds (MAX_TOTAL_BYTES) is refused and not kept. */
+  add(bytes: unknown, kept: Iterable<string> = []): Result<Asset> {
+    const before = this.held.size;
+    const r = bytes instanceof Uint8Array && isStepFile(bytes) ? this.addStep(bytes) : this.addImage(bytes);
+    if (!r.ok) return r;
+    let total = this.held.get(r.value.asset)!.length;
+    for (const name of new Set(kept)) if (name !== r.value.asset) total += this.held.get(name)?.length ?? 0;
+    if (total <= this.maxKept) return r;
+    if (this.held.size > before) this.drop(r.value.asset);
+    return {
+      ok: false,
+      error: imageRefused(
+        `with this file the design's files would be ${total} bytes together, more than the ${this.maxKept} a project file holds. A design keeps every file its log names, imports undone, deleted or amended to another file included: import this one into a design of its own`,
+      ),
+    };
   }
 
   /** A STEP file's bytes in, its size capped (MAX_STEP_BYTES): its name. What it holds is read when a step names it. */

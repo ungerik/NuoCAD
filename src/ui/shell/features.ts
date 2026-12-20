@@ -45,14 +45,20 @@ export function sketchName(snap: Pick<Snapshot, "steps" | "sketches">, stepId: s
   return sketchNames(snap).get(stepId) ?? null;
 }
 
+/** The live owner steps whose row stands for the steps they generated (an import's file.insert_step): those steps are
+ *  folded into it. Another extension's generated steps, its owner having no row, keep rows of their own. */
+function folding(snap: Pick<Snapshot, "steps">): Set<string> {
+  return new Set(snap.steps.flatMap((s) => (!s.retracted && s.command in ICON ? [s.stepId] : [])));
+}
+
 export function featureList(snap: Snapshot): FeatureItem[] {
   const sketches = sketchNames(snap);
   const status = new Map(snap.state.steps.map((s) => [s.stepId, s]));
   const counts = new Map<string, number>();
   const out: FeatureItem[] = [];
-  const live = new Set(snap.steps.flatMap((s) => (s.retracted ? [] : [s.stepId])));
+  const rowOwners = folding(snap);
   for (const s of snap.steps) {
-    if (s.retracted || !(s.command in ICON) || (s.owner !== undefined && live.has(s.owner))) continue;
+    if (s.retracted || !(s.command in ICON) || (s.owner !== undefined && rowOwners.has(s.owner))) continue;
     const st = status.get(s.stepId);
     const kind = KIND[s.command]!;
     const n = (counts.get(kind) ?? 0) + 1;
@@ -82,14 +88,17 @@ export function featureList(snap: Snapshot): FeatureItem[] {
 export function bodiesMadeBy(snap: Pick<Snapshot, "state" | "steps">, steps: readonly string[]): string[] {
   const features = new Set(steps.filter((id) => snap.steps.some((s) => s.stepId === id && s.command !== "sketch.create" && !s.retracted)));
   // An import's row stands for the bodies its generated steps made.
-  for (const s of snap.steps) if (s.owner !== undefined && features.has(s.owner) && !s.retracted) features.add(s.stepId);
+  const rowOwners = folding(snap);
+  for (const s of snap.steps) if (s.owner !== undefined && features.has(s.owner) && rowOwners.has(s.owner) && !s.retracted) features.add(s.stepId);
   return snap.state.bodies.filter((b) => features.has(b.step)).map((b) => b.name);
 }
 
 /** The live extension step (an import's file.insert_step) that generated `component`, or null when the user made it:
  *  deleting a generated component is retracting that step, as only its owner's retract removes what it generated. */
 export function ownerOfComponent(snap: Pick<Snapshot, "steps">, component: string): string | null {
-  const live = new Set(snap.steps.flatMap((s) => (s.retracted ? [] : [s.stepId])));
-  // The steps it generated into the component (its component.create lands in the parent, where the import was made).
-  return snap.steps.find((s) => s.owner !== undefined && live.has(s.owner) && !s.retracted && s.component === component && s.command !== "component.create")?.owner ?? null;
+  // The component is its component.create step's id: generated, that step names its owner. A user's component holding
+  // generated steps (an extension run inside it) is the user's still.
+  const create = snap.steps.find((s) => s.stepId === component && s.command === "component.create" && !s.retracted);
+  const owner = create?.owner;
+  return owner !== undefined && snap.steps.some((s) => s.stepId === owner && !s.retracted) ? owner : null;
 }

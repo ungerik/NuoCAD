@@ -33,7 +33,7 @@ import { SolverRestarting, type Determination, type Freedoms, type SketchSolver,
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepRead, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
-import { conflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
+import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -50,7 +50,7 @@ import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
 import { readStepText, type StepText } from "./step.js";
-import { recordedSources, sourceText, staleSource } from "./sources.js";
+import { parseSources, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -727,21 +727,45 @@ export class Replayer {
   /**
    * A reference to an imported body picked on another file than the import reads now (src/ops/sources.ts): a conflict
    * on that reference, as an orphaned one is, with the roles of the body the import makes now as candidates; answered by
-   * a rebind (the face meant, in the new file) or a retract. Null when every reference names the file it was picked on.
+   * a rebind (the face meant, in the new file) or a retract. A reference a rebind answered is checked against the files
+   * the rebind was picked on, and asks again under the same key; one a retract answered is not checked. Null when every
+   * reference names the file it was picked on.
    */
   private staleReference(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } | null {
-    const recorded = recordedSources(step);
-    if (!recorded.length) return null;
-    const stale = staleSource(recorded, (id) => folded.steps[ctx.order.get(id) ?? -1], (ref) => folded.resolutions.has(conflictKey(step.stepId, ref)));
-    if (!stale) return null;
-    const { ref } = stale;
-    const topology = ctx.bodyOfStep.get(ref.step)?.topology;
-    // A corner is named by three faces or more, an edge by two, a face by none.
-    const bars = (ref.role ?? "").split("|").length - 1;
-    const kind = bars === 0 ? "face" : bars === 1 ? "edge" : "corner";
-    const candidates = topology ? (kind === "face" ? topology.faces : kind === "edge" ? topology.edges : (topology.vertices ?? [])).map((x) => x.role) : [];
-    const error = `${kind} ${ref.role ?? ref.index} of step ${ref.step} was picked on ${sourceText(stale.was)}, and the import now reads ${sourceText(stale.now)}: pick the ${kind} again`;
-    return { result: { stepId: step.stepId, command: step.command, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false } };
+    const look = { step: (id: string) => folded.steps[ctx.order.get(id) ?? -1], maker: (id: string) => ctx.makerOf.get(id) };
+    const answered = folded.resolutionSources;
+    // Each reference with the files to check: its own, or, once a rebind answered it, the rebind's.
+    const checks: { ref: EntityRef; sources: RefSource[] }[] = [];
+    const seen = new Set<string>();
+    for (const s of recordedSources(step)) {
+      const ref: EntityRef = s.role !== undefined ? { step: s.step, role: s.role } : { step: s.step, index: s.index ?? 0 };
+      const key = conflictKey(step.stepId, ref);
+      seen.add(key);
+      const res = folded.resolutions.get(key);
+      if (!res) checks.push({ ref, sources: [s] });
+      else if ("rebind" in res) checks.push({ ref, sources: parseSources(answered?.get(key)) });
+    }
+    // A rebind of a reference that named no imported body may name one.
+    for (const [key, sources] of answered ?? []) {
+      if (seen.has(key) || !key.startsWith(`${step.stepId}:`) || !("rebind" in (folded.resolutions.get(key) ?? {}))) continue;
+      const ref = refOfConflictKey(key, step.stepId);
+      if (ref) checks.push({ ref, sources: parseSources(sources) });
+    }
+    for (const { ref, sources } of checks) {
+      const stale = staleSource(sources, look);
+      if (!stale) continue;
+      const picked = stale.ref;
+      const topology = ctx.bodyOfStep.get(picked.step)?.topology;
+      // A corner is named by three faces or more, an edge by two, a face by none.
+      const bars = (picked.role ?? ref.role ?? "").split("|").length - 1;
+      const kind = bars === 0 ? "face" : bars === 1 ? "edge" : "corner";
+      const candidates = topology ? (kind === "face" ? topology.faces : kind === "edge" ? topology.edges : (topology.vertices ?? [])).map((x) => x.role) : [];
+      const named = (r: EntityRef) => `${kind} ${r.role ?? r.index} of step ${r.step}`;
+      const again = conflictKey(step.stepId, picked) === conflictKey(step.stepId, ref) ? "" : ` (picked again for ${named(ref)})`;
+      const error = `${named(picked)}${again} was picked on ${sourceText(stale.was)}, and the import now reads ${sourceText(stale.now)}: pick the ${kind} again`;
+      return { result: { stepId: step.stepId, command: step.command, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false } };
+    }
+    return null;
   }
 
   /** Runs a logged component tree step (`component.create`, `.rename`, `.delete`, `.move_features`, `.move_bodies`). */

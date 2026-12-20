@@ -82,7 +82,11 @@ export async function insertStep(): Promise<void> {
   const s = useStore.getState();
   const added = await s.addAsset(picked.bytes);
   if (!added.ok) return s.say(`Insert STEP: ${picked.name}: ${added.error.what}`, true);
-  if (added.value.format !== "step") return s.say(`Insert STEP: ${picked.name} is not a STEP file (ISO 10303-21 text)`, true);
+  if (added.value.format !== "step") {
+    // An image the picker let through: not kept, unless a canvas already shows it (dropAsset keeps an asset the log names).
+    await s.dropAsset(added.value.asset);
+    return s.say(`Insert STEP: ${picked.name} is not a STEP file (ISO 10303-21 text)`, true);
+  }
   const name = importName(picked.name);
   const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name } }, `insert ${picked.name}`);
   if (!r.ok) {

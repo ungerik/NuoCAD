@@ -115,9 +115,13 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // Checked after the await, right before the write, so the directory is the one written in.
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
-    // The images the canvases show go beside the log: a bare log cannot carry them.
+    // The images the canvases show and the STEP files the imports read go beside the log: a bare log cannot carry them.
     const assets = Object.entries(r.assets ?? {});
-    if (ext === ".jsonl" && assets.length) return refuse(`${given}: the design shows images (its canvases' assets), which a bare log cannot hold: save it as a project (.nuocad)`, "/path", given);
+    if (ext === ".jsonl" && assets.length) {
+      const step = assets.filter(([name]) => name.endsWith(".step")).length;
+      const what = step === assets.length ? "imports STEP files" : step ? "shows images and imports STEP files" : "shows images (its canvases' assets)";
+      return refuse(`${given}: the design ${what}, which a bare log cannot hold: save it as a project (.nuocad)`, "/path", given);
+    }
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of assets) files.set(name, bytes);
     const project: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };

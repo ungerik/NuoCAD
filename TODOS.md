@@ -122,9 +122,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P3 — STEP: carry references across a changed file
 
 - **What:** an amend of `file.insert_step` to another file now turns every reference picked on the old file into a
-  conflict (`src/ops/sources.ts`: each reference records the file's sha256 and solid). A face that is still there in
-  the new file (same plane or surface, same place) could be matched by geometry and rebound without asking, as the
-  sketch-on-face rebinding does.
+  conflict (`src/ops/sources.ts`: each reference records, per import its role reaches, the file's sha256 and solid; an
+  amend that sends the same reference again keeps the old file, so a conflict is answered by a rebind). A face that is
+  still there in the new file (same plane or surface, same place) could be matched by geometry and rebound without
+  asking, as the sketch-on-face rebinding does.
 - **Why:** a revised supplier part with one hole moved asks again for every pocket and fillet on it.
 - **Effort:** CC M.
 
