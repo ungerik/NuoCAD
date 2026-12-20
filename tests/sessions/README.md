@@ -28,7 +28,12 @@ before the first call, a call names one as `assets/<sha256>.<ext>`, and recordin
 made, `$<n>.<path>` for a value of its result (`$1.created.points.0`). A call with `"refused": "<ErrorCode>"` must be
 refused with that code. A read (an export or a query, which lands nothing) sits between the calls as
 `{"read": "file.save_mesh", "params": {...}, "intent": "..."}` (its params name earlier results by `$<n>` as a call's do), with `refused` or with `expect`: values its result must
-hold, each key given (recursively; a list item by item). Then:
+hold, each key given (recursively; a list item by item), naming earlier results by `$<n>` too. A **view read** (`view.render`, `view.pick`, `view.apply`,
+`view.fit`, `view.home`, `view.state`) is answered as the `view` tool answers an agent without the app
+(`src/view/headless.ts`): a picture drawn in software from the recording's own camera, which a view read moves and the
+next keeps. `expect` checks its reply, typically the label table: `{"read": "view.render", "params": {"view": "top",
+"labels": "edges"}, "expect": {"labelled": [{"label": "E1", "ref": {"role": "side:l1|top"}}, ...]}}`. Give roles, not
+step ids (a recording's ids come from its clock), and leave out pixels unless the position is the point. Then:
 
 ```sh
 bun scripts/project.ts record tests/sessions/<name>.calls.json   # writes <name>.nuocad and <name>.golden.json
@@ -105,3 +110,4 @@ reads it without replaying.
 | `sketch-sweep` | calls | `sketch.sweep` (extensions plan L6, NuoCAD's own read: lands nothing): a non-Grashof four-bar linkage swept open across 0..120°, finished and swept by name past its 131.49° kinematic limit (refined failure) and across a full 0..360° turn with two solvable sub-ranges and re-entry refinement; a folding drag-brace over-centre retract driven by actuator length through its 70 mm collinear lock into over-centre and past its 84.68 mm fold limit; refusals for a driven dimension, no open sketch, step+steps together, an unknown point and a negative distance |
 | `holes` | calls | `solid.hole` (K4, upstream at `b01cd951`): a 100 × 50 × 20 mounting plate; a blind 118° drilled hole; an ISO 273 M5 normal clearance hole with an ISO 4762 socket-head counterbore; an M4 close clearance hole with an ISO 10642 countersunk head; a cosmetic M8-6H blind tapped hole (tabulated tap drill, thread recorded and not modelled), amended to M10, undone and redone; a face sketch placing two through-all counterbores at standalone points; refusals for `modeled: true`, an unknown key and a counterbore deeper than the plate; a body rename keeping cosmetic thread tracking |
 | `components` | calls | `component.create`, `component.activate`, `component.activate.parent`, `component.list`, `component.rename`, `component.delete`, `component.from_bodies`, `component.move_features`, `component.move_bodies` and `component.properties` (C1): a root base plate with LeftBracket, nested LeftTab, RightBracket and Pin; same sketch name across components; cross-component extrude/combine/fillet and split feature-move refused; body transfer, from_bodies undo/redo as one unit, delete of subtree and refused delete of root |
+| `agent-views` | calls | view reads (agent views V4, drawn in software): a plate alone from iso; a pin and a guide line added; the faces from iso (F1 to F5 with their roles), the edges (11, the plate's back corner unseen), the guide line from the top, rays down onto the plate's top and up into nothing, the pin framed and seen alone (the plate covered), both in perspective from a typed camera, the camera kept in `view.state`; the user's view (taking, moving, picking in it), an unknown label kind, a fit of a missing body and `view.highlight` refused |

@@ -13,7 +13,11 @@
 // app's Insert Canvas does (`asset.add`); a call names one by its asset name, `assets/<sha256>.<ext>`.
 // A read (an export, a query) may sit between the calls as `{"read": <id>, "params", "intent"}`: it runs on the design as
 // it stands there and lands nothing; `refused` names the code it must be refused with, and `expect` values its result
-// must hold (each key given, recursively; a list item by item, of the same length). Its result is no `$<n>`.
+// must hold (each key given, recursively; a list item by item, of the same length), naming earlier results by `$<n>`
+// as its params do. Its result is no `$<n>`. A view
+// read (`view.render`, `view.pick`, `view.apply`… src/view/headless.ts VIEW_READS) is answered as the `view` tool
+// answers an agent without the app: a picture drawn in software from the recording's own camera, its label table
+// what `expect` checks.
 
 import type { DisplayTessellation, GeometryKernel } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
@@ -24,6 +28,7 @@ import { demoTrack, picksOf, type DemoStep } from "./demo-track.js";
 import type { OpCall, Snapshot } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
 import { errorText } from "../util/error.js";
+import { HeadlessView, viewRead } from "../view/headless.js";
 
 export interface CallsFile {
   /** What the session builds and which behaviour it covers, for whoever reads the corpus. */
@@ -142,14 +147,32 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     const r = rt.handle({ kind: "snapshot" });
     if (r.kind === "snapshot") keep((shown = r.snapshot));
   }
+  // The views of the recording's view reads: one camera, kept from read to read.
+  let views: HeadlessView | null = null;
   for (const [i, c] of file.calls.entries()) {
     if ("read" in c) {
       // A read names earlier results as a call does ($<n>: the step id call n made).
-      let params: unknown;
+      let params: unknown, want: unknown;
       try {
         params = substituteRefs(c.params ?? {}, results as unknown as (Record<string, unknown> | null)[]);
+        want = c.expect === undefined ? undefined : substituteRefs(c.expect, results as unknown as (Record<string, unknown> | null)[]);
       } catch (e) {
         return { ok: false, what: `read ${i} ("${c.intent}"): ${e instanceof Error ? e.message : String(e)}` };
+      }
+      if (c.read.startsWith("view.")) {
+        const snap = rt.handle({ kind: "snapshot" });
+        if (snap.kind !== "snapshot") return { ok: false, what: `read ${i} ("${c.intent}"): the runtime answered ${snap.kind} to a snapshot` };
+        const v = viewRead((views ??= new HeadlessView()), snap.snapshot, c.read, params as Record<string, unknown>);
+        results.push(null);
+        if (c.refused) {
+          if (v.ok) return { ok: false, what: `read ${i} ("${c.intent}") answered; the file says it is refused with ${c.refused}` };
+          if (v.code !== c.refused) return { ok: false, what: `read ${i} ("${c.intent}") was refused with ${v.code}, not ${c.refused}: ${v.what}` };
+          continue;
+        }
+        if (!v.ok) return { ok: false, what: `read ${i} ("${c.intent}") was refused: ${v.code}: ${v.what}` };
+        const off = want === undefined ? null : departure(want, v.value);
+        if (off) return { ok: false, what: `read ${i} ("${c.intent}") answered otherwise than the file expects at ${off}` };
+        continue;
       }
       const r = rt.handle({ kind: "read", id: c.read, params });
       if (r.kind !== "read") return { ok: false, what: `read ${i} ("${c.intent}"): the runtime answered ${r.kind}${r.kind === "failed" ? `: ${r.error.what}` : ""}` };
@@ -160,7 +183,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
         continue;
       }
       if (!r.ok) return { ok: false, what: `read ${i} ("${c.intent}") was refused: ${r.error.code}: ${r.error.what}` };
-      const off = c.expect ? departure(c.expect, r.value) : null;
+      const off = want === undefined ? null : departure(want, r.value);
       if (off) return { ok: false, what: `read ${i} ("${c.intent}") answered otherwise than the file expects at ${off}` };
       continue;
     }
