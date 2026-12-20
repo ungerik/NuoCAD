@@ -111,6 +111,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.combine",
   "solid.emboss",
   "solid.engrave",
+  "solid.pipe",
+  "solid.sweep",
   "solid.hole",
   "inspect.measure",
   "inspect.interference",

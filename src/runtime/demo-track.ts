@@ -5,11 +5,12 @@
 //
 // Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
 // its caption (`say`); the tool, when it changes (a sketch command's own id, none outside a sketch); the dialog the step
-// is made in (Create Sketch, Extrude, Fillet, Combine, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
+// is made in (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
 // again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
 import { toWorld } from "../geom/frame.js";
+import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
@@ -104,6 +105,7 @@ export function dialogOf(call: OpCall): Dialog | null {
       return { kind: "combine", target: p.target, tools: p.tools, operation: p.operation ?? "join", keepTools: p.keep_tools ?? false, active: "tools" };
     }
     case "execute": {
+      if (call.id === "solid.pipe" || call.id === "solid.sweep") return pathDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
       if (call.id !== "sketch.redefine") return null;
       const p = (call.params ?? {}) as { sketch?: unknown; plane?: unknown; flip?: unknown };
       const flip = p.flip === "x" || p.flip === "y" ? p.flip : p.flip === false ? "plane" : "keep";
@@ -114,6 +116,33 @@ export function dialogOf(call: OpCall): Dialog | null {
     default:
       return null;
   }
+}
+
+/** The Pipe's or the Sweep's card, with the values the call sends as the dialog would show them. */
+function pathDialogOf(id: "solid.pipe" | "solid.sweep", p: Record<string, unknown>): Dialog {
+  const home = String(p["path_sketch"] ?? "");
+  const entries: unknown[] = Array.isArray(p["path"]) ? p["path"] : typeof p["path"] === "string" ? [p["path"]] : [];
+  const path = entries.map((e) => (typeof e === "string" ? { sketch: home, curve: e } : { sketch: String((e as Record<string, unknown>)["sketch"]), curve: String((e as Record<string, unknown>)["curve"]) }));
+  const op = p["operation"];
+  const operation: { operation?: "join" | "cut" | "intersect" } = op === "join" || op === "cut" || op === "intersect" ? { operation: op } : {};
+  const targets = Array.isArray(p["targets"]) ? { targets: p["targets"].map(String) } : {};
+  if (id === "solid.pipe") {
+    const wall = typeof p["wall"] === "number" ? p["wall"] : null;
+    return { kind: "pipe", path, diameter: `${p["diameter"]} mm`, hollow: wall !== null, wall: wall === null ? "" : `${wall} mm`, ...operation, ...targets };
+  }
+  const picked = Array.isArray(p["profiles"]) ? p["profiles"] : null;
+  const o = p["orientation"];
+  return {
+    kind: "sweep",
+    sketch: typeof p["sketch"] === "string" ? p["sketch"] : null,
+    profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [],
+    ...(picked ? {} : { all: true as const }),
+    path,
+    orientation: o === "parallel" ? "parallel" : Array.isArray(o) ? "direction" : "perpendicular",
+    ...(Array.isArray(o) && o.length === 3 ? { direction: [Number(o[0]), Number(o[1]), Number(o[2])] as [number, number, number] } : {}),
+    ...operation,
+    ...targets,
+  };
 }
 
 /** The dialog a sketch command is made in (the modify commands that open one, sketch_modify_ui.rs, and Intersect), with
@@ -240,6 +269,16 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "sketch.redefine") out.push(at(p["plane"]));
       // Thicken's surface body and its targets, picked in the model as Combine's bodies are.
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));
+      // A pipe's or a sweep's path curves, each at its middle, then its target bodies.
+      if (call.id === "solid.pipe" || call.id === "solid.sweep") {
+        const home = sketchOf(before, p["path_sketch"]);
+        const entries: unknown[] = Array.isArray(p["path"]) ? p["path"] : typeof p["path"] === "string" ? [p["path"]] : [];
+        for (const e of entries) {
+          const sk = typeof e === "string" ? home : sketchOf(before, o2(e)["sketch"]);
+          out.push(sk ? curveMiddle(sk, typeof e === "string" ? e : String(o2(e)["curve"])) : null);
+        }
+        for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
+      }
       break;
     case "sketch.edit":
       if (call.command === "sketch.project" || call.command === "sketch.intersect") for (const r of Array.isArray(p["refs"]) ? p["refs"] : []) out.push(at(r));
@@ -262,6 +301,19 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       break;
   }
   return out.filter((x): x is V3 => x !== null);
+}
+
+const v3of = (v: readonly number[]): V3 => [v[0]!, v[1]!, v[2]!];
+
+/** The middle of a sketch's curve or 3D wire, in world coordinates. */
+function curveMiddle(sk: SketchView, id: string): V3 | null {
+  const w = (sk.wires ?? []).find((x) => x.id === id);
+  if (w) return w.pts.length ? ([...w.pts[Math.floor(w.pts.length / 2)]!] as V3) : null;
+  const c = sk.curves.find((x) => x.id === id);
+  if (!c) return null;
+  const pts = curvePolyline(sk, c);
+  const mid = pts[Math.floor(pts.length / 2)];
+  return mid ? v3of(toWorld(sk.frame, mid)) : null;
 }
 
 /** The body a step built, as it stands now: the body that step made, else the one a later step (a combine, a fillet)

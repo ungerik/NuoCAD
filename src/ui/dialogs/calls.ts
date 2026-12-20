@@ -193,6 +193,50 @@ export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | s
   return { op: "execute", id: "solid.engrave", params: { sketch: d.sketch, ...params } };
 }
 
+/** Operation and Target Bodies as a pipe or a sweep takes them: New Body sends neither; none picked is All (no targets). */
+function operationParams(d: { readonly operation?: "new" | "join" | "cut" | "intersect"; readonly targets?: readonly string[] }): { operation?: string; targets?: string[] } {
+  const operation = d.operation ?? "new";
+  if (operation === "new") return {};
+  return { operation, ...(d.targets?.length ? { targets: [...d.targets] } : {}) };
+}
+
+/** The Pipe dialog's call (upstream dialogs.rs:11250-11262): the path's curves, which must be of one sketch, Diameter,
+ *  and Wall for a hollow pipe. Edit Pipe amends every key, emptied ones as null. */
+export function pipeCall(d: Extract<Dialog, { kind: "pipe" }>): OpCall | string {
+  if (!d.path.length) return "select the path first: click curves of a sketch";
+  const sketch = d.path[0]!.sketch;
+  if (d.path.some((x) => x.sketch !== sketch)) return "the path curves must be in one sketch";
+  const diameter = parseLength(d.diameter);
+  if (diameter === null || diameter <= 0) return "Diameter must be a positive length such as 5 or 5 mm (expressions are not ported to NuoCAD yet)";
+  let wall: number | undefined;
+  if (d.hollow) {
+    if (!d.wall.trim()) return "type a wall thickness for a hollow pipe";
+    const w = parseLength(d.wall);
+    if (w === null || w <= 0 || w >= diameter / 2) return "Wall must be a length above 0 and below half the diameter";
+    wall = w;
+  }
+  const params: Record<string, unknown> = { path_sketch: sketch, path: d.path.map((x) => x.curve), diameter, ...(wall !== undefined ? { wall } : {}), ...operationParams(d) };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { wall: null, operation: null, targets: null, ...params } };
+  return { op: "execute", id: "solid.pipe", params };
+}
+
+/** The Sweep dialog's call (upstream dialogs.rs:10906-10956, dialogs_sweep.rs:338-348): the profiles as Extrude sends
+ *  them, the path's curves (those of the first curve's sketch by id, others as {sketch, curve}), Orientation (Turn with
+ *  Path sends none, Keep as Drawn "parallel", Follow Direction its vector), Operation and Target Bodies. */
+export function sweepCall(d: Extract<Dialog, { kind: "sweep" }>): OpCall | string {
+  if (!d.sketch || (!d.profiles.length && !(d.editing && d.all))) return "select profiles first: click closed regions of a sketch";
+  if (!d.path.length) return "select the path first: click curves of a sketch (Path)";
+  const home = d.path[0]!.sketch;
+  const path = d.path.map((x) => (x.sketch === home ? x.curve : { sketch: x.sketch, curve: x.curve }));
+  if (d.orientation === "direction" && !d.direction) return "Follow Direction needs a direction, which the dialog cannot pick yet (not ported): use Turn with Path or Keep as Drawn";
+  const orientation = d.orientation === "parallel" ? "parallel" : d.orientation === "direction" ? [...d.direction!] : undefined;
+  const params: Record<string, unknown> = { path_sketch: home, path, ...(orientation !== undefined ? { orientation } : {}), ...operationParams(d) };
+  const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
+  const profiles = d.editing && d.all ? "all" : asDefault ? undefined : profilePicks(d.profiles);
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { orientation: null, operation: null, targets: null, ...params, profiles: profiles ?? null } };
+  return { op: "execute", id: "solid.sweep", params: { sketch: d.sketch, ...params, ...(profiles !== undefined ? { profiles } : {}) } };
+}
+
 export type HoleDialogState = Extract<Dialog, { kind: "hole" }>;
 
 /** Default state for a fresh Hole dialog (upstream dialogs.rs hole_defaults). */

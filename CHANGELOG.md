@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the Pipe and Sweep dialogs and the 3D sketches demo, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, step W9: the dialogs of the pipe and the sweep below (ui-egui `dialogs.rs:312`
+and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
+
+- **Pipe** (SOLID › CREATE): Path, the curves and 3D curves of one sketch clicked in order along the path (a second
+  click takes one out); Diameter (5 mm); Type, Solid or Hollow, with Wall for a hollow pipe (what Wall holds stays while
+  Solid, as upstream); Operation; Target Bodies for Join, Cut and Intersect (none picked: All). Nothing is picked when it
+  opens, as upstream. It says "select the path first", "the path curves must be in one sketch" and "type a wall thickness
+  for a hollow pipe" as upstream does.
+- **Sweep** (SOLID › CREATE): Profile, closed regions of one sketch (a region of another sketch starts over there);
+  Path, curves and 3D curves of any sketch but the profile's, in click order, sent as `{sketch, curve}` where they are
+  not of the first curve's sketch; Orientation, Turn with Path or Keep as Drawn (Follow Direction as an edited step
+  holds it: its Direction pick is not ported); Operation, Join once the active component has a body, else New Body, as
+  upstream starts it; Target Bodies.
+- **Edit Pipe and Edit Sweep** from the timeline open the step with what it holds (the path as later cuts left it, a
+  curve its sketch no longer has left out to be picked again) and OK amends it. Both preview live, as the other
+  dialogs do; picks light on the sketches they come from.
+- **The `pipes-and-sweeps` demo** (Help › Demos…, group 3D sketches): a towel rail on a wall plate, its route drawn in
+  a 3D sketch with 3D Line, 3D Arc, 3D Point and both 3D splines, piped hollow and solid, and a brace swept along a 3D
+  spline. The demo track shows the Pipe and Sweep cards and points at the path curves.
+- **Tests:** `tests/ui-pipe-sweep.test.ts` (the calls the dialogs make, the refusals, the edits, picking curves, 3D
+  curves and regions by where they are on screen), the demo's checks in `tests/sessions.test.ts`.
+
 ## Unreleased: sweeps along planar and 3D curves (the second part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:

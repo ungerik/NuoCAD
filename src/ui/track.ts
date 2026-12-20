@@ -112,6 +112,14 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Curves", d.curves.length ? d.curves.join(", ") : "All curves"],
         ...(d.face ? ([["Target Face", d.face.label]] as [string, string][]) : []),
       ];
+    case "pipe":
+    case "sweep": {
+      const op = d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : [];
+      const path: [string, string] = ["Path", d.path.map((x) => x.curve).join(", ") || "none"];
+      if (d.kind === "pipe") return [path, ["Diameter", d.diameter], ["Type", d.hollow ? "Hollow" : "Solid"], ...(d.hollow ? ([["Wall", d.wall]] as [string, string][]) : []), ...op];
+      const orientation = d.orientation === "parallel" ? "Keep as Drawn" : d.orientation === "direction" ? "Follow Direction" : "Turn with Path";
+      return [["Profiles", d.all ? "All profiles" : String(d.profiles.length)], path, ["Orientation", orientation], ...op];
+    }
     case "sketchPattern":
       return d.command === "sketch.pattern.circular"
         ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
@@ -210,6 +218,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   combine: "Combine",
   emboss: "Emboss",
   engrave: "Engrave",
+  pipe: "Pipe",
+  sweep: "Sweep",
   hole: "Hole",
   measure: "Measure",
   sketchPattern: "Sketch Pattern",

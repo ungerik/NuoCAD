@@ -264,8 +264,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   when the plane moves, Pierce ported).
 - **Done 2026-12-20:** W1, W2, and `solid.pipe` and `solid.sweep` along planar and 3D curves (W9's first part: the
   kernel's `SpacePath` and `sweepPath`, upstream's `path_points` resolver).
-- **Open from the pipe and the sweep:** the Pipe and Sweep dialogs and their demo (an agent reaches both through
-  `execute`; the person through no dialog yet, `tests/sessions.test.ts` DEMO_UNCOVERED). A path of model edges
+- **Open from the pipe and the sweep:** the dialogs (done 2026-12-20, with the `pipes-and-sweeps` demo) leave out what the
+  commands leave out, and the Sweep's Direction pick (Follow Direction shows only as an edited step holds it; an agent
+  sends any direction), upstream's automatic switching between New Body and Join while the dialog is open, Tangent
+  Chain, and double-clicking a curve to pick its whole chain. A path of model edges
   (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
   (`face`), `twist`, `scale`, guide rails and `whole_curves`. A section drawn slanted to its
   path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream

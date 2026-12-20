@@ -27,7 +27,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -59,7 +59,7 @@ export function pendingToolAfterSketch(): string | null {
 /** The sketch an extrude takes by default: the last finished sketch in the active component no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
   const active = snap.state.activeComponent ?? ROOT_COMPONENT;
-  const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"])));
+  const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.sweep") && !s.retracted).map((s) => String(s.params["sketch"])));
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? ROOT_COMPONENT) === active);
   return free.at(-1)?.stepId ?? null;
 }
@@ -171,6 +171,12 @@ export function disabledReason(id: string): string | null {
       const hasBody = s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ?? false;
       const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
       return !hasBody ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
+    }
+    case "solid.pipe":
+    case "solid.sweep": {
+      const comp = state.activeComponent ?? ROOT_COMPONENT;
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
+      return hasSk || state.activeSketch ? null : id === "solid.pipe" ? "there is no finished sketch with a path for the pipe" : "there is no finished sketch with a profile and a path to sweep";
     }
     case "solid.hole": {
       const comp = state.activeComponent ?? ROOT_COMPONENT;
@@ -356,6 +362,22 @@ export async function start(id: string): Promise<void> {
       const active = snap.state.activeComponent ?? ROOT_COMPONENT;
       const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished && (k.component ?? ROOT_COMPONENT) === active).at(-1)?.stepId ?? null;
       s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
+      return;
+    }
+    case "solid.pipe": {
+      // Nothing picked (upstream preselects only what is selected); a 5 mm solid pipe, a new body (tool_definitions.rs:22-25).
+      if (sketching) noteCommandView(), await finishSketch();
+      s.openDialog({ kind: "pipe", path: [], diameter: "5 mm", hollow: false, wall: "" });
+      return;
+    }
+    case "solid.sweep": {
+      // Nothing picked (dialogs.rs:2240: the automatic profile pick is Extrude's and Revolve's); Join while the active
+      // component has a body, else New Body (dialogs.rs:1809, op_auto.rs).
+      if (sketching) noteCommandView(), await finishSketch();
+      const snap = useStore.getState().snapshot!;
+      const comp = snap.state.activeComponent ?? ROOT_COMPONENT;
+      const join = snap.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp);
+      s.openDialog({ kind: "sweep", sketch: null, profiles: [], path: [], orientation: "perpendicular", ...(join ? { operation: "join" as const } : {}) });
       return;
     }
     case "solid.hole": {
