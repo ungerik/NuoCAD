@@ -410,15 +410,15 @@ tab, but only while that headless session has done no design work (no mutation l
 work it stays headless for the rest of the session and its replies say so, since moving would leave that work behind,
 upstream's rule. The move sends `tools/list_changed` (Claude Code follows it; Codex does not, and needs none, the tool
 names being the same). `nuocad-mcp --headless` never moves, and a design file on the command line means headless. The
-bridge itself stays a forwarder with no CAD runtime of its own: an agent that talks to the bridge directly before the
-tab links gets `Unavailable` as today, and lands in the tab once it links.
+bridge runs a headless runtime of its own too (owner, 2026-12-20, decision 7): an agent that talks to the bridge
+directly before a tab links gets a headless session instead of `Unavailable`, and moves to the tab when one links,
+under the same rule (only while that session has done no design work). The bridge then carries the CAD runtime
+(OCCT's wasm in Node, as `nuocad-mcp` does), loaded on the first such session, not at start.
 
 **Open for the owner:**
 - **Who may send UI input (V8).** Recommended: the `ui.*` input tools are off unless the app runs in development mode
   or Preferences › Compute › Agent access › "Let the agent use the mouse and keyboard" is on, and the debug token never
   sends input. Input from an agent moves the user's pointer focus and can type into whatever has focus.
-- **Whether the bridge should ever run a headless runtime (V10).** Recommended no: `nuocad-mcp`'s auto mode covers an
-  agent started before the tab, and the bridge stays small (no OCCT in it).
 
 ## Steps
 
@@ -562,3 +562,6 @@ Taken by the owner on 2026-12-20, after comparing upstream's `--control PORT` ch
 6. **Four features of upstream's control channel join the plan as V7 to V10** (above): `pending` and `cancel` for long
    calls, UI input for tests and debugging, a port discovery file, and the move from a headless session to the live
    tab while no design work happened. MCP stays the whole way down, in Electron too: no separate control API.
+7. **The bridge runs a headless runtime while no tab is linked** (V10), against the plan's recommendation to keep it a
+   forwarder: an agent connected to the bridge before the app is open works headless, and moves to the tab when one
+   links, as long as it has done no design work.
