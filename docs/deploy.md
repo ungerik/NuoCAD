@@ -15,9 +15,9 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
   versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
   legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
   build), checks that `index.html`, `licences.txt`, `favicon.ico` and the legal pages are there, that `licences.txt`
-  links the source archives' release, that every file `index.html` loads is in the build, below `/assets/` (or
-  `licences.txt`), that the tar holds only plain files and directories and stays under the host's 100 MB, and writes
-  the tar. It is kept as the workflow artifact `release`.
+  links the source archives' release and carries the written offer of source (below), that every file `index.html`
+  loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files and directories and
+  stays under the host's 100 MB, and writes the tar. It is kept as the workflow artifact `release`.
 - **sources**, only while the source archives' release (below) is not public with every file as pinned (a missing
   release, a draft, an upload that broke off, or a file with other bytes, by the SHA-256 GitHub reports for it):
   publishes it, or completes and publishes the one an earlier run left unfinished, uploading only the files it lacks.
@@ -75,8 +75,19 @@ each archive (`vite.config.ts`). The tag changes only when a library does, so th
 library update, not per deploy. The release is not marked latest, so the repository's latest release stays the newest
 version tag. `scripts/lgpl-sources.sh fetch <dir>` and `verify <dir>` fetch and check them by hand.
 
+Those links are LGPL 2.1 section 6(d)'s route ("offer equivalent access to copy the above specified materials from
+the same place"), but from another site than nuocad.com. So nuocad.com's `licences.txt` also carries section 6(c)'s
+route below them: a **written offer** from Erik Unger, valid for at least three years after the last day nuocad.com
+serves NuoCAD with those versions of the libraries. It is open to anyone who received NuoCAD from nuocad.com and gives
+the complete corresponding source of the LGPL libraries in it, including any changes made for NuoCAD, for no more than
+the cost of the distribution. Requests go to contact@unger.software (the address of the legal notice), naming the
+source release's tag (`vite.config.ts` `sourceOffer`). The offer binds nuocad.com's operator, so only nuocad.com's
+release carries it: the `nuocad-licences` plugin adds it when `VITE_LEGAL_LINKS` is `nuocad.com`, and
+`scripts/build-release.sh` refuses a release without it. Keep the archives' release available for those three years
+too: deleting an old `lgpl-sources-*` release leaves the offer to be met by hand.
+
 A host other than nuocad.com builds with `bun run build:distribution` (README, "Notices"), which puts the archives
-beside `licences.txt` in `sources/`.
+beside `licences.txt` in `sources/` and carries no offer: that host distributes the source itself.
 
 ## Legal pages
 
@@ -94,6 +105,17 @@ designs stay on the visitor's computer, preferences are in the browser's localSt
 design, nuocad-bridge on `127.0.0.1` is reached only when the visitor turns it on, and a Vectorize service gets the
 picture only when the visitor chooses one. A change to any of that (a feature that sends data off the computer, a
 third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
+
+## Visitor wording
+
+The app marks controls whose upstream feature NuoCAD has not ported yet. By default it says so in developer words,
+naming the ledger state or the command (`not ported to NuoCAD yet (ledger: not_started)`, `... (timeline.roll_to)`).
+nuocad.com's release shows visitors plain words instead, such as "not available yet" and "Coming later: rolling back the
+history". Both tables are in `src/ui/unported.ts` (the developer wording, the default) and `src/ui/unportedVisitor.ts`
+(nuocad.com's). `src/ui/main.tsx` sets the visitor table before the app mounts, under the same `VITE_LEGAL_LINKS` test
+as the legal links, so every other build tree-shakes it out. A new "not ported" text in `src/ui` gets a key in both
+tables, read through `unported()` when shown. The refusals agents get (MCP and command errors in `src/ops/`) stay
+precise everywhere.
 
 ## Rollback
 

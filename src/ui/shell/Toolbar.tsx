@@ -12,6 +12,7 @@ import { Icon } from "../icons/Icon";
 import { endTool, TOOLS } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
 import { Menu, type MenuItem } from "./Menu";
+import { unported } from "../unported";
 import { fit, PANELS_LEFT, PANELS_RIGHT_MARGIN, planLabels, planWidth, type Plan } from "./toolbarFit";
 
 /** A button's tooltip: its name and shortcut, or why it is disabled, with its written help below (command_help.rs). */
@@ -119,9 +120,9 @@ function panelItems(tab: string, name: string): MenuItem[] {
   return name === "SELECT"
       ? [
           { heading: "Selection filter" },
-          { label: "Select bodies (a face picks its body)", disabled: "the selection filter is not ported to NuoCAD yet" },
-          { label: "Faces", checked: true, disabled: "the selection filter is not ported to NuoCAD yet" },
-          { label: "Edges", checked: true, disabled: "the selection filter is not ported to NuoCAD yet" },
+          { label: "Select bodies (a face picks its body)", disabled: unported().selectionFilter },
+          { label: "Faces", checked: true, disabled: unported().selectionFilter },
+          { label: "Edges", checked: true, disabled: unported().selectionFilter },
         ]
       : all.length
         ? all.map((c) => {

@@ -6,7 +6,8 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { Icon } from "../icons/Icon";
-import { Menu, NOT_YET } from "../shell/Menu";
+import { Menu } from "../shell/Menu";
+import { unported } from "../unported";
 import { useStore } from "../store";
 import { camera, HOME } from "./camera";
 import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "./navMenus";
@@ -34,7 +35,7 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
       key={icon}
       {...(opts.opens ? { "aria-haspopup": "menu", "aria-expanded": open?.which === opts.opens } : {})}
       className={opts.active ? "active" : ""}
-      title={opts.disabled ?? (run ? title : `${title}\n${NOT_YET}`)}
+      title={opts.disabled ?? (run ? title : `${title}\n${unported().control}`)}
       aria-label={title}
       aria-disabled={Boolean(opts.disabled) || !run}
       onClick={run && !opts.disabled ? (e) => run(e.currentTarget) : undefined}

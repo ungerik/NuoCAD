@@ -8,6 +8,7 @@ import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
+import { unported } from "../unported";
 
 /** A recorded value as its field shows it (an Edit dialog's text): a number with its unit, an expression as typed, else
  *  `fallback`. */
@@ -143,7 +144,7 @@ export function shownScope(bodies: readonly { readonly name: string }[], hidden:
  *  none shown it has nothing to change (upstream op_auto.rs scope_targets); an edit keeps what it was saved with. */
 export function embossCall(d: Extract<Dialog, { kind: "emboss" }>, shown: readonly string[] | null = null): OpCall | string {
   const depth = parseLength(d.depth);
-  if (depth === null || depth <= 0) return "Depth must be a positive length such as 1 or 1 mm (expressions are not ported to NuoCAD yet)";
+  if (depth === null || depth <= 0) return `Depth must be a positive length such as 1 or 1 mm ${unported().expressionsInNuoCAD}`;
   const params: Record<string, unknown> = { depth, mode: d.mode };
   for (const [key, text, parse, what] of [["offset_x", d.offsetX, parseLength, "Offset X must be a length such as 5 or 5 mm"], ["offset_y", d.offsetY, parseLength, "Offset Y must be a length such as 5 or 5 mm"], ["angle", d.angle, parseAngle, "Angle must be an angle such as 30 or 30 deg"]] as const) {
     if (!text.trim()) continue;
@@ -174,7 +175,7 @@ export function embossCall(d: Extract<Dialog, { kind: "emboss" }>, shown: readon
  *  key left out), the tool as its shape takes it (a V's empty Tip Diameter left out), and the face when one is picked. */
 export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | string {
   const depth = parseLength(d.depth);
-  if (depth === null || depth <= 0) return "Depth must be a positive length such as 1 or 1 mm (expressions are not ported to NuoCAD yet)";
+  if (depth === null || depth <= 0) return `Depth must be a positive length such as 1 or 1 mm ${unported().expressionsInNuoCAD}`;
   let tool: Record<string, unknown>;
   if (d.shape === "v") {
     const angle = parseAngle(d.angle);
@@ -213,7 +214,7 @@ export function pipeCall(d: Extract<Dialog, { kind: "pipe" }>): OpCall | string 
   const sketch = d.path[0]!.sketch;
   if (d.path.some((x) => x.sketch !== sketch)) return "the path curves must be in one sketch";
   const diameter = parseLength(d.diameter);
-  if (diameter === null || diameter <= 0) return "Diameter must be a positive length such as 5 or 5 mm (expressions are not ported to NuoCAD yet)";
+  if (diameter === null || diameter <= 0) return `Diameter must be a positive length such as 5 or 5 mm ${unported().expressionsInNuoCAD}`;
   let wall: number | undefined;
   if (d.hollow) {
     if (!d.wall.trim()) return "type a wall thickness for a hollow pipe";
@@ -234,7 +235,7 @@ export function sweepCall(d: Extract<Dialog, { kind: "sweep" }>): OpCall | strin
   if (!d.path.length) return "select the path first: click curves of a sketch (Path)";
   const home = d.path[0]!.sketch;
   const path = d.path.map((x) => (x.sketch === home ? x.curve : { sketch: x.sketch, curve: x.curve }));
-  if (d.orientation === "direction" && !d.direction) return "Follow Direction needs a direction, which the dialog cannot pick yet (not ported): use Turn with Path or Keep as Drawn";
+  if (d.orientation === "direction" && !d.direction) return `Follow Direction needs a direction, which the dialog cannot pick yet ${unported().option}: use Turn with Path or Keep as Drawn`;
   const orientation = d.orientation === "parallel" ? "parallel" : d.orientation === "direction" ? [...d.direction!] : undefined;
   const params: Record<string, unknown> = { path_sketch: home, path, ...(orientation !== undefined ? { orientation } : {}), ...operationParams(d) };
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
@@ -579,7 +580,7 @@ export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | str
 export function offsetCall(d: Extract<Dialog, { kind: "offset" }>): OpCall | string {
   if (!d.curves.length) return "Select the curves to offset first";
   const distance = parseLength(d.distance);
-  if (distance === null) return "Distance must be a length such as 2 or 2 mm (expressions are not ported to NuoCAD yet)";
+  if (distance === null) return `Distance must be a length such as 2 or 2 mm ${unported().expressionsInNuoCAD}`;
   if (distance === 0) return "Distance must not be zero";
   const params: Extract<OpCall, { op: "sketch.edit"; command: "sketch.offset" }>["params"] = { curves: [...d.curves], distance };
   if (d.flip && d.mode !== "symmetric") params.flip = true;

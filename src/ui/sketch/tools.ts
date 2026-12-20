@@ -15,6 +15,7 @@ import { arcAngles, axisDir, centerOf, curveEnds, isAngle, radiusOf, type Linear
 import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
+import { unported } from "../unported";
 import { prefs, snapSuppressed, type Prefs } from "../prefs";
 import { useStore } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
@@ -1510,7 +1511,7 @@ async function applyCorner(cmd: string, st: ToolState): Promise<void> {
   const pair = !corners.length && st.picks.length === 2 ? { a: st.picks[0]!, b: st.picks[1]! } : null;
   if ((!corners.length && !pair) || useStore.getState().busy) return;
   const values = st.boxes.map((b) => (b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text)));
-  if (values.some((v) => v === null || !(v > 0))) return useStore.getState().say(`${label(cmd)}: type positive values (expressions are not ported yet)`, true);
+  if (values.some((v) => v === null || !(v > 0))) return useStore.getState().say(`${label(cmd)}: type positive values ${unported().expressions}`, true);
   const [v0, v1] = values as number[];
   const at = pair ? { a: pair.a, b: pair.b } : corners.length > 1 ? { points: corners } : { point: corners[0] };
   const params: Record<string, unknown> =

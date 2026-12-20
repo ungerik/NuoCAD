@@ -3,7 +3,8 @@
 // the settings button opens. Rows for what NuoCAD has not ported are listed, disabled with the reason, as the toolbar
 // does. English labels from upstream's assets/locales/en.json.
 
-import { NOT_YET, type MenuItem } from "../shell/Menu";
+import { type MenuItem } from "../shell/Menu";
+import { unported } from "../unported";
 import { useViewSettings, VISUAL_STYLES, type ViewSettings, type VisualStyle } from "./viewSettings";
 import { useStore } from "../store";
 import { chooseSketchGrid, sketchGridShown } from "../sketch/grid";
@@ -49,24 +50,24 @@ export function displayMenuItems(s: ViewSettings, sketchOpen: boolean, set: SetS
   });
   return [
     { heading: "Graphics" },
-    { label: "Preset", disabled: `${NOT_YET} (ambient occlusion, display quality and supersampling)` },
+    { label: "Preset", disabled: `${unported().control} (ambient occlusion, display quality and supersampling)` },
     "sep",
     { heading: "Show" },
     // In a sketch, the sketch's own grid, the choice kept for the next new sketch (lib.rs view.grid, upstream be9ecd4d0c).
     sketchGrid !== null ? { label: "Grid", checked: sketchGrid, stay: true, run: () => chooseSketchGrid(!sketchGrid) } : { label: "Grid", checked: s.showGrid, stay: true, run: () => set({ showGrid: !s.showGrid }) },
-    { label: "Ground shadow", disabled: NOT_YET },
-    { label: "Ambient occlusion", disabled: NOT_YET },
-    { label: "Origin axes across the whole view", disabled: NOT_YET },
+    { label: "Ground shadow", disabled: unported().control },
+    { label: "Ambient occlusion", disabled: unported().control },
+    { label: "Origin axes across the whole view", disabled: unported().control },
     "sep",
     { heading: "Projection" },
     projection(false),
     projection(true),
     "sep",
     { label: "Perspective while orbiting, ortho on faces", checked: s.autoOrthoFaces, stay: true, run: () => set({ autoOrthoFaces: !s.autoOrthoFaces }) },
-    { label: "Show tool at cursor", disabled: NOT_YET },
-    { label: "View angles", disabled: NOT_YET },
+    { label: "Show tool at cursor", disabled: unported().control },
+    { label: "View angles", disabled: unported().control },
     "sep",
     { heading: "Assistant" },
-    { label: "Show agent cursor", disabled: NOT_YET },
+    { label: "Show agent cursor", disabled: unported().control },
   ];
 }

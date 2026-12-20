@@ -31,9 +31,6 @@ export type MenuItem =
       readonly run?: () => void;
     };
 
-/** The disabled reason of a control whose upstream feature NuoCAD has not ported yet. */
-export const NOT_YET = "not ported to NuoCAD yet";
-
 /** The keys an open menu takes for itself: nothing behind it (a dialog, the viewport's arrow keys) sees them. */
 export const MENU_KEYS: ReadonlySet<string> = new Set(["Escape", "ArrowDown", "ArrowUp", "Enter"]);
 

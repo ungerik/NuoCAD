@@ -47,14 +47,19 @@ case "$LANE" in
     stage "type check (tsc)" bun run --silent check
     stage "vitest" bun run --silent test -- --reporter=dot
     # The browser app bundles (worker, WASM assets, icons) into a temp dir; nothing is served. Its licences.txt is the
-    # notices as they are, then the link to the source archives' GitHub release (vite.config.ts, scripts/lgpl-sources.sh).
+    # notices as they are, then the link to the source archives' GitHub release (vite.config.ts, scripts/lgpl-sources.sh),
+    # without nuocad.com's written offer of source; the bundle holds neither that site's legal links nor its visitor
+    # wording (main.tsx). scripts/tests/run.sh checks the release for all three.
     stage "app build (vite)" sh -c 'out=$(mktemp -d); bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null &&
       grep -q "licences.txt" "$out/index.html" &&
       sed "/^Source archives (the libraries above/,\$d" "$out/licences.txt" > "$out/notices.txt" &&
       cat LICENSE NOTICE licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt licenses/sources.txt ATTRIBUTION.md |
         diff -Bu - "$out/notices.txt" &&
       grep -qx "https://github.com/ungerik/NuoCAD/releases/tag/$(scripts/lgpl-sources.sh tag)" "$out/licences.txt" &&
-      { ! grep -rqF "/legal-notice/" "$out/assets" || { echo "a plain build links nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } && rm -rf "$out"'
+      { ! grep -qF "Written offer of source" "$out/licences.txt" || { echo "a plain build carries nuocad.com'"'"'s offer of source (vite.config.ts)" >&2; false; }; } &&
+      { ! grep -rqF "/legal-notice/" "$out/assets" || { echo "a plain build links nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } &&
+      { ! grep -rqF "Coming later:" "$out/assets" || { echo "a plain build bundles nuocad.com'"'"'s visitor wording (main.tsx)" >&2; false; }; } &&
+      grep -rqF "ledger: not_started" "$out/assets" && rm -rf "$out"'
     ;;
 esac
 case "$LANE" in

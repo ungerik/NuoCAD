@@ -232,7 +232,7 @@ screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from 
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
-| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release, the legal pages, rollback |
+| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source, the legal pages, the visitor wording, rollback |
 | [plugins/nuocad/README.md](plugins/nuocad/README.md) | NuoCAD as a plugin for Claude Code, Codex and Antigravity: install, the launcher, what it fetches, where files go |
 | [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
@@ -299,7 +299,8 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
 is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
-that its `licences.txt` links ([docs/deploy.md](docs/deploy.md)). Hosts that bundle the library's peers must
+that its `licences.txt` links, together with a written offer of the same source, valid for at least three years
+([docs/deploy.md](docs/deploy.md)). Hosts that bundle the library's peers must
 provide notices and sources for the versions they ship.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)

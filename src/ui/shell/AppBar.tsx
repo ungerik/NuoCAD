@@ -14,7 +14,8 @@ import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
-import { Menu, NOT_YET, type MenuItem } from "./Menu";
+import { Menu, type MenuItem } from "./Menu";
+import { unported } from "../unported";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
 import { agentLinkText, useAgent } from "../agent/agent";
@@ -86,7 +87,7 @@ export function AppBar() {
     { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },
   ];
   const helpItems: MenuItem[] = [
-    { label: "Keyboard Shortcuts", disabled: NOT_YET },
+    { label: "Keyboard Shortcuts", disabled: unported().control },
     // The app's demo gallery: an embedding app without demos shows no such item.
     ...(demos ? [{ label: "Demos…", tip: "Watch how a part is built with each group of features, step by step; your design stays as it is", run: () => openDemos() }] : []),
     ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
@@ -124,11 +125,11 @@ export function AppBar() {
         <Icon id="redo" size={16} dark />
       </button>
       <div className="tabs" style={{ left: 240 }}>
-        <div className="doctab home" title="The start page is not ported to NuoCAD yet">Home</div>
+        <div className="doctab home" title={unported().startPage}>Home</div>
         <div className="doctab active" title={dirty ? `${doc.name}: changed since it was last saved` : doc.name}>
           {doc.name}
           {dirty && <span className="dirty">•</span>}
-          <span className="close" title="Closing a design is not ported to NuoCAD yet">×</span>
+          <span className="close" title={unported().closeDesign}>×</span>
         </div>
       </div>
       <div className="right">

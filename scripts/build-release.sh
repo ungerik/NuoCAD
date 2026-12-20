@@ -13,7 +13,8 @@
 #
 # Needs bun (with node_modules installed); no network. Exit 0 ok · 1 a build or check failed · 2 usage · 3 environment.
 # The source archives of the LGPL libraries the app ships are not in the tar: licences.txt links them at the GitHub
-# release scripts/lgpl-sources.sh names, which CI makes before the upload (docs/deploy.md).
+# release scripts/lgpl-sources.sh names, which CI makes before the upload, and carries nuocad.com's written offer of
+# the same source (vite.config.ts sourceOffer, docs/deploy.md).
 #
 # The static release is the first: the account server (docs/server.md on its branch) turns it into a service release
 # by adding bin/server next to public/ and its checks below, nothing else.
@@ -25,7 +26,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 . "$HERE/lib/errors.sh"
 
 USAGE="usage: scripts/build-release.sh <40-char commit sha> <out.tar.gz>"
-case "${1:-}" in -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 [ $# -eq 2 ] || usage_fail "$USAGE"
 SHA=$1 OUT=$2
 printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || usage_fail "$USAGE" "not a full commit sha: $SHA"
@@ -38,7 +39,9 @@ case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-release.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 
-# VITE_LEGAL_LINKS: the Help menu links nuocad.com's legal notice and privacy policy in this release alone (main.tsx).
+# VITE_LEGAL_LINKS: in this release alone the Help menu links nuocad.com's legal notice and privacy policy, the app
+# shows its visitor wording for what is not there yet (main.tsx), and licences.txt carries the offer of source
+# (vite.config.ts).
 (cd "$ROOT" && VITE_LEGAL_LINKS=nuocad.com bunx vite build --logLevel error --outDir "$STAGE/public" --emptyOutDir)
 # The pages those links open; no page or file of site/ (dotfiles aside) replaces a file of the build.
 for page in "$ROOT"/site/*; do
@@ -47,15 +50,18 @@ done
 cp -R "$ROOT/site/." "$STAGE/public/"
 
 # The checks the host would otherwise find at upload, or a visitor afterwards: the app, its notices, its favicon.ico (the
-# legal pages link no icon) and its legal pages are there, the notices linking the source archives' release; the tar
-# holds only directories and plain files (the host refuses a link); and every file index.html loads, with either quote
-# or none, is the build's own and there: licences.txt or a file directly below assets/ (the files cached for a year), at
-# least one of them a script.
+# legal pages link no icon) and its legal pages are there, the notices linking the source archives' release and offering
+# their source; the tar holds only directories and plain files (the host refuses a link); and every file index.html
+# loads, with either quote or none, is the build's own and there: licences.txt or a file directly below assets/ (the
+# files cached for a year), at least one of them a script.
 for file in index.html licences.txt favicon.ico legal-notice/index.html privacy/index.html; do
   [ -f "$STAGE/public/$file" ] || { echo "public/$file is missing" >&2; exit 1; }
 done
 tag=$("$HERE/lgpl-sources.sh" tag)
 grep -q "/releases/tag/$tag\$" "$STAGE/public/licences.txt" || { echo "public/licences.txt does not link the source archives' release $tag" >&2; exit 1; }
+grep -qxF "Written offer of source (LGPL 2.1, section 6(c))" "$STAGE/public/licences.txt" &&
+  grep -qF "name the source release $tag." "$STAGE/public/licences.txt" ||
+  { echo "public/licences.txt does not carry the written offer of source for $tag" >&2; exit 1; }
 other=$(find "$STAGE/public" ! -type f ! -type d)
 [ -z "$other" ] || { echo "public/ holds something other than files and directories:" >&2; echo "$other" >&2; exit 1; }
 refs=$(grep -Eio "(src|href)[[:space:]]*=[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:]>\"']+)" "$STAGE/public/index.html" |

@@ -1155,6 +1155,23 @@ expect "release: ... holding public/ alone: the app, its notices, its legal page
 expect "release: ... whose app links nuocad.com's legal notice and privacy policy" 0 "" -- sh -c "mkdir '$TMP/release' &&
   tar -xzf '$TMP/release.tar.gz' -C '$TMP/release' &&
   grep -rqE 'legalNotice:./legal-notice/.,privacy:./privacy/.' '$TMP/release/public/assets'"
+# Value: protects=nuocad.com's licences.txt carries the LGPL 2.1 section 6(c) written offer beside the source links,
+# with the address to ask and the source release to name; fails_when=vite.config.ts stops reading VITE_LEGAL_LINKS for
+# the offer, or the offer loses its terms (three years, the cost limit, the address); why_new=the offer is new (Erik,
+# 2026-12-20); seam=none; no_claim=its legal sufficiency. (test.sh's app build checks that a plain build has none.)
+release_offer() {
+  f="$TMP/release/public/licences.txt"
+  grep -qxF 'Written offer of source (LGPL 2.1, section 6(c))' "$f" && grep -qF 'at least three years' "$f" &&
+    grep -qF 'no more' "$f" && grep -qF 'contact@unger.software' "$f" &&
+    grep -qF "name the source release $("$S/lgpl-sources.sh" tag)." "$f"
+}
+expect "release: ... whose licences.txt carries the written offer of source, for three years, at cost, by email" 0 "" -- release_offer
+# Value: protects=nuocad.com's release shows visitors plain wording for what is not there yet (src/ui/unportedVisitor.ts),
+# not the developer wording with ledger states and command ids; fails_when=main.tsx stops reading VITE_LEGAL_LINKS for
+# it, or build-release.sh stops setting it; why_new=the visitor wording is new (Erik, 2026-12-20); seam=none;
+# no_claim=each control shows it (tests/ui-unported.test.ts). (test.sh's app build checks a plain build bundles none.)
+expect "release: ... whose app bundles the visitor wording for what is not there yet" 0 "" -- \
+  grep -rqF "Coming later: rolling back the history" "$TMP/release/public/assets"
 # Value: protects=build-release.sh refuses a build the host would refuse or serve broken: a failed build, a missing
 # notice or favicon.ico, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
 # assets/ (either quote) or missing from the build, an index.html with no script, a tar over 100 MB;
@@ -1170,12 +1187,13 @@ for a; do [ "$prev" = --outDir ] && out=$a; prev=$a; done
 mkdir -p "$out/assets"
 echo '<script type="module" src="/assets/index-0a1b2c3d.js"></script><link rel="license" href="./licences.txt">' > "$out/index.html"
 echo 'export {}' > "$out/assets/index-0a1b2c3d.js"
-printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt"
+printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\nWritten offer of source (LGPL 2.1, section 6(c))\n... name the source release %s.\n' "$FAKE_TAG" "$FAKE_TAG" > "$out/licences.txt"
 echo icon > "$out/favicon.ico"
 case "$FAKE_BUILD" in
   no-notices) rm "$out/licences.txt" ;;
   no-favicon) rm "$out/favicon.ico" ;;
   no-release) echo notices > "$out/licences.txt" ;;
+  no-offer) printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt" ;;
   link) ln -s index-0a1b2c3d.js "$out/assets/again.js" ;;
   outside) echo '<script src="https://cdn.example.invalid/x.js"></script>' >> "$out/index.html" ;;
   outside-single) echo "<script src='https://cdn.example.invalid/x.js'></script>" >> "$out/index.html" ;;
@@ -1192,6 +1210,7 @@ expect "release: a failed build fails the release" 1 "the build failed" -- fake_
 expect "release: a build without licences.txt is refused" 1 "public/licences.txt is missing" -- fake_release no-notices
 expect "release: a build without favicon.ico is refused" 1 "public/favicon.ico is missing" -- fake_release no-favicon
 expect "release: notices that do not link the source release are refused" 1 "does not link the source archives' release lgpl-sources-" -- fake_release no-release
+expect "release: notices without the written offer of source are refused" 1 "does not carry the written offer of source for lgpl-sources-" -- fake_release no-offer
 expect "release: a link in public/ is refused" 1 "holds something other than files and directories" -- fake_release link
 expect "release: index.html loading a file from outside assets/ is refused" 1 "loads a file from outside the build's assets/" -- fake_release outside
 expect "release: ... with a single-quoted URL too" 1 "loads a file from outside the build's assets/: https://cdn.example.invalid/x.js" -- fake_release outside-single

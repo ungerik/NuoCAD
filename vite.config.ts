@@ -16,8 +16,9 @@ const watchDemos: Plugin = {
 };
 
 /** Where nuocad.com offers the source archives of licenses/sources.txt: the GitHub release whose tag carries that
- *  file's hash (scripts/lgpl-sources.sh tag computes the same, docs/deploy.md). */
-export function lgplSources(sourcesTxt: string): string {
+ *  file's hash (scripts/lgpl-sources.sh tag computes the same, docs/deploy.md). With `offer`, nuocad.com's release
+ *  adds its written offer of the same source (sourceOffer). */
+export function lgplSources(sourcesTxt: string, { offer = false }: { offer?: boolean } = {}): string {
   const tag = `lgpl-sources-${createHash("sha256").update(sourcesTxt).digest("hex").slice(0, 12)}`;
   const names = sourcesTxt.split("\n").map(line => line.trim().split(/\s+/)[0]).filter(Boolean);
   const base = "https://github.com/ungerik/NuoCAD/releases";
@@ -27,18 +28,43 @@ export function lgplSources(sourcesTxt: string): string {
     `${base}/tag/${tag}`,
     ...names.map(name => `  ${base}/download/${tag}/${name}.tar.gz`),
     "",
+    ...(offer ? [sourceOffer(tag), ""] : []),
+  ].join("\n");
+}
+
+/** The written offer of LGPL 2.1 section 6(c), beside the links above, which serve section 6(d) from another site than
+ *  nuocad.com: it binds nuocad.com's operator, so only that site's release carries it (VITE_LEGAL_LINKS, as
+ *  scripts/build-release.sh builds; docs/deploy.md "The source archives"). Another host's build carries the archives
+ *  in sources/ itself, and an embedding app has its own distributor. */
+export function sourceOffer(tag: string): string {
+  return [
+    "Written offer of source (LGPL 2.1, section 6(c))",
+    "",
+    "Erik Unger, who operates nuocad.com, offers any person who received NuoCAD from nuocad.com the complete",
+    "corresponding machine-readable source code of the LGPL libraries in that copy: Open CASCADE Technology (through",
+    "replicad-opencascadejs and opencascade.js) and PlaneGCS (through @salusoft89/planegcs), as the archives above",
+    "hold them, including any changes made to them for NuoCAD and the scripts that build them. The charge is no more",
+    "than the cost of performing this distribution, such as a storage medium and postage; as a download it is free.",
+    "The offer is valid for at least three years after the last day nuocad.com serves NuoCAD with these versions",
+    `of the libraries. To ask, write to contact@unger.software and name the source release ${tag}.`,
+    "NuoCAD's own source code, which uses these libraries, is public at https://github.com/ungerik/NuoCAD.",
   ].join("\n");
 }
 
 // Keep the app's notices together so a static host needs only one licence link.
+let releaseOffer = false;
 const licences: Plugin = {
   name: "nuocad-licences",
   apply: "build",
+  configResolved(config) {
+    // The flag main.tsx reads for the legal links: set in nuocad.com's release alone (scripts/build-release.sh).
+    releaseOffer = config.env.VITE_LEGAL_LINKS === "nuocad.com";
+  },
   generateBundle() {
     const files = ["LICENSE", "NOTICE", "licenses/LGPL-2.1.txt", "licenses/OCCT-LGPL-exception.txt",
       "licenses/sources.txt", "ATTRIBUTION.md"];
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
-    const source = [...files.map(read), lgplSources(read("licenses/sources.txt"))].join("\n\n");
+    const source = [...files.map(read), lgplSources(read("licenses/sources.txt"), { offer: releaseOffer })].join("\n\n");
     this.emitFile({ type: "asset", fileName: "licences.txt", source });
   },
   transformIndexHtml() {

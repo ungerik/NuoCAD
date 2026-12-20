@@ -74,6 +74,31 @@ STEP case is built on X1 and X2.
   `component: "active"` extension step kept by a delete is refused, as it was for one with a component of its own.
   Tests in `tests/cross-component.test.ts`; session `tests/sessions/cross-component-kept-edits` (new) replays the first
   two.
+## Unreleased: nuocad.com's offer of source and its visitor wording (2026-12-20)
+
+Two follow-ups to nuocad.com going live (PR #70), both in nuocad.com's release alone (`VITE_LEGAL_LINKS=nuocad.com`,
+which `scripts/build-release.sh` sets). The dev server, `bun run build:distribution` and an embedding app are unchanged.
+
+- **A written offer of source (LGPL 2.1 section 6(c))**: nuocad.com's `licences.txt` now carries, below its links to
+  the source archives' GitHub release, Erik Unger's written offer, valid for at least three years, to give anyone who
+  received NuoCAD from nuocad.com the complete corresponding source of the LGPL libraries in it (OCCT through
+  replicad-opencascadejs and opencascade.js, and PlaneGCS), including any changes made for NuoCAD. The charge is no more
+  than the cost of the distribution. Requests go to contact@unger.software, naming the source release. The links stay:
+  they serve section 6(d), but from another site than nuocad.com, so the offer covers a strict reading of 6(d)
+  (`vite.config.ts` `sourceOffer`). `scripts/build-release.sh` refuses a release without the offer. A
+  `build:distribution` build carries the archives in `sources/` itself and gets no offer.
+- **Visitor wording for what is not ported yet** (`src/ui/unported.ts`, `src/ui/unportedVisitor.ts`): every "not
+  ported" text the app shows (disabled commands and menu rows, the Home tab and the tab's ×, the timeline's history
+  marker, Rename and Suppress, the selection filter, the viewport's Chamfer and Extrude, disabled dialog options, the
+  Browser's units, Emboss's help, the Pipe and Sweep dialogs' Follow Direction, and the "expressions are not ported"
+  end of refused values, 3D Move's included) now comes from one table.
+  nuocad.com shows plain words with no ledger states or command ids, such as "not available yet" or "Coming later:
+  rolling back the history". `main.tsx` sets that table before the app mounts. Every other build keeps the developer
+  wording word for word and tree-shakes the visitor table out. Agent-facing refusals in `src/ops/` are unchanged.
+- **Checks**: `scripts/test.sh`'s app build checks that a plain build has neither the offer nor the visitor wording.
+  The release fixture in `scripts/tests/run.sh` checks the release for both, and a stand-in build without the offer
+  is refused. `tests/ui-unported.test.ts` covers both tables and the app with each.
+
 ## Unreleased: parameters and expressions (step P1), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **P1 (parameters)**
