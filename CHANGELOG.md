@@ -62,7 +62,13 @@ porting guide. Upstream: `crates/doc/src/expr.rs`, `crates/doc/src/text_params.r
   CSV round trip turned a unit-less parameter into mm. The CSV formula guard let through a field that starts with a minus
   and a digit (`-1+HYPERLINK(…)`): it now skips only a whole plain number and sees through leading spaces and the
   full-width signs, as upstream's does. An import still checks only the rows it imports for errors, as upstream does;
-  `parameters.change` with `changes` refuses new errors anywhere.
+  `parameters.change` with `changes` refuses new errors anywhere. A sketch dimension, or a `toggle_driven` value, took a
+  parameter of the other kind in the dimension's own unit (`W`, a length, on an angle dimension as degrees): it is
+  refused at the call and fails the step on replay. A retract of a `parameters.*` step went around the checks a
+  `parameters.delete` makes and failed the steps that read the name: refused now, as an amend is. An import worked the
+  whole table out again for every row (5,000 rows took about 50 s), and the list read searched every reference for each
+  row and every name for cycles: both are one pass now, and an import reads at most 16 MiB. A parameter named like an
+  Object.prototype member (`constructor`, `toString`) was read as a member of a group it isn't in.
 - **Acceptance (the workshop plate's oracle cases 85 and 86, copied from upstream):** the plate whose sketch dimensions,
   extrude and bores are parameters builds to upstream's analytic values at `width` 100 and at `bore1_d` 12, and the plate
   built at 80 (or 10) and changed in one `parameters.change` measures the same (`tests/oracle.test.ts`). The recipe

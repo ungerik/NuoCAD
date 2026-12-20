@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
+import { cycleNames, EMPTY_TABLE, MAX_IMPORT_BYTES, type ParamTable } from "../src/ops/parameters.js";
 import { withExpressionsJson } from "../src/ops/exprFields.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 import { PLATE, registerFixture } from "./extension-fixture.js";
@@ -558,6 +559,46 @@ describe("pre-landing review findings", () => {
   const list = (ops: PilotCadOps) => must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] };
   const row = (ops: PilotCadOps, name: string) => list(ops).parameters.find((r) => r["name"] === name);
 
+  // Value: protects=a sketch dimension of type auto, and a toggle_driven value, refuse a parameter of the other kind (an
+  // angle on a length, a length on an angle), and replay fails the step when a change makes it so (upstream evaluates a
+  // dimension in its own unit); fails_when=`turn` (30 deg) sets a side to 30 mm with an ok result; why_new=every other
+  // field's kind is known before the call runs, a dimension's only once the sketch decides it; seam=none.
+  it("a dimension refuses a value of the other kind, at the call and on replay", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "turn", expression: "30 deg" }));
+    must(call(ops, "parameters.add", { name: "w", expression: "40 mm" }));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "outline")));
+    const steps = () => ops.foldedSteps().length;
+    const before = steps();
+    expect(reason(ops.execute("sketch.dimension", { entities: ["l1"], value: "turn" }, meta(ops, "a side to an angle")))).toContain("expected a length, got an angle");
+    expect(steps()).toBe(before);
+    const side = must(ops.execute("sketch.dimension", { entities: ["l1"], value: "w" }, meta(ops, "a side to the width")));
+    must(ops.sketch.line({ points: [[60, 0], [80, 0], [70, 10]], infer: false }, meta(ops, "two more sides")));
+    expect(reason(ops.execute("sketch.dimension", { entities: ["l5", "l6"], value: "w" }, meta(ops, "an angle to a length")))).toContain("expected an angle, got a length");
+    must(ops.execute("sketch.dimension", { entities: ["l5", "l6"], value: "turn" }, meta(ops, "an angle to the angle")));
+    const ref = must(ops.execute("sketch.dimension", { entities: ["l2"], driven: true }, meta(ops, "a reference")));
+    expect(reason(ops.execute("sketch.toggle_driven", { constraint: ref.created!.dimensions![0], driven: false, value: "turn" }, meta(ops, "drive it at an angle")))).toContain("expected a length, got an angle");
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+    // A change that makes `w` an angle fails the side's step on replay instead of setting 30 mm.
+    must(call(ops, "parameters.change", { name: "w", expression: "30 deg", unit: "deg" }));
+    expect(ops.getState().steps.find((s) => s.stepId === side.feature)).toMatchObject({ status: "failed", error: "value: `w`: expected a length, got an angle" });
+  });
+
+  // Value: protects=a parameter step can't be retracted around the parameters.* checks (as it can't be amended);
+  // fails_when=retracting the add of a parameter an extrude reads, or a rename step, returns ok and fails the steps that
+  // read it; why_new=only amend was refused; seam=none.
+  it("refuses a retract of a parameter step", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const add = must(call(ops, "parameters.add", { name: "h", expression: "20 mm" }));
+    box(ops, { distance: "h" as unknown as number });
+    const rename = must(call(ops, "parameters.rename", { name: "h", new_name: "hh" }));
+    for (const step of [add.feature, rename.feature]) refused(ops.retract(step, meta(ops, "take it back")), "Disabled");
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+    expect(ops.getState().bodies).toHaveLength(1);
+  });
+
   // Value: protects=a number parameter a step reads can't become a text parameter (upstream set_text_param: "is a
   // number parameter"); fails_when=the change lands and the extrude fails with "unknown parameter"; why_new=only the
   // text-to-number direction was refused; seam=none.
@@ -634,6 +675,72 @@ describe("pre-landing review findings", () => {
     must(call(other, "parameters.import", { text }));
     expect(row(other, "w")).toMatchObject({ value: -5, comment: "-1+HYPERLINK(\"http://x\")" });
     expect(row(other, "v")).toMatchObject({ comment: " ＝1+1" });
+  });
+
+  // Value: protects=a unit-less import row takes its unit from a row imported before it, as upstream import_row's
+  // `vals` does; fails_when=the values the import infers units from leave out the rows already imported, and `b`
+  // (twice an angle) comes in as mm; why_new=the import tests above give every row a unit or read only the design's
+  // own parameters; seam=none.
+  it("an import infers a row's unit from the rows before it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const text = JSON.stringify([{ name: "a", expression: "30", unit: "deg" }, { name: "b", expression: "a * 2" }, { name: "c", expression: "b / 4" }]);
+    must(call(ops, "parameters.import", { text }));
+    expect(row(ops, "b")).toMatchObject({ unit: "deg", value: 60 });
+    expect(row(ops, "c")).toMatchObject({ unit: "deg", value: 15 });
+  });
+
+  // Value: protects=a large import is worked out once, not once per row, and the list read is one pass over the table;
+  // fails_when=each row works out the whole table again (5,000 rows took about 50 s that way, and the 100,000-row limit
+  // hours), or each listed row searches every reference for its uses (two reads of 5,000 rows took about 10 s);
+  // why_new=no test imported or listed more than a few rows; seam=none.
+  it("imports thousands of rows in one pass", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const n = 5000;
+    const lines = ["name,expression"];
+    for (let i = 0; i < n; i++) lines.push(i === 0 ? "p0,1 mm" : `p${i},p${i - 1} + 1 mm`);
+    const start = performance.now();
+    must(call(ops, "parameters.import", { text: lines.join("\n") }));
+    expect(performance.now() - start).toBeLessThan(4000);
+    const read = performance.now();
+    expect(row(ops, `p${n - 1}`)).toMatchObject({ unit: "mm", value: n, uses: [`p${n - 2}`], used_by: [] });
+    expect(row(ops, "p0")).toMatchObject({ uses: [], used_by: ["p1"] });
+    expect(performance.now() - read).toBeLessThan(1000);
+  });
+
+  // Value: protects=the import refuses a text over its byte limit before reading a row; fails_when=a huge text is parsed
+  // row by row first; why_new=the row limit alone let any size of text through to the parser; seam=MAX_IMPORT_BYTES.
+  it("refuses an import text over its byte limit", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    expect(reason(call(ops, "parameters.import", { text: "x".repeat(MAX_IMPORT_BYTES + 1) }))).toContain("at most");
+  });
+
+  // Value: protects=a parameter may be named like an Object.prototype member and is no namespace's member for it;
+  // fails_when=the member lookup reads the inherited `constructor` and lists the parameter with a function as its group;
+  // why_new=the group tests use ordinary names; seam=groupOf.
+  it("a parameter named like an Object.prototype member has no group", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const grouped = (name: string) => (must(ops.read("parameters.list", { include_user_groups: true })) as { parameters: Record<string, unknown>[] }).parameters.find((r) => r["name"] === name);
+    for (const name of ["constructor", "toString", "hasOwnProperty"]) {
+      must(call(ops, "parameters.add", { name, expression: "2 mm" }));
+      expect(grouped(name)).toMatchObject({ value: 2 });
+      expect(grouped(name)).not.toHaveProperty("user_group");
+    }
+    must(call(ops, "parameters.rename", { name: "constructor", new_name: "valueOf" }));
+    expect(grouped("valueOf")).not.toHaveProperty("user_group");
+  });
+
+  // Value: protects=the cycle report names every name on a cycle and nothing else, in time linear in the table;
+  // fails_when=a name on a path into a cycle is reported, a self-reading name is missed, or a long chain takes a search
+  // from every name (the list read over 4,000 rows took seconds); why_new=the list tests see only an empty cycle list;
+  // seam=cycleNames.
+  it("names exactly the parameters on a cycle", () => {
+    const table = (defs: [string, string][]): ParamTable => ({ ...EMPTY_TABLE, params: defs.map(([name, expression]) => ({ name, expression, unit: "mm", comment: "" })) });
+    expect(cycleNames(table([["a", "b"], ["b", "a"], ["c", "c + 1"], ["d", "a"], ["q1", "q2"], ["q2", "q3"], ["q3", "q1 * 2"], ["q4", "q1"], ["k", "1"]]))).toEqual(["a", "b", "c", "q1", "q2", "q3"]);
+    const chain: [string, string][] = Array.from({ length: 20000 }, (_, i) => [`p${i}`, i === 0 ? "1" : `p${i - 1} + 1`]);
+    const start = performance.now();
+    expect(cycleNames(table(chain))).toEqual([]);
+    expect(cycleNames(table([["p0", "p19999"], ...chain.slice(1)]))).toHaveLength(20000);
+    expect(performance.now() - start).toBeLessThan(3000);
   });
 
   // Value: protects=a published schema says a number takes an expression only where a call can send one; fails_when=a

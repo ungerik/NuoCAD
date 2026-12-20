@@ -73,7 +73,7 @@ import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
-import { definitionsIn, evaluateField, evaluateStep, exprFields, HAND_FIELDS, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
+import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply } from "./paramops.js";
 import { references, type Lookup } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
@@ -2419,6 +2419,25 @@ export class PilotCadOps implements CadOps {
     });
   }
 
+  /** A dimension value of the other kind than the dimension the call decided (dimensionKindProblem): checked once the
+   *  dimension's kind is known, as the entry is appended. */
+  private dimensionKindError(entry: Entry, x: NonNullable<typeof this.exprTexts>): ErrorBase | null {
+    if (x.command !== "sketch.dimension" && x.command !== "sketch.toggle_driven") return null;
+    const f = x.fields.find((g) => g.pointer === "/value");
+    if (!f || !("params" in entry)) return null;
+    const mine = x.stepId === undefined ? entry.kind === "op" && entry.command === x.command : entry.kind === "amend" && entry.stepId === x.stepId;
+    if (!mine) return null;
+    const step = x.stepId === undefined ? undefined : (this.rawFolded ?? this.folded).steps.find((s) => s.stepId === x.stepId);
+    const params = { ...(step?.params ?? {}), ...(entry.params as Record<string, unknown>) };
+    const angle = x.command === "sketch.dimension"
+      ? decidedDimensionIsAngle(("decided" in entry ? entry.decided : undefined) ?? step?.decided)
+      : this.sketches().find((s) => s.stepId === params["sketch"])?.constraints.find((c) => c.id === params["constraint"])?.kind;
+    const isAngleDim = typeof angle === "boolean" ? angle : angle && isDimension(angle) ? isAngle(angle) : undefined;
+    if (isAngleDim === undefined) return null;
+    const why = dimensionKindProblem(f.text, isAngleDim, this.paramLookup());
+    return why ? badParams(x.stepId === undefined ? x.command : "amend", x.stepId === undefined ? "/value" : "/params/value", `a value of the dimension's kind (\`${f.text}\`: ${why})`, f.text) : null;
+  }
+
   /** The first of `names` that is a driven dimension whose sketch comes after step `stepId` on the path, if any. */
   private drivenAfter(stepId: string, names: readonly string[]): DrivenName | undefined {
     const steps = (this.rawFolded ?? this.folded).steps;
@@ -4302,6 +4321,9 @@ export class PilotCadOps implements CadOps {
       if (!target.ok) return target;
       // Only a requirement's retract keeps a reason: one sent with another step would be dropped unsaid.
       if (weaken !== undefined) return fail(badParams("retract", "/weaken", `absent: weaken is for a retract of a requirement, and step ${stepId} is a ${target.value.command} step`, weaken));
+      // A parameter step is taken back by another parameters.* call, which checks who reads the name (as amend refuses it):
+      // a retract would skip parameters.delete's check, and a rename's rewritten values would read a name that is gone.
+      if (isParameterCommand(target.value.command)) return fail(disabled("retract", `step ${stepId} (${target.value.command}) changed the design's parameters, which a retract does not take back`, "parameters.delete, a rename back with parameters.rename, another parameters.* call (or an undo of the step)"));
       const locked = this.ownedLock("retract", stepId);
       if (locked) return fail(locked);
       if (REGISTRY.get(target.value.command)?.build) return this.retractExtension(stepId, meta);
@@ -6731,7 +6753,11 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
-    if (this.exprTexts !== null) entry = withTexts(entry, this.exprTexts);
+    if (this.exprTexts !== null) {
+      const wrong = this.dimensionKindError(entry, this.exprTexts);
+      if (wrong) return fail(wrong);
+      entry = withTexts(entry, this.exprTexts);
+    }
     entry = this.withSources(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };

@@ -176,9 +176,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     and Cancel, sliders, the dependency graph, and completion under the expression boxes (`parameters.complete` is
     ported), M.
   - The parameters commands are not in a demo yet (`tests/sessions.test.ts` DEMO_UNCOVERED), S.
-  - A sketch dimension's expression is checked against the kind its own text has (`auto`), not the dimension's: an angle
-    dimension takes `W` (a length) as degrees, and `a = 30` typed there makes a parameter in mm. Checking needs the
-    dimension's kind when the call is made and again in replay (review finding of 2026-12-20, left open), S-M.
+  - `a = 30` typed in an angle dimension's box is refused ("expected an angle, got a length"): the definition's
+    parameter takes mm, as a bare number does, before the dimension's kind is known. Its unit could come from the
+    dimension it is typed in, as a hand-written tool's angle field gives its own (`a = 30 deg` works today), S.
   - Automatic `d1`, `d2`, … names stay out (decision 51, owner 2026-12-20); revisit only if the owner asks.
   - `file.insert_step`'s placement `matrix` with expressions waits for step A1 (decision 53): whichever of P1 and A1
     lands second wires it as upstream does.

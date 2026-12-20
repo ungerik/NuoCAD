@@ -22,11 +22,13 @@
 // - A text parameter may be moved among the user parameters (upstream moves number parameters only).
 // - No configurations: parameters.change switches no features (`switched` is always empty).
 
-import { defaultUnit, evaluate, evaluateParams, kindOf, paramNameProblem, references, renameReference, roundReported, unitInfo, unitProblem, valueInUnit, type Kind, type Lookup, type ParamDef, type Value } from "./expr.js";
+import { defaultUnit, evaluate, evaluateDef, evaluateParams, kindOf, paramNameProblem, references, renameReference, roundReported, unitInfo, unitProblem, valueInUnit, type Kind, type Lookup, type ParamDef, type Value } from "./expr.js";
 import { evaluateWords, exported, isBuilt, isTextUnit, renameWordsReference, unquote, wordsReferences, TEXT_UNIT } from "./words.js";
 
 /** Most parameters, and most groups, one design holds (upstream MAX_PARAMS). */
 export const MAX_PARAMS = 100_000;
+/** The most text a parameters.import reads: room for MAX_PARAMS rows of a few dozen bytes each. */
+export const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
 /** Longest expression, comment and text (upstream's 4096 bytes). */
 export const MAX_EXPRESSION_BYTES = 4096;
 /** Longest parameter name and namespace path (upstream). */
@@ -155,6 +157,11 @@ function exprArg(v: unknown): string | undefined {
 
 // --- Reading the table -----------------------------------------------------------------------------------------------
 
+/** The group parameter `name` is a member of: an own key only, so a parameter named `constructor` or `toString` isn't
+ *  read as a member of what Object.prototype holds under that name. */
+export function groupOf(members: Readonly<Record<string, number>>, name: string): number | undefined {
+  return Object.hasOwn(members, name) ? members[name] : undefined;
+}
 export function findParam(t: ParamTable, name: string): Param | undefined {
   return t.params.find((p) => p.name === name);
 }
@@ -311,22 +318,49 @@ export function parameterEdges(t: ParamTable): [string, string][] {
 
 /** The names on a cycle (upstream cycles): a name that reads itself through others. */
 export function cycleNames(t: ParamTable): string[] {
-  const edges = parameterEdges(t);
+  // Tarjan's strongly connected components, iterative and linear: a name is on a cycle when its component holds more
+  // than one name, or it reads itself.
   const out = new Map<string, string[]>();
-  for (const [a, b] of edges) out.set(a, [...(out.get(a) ?? []), b]);
+  for (const [a, b] of parameterEdges(t)) (out.get(a) ?? out.set(a, []).get(a)!).push(b);
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
   const onCycle = new Set<string>();
-  for (const start of out.keys()) {
-    const seen = new Set<string>();
-    const stack = [...(out.get(start) ?? [])];
-    while (stack.length) {
-      const n = stack.pop()!;
-      if (n === start) {
-        onCycle.add(start);
-        break;
+  let next = 0;
+  for (const root of out.keys()) {
+    if (index.has(root)) continue;
+    const work: { n: string; i: number }[] = [{ n: root, i: 0 }];
+    index.set(root, next);
+    low.set(root, next++);
+    stack.push(root);
+    onStack.add(root);
+    while (work.length) {
+      const top = work.at(-1)!;
+      const succ = out.get(top.n) ?? [];
+      if (top.i < succ.length) {
+        const m = succ[top.i++]!;
+        if (!index.has(m)) {
+          index.set(m, next);
+          low.set(m, next++);
+          stack.push(m);
+          onStack.add(m);
+          work.push({ n: m, i: 0 });
+        } else if (onStack.has(m)) low.set(top.n, Math.min(low.get(top.n)!, index.get(m)!));
+        continue;
       }
-      if (seen.has(n)) continue;
-      seen.add(n);
-      stack.push(...(out.get(n) ?? []));
+      work.pop();
+      const parent = work.at(-1);
+      if (parent) low.set(parent.n, Math.min(low.get(parent.n)!, low.get(top.n)!));
+      if (low.get(top.n) !== index.get(top.n)) continue;
+      const component: string[] = [];
+      let m: string;
+      do {
+        m = stack.pop()!;
+        onStack.delete(m);
+        component.push(m);
+      } while (m !== top.n);
+      if (component.length > 1 || succ.includes(top.n)) for (const c of component) onCycle.add(c);
     }
   }
   return [...onCycle].sort();
@@ -337,7 +371,12 @@ export function cycleNames(t: ParamTable): string[] {
  *  length in mm. */
 function inferUnit(t: ParamTable, expression: string, driven?: Lookup): string {
   const ev = evaluateTable(t, driven);
-  const r = evaluate(expression, (n) => ev.values.get(n) ?? { error: `unknown parameter \`${n}\`` });
+  return unitOfValue(expression, (n) => ev.values.get(n) ?? { error: `unknown parameter \`${n}\`` });
+}
+
+/** The unit a new number parameter given none takes from what `expression` comes to with `lookup` (inferUnit). */
+function unitOfValue(expression: string, lookup: Lookup): string {
+  const r = evaluate(expression, lookup);
   const k = r.ok ? kindOf(r.value) : null;
   if (k === "unitless" && references(expression).length) return "";
   return k === null || k === "unitless" ? "mm" : defaultUnit(k);
@@ -448,7 +487,7 @@ export function applyParameterCall(command: ParameterCommand, p: Record<string, 
       if (!findParam(t, name)) return { error: `\`${name}\` is not a stored user parameter` };
       const target = group === null ? undefined : t.groups.find((g) => g.id === group);
       if (group !== null && !target) return { error: `unknown parameter group ${String(group)}` };
-      if ((name.includes(".") || target?.namespace) && (group ?? undefined) !== t.members[name]) return { error: "rename the parameter to its full destination name to change namespace" };
+      if ((name.includes(".") || target?.namespace) && (group ?? undefined) !== groupOf(t.members, name)) return { error: "rename the parameter to its full destination name to change namespace" };
       const members = { ...t.members };
       if (group === null) delete members[name];
       else members[name] = group as number;
@@ -480,6 +519,24 @@ function add(p: Record<string, unknown>, t: ParamTable, mode: "call" | "replay",
 /** Add or change a user parameter (upstream Document::set_param and set_text_param). */
 function setParam(t: ParamTable, name: string, expression: string, unit: string | undefined, comment: string | undefined, mode: "call" | "replay", env?: CallEnv): Outcome {
   const existing = findParam(t, name);
+  const made = paramFor(t, name, expression, unit, comment, existing, (e) => inferUnit(t, e, env?.driven));
+  if ("error" in made) return made;
+  const { param, group } = made;
+  const params = existing ? t.params.map((x) => (x.name === name ? param : x)) : [...t.params, param];
+  const members = group !== null ? { ...t.members, [name]: group } : t.members;
+  const next: ParamTable = { ...t, params, members };
+  if (mode === "call") {
+    const ev = evaluateTable(next, env?.driven);
+    const error = ev.errors.get(name);
+    if (error !== undefined) return { error };
+  }
+  return { table: next, renames: [], name, expression: param.expression };
+}
+
+/** Parameter `name` as `expression` makes it, `existing` being the one it replaces, or why it can't be: setParam's checks
+ *  without the table around it, which an import calls once per row. `infer` works out the unit of a new number parameter
+ *  given none. */
+function paramFor(t: ParamTable, name: string, expression: string, unit: string | undefined, comment: string | undefined, existing: Param | undefined, infer: (expression: string) => string): { param: Param; group: number | null } | { error: string } {
   const text = unit !== undefined ? isTextUnit(unit) : isText(existing);
   if (unit !== undefined && !isTextUnit(unit) && isText(existing)) return { error: `\`${name}\` is a text parameter` };
   if (text && existing && !isText(existing)) return { error: `\`${name}\` is a number parameter` };
@@ -488,29 +545,18 @@ function setParam(t: ParamTable, name: string, expression: string, unit: string 
   if ("error" in ns) return ns;
   if (bytes(expression) > MAX_EXPRESSION_BYTES) return { error: "expression too long" };
   if (comment !== undefined && bytes(comment) > MAX_EXPRESSION_BYTES) return { error: "comment too long" };
-  let param: Param;
   if (text) {
     // A text is the text as typed, or a words expression built from parameters (upstream set_text_param).
     const built = isBuilt(expression);
     const stored = built ? expression.trim() : unquote(expression);
-    param = { name, expression: stored, unit: TEXT_UNIT, comment: comment ?? existing?.comment ?? "", ...(built ? { built: true as const } : {}) };
-  } else {
-    if (!expression.trim()) return { error: "empty expression" };
-    if (unit !== undefined) {
-      const why = nuocadUnitProblem(unit);
-      if (why) return { error: why };
-    }
-    param = { name, expression: expression.trim(), unit: unit?.trim() ?? existing?.unit ?? inferUnit(t, expression, env?.driven), comment: comment ?? existing?.comment ?? "" };
+    return { param: { name, expression: stored, unit: TEXT_UNIT, comment: comment ?? existing?.comment ?? "", ...(built ? { built: true as const } : {}) }, group: ns.group };
   }
-  const params = existing ? t.params.map((x) => (x.name === name ? param : x)) : [...t.params, param];
-  const members = ns.group !== null ? { ...t.members, [name]: ns.group } : t.members;
-  const next: ParamTable = { ...t, params, members };
-  if (mode === "call") {
-    const ev = evaluateTable(next, env?.driven);
-    const error = ev.errors.get(name);
-    if (error !== undefined) return { error };
+  if (!expression.trim()) return { error: "empty expression" };
+  if (unit !== undefined) {
+    const why = nuocadUnitProblem(unit);
+    if (why) return { error: why };
   }
-  return { table: next, renames: [], name, expression: param.expression };
+  return { param: { name, expression: expression.trim(), unit: unit?.trim() ?? existing?.unit ?? infer(expression), comment: comment ?? existing?.comment ?? "" }, group: ns.group };
 }
 
 function change(p: Record<string, unknown>, t: ParamTable, mode: "call" | "replay", env?: CallEnv): Outcome {
@@ -681,7 +727,7 @@ function renameMany(t: ParamTable, pairs: readonly (readonly [string, string])[]
   if (group !== undefined && pairs.length === 1) {
     const [, to] = pairs[0]!;
     if (group !== null) members[to] = group;
-    else if (to.includes(".") === false && t.groups.find((g) => g.id === members[to])?.namespace) delete members[to];
+    else if (to.includes(".") === false && t.groups.find((g) => g.id === groupOf(members, to))?.namespace) delete members[to];
   }
   return {
     table: { ...t, params, favorites: t.favorites.map((f) => map.get(f) ?? f), members, driven: t.driven.map((d) => ({ ...d, name: map.get(d.name) ?? d.name })) },
@@ -882,18 +928,47 @@ function importParams(p: Record<string, unknown>, t: ParamTable, mode: "call" | 
   if (p["path"] !== undefined && p["text"] === undefined) return { error: "`path` is not read by the design: the host reads the file and passes its `text`" };
   const text = str(p["text"]);
   if (text === undefined) return { error: "`text` must be text" };
+  if (bytes(text) > MAX_IMPORT_BYTES) return { error: `an import of at most ${MAX_IMPORT_BYTES} bytes` };
   const rows = importRows(text);
   if ("error" in rows) return rows;
   if (rows.length > MAX_PARAMS) return { error: "too many parameters" };
-  let table = t;
+  // The table is built once (upstream import_params): each row looked up by name, and a new row given no unit takes it
+  // from the values so far, which each row adds its own to (upstream import_row's `vals`), rather than the whole table
+  // worked out again per row.
+  const params = [...t.params];
+  const at = new Map(params.map((x, i) => [x.name, i]));
+  const members: Record<string, number> = { ...t.members };
+  const vals = new Map<string, Value>();
+  let valued = false;
+  const lookup: Lookup = (n) => vals.get(n) ?? { error: `unknown parameter \`${n}\`` };
   const imported: string[] = [];
   for (const row of rows) {
     const name = row.name.trim();
-    const r = nameTaken(table, name) && !findParam(table, name) ? { error: `there is already a parameter \`${name}\`` } : setParam(table, name, row.expression, row.unit, row.comment, "replay", env);
-    if ("error" in r) return { error: `parameter \`${name}\`: ${r.error}` };
-    table = r.table;
+    const i = at.get(name);
+    const existing = i === undefined ? undefined : params[i];
+    if (!existing && nameTaken(t, name)) return { error: `parameter \`${name}\`: there is already a parameter \`${name}\`` };
+    const made = paramFor(t, name, row.expression, row.unit, row.comment, existing, (e) => {
+      if (!valued) {
+        // The first row that needs it works out the table as imported so far, once; later rows add theirs.
+        for (const [k, v] of evaluateTable({ ...t, params, members }, env?.driven).values) vals.set(k, v);
+        valued = true;
+      }
+      return unitOfValue(e, lookup);
+    });
+    if ("error" in made) return { error: `parameter \`${name}\`: ${made.error}` };
+    if (i === undefined) {
+      at.set(name, params.length);
+      params.push(made.param);
+    } else params[i] = made.param;
+    if (made.group !== null) members[name] = made.group;
+    if (valued && !isText(made.param)) {
+      const v = evaluateDef({ name, expression: made.param.expression, unit: made.param.unit }, lookup);
+      if (v.ok) vals.set(name, v.value);
+      else vals.delete(name);
+    }
     imported.push(name);
   }
+  const table: ParamTable = { ...t, params, members };
   if (mode === "call") {
     const ev = evaluateTable(table, env?.driven);
     for (const name of imported) {
@@ -930,16 +1005,24 @@ export interface ParameterRow {
 /** Every row: user parameters in their order, then the named driven dimensions. `sketchName` names a driven dimension's
  *  sketch for its `feature`. */
 export function parameterRows(t: ParamTable, ev: Evaluated, sketchName: (id: string) => string = (id) => id): ParameterRow[] {
-  const edges = parameterEdges(t);
-  const uses = (n: string) => [...new Set(edges.filter(([a]) => a === n).map(([, b]) => b))];
-  const usedBy = (n: string) => [...new Set(edges.filter(([, b]) => b === n).map(([a]) => a))];
+  // Each name's edges indexed once, so a table of many parameters lists in one pass.
+  const usesOf = new Map<string, Set<string>>();
+  const usedByOf = new Map<string, Set<string>>();
+  for (const [a, b] of parameterEdges(t)) {
+    (usesOf.get(a) ?? usesOf.set(a, new Set()).get(a)!).add(b);
+    (usedByOf.get(b) ?? usedByOf.set(b, new Set()).get(b)!).add(a);
+  }
+  const uses = (n: string) => [...(usesOf.get(n) ?? [])];
+  const usedBy = (n: string) => [...(usedByOf.get(n) ?? [])];
+  const favorites = new Set(t.favorites);
   const rows: ParameterRow[] = [];
   for (const p of t.params) {
     const v = ev.values.get(p.name);
     const text = isText(p);
+    const group = groupOf(t.members, p.name);
     rows.push({
       name: p.name,
-      ...(t.members[p.name] !== undefined ? { user_group: t.members[p.name] } : {}),
+      ...(group !== undefined ? { user_group: group } : {}),
       expression: p.expression,
       unit: p.unit,
       value: v ? roundReported(v.value) : null,
@@ -947,7 +1030,7 @@ export function parameterRows(t: ParamTable, ev: Evaluated, sketchName: (id: str
       error: ev.errors.get(p.name) ?? null,
       comment: p.comment,
       source: "user",
-      favorite: t.favorites.includes(p.name),
+      favorite: favorites.has(p.name),
       uses: uses(p.name),
       used_by: usedBy(p.name),
       ...(text && ev.texts.has(p.name) ? { text: ev.texts.get(p.name)! } : {}),
@@ -968,7 +1051,7 @@ export function parameterRows(t: ParamTable, ev: Evaluated, sketchName: (id: str
       source: "driven",
       feature: sketchName(d.sketch),
       input: d.constraint,
-      favorite: t.favorites.includes(d.name),
+      favorite: favorites.has(d.name),
       uses: [],
       used_by: usedBy(d.name),
       read_only: true,

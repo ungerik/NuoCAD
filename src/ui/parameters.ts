@@ -36,6 +36,11 @@ export interface RowEdit {
   readonly comment?: string;
 }
 
+/** What is typed in row `name`: an own key only, so a parameter named `constructor` doesn't read Object.prototype's. */
+export function editOf(edits: Readonly<Record<string, RowEdit>>, name: string): RowEdit | undefined {
+  return Object.hasOwn(edits, name) ? edits[name] : undefined;
+}
+
 /** The add row's fields. */
 export interface NewParameter {
   readonly name: string;
@@ -125,7 +130,7 @@ async function run(id: string, params: Record<string, unknown>, intent: string):
 /** Typing in row `name`'s field. */
 export function editRow(name: string, field: keyof RowEdit, text: string): void {
   const d = windowState();
-  useStore.getState().patchParameters({ edits: { ...d.edits, [name]: { ...d.edits[name], [field]: text } } });
+  useStore.getState().patchParameters({ edits: { ...d.edits, [name]: { ...editOf(d.edits, name), [field]: text } } });
 }
 
 /** The fields of row `name` that differ from the design, as parameters.change takes them (a rename as new_name). */
@@ -146,10 +151,10 @@ export async function applyRow(name: string): Promise<boolean> {
   const d = windowState();
   const row = d.rows.find((r) => r.name === name);
   if (!row) return false;
-  const changes = rowChanges(row, d.edits[name]);
+  const changes = rowChanges(row, editOf(d.edits, name));
   if (!Object.keys(changes).length) {
     // Nothing differs: the typing is done.
-    if (d.edits[name]) useStore.getState().patchParameters({ edits: withoutRow(d.edits, name) }, true);
+    if (editOf(d.edits, name)) useStore.getState().patchParameters({ edits: withoutRow(d.edits, name) }, true);
     return true;
   }
   if (changes["expression"] === "" && row.unit !== "text") return (useStore.getState().setParametersError(`${name} needs an expression`), false);

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { extrudeCall, filletCall, holeCall, holeDialogFromParams, newHoleDialog } from "../src/ui/dialogs/calls.js";
 import { ParametersDialog } from "../src/ui/dialogs/ParametersDialog.js";
-import { addParameter, applyRow, deleteParameter, editNew, editRow, editTransfer, exportParameters, importParameters, PARAMETERS_HINT, shownValue, toggleFavorite, type ParametersState } from "../src/ui/parameters.js";
+import { addParameter, applyRow, deleteParameter, editNew, editOf, editRow, editTransfer, exportParameters, importParameters, PARAMETERS_HINT, shownValue, toggleFavorite, type ParametersState } from "../src/ui/parameters.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { applyDimensionEdit, dimensionExpression, startDimensionEdit, useDimEdit } from "../src/ui/sketch/SketchOverlay.js";
@@ -248,5 +248,14 @@ describe("the Change Parameters window", () => {
     expect(driven.match(/readonly=""/gi)).toHaveLength(3); // name, expression, comment
     expect(driven).not.toContain("Delete top");
     useStore.getState().openParameters(null);
+  });
+
+  // Value: protects=the Parameters window reads only what was typed in a row; fails_when=a row named `constructor`
+  // reads Object.prototype's constructor as its edit and shows or sends changes nobody typed; why_new=the window tests
+  // use ordinary names; seam=editOf.
+  it("reads no edit for a row named like an Object.prototype member", () => {
+    expect(editOf({}, "constructor")).toBeUndefined();
+    expect(editOf({}, "toString")).toBeUndefined();
+    expect(editOf({ constructor: { expression: "3 mm" } }, "constructor")).toEqual({ expression: "3 mm" });
   });
 });

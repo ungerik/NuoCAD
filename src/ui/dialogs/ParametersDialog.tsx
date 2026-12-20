@@ -7,7 +7,7 @@
 
 import type { KeyboardEvent } from "react";
 import type { ParameterRow } from "../../ops/parameters";
-import { addParameter, applyRow, deleteParameter, dropRowEdit, editNew, editRow, editTransfer, exportParameters, importParameters, PARAMETERS_HINT, shownValue, toggleFavorite, UNIT_CHOICES, type ParametersState, type RowEdit } from "../parameters";
+import { addParameter, applyRow, deleteParameter, dropRowEdit, editNew, editOf, editRow, editTransfer, exportParameters, importParameters, PARAMETERS_HINT, shownValue, toggleFavorite, UNIT_CHOICES, type ParametersState, type RowEdit } from "../parameters";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 
@@ -101,7 +101,7 @@ export function ParametersDialog({ d }: { d: ParametersState }) {
             </tr>
           )}
           {d.rows.map((row) => (
-            <Row key={row.name} row={row} edit={d.edits[row.name]} busy={busy} />
+            <Row key={row.name} row={row} edit={editOf(d.edits, row.name)} busy={busy} />
           ))}
           <tr className="add">
             <td />

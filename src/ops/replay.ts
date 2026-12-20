@@ -52,7 +52,7 @@ import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, typ
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCommand, type Evaluated, type ParamTable } from "./parameters.js";
-import { evaluateStep, HAND_FIELDS } from "./exprFields.js";
+import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, HAND_FIELDS } from "./exprFields.js";
 import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
@@ -1311,6 +1311,19 @@ export class Replayer {
     if (!Object.hasOwn(HAND_FIELDS, step.command)) return { step };
     const r = evaluateStep(step.command, step.params, parameterLookup(ctx));
     if (!r.ok) return stepFailed(step, `${r.pointer.slice(1)}: \`${r.text}\`: ${r.error}`);
+    // A dimension's value of the other kind than the dimension (exprFields.ts dimensionKindProblem): a length parameter
+    // on an angle, or an angle on a length, fails the step rather than setting the number in the wrong unit.
+    const text = step.params["value"];
+    if (typeof text === "string" && (step.command === "sketch.dimension" || step.command === "sketch.toggle_driven")) {
+      const angle = step.command === "sketch.dimension"
+        ? decidedDimensionIsAngle(step.decided)
+        : (() => {
+            const c = (ctx.sketches.get(String(step.params["sketch"] ?? "")) ?? ctx.openSketch)?.model.constraints.find((x) => x.id === step.params["constraint"]);
+            return c && isDimension(c.kind) ? isAngle(c.kind) : undefined;
+          })();
+      const why = angle === undefined ? null : dimensionKindProblem(text, angle, parameterLookup(ctx));
+      if (why) return stepFailed(step, `value: \`${text}\`: ${why}`);
+    }
     if (r.params === step.params) return { step };
     const bad = this.valueCheck?.(step.command, r.params);
     if (bad) return stepFailed(step, `${bad} (what its expressions come to with the parameters as they are)`);

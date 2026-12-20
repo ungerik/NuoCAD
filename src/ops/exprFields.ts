@@ -9,6 +9,7 @@
 
 import { definition, evaluate, evaluateAs, evaluateCount, kindOf, references, renameReference, type Lookup } from "./expr.js";
 import type { ObjectSchema, Schema } from "./schema.js";
+import { isAngle, isDimension, type SketchConstraint } from "../sketch/model.js";
 
 /** What a field holds: a length (mm), an angle (degrees), a plain number, a whole number, or a dimension's value, which
  *  is a length or an angle by the dimension it sets (`auto`: the expression's own kind decides, a bare number passes). */
@@ -131,6 +132,27 @@ export function evaluateField(text: string, kind: FieldKind, lookup: Lookup): { 
       return { ok: false, error: `expected a length or an angle, got ${k ?? "a mixed unit"}` };
     }
   }
+}
+
+/** Why a sketch dimension's value expression is of the other kind than the dimension, or null: an angle parameter on a
+ *  length dimension, a length on an angle one. A bare number or a unit-less expression fits either. A dimension of type
+ *  `auto` (and a toggle_driven value) learns its kind only from the sketch, so its field evaluates as `auto` and this
+ *  check runs once the kind is decided (upstream evaluates a dimension's expression in the dimension's own unit). */
+export function dimensionKindProblem(text: string, angle: boolean, lookup: Lookup): string | null {
+  const def = definition(text);
+  const r = evaluate(def ? def.expression : text, lookup);
+  if (!r.ok) return null;
+  const k = kindOf(r.value);
+  if (angle && k === "length") return "expected an angle, got a length";
+  if (!angle && k === "angle") return "expected a length, got an angle";
+  return null;
+}
+
+/** Whether the dimension a sketch.dimension step decided measures an angle, or undefined when the decision names none. */
+export function decidedDimensionIsAngle(decided: unknown): boolean | undefined {
+  const d = (decided as { sketch?: { primary?: string; constraints?: readonly SketchConstraint[] } } | undefined)?.sketch;
+  const c = d?.primary && Array.isArray(d.constraints) ? d.constraints.find((x) => x.id === d.primary) : undefined;
+  return c && isDimension(c.kind) ? isAngle(c.kind) : undefined;
 }
 
 function setAt(root: Record<string, unknown>, pointer: string, value: unknown): void {
