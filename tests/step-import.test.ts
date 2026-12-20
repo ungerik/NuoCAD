@@ -924,6 +924,27 @@ describe("an agent and the app sharing one runtime", () => {
     expect([rt.ops.assets.has(a), rt.ops.assets.has(b)]).toEqual([false, true]);
   });
 
+  // Value: protects=a client lets go only of its own adds in the open design: an agent whose call is refused after
+  // Open or New took its design away does not take the file the app has just added to the new one; fails_when=asset.drop
+  // releases a count the dropping client does not hold, the file goes, and the app's step finds no asset; why_new=the
+  // ship review of this branch (adversarial pass); seam=none (the runtime's asset.add, new and asset.drop);
+  // no_claim=two adds of one client (counted once each, as above).
+  it("lets a client drop only its own add of a file in the open design", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const agent = rt.connect();
+    const bytes = new TextEncoder().encode(twoBoxesStep());
+    const add = (session?: RuntimeSession) => (rt.handle({ kind: "asset.add", bytes }, session) as { asset: { asset: string } }).asset.asset;
+    const x = add(agent);
+    expect(rt.handle({ kind: "new" })).toMatchObject({ kind: "snapshot" });
+    expect(add()).toBe(x); // the app, in the new design
+    expect(rt.handle({ kind: "asset.drop", name: x }, agent)).toEqual({ kind: "asset.dropped", dropped: false });
+    expect(rt.ops.assets.has(x)).toBe(true);
+    // The agent's disconnect leaves it too; the app's own drop lets it go.
+    rt.disconnect(agent);
+    expect(rt.ops.assets.has(x)).toBe(true);
+    expect(rt.handle({ kind: "asset.drop", name: x })).toEqual({ kind: "asset.dropped", dropped: true });
+  });
+
   // Value: protects=a refused batch that put one file in twice (two steps naming it) lets go of both adds, so the file
   // leaves the runtime; fails_when=the batch lets go of each name once (its list deduplicated) and the counted second add
   // keeps a refused file of up to 256 MiB until the design closes; why_new=the other tests add a file once per call;

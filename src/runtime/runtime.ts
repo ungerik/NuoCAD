@@ -217,9 +217,10 @@ export class CadRuntime {
         return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
       }
       case "asset.drop": {
+        // Only an add of this client's in the open document is let go: another client's add of the same file stays.
         const k = session.adds.findIndex((a) => a.asset === req.name && a.document === this.documents);
-        if (k >= 0) session.adds.splice(k, 1);
-        return { kind: "asset.dropped", dropped: typeof req.name === "string" && this._ops.dropAsset(req.name) };
+        if (k < 0) return { kind: "asset.dropped", dropped: false };
+        return { kind: "asset.dropped", dropped: this._ops.dropAsset(session.adds.splice(k, 1)[0]!.asset) };
       }
       case "asset": {
         // The design the session is shown: a replay's canvases show the replayed file's images.
