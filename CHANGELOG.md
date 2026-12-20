@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the bridge finds a free port, and the app finds the bridge (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V9 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's `control/current.port`.
+
+- **`nuocad-bridge` takes the next free port** when its own (8765) is taken, one of the ten from there, and writes
+  the port it took to `bridge-current.port` beside its state file, removed when it stops. `--port N` still takes
+  exactly N.
+- **`nuocad-bridge --mcp-setup` prints the running bridge's port.**
+- **Preferences › Compute finds a bridge that moved:** when the bridge's address does not answer, the app asks the
+  other ports of the range and offers the one where `nuocad-bridge` answers.
+
 ## Unreleased: the agent clicks and types for tests and debugging (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V8 of `docs/plans/2026-12-18-agent-views.md`, after

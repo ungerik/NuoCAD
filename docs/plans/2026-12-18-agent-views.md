@@ -6,7 +6,7 @@ V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointin
 the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
 renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
 sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
-`running`, `Busy`) and V8 (UI input: the `ui` tool, input steps in calls files) the same day; V9 and V10 follow, as the owner asked on 2026-12-20 (all planned steps not waiting for
+`running`, `Busy`) V8 (UI input: the `ui` tool, input steps in calls files) and V9 (the port file and the port range) the same day; V10 follows, as the owner asked on 2026-12-20 (all planned steps not waiting for
 other work). V6 (Electron) waits for an Electron edition.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
@@ -660,6 +660,24 @@ Choices of the build, departing from the text above:
 - **`nuocad-mcp` does not list `ui`:** it has no window; the bridge lists it with or without a tab.
 - **No box selection to drag:** NuoCAD's left drag moves sketch geometry (a box selection is not ported), so the drag
   session drags a corner.
+
+**V9 built 2026-12-20:**
+- **The range:** without `--port`, the bridge takes its config's port or the next free one of ten
+  (`BRIDGE_PORT_RANGE` in `src/compute/bridgeProtocol.ts`, `listenInRange` in `src/bridge/portFile.ts`), and says
+  which it took; `--port N` takes exactly N, and a failure names the range it tried.
+- **The file:** `bridge-current.port` beside the state file, the port and a newline, written in one step for the
+  owner alone (0600, its folder 0700), removed at exit only while it still names this bridge's port.
+- **`--mcp-setup`** prints `--port`'s port, else the file's, else the config's, and says when the running bridge took
+  another than its config's.
+- **The tab's look** (`findBridge` in `src/compute/bridgeClient.ts`): when the agent link finds the bridge
+  unreachable, the tab asks the other nine ports of the range (from the address set) for `/v1/health`, once while it
+  stays unreachable, and Preferences › Compute offers the first that names `nuocad-bridge` (Use It sets the address;
+  the pairing holds, the bridge being the same one).
+- Tested in `tests/bridge-port.test.ts`, a real bridge process among them (the file written with the port it took
+  past a held one, and gone after SIGTERM).
+
+Choices of the build, departing from the text above: the file holds the port only, no process id (the port alone tells
+two bridges apart); the tab looks only from the agent link, not from a compute job's failure.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

@@ -6,7 +6,7 @@
 // its state for the Preferences page and the status chip.
 
 import { create } from "zustand";
-import { bridgeDebugLink } from "../../compute/bridgeClient.js";
+import { bridgeDebugLink, findBridge } from "../../compute/bridgeClient.js";
 import { errorText } from "../../util/error.js";
 import { toolContext, type ToolContext } from "../../mcp/context.js";
 import { nuocadResources } from "../../mcp/resources.js";
@@ -30,9 +30,24 @@ interface AgentState {
   readonly showing: string | null;
   /** Why the MCP debug window did not open, until it next does. */
   readonly debugProblem: string | null;
+  /** Where nuocad-bridge answers while the address set does not (it took another port of its range; V9), or null. */
+  readonly found: string | null;
 }
 
-export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, showing: null, debugProblem: null }));
+export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, showing: null, debugProblem: null, found: null }));
+
+/** The address the last look for the bridge was made for: one look while the link stays unreachable. */
+let lookedFor: string | null = null;
+
+/** The link cannot reach the bridge at `url`: looks once for it on the other ports of its range, and offers what it
+ *  finds (Preferences › Compute's "Use it"). */
+function lookForBridge(url: string): void {
+  if (lookedFor === url) return;
+  lookedFor = url;
+  void findBridge({ fetch: globalThis.fetch.bind(globalThis) }, url).then((found) => {
+    if (useCompute.getState().settings.bridgeUrl === url) useAgent.setState({ found });
+  });
+}
 
 let showingTimer: ReturnType<typeof setTimeout> | null = null;
 /** The chip says `why` for 5 s: the agent is moving the user's view. */
@@ -90,7 +105,11 @@ function start(s: ComputeSettings, takeover: boolean): void {
     surface: { tools: wrapTools([...nuocadTools(), ...viewTools(endpoint), ...uiTools(tabUiEndpoint())], withSelection(endpoint), withUserView(endpoint)), resources: [...nuocadResources(), ...viewResources(endpoint)], context: session.ctx },
     fetch: globalThis.fetch.bind(globalThis),
     takeover,
-    onState: (state) => useAgent.setState({ link: state }),
+    onState: (state) => {
+      useAgent.setState({ link: state, ...(state.state === "linked" ? { found: null } : {}) });
+      if (state.state === "linked") lookedFor = null;
+      else if (state.state === "unreachable") lookForBridge(s.bridgeUrl);
+    },
     onCall: (call) => useAgent.setState({ call }),
   });
   // The selection changed: subscribed agents are told, at most every 100 ms.

@@ -159,6 +159,14 @@ npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--exam
 It prints its adapters, the web origins it allows, its MCP endpoint, a link to the MCP debug window and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
 running, stops the programs it started (only those), and exits.
 
+**The port** (2026-12-20, V9 of the agent-views plan, after upstream's `control/current.port`). Without `--port` the
+bridge takes the config's port (8765), or when that is taken the next free one of the ten from there, and says so. It
+writes the port it took to `bridge-current.port` beside its state file (the owner's alone, never a token) and removes
+it at exit while it still names its port. `--port N` takes exactly N or fails. `--mcp-setup` prints the running
+bridge's port from that file (its URL in a client's config holds until the bridge takes another). Preferences ›
+Compute, when the bridge's address does not answer, asks the same ten ports for `/v1/health` and offers the one that
+answers as `nuocad-bridge` (Use It).
+
 ### Security model
 
 - **Loopback only.** It listens on `127.0.0.1`, never another interface.

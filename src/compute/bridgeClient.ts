@@ -4,7 +4,7 @@
 
 import { ComputeError, fetchFailure, httpError, redact } from "./errors.js";
 import { bearer, Deadline, readCapped, sseEvents, toBase64 } from "./net.js";
-import { BRIDGE_NAME, ERROR_CODES, type HealthReply, type WireError } from "./bridgeProtocol.js";
+import { BRIDGE_NAME, BRIDGE_PORT_RANGE, DEFAULT_BRIDGE_PORT, ERROR_CODES, type HealthReply, type WireError } from "./bridgeProtocol.js";
 import { DEFAULT_IDLE_MS, DEFAULT_TIMEOUT_MS, type ComputeEnv, type ComputeTask, type Progress, type RunOptions, type SvgVectorizeOutput, type TaskOutput } from "./types.js";
 
 const WHO = "the local bridge";
@@ -74,6 +74,36 @@ export async function bridgeHealth(env: ComputeEnv, url: string, token: string, 
   } finally {
     d.dispose();
   }
+}
+
+/** Where nuocad-bridge answers when `url` does not (V9 of the agent-views plan): the bridge takes the next free port of
+ *  a short range when its own is taken, and a page cannot read the file that names it, so the app asks each port of
+ *  that range for `/v1/health` (no token) and answers the first that names nuocad-bridge, or null. Only on this
+ *  computer's loopback, from the address's port (or the default) on. */
+export async function findBridge(env: ComputeEnv, url: string, signal?: AbortSignal): Promise<string | null> {
+  const root = bridgeRoot(url);
+  const m = root ? /^http:\/\/(127\.0\.0\.1|localhost)(?::(\d+))?$/i.exec(root) : null;
+  const host = m?.[1] ?? "127.0.0.1";
+  const first = m?.[2] ? Number(m[2]) : DEFAULT_BRIDGE_PORT;
+  const candidates = Array.from({ length: BRIDGE_PORT_RANGE }, (_, i) => first + i)
+    .filter((p) => p <= 65535)
+    .map((p) => `http://${host}:${p}`)
+    .filter((c) => c !== root);
+  const ask = async (candidate: string): Promise<boolean> => {
+    const d = new Deadline(signal, 2000, 0);
+    try {
+      const res = await env.fetch(`${candidate}/v1/health`, { headers: { Accept: "application/json" }, signal: d.signal, cache: "no-store" });
+      if (!res.ok) return false;
+      const body = (await res.json().catch(() => null)) as { name?: unknown } | null;
+      return body?.name === BRIDGE_NAME;
+    } catch {
+      return false;
+    } finally {
+      d.dispose();
+    }
+  };
+  const answers = await Promise.all(candidates.map(ask));
+  return candidates[answers.indexOf(true)] ?? null;
 }
 
 /** A link that opens the bridge's MCP debug window once (docs/plans/2026-12-18-agent-views.md, step V1). */

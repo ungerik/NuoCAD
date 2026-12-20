@@ -141,6 +141,7 @@ function AgentAccess() {
   const { settings: s } = useCompute();
   const link = useAgent((a) => a.link);
   const debugProblem = useAgent((a) => a.debugProblem);
+  const found = useAgent((a) => a.found);
   const said = agentLinkText(link);
   return (
     <section className="prefs-section">
@@ -183,6 +184,16 @@ function AgentAccess() {
               Take Over
             </button>
           )}
+        </div>
+      )}
+      {s.agentAccess && found && link.state !== "linked" && (
+        <div className="prow pnote" role="status">
+          <span>
+            <code>nuocad-bridge</code> answers at {found}: it took another port because {s.bridgeUrl}'s was taken.
+          </span>
+          <button className="btn" onClick={() => (useAgent.setState({ found: null }), setComputeSettings({ bridgeUrl: found }))}>
+            Use It
+          </button>
         </div>
       )}
       {s.agentAccess && s.bridgeToken && (
