@@ -95,7 +95,8 @@ The server opens and saves `.nuocad` files in one folder and nowhere else:
 ## Not yet
 
 - **Exports to disk.** `file.save_mesh` (STL, 3MF) returns the file's contents in the reply instead of writing a file.
-- **STEP** import and export.
+- **STEP** import and export (`file.insert_step`, `file.export_step`) are in NuoCAD since #66, after `v0.1.0`; the
+  plugin gets them with the next release, or now through `NUOCAD_MCP` from a checkout.
 - **Working in the open app.** An agent can already work in the NuoCAD tab you have open, through `nuocad-bridge`
   (`docs/plans/2026-12-18-agent-views.md`). The plugin's server does not switch to the tab on its own yet; that comes
   with step V10 of that plan.
