@@ -10,6 +10,8 @@
 //     job request and the tab's agent link (/v1/tab/) carry the token.
 //   - /mcp is for local agents, not web pages: a request with an Origin is refused, and every request carries the
 //     client credential (mcpToken.ts).
+//   - /debug is the MCP debug window, a page of the bridge's own (debug.ts): only the bridge's own origin may call it,
+//     and it takes a debug token, traded for the one-time code of a debug link.
 //   - Bodies are capped, results kept for a while and then dropped, one queue per adapter (one GPU job at a time).
 //   - Chrome's Local Network Access: a public page calling 127.0.0.1 asks the person's permission; the preflight answer
 //     carries Access-Control-Allow-Private-Network for browsers that still send the older Private Network Access
@@ -25,8 +27,10 @@ import type { ChildProcess } from "node:child_process";
 import { openAiChatAdapter, stopTree, subprocessAdapter, type Adapter } from "./adapters.js";
 import { takesKind, type BridgeSettings } from "./config.js";
 import { mcpClientToken, mcpTokenFile, toolsFile } from "./mcpToken.js";
+import { createDebug } from "./debug.js";
 import { Pairing } from "./pairing.js";
 import type { Relay } from "./relay.js";
+import { Tap } from "./tap.js";
 import { errorText } from "../util/error.js";
 
 /** The largest body /v1/pair takes. */
@@ -132,6 +136,8 @@ export interface Bridge {
   readonly mcpToken: string;
   /** Why /mcp is not served (the MCP SDK is not installed), or null once the relay runs; null before listen too. */
   readonly relayProblem: string | null;
+  /** A link that opens the MCP debug window once, for the terminal (after listen). */
+  debugLink(): string;
 }
 
 const json = (res: http.ServerResponse, status: number, body: unknown) => {
@@ -194,6 +200,8 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
   const mcpToken = options.mcpToken ?? mcpClientToken(mcpTokenFile(settings.stateFile));
   let relay: Relay | null = null;
   let relayProblem: string | null = null;
+  const tap = new Tap({ now });
+  const debug = createDebug({ version: options.version, tap, relay: () => relay, relayProblem: () => relayProblem, log, now });
   const jobs = new Map<string, Job>();
   const purgeTimers = new Set<ReturnType<typeof setTimeout>>();
   let port: number | null = null;
@@ -265,6 +273,13 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
         return refuse(res, 403, "auth", `the bridge answers only at 127.0.0.1:${port} or localhost:${port}`);
       }
       const origin = req.headers.origin;
+      const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
+      const auth = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null;
+      // The debug window is the bridge's own page: no other origin calls it, the app's neither (it asks /v1/debug/link).
+      if (url.pathname === "/debug" || url.pathname.startsWith("/debug/")) {
+        if (origin !== undefined && origin !== `http://${req.headers.host}`) return refuse(res, 403, "auth", "the debug window's routes answer only the bridge's own page");
+        return await debug.handle(req, res, url, auth);
+      }
       if (origin !== undefined) {
         if (!settings.allowedOrigins.includes(origin)) {
           log(`refused a request from the origin ${shown(origin)}: if that is NuoCAD, add it to allowedOrigins in the bridge's config file`);
@@ -281,8 +296,6 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
         res.writeHead(204);
         return res.end();
       }
-      const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-      const auth = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null;
       const paired = pairing.accepts(auth);
       const route = `${req.method} ${url.pathname}`;
 
@@ -361,6 +374,10 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
         if (!relay) return refuse(res, 501, "unsupported", relayProblem ?? "the MCP relay is not running");
         return await relay.tab(req, res, url);
       }
+      if (route === "POST /v1/debug/link") {
+        if (!paired) return refuse(res, 401, "auth", "The bridge needs the token pairing gave.");
+        return json(res, 200, { url: debug.link(`http://${req.headers.host}`, true) });
+      }
       if (url.pathname === "/mcp") {
         if (origin !== undefined) return refuse(res, 403, "auth", "the MCP endpoint is for local agents, not web pages");
         if (auth !== mcpToken) return refuse(res, 401, "auth", "the MCP endpoint needs the bridge's client credential: run nuocad-bridge --mcp-setup for the commands that add it to Claude Code and Codex");
@@ -387,7 +404,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       // The relay needs the MCP SDK, an optional dependency: without it the bridge still runs compute jobs.
       try {
         const { createRelay } = await import("./relay.js");
-        relay = createRelay({ version: options.version, log, maxAnswerBytes: settings.maxRequestBytes, toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}) });
+        relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}) });
       } catch (e) {
         relayProblem = `the MCP relay needs @modelcontextprotocol/sdk installed beside NuoCAD (npm install @modelcontextprotocol/sdk): ${errorText(e)}`;
       }
@@ -401,7 +418,11 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
         });
       });
     },
+    debugLink() {
+      return debug.link(`http://127.0.0.1:${port}`, false);
+    },
     async close() {
+      debug.close();
       await relay?.close();
       for (const job of jobs.values()) cancel(job);
       // The programs the adapters started (and only those) are stopped; wait a little for them to go.

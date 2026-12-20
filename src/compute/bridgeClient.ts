@@ -76,6 +76,21 @@ export async function bridgeHealth(env: ComputeEnv, url: string, token: string, 
   }
 }
 
+/** A link that opens the bridge's MCP debug window once (docs/plans/2026-12-18-agent-views.md, step V1). */
+export async function bridgeDebugLink(env: ComputeEnv, url: string, token: string, signal?: AbortSignal): Promise<string> {
+  const root = rootOrThrow(url);
+  const d = new Deadline(signal, 15_000, 0);
+  try {
+    const res = await send(env, `${root}/v1/debug/link`, { method: "POST", headers: { Accept: "application/json", ...bearer(token) } }, d, [token]);
+    const body = (await res.json().catch(() => null)) as { url?: unknown } | null;
+    // Only a page of the bridge itself is opened, whatever it answered.
+    if (typeof body?.url !== "string" || !/^http:\/\/(127\.0\.0\.1|localhost):\d+\/debug#code=[\w-]+$/.test(body.url)) throw new ComputeError("server", "The bridge did not answer a debug link (an older bridge?).");
+    return body.url;
+  } finally {
+    d.dispose();
+  }
+}
+
 /** A task's input as the wire carries it (bytes as base64). */
 export function wireInput(task: ComputeTask): Record<string, unknown> {
   if (task.kind === "svg.vectorize") {

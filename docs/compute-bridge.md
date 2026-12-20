@@ -154,7 +154,7 @@ npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--exam
 
 (`./node_modules/.bin/nuocad-bridge` is the same command.)
 
-It prints its adapters, the web origins it allows, its MCP endpoint and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
+It prints its adapters, the web origins it allows, its MCP endpoint, a link to the MCP debug window and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
 running, stops the programs it started (only those), and exits.
 
 ### Security model
@@ -240,6 +240,42 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
 | `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands"}` | `{ok: true}`: an agent that subscribed to a resource is told it changed; a new command list tells every agent the tools changed |
 
 `GET /v1/health` gains `mcp: {available, linked, sessions}` for a paired caller.
+
+### MCP debug window
+
+A page of the bridge's own at `/debug`, opened in a new browser tab (`docs/plans/2026-12-18-agent-views.md`, step V1;
+`src/bridge/debug.ts`, the page `src/bridge/debugPage.ts`, the tap `src/bridge/tap.ts`). It shows what agents got,
+not what the tab meant to send, and keeps working while the tab reloads or is closed:
+
+- **Calls**: every tool call and resource read of every agent session, newest first, as it happens: the client, the
+  tool and the command it ran, the intent, the revision before and after (the tab reports it beside its answer; the
+  agent does not get it), the reply's size and time, refusals marked. A call opens to its arguments, the reply's text
+  block, its `structuredContent` as a folded tree, its pictures, and the reply as the agent got it. Filters by
+  session, tool, and command id or intent.
+- **What an agent sees now**: the server instructions, the tool list with each tool's size in bytes and where the
+  list comes from (the linked tab, the kept list, the package's own), and `get_state`, `get_history` and
+  `list_commands` as an agent would get them. It refreshes when the design or the link changes.
+- **Export**: the calls of one session, or all, as a JSON transcript with the pictures, for a bug report.
+
+The tap keeps the last 500 calls in memory, their pictures within 64 MB (the oldest go first), and nothing on disk.
+
+**Access.** A debug link carries a one-time code in its fragment (never sent in a request or a Referer); the page
+trades it for a debug token, which reads the tap and the agent view and does nothing else. The bridge prints a link
+at start and a fresh one each time the printed one is used; Preferences › Compute › Agent access › Open MCP Debug
+Window asks the bridge for one (good for a minute) and opens it. Debug tokens live as long as the bridge: after a
+restart the page says to open it again. Only the bridge's own origin may call `/debug/*` (403 otherwise); the page
+runs under `Content-Security-Policy: default-src 'none'; script-src 'self'; …` and writes agent data as text only.
+
+| Request | Answer |
+|---|---|
+| `GET /debug`, `/debug/page.js`, `/debug/page.css` | the page |
+| `POST /debug/session` `{code}` | `{token}`, the debug token; 401 for a code used already or expired |
+| `POST /v1/debug/link` (the pairing token) | `{url}`: `http://127.0.0.1:<port>/debug#code=…`, good once within a minute |
+| `GET /debug/events` (the debug token, as every row below) | server-sent events: `hello` `{relay, sessions, calls}` (the calls kept, as summaries), then `call` (a summary, when a call starts and when it ends), `session` (opened, named by its client, closed), `status` `{linked, sessions}`, `changed` `{what}` |
+| `GET /debug/calls/<seq>` | the call: arguments, reply (pictures by index), error, revision, time |
+| `GET /debug/calls/<seq>/pictures/<i>` | a picture's bytes |
+| `GET /debug/agent-view` | `{linked, instructions, tools: {from, list}, reads: {get_state, get_history, list_commands}}`, each read `{result}` or `{unavailable}` |
+| `GET /debug/transcript[?session=<id>]` | the JSON transcript, as a download |
 
 ### Config
 

@@ -76,8 +76,11 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
     const call = method === "tools/call" && isRecord(params) ? { tool: String(params["name"]), intent: typeof args["intent"] === "string" ? args["intent"] : null } : null;
     if (call) calls++, o.onCall?.(call);
     let body: Record<string, unknown>;
+    // The revision around a tool call, for the bridge's debug window (it is not passed on to the agent).
+    const before = o.surface.context.revision;
     try {
-      body = { result: await answerMcp(o.surface, method, params) };
+      const result = await answerMcp(o.surface, method, params);
+      body = call ? { result, revision: { before, after: o.surface.context.revision } } : { result };
     } catch (e) {
       body = { error: e instanceof McpRequestError ? { code: e.code, message: e.message } : { message: errorText(e) } };
     } finally {

@@ -17,6 +17,9 @@
 //   - A request the tab does not answer in time, or a tab that goes mid-request, answers Unavailable with its side
 //     effects unknown: the agent reads the state before calling again.
 //   - Claude Code never ends its session, so the relay keeps at most `maxSessions` and closes the least recently used.
+//
+// Step V1 adds the tap (tap.ts): each tool call and resource read, as the agent got it, with the revision the tab
+// reports around it, for the MCP debug window (debug.ts), which also reads here what an agent sees now (agentView).
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -43,6 +46,7 @@ import { listTools, refusal } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
+import type { Tap, TapCall } from "./tap.js";
 
 const HEARTBEAT_MS = 15_000;
 
@@ -58,6 +62,8 @@ export interface RelayOptions {
   readonly toolsFile: string | null;
   /** MCP sessions kept at once; past it the least recently used is closed. Default 64. */
   readonly maxSessions?: number;
+  /** Where each call is recorded for the debug window; none records nothing. */
+  readonly tap?: Tap;
 }
 
 export interface RelayStatus {
@@ -65,17 +71,43 @@ export interface RelayStatus {
   readonly sessions: number;
 }
 
+/** Where the tool list an agent gets now comes from: the linked tab, the list the last tab sent, or the package's own. */
+export type ToolsFrom = "tab" | "kept" | "package";
+
+/** A tool's answer as the agent would get it now, or why there is none (no tab is linked). */
+export type ReadNow = { readonly result: unknown } | { readonly unavailable: string };
+
+/** What an agent connecting now would see, for the debug window: the instructions, the tool list, and the answers of
+ *  the read-only tools an agent starts with. */
+export interface AgentView {
+  readonly linked: boolean;
+  readonly instructions: string;
+  readonly tools: { readonly from: ToolsFrom; readonly list: readonly unknown[] };
+  readonly reads: Readonly<Record<"get_state" | "get_history" | "list_commands", ReadNow>>;
+}
+
+/** What the debug window follows besides the calls: a tab linked or unlinked, a session count, the design changed. */
+export type RelayEvent = { readonly kind: "status"; readonly status: RelayStatus } | { readonly kind: "changed"; readonly what: TabEvent };
+
 export interface Relay {
   /** A request under /v1/tab/ from a paired tab (server.ts checked Host, Origin and the token). */
   tab(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void>;
   /** A request to /mcp from an agent that sent the client credential. */
   mcp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void>;
   status(): RelayStatus;
+  agentView(): Promise<AgentView>;
+  subscribe(listen: (e: RelayEvent) => void): () => void;
   close(): Promise<void>;
 }
 
 /** What a tab tells the relay changed in its runtime. */
-type TabEvent = "revision" | "commands";
+export type TabEvent = "revision" | "commands";
+
+/** A tab's answer: the result, and the revision around a tool call when the tab says. */
+interface Answer {
+  readonly result: unknown;
+  readonly revision: TapCall["revision"];
+}
 
 interface Tab {
   readonly id: string;
@@ -86,7 +118,7 @@ interface Tab {
 interface Waiting {
   readonly tabId: string;
   readonly method: string;
-  resolve(v: unknown): void;
+  resolve(v: Answer): void;
   reject(e: Error): void;
   readonly timer: ReturnType<typeof setTimeout>;
 }
@@ -159,6 +191,21 @@ export function createRelay(options: RelayOptions): Relay {
   let tab: Tab | null = null;
   const waiting = new Map<string, Waiting>();
   const sessions = new Map<string, Session>();
+  const tap = options.tap;
+  const listeners = new Set<(e: RelayEvent) => void>();
+  const emit = (e: RelayEvent) => {
+    for (const l of listeners) l(e);
+  };
+  const status = (): RelayStatus => ({ linked: tab !== null, sessions: sessions.size });
+  const statusChanged = () => emit({ kind: "status", status: status() });
+  const dropSession = (id: string) => {
+    const s = sessions.get(id);
+    if (!s) return;
+    sessions.delete(id);
+    tap?.sessionClosed(id);
+    void s.server.close().catch(() => undefined);
+    statusChanged();
+  };
 
   const eachSession = (f: (s: Session) => Promise<void>) => {
     for (const s of sessions.values()) void f(s).catch(() => undefined);
@@ -176,10 +223,11 @@ export function createRelay(options: RelayOptions): Relay {
       w.reject(new TabUnavailable(`the NuoCAD tab went away before it answered (${why})`, "unknown"));
     }
     toolsChanged();
+    statusChanged();
   };
 
   /** Sends a request down the linked tab's stream; answers what the tab answered. */
-  const forward = (method: string, params: unknown): Promise<unknown> => {
+  const forwardAnswer = (method: string, params: unknown): Promise<Answer> => {
     const t = tab;
     if (!t) return Promise.reject(new TabUnavailable(NO_TAB, "none"));
     const id = randomUUID();
@@ -191,6 +239,61 @@ export function createRelay(options: RelayOptions): Relay {
       waiting.set(id, { tabId: t.id, method, resolve, reject, timer });
       t.send("request", { id, method, params });
     });
+  };
+  const forward = async (method: string, params: unknown): Promise<unknown> => (await forwardAnswer(method, params)).result;
+
+  /** Forwards and records the call in the tap: the agent's answer, or the error it gets. */
+  const tapped = async (session: string | undefined, method: string, target: string, params: unknown, answer: () => Promise<Answer>): Promise<unknown> => {
+    const c = tap?.begin(session ?? null, method, target, params);
+    try {
+      const a = await answer();
+      if (c) tap!.end(c, { result: a.result, revision: a.revision });
+      return a.result;
+    } catch (e) {
+      if (c) {
+        const m = asMcpError(e);
+        tap!.end(c, { error: { code: m.code, message: m.message } });
+      }
+      throw e;
+    }
+  };
+
+  /** The tool list an agent gets now, and where it comes from. Never an error (a client drops a server whose list
+   *  failed for its whole session): the list the tab sent last still names the tools. */
+  const toolList = async (): Promise<{ from: ToolsFrom; list: unknown[] }> => {
+    if (tab) {
+      try {
+        const r = (await forward("tools/list", {})) as { tools?: unknown };
+        if (Array.isArray(r?.tools)) {
+          lastTools = r.tools;
+          writeToolsFile(options.toolsFile, r.tools, log);
+          return { from: "tab", list: r.tools };
+        }
+        log("agent access: the tab answered tools/list without a list; answering the list it sent last");
+      } catch (e) {
+        if (!(e instanceof TabUnavailable)) log(`agent access: the tab could not list its tools (${errorText(e)}); answering the list it sent last`);
+      }
+    }
+    return lastTools ? { from: "kept", list: lastTools } : { from: "package", list: await packageTools() };
+  };
+
+  /** A tool call's answer, the Unavailable refusal when the tab cannot answer it. */
+  const callAnswer = async (name: string, args: unknown): Promise<Answer> => {
+    try {
+      return await forwardAnswer("tools/call", { name, arguments: args });
+    } catch (e) {
+      if (!(e instanceof TabUnavailable)) throw e;
+      const result = callToolResult(
+        refusal({
+          code: "Unavailable",
+          what: e.message,
+          recovery: e.sideEffects === "none" ? "ask the user to open NuoCAD and turn on Agent access, then call again" : "read the state (get_state, or get_operation with the operationId) before calling again: the change may have landed",
+          sideEffects: e.sideEffects,
+          context: { tool: name },
+        }),
+      );
+      return { result, revision: null };
+    }
   };
 
   /** A refusal for an agent: the tab's own JSON-RPC error, or an internal one naming why it failed. */
@@ -205,38 +308,12 @@ export function createRelay(options: RelayOptions): Relay {
       { name: "nuocad", version: options.version },
       { capabilities: { tools: { listChanged: true }, resources: { subscribe: true, listChanged: false } }, instructions },
     );
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
-      if (tab) {
-        try {
-          const r = (await forward("tools/list", {})) as { tools?: unknown };
-          if (Array.isArray(r?.tools)) {
-            lastTools = r.tools;
-            writeToolsFile(options.toolsFile, r.tools, log);
-          }
-          return r as { tools: [] };
-        } catch (e) {
-          // Never an error from tools/list (a client drops the server for its session): the list the tab last sent
-          // still names the tools.
-          if (!(e instanceof TabUnavailable)) log(`agent access: the tab could not list its tools (${errorText(e)}); answering the list it sent last`);
-        }
-      }
-      return { tools: (lastTools ?? (await packageTools())) as [] };
-    });
-    server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: (await toolList()).list as [] }));
+    server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+      const args = req.params.arguments ?? {};
       try {
-        return (await forward("tools/call", req.params)) as { content: [] };
+        return (await tapped(extra.sessionId, "tools/call", req.params.name, args, () => callAnswer(req.params.name, args))) as { content: [] };
       } catch (e) {
-        if (e instanceof TabUnavailable) {
-          return callToolResult(
-            refusal({
-              code: "Unavailable",
-              what: e.message,
-              recovery: e.sideEffects === "none" ? "ask the user to open NuoCAD and turn on Agent access, then call again" : "read the state (get_state, or get_operation with the operationId) before calling again: the change may have landed",
-              sideEffects: e.sideEffects,
-              context: { tool: req.params.name },
-            }),
-          ) as unknown as { content: [] };
-        }
         throw asMcpError(e);
       }
     });
@@ -251,9 +328,9 @@ export function createRelay(options: RelayOptions): Relay {
     };
     server.setRequestHandler(ListResourcesRequestSchema, listOr("resources/list", () => resourceList(resources)) as () => Promise<{ resources: [] }>);
     server.setRequestHandler(ListResourceTemplatesRequestSchema, listOr("resources/templates/list", () => resourceTemplateList(resources)) as () => Promise<{ resourceTemplates: [] }>);
-    server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
+    server.setRequestHandler(ReadResourceRequestSchema, async (req, extra) => {
       try {
-        return (await forward("resources/read", req.params)) as { contents: [] };
+        return (await tapped(extra.sessionId, "resources/read", req.params.uri, req.params, () => forwardAnswer("resources/read", req.params))) as { contents: [] };
       } catch (e) {
         throw asMcpError(e);
       }
@@ -273,6 +350,7 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** The tab's runtime changed: a new command list, or a design another client (the user) changed. */
   const changed = (what: TabEvent) => {
+    emit({ kind: "changed", what });
     if (what === "commands") toolsChanged();
     eachSession(async (s) => {
       for (const uri of s.subscribed) {
@@ -332,6 +410,7 @@ export function createRelay(options: RelayOptions): Relay {
         }
         tab = t;
         log("agent access: a NuoCAD tab linked");
+        statusChanged();
         write("hello", { tabId: t.id });
         const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
         res.on("close", () => {
@@ -355,7 +434,11 @@ export function createRelay(options: RelayOptions): Relay {
         clearTimeout(w.timer);
         const err = isRecord(b["error"]) ? b["error"] : null;
         if (err) w.reject(new TabRefused(typeof err["message"] === "string" ? err["message"] : "the tab answered an error", typeof err["code"] === "number" ? err["code"] : null));
-        else w.resolve(b["result"]);
+        else {
+          const r = isRecord(b["revision"]) ? b["revision"] : null;
+          const revision = r && Number.isInteger(r["before"]) && Number.isInteger(r["after"]) ? { before: r["before"] as number, after: r["after"] as number } : null;
+          w.resolve({ result: b["result"], revision });
+        }
         return json(res, 200, { ok: true });
       }
       if (route === "POST /v1/tab/events") {
@@ -389,25 +472,43 @@ export function createRelay(options: RelayOptions): Relay {
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
           sessions.set(id, { transport, server, lastUsed: Date.now(), subscribed: new Set() });
+          // The client's name comes with the initialize this session answers next: recorded once it is known.
+          tap?.sessionOpened(id, null);
+          server.oninitialized = () => {
+            const v = server.getClientVersion();
+            if (v) tap?.sessionOpened(id, { name: v.name, version: v.version });
+          };
           log(`agent access: an MCP client connected (${req.headers["user-agent"] ?? "no user agent"})`);
-          while (sessions.size > maxSessions) {
-            const oldest = [...sessions.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0]!;
-            sessions.delete(oldest[0]);
-            void oldest[1].server.close().catch(() => undefined);
-          }
+          while (sessions.size > maxSessions) dropSession([...sessions.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0]![0]);
+          statusChanged();
         },
-        onsessionclosed: (id) => {
-          const s = sessions.get(id);
-          sessions.delete(id);
-          void s?.server.close().catch(() => undefined);
-        },
+        onsessionclosed: (id) => dropSession(id),
       });
       await server.connect(transport);
       await transport.handleRequest(req, res);
       if (transport.sessionId === undefined || !sessions.has(transport.sessionId)) await server.close().catch(() => undefined);
     },
 
-    status: () => ({ linked: tab !== null, sessions: sessions.size }),
+    status,
+
+    async agentView() {
+      const tools = await toolList();
+      const read = async (name: string, args: Record<string, unknown>): Promise<ReadNow> => {
+        if (!tab) return { unavailable: NO_TAB };
+        try {
+          return { result: (await callAnswer(name, args)).result };
+        } catch (e) {
+          return { unavailable: errorText(e) };
+        }
+      };
+      const [state, history, commands] = await Promise.all([read("get_state", {}), read("get_history", {}), read("list_commands", {})]);
+      return { linked: tab !== null, instructions, tools, reads: { get_state: state, get_history: history, list_commands: commands } };
+    },
+
+    subscribe(listen) {
+      listeners.add(listen);
+      return () => listeners.delete(listen);
+    },
 
     async close() {
       if (tab) {
@@ -416,7 +517,9 @@ export function createRelay(options: RelayOptions): Relay {
         t.end();
       }
       const all = [...sessions.values()];
+      for (const id of sessions.keys()) tap?.sessionClosed(id);
       sessions.clear();
+      listeners.clear();
       // Closing a session can wait on a client that never ends it (Claude Code): the bridge does not wait for those.
       await Promise.race([Promise.all(all.map((s) => s.server.close().catch(() => undefined))), new Promise((r) => setTimeout(r, 1000).unref?.())]);
     },

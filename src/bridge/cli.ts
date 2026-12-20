@@ -135,6 +135,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       ? `  MCP for local agents: off (${bridge.relayProblem})\n`
       : `  MCP for local agents: http://127.0.0.1:${bound}/mcp, into the NuoCAD tab that turns on Agent access (nuocad-bridge --mcp-setup${port !== null ? ` --port ${port}` : ""} prints the client commands)\n`,
   );
+  process.stderr.write(`  MCP debug window (opens once; NuoCAD's Preferences › Compute opens it too): ${bridge.debugLink()}\n`);
   bridge.pairing.code();
   let stopping = false;
   const stop = (signal: string) => {

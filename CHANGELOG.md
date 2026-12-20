@@ -4,6 +4,20 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the MCP debug window (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V1 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`nuocad-bridge` serves an MCP debug window** at `/debug`, opened in a new browser tab from Preferences › Compute ›
+  Agent access › Open MCP Debug Window or from the link the bridge prints at start. It lists every call agents make
+  through the bridge as it happens, with the command, the intent, the revision before and after, the time and any
+  refusal, and opens each to its arguments and the reply as the agent got it (text block, `structuredContent`,
+  pictures). A second pane shows what an agent sees now: the instructions, the tools with their sizes in bytes, and
+  `get_state`, `get_history` and `list_commands`. Export downloads a session's calls as a JSON transcript.
+- **Access by one-time link:** the link's code is traded for a debug token that only reads; the bridge's own origin
+  alone may call `/debug`, and the page runs no inline script.
+- The bridge keeps the last 500 calls in memory (pictures within 64 MB), nothing on disk.
+
 ## Unreleased: a local agent works in the open tab (2026-12-19)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V0 of `docs/plans/2026-12-18-agent-views.md`, after

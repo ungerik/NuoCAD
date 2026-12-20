@@ -6,6 +6,8 @@
 // its state for the Preferences page and the status chip.
 
 import { create } from "zustand";
+import { bridgeDebugLink } from "../../compute/bridgeClient.js";
+import { errorText } from "../../util/error.js";
 import { toolContext, type ToolContext } from "../../mcp/context.js";
 import { nuocadResources } from "../../mcp/resources.js";
 import { nuocadTools } from "../../mcp/tools.js";
@@ -18,9 +20,11 @@ interface AgentState {
   readonly link: LinkState;
   /** The call running now, for the status chip. */
   readonly call: AgentCall | null;
+  /** Why the MCP debug window did not open, until it next does. */
+  readonly debugProblem: string | null;
 }
 
-export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null }));
+export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, debugProblem: null }));
 
 /** The worker the app runs on: the agent's session is a further client of it. */
 let runtime: Transport | Worker | null = null;
@@ -37,7 +41,10 @@ function agentSession(): { client: RuntimeClient; ctx: ToolContext } | null {
     return null;
   }
   const client = new RuntimeClient(channel.port1);
-  return { client, ctx: toolContext(client) };
+  const ctx = toolContext(client);
+  // The context learns the design's revision now, so the debug window's first call reads "before" right.
+  void ctx.state().catch(() => undefined);
+  return { client, ctx };
 }
 
 function stop(): void {
@@ -102,6 +109,23 @@ export function takeOverAgentLink(): void {
   if (!s.agentAccess || !s.bridgeToken || runtime === null) return;
   stop();
   start(s, true);
+}
+
+/** Opens the bridge's MCP debug window in a new tab (docs/plans/2026-12-18-agent-views.md, step V1). The tab opens
+ *  within the click, before the bridge answers: one opened after an await is a popup the browser blocks. */
+export async function openDebugWindow(): Promise<void> {
+  const s = useCompute.getState().settings;
+  const w = window.open("", "_blank");
+  if (!w) return useAgent.setState({ debugProblem: "The browser blocked the new tab: allow pop-ups for this site, or open the link nuocad-bridge printed when it started." });
+  w.opener = null;
+  try {
+    const url = await bridgeDebugLink({ fetch: globalThis.fetch.bind(globalThis) }, s.bridgeUrl, s.bridgeToken);
+    w.location.href = url;
+    useAgent.setState({ debugProblem: null });
+  } catch (e) {
+    w.close();
+    useAgent.setState({ debugProblem: `The MCP debug window did not open: ${errorText(e)}` });
+  }
 }
 
 /** What the agent link's state says to the user. */

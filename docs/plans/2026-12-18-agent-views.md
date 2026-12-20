@@ -1,6 +1,7 @@
 # Plan: agent views in the open app, the MCP debug window, and views as test oracles
 
-Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day. V1 (the debug window) is next.
+Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day, V1 (the debug window) on
+2026-12-20. V2 (pictures: the view endpoint, the agent canvas, `screenshot`) is next.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -357,6 +358,15 @@ bar's chip), MCP requests answered from values without the SDK in one place for 
 in the dev app's tab and Codex read it back, and the tab relinked after the bridge restarted. Beyond the plan: the
 tab tells the bridge when the design or the command list changed (`POST /v1/tab/events`), so resource subscriptions
 work through the relay.
+
+**V1 built 2026-12-20:** the tap (`src/bridge/tap.ts`), the `/debug` routes and their access (`src/bridge/debug.ts`:
+one-time codes in the link's fragment traded for a read-only debug token; a printed link, and Preferences › Compute ›
+Agent access › Open MCP Debug Window, which asks `POST /v1/debug/link`), the page (`src/bridge/debugPage.ts`) with
+panes 1 and 2 and Export as a JSON transcript; tested in `tests/bridge-debug.test.ts` and, the page under happy-dom,
+`tests/bridge-debug-page.test.ts`, and checked by hand: Claude Code built a plate in the dev app's tab while the
+window listed each call with its command, intent and revisions. Choices of the build: the tab reports the revision
+before and after each tool call beside its answer (the agent does not get it); the window's own reads are not
+tapped; the page's script is a type-checked function served as its own source, under a policy with no inline script.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

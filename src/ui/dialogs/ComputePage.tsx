@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { DEFAULT_BRIDGE_URL } from "../../compute/bridgeProtocol";
 import { DEFAULT_SPACE } from "../../compute/hfSpace";
-import { agentLinkText, takeOverAgentLink, useAgent } from "../agent/agent";
+import { agentLinkText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
 import { forgetToken, pairWithBridge, setComputeSettings, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
 
 const CHOICES: readonly { value: ProviderChoice; label: string; sub?: string }[] = [
@@ -140,6 +140,7 @@ function BridgeRows() {
 function AgentAccess() {
   const { settings: s } = useCompute();
   const link = useAgent((a) => a.link);
+  const debugProblem = useAgent((a) => a.debugProblem);
   const said = agentLinkText(link);
   return (
     <section className="prefs-section">
@@ -166,6 +167,19 @@ function AgentAccess() {
               Take Over
             </button>
           )}
+        </div>
+      )}
+      {s.agentAccess && s.bridgeToken && (
+        <div className="prow" title="A page of the bridge's own, in a new tab: every call agents made through the bridge, with its arguments and reply, and what an agent sees now. It keeps working while this tab reloads.">
+          <span className="plabel">Debugging</span>
+          <button className="btn" onClick={() => void openDebugWindow()}>
+            Open MCP Debug Window
+          </button>
+        </div>
+      )}
+      {debugProblem && (
+        <div className="prow pnote bad" role="alert">
+          {debugProblem}
         </div>
       )}
     </section>

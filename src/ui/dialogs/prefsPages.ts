@@ -216,7 +216,7 @@ export const PAGES: readonly Page[] = [
     label: "Compute",
     group: "Services",
     subtitle: "Where heavy work runs: Unlimited-SVG for plan scans.",
-    sections: [{ title: "Provider", rows: [{ kind: "compute", label: "Compute provider", keywords: ["Unlimited-SVG", "Hugging Face", "HF Endpoint", "HF Space", "token", "Local bridge", "pairing", "Test connection", "Agent access", "MCP", "Claude Code", "Codex", "agent"] }] }],
+    sections: [{ title: "Provider", rows: [{ kind: "compute", label: "Compute provider", keywords: ["Unlimited-SVG", "Hugging Face", "HF Endpoint", "HF Space", "token", "Local bridge", "pairing", "Test connection", "Agent access", "MCP", "Claude Code", "Codex", "agent", "debug window", "MCP debug"] }] }],
   },
 ];
 

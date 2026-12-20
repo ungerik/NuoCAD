@@ -266,7 +266,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
 
 - **What:** `docs/plans/2026-12-18-agent-views.md`, the spec of stage 6 of the agent-interface plan. In steps V0 to V6:
-  the relay that lets an agent work in the user's open tab (`/mcp` on `nuocad-bridge`, which answers 501 today); an
+  the relay that lets an agent work in the user's open tab (`/mcp` on `nuocad-bridge`); an
   MCP debug window served by the bridge in a new browser tab, showing every call, reply and picture; the agent's own
   canvas (an offscreen view with its own camera, so the agent looks without moving the user's view, and moves it only
   to show its work); upstream's `screenshot` with labels
@@ -280,8 +280,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   the debug window in a new browser tab served by the bridge, the agent canvas. GATE-LOCAL-BRIDGE (design.md's check that a
   hosted HTTPS page can reach the loopback bridge in Chrome) passed on 2026-12-19 with both transports
   (`scripts/gates/local-bridge/README.md`); the owner took its fetch stream down
-  and POST up over the WebSocket (design.md amended). V0 (the relay, Agent access) built the same day; V1 (the MCP
-  debug window) is next.
+  and POST up over the WebSocket (design.md amended). V0 (the relay, Agent access) built the same day, V1 (the MCP
+  debug window) on 2026-12-20; V2 (pictures: the agent canvas and `screenshot`) is next.
 - **Effort:** V0 to V5 human ~8 weeks / CC ~7.5 days, per the plan's table. **Priority:** P2. **Depends on:** stage 4
   (built).
 
