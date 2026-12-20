@@ -69,7 +69,7 @@ import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } f
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
-import { heldRefs, importSource, parseSources, recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
+import { entityRefsIn, heldRefs, importSource, parseSources, recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapRole, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
@@ -5385,6 +5385,63 @@ export class PilotCadOps implements CadOps {
       if (!r.ok) return r;
       last = r.value;
     }
+    // A clearance's faces, once the steps they name are rebuilt: a requirement has no resolutions, so the update amends
+    // it, all of its faces on a changed file matched or none (the others stay a conflict to pick again). The amend sends
+    // the faces it holds and records the file each was matched to; it loosens nothing it was not already, so it is not
+    // asked why (amendRequirement's weaken).
+    const look = this.sourceLookup();
+    const amends: Entry[] = [];
+    for (const req of this.folded.requirements ?? []) {
+      if (this.folded.retracted.has(req.stepId)) continue;
+      const own = new Map(recordedSources(req).map((x) => [`${x.step}\u0000${x.role ?? `#${x.index}`}`, x]));
+      if (!own.size) continue;
+      const roles = new Map<string, string>();
+      const turned: { step: string; from: string; to: string; tops: string[] }[] = [];
+      let whole = true;
+      for (const ref of entityRefsIn(req.params)) {
+        const key = `${ref.step}\u0000${ref.role ?? `#${ref.index}`}`;
+        const sources = own.get(key);
+        if (!sources) continue;
+        const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importSource(look.step(imp)) !== was);
+        if (!changed.length) continue;
+        const matches = new Map<string, FaceMatch>();
+        for (const [imp, was] of changed) {
+          const from = siteOf(imp, was), to = siteOf(imp);
+          const m = from && to ? matcher.faceMatch(from, to) : null;
+          if (m) matches.set(imp, m);
+        }
+        const mapped = ref.role !== undefined && matches.size === changed.length ? mapRole(ref.role, matches, (x) => look.step(x) !== undefined) : null;
+        if (!mapped || !rolesOf(this.state, ref.step)?.has(mapped.role)) {
+          whole = false;
+          break;
+        }
+        roles.set(key, mapped.role);
+        if (mapped.moved) turned.push({ step: req.stepId, from: ref.role!, to: mapped.role, tops: [...matches.keys()].map((imp) => importOf.get(imp)!) });
+      }
+      if (!whole || !roles.size) continue;
+      const moveRefs = (v: unknown): unknown => {
+        if (Array.isArray(v)) return v.map(moveRefs);
+        if (v === null || typeof v !== "object") return v;
+        const o = v as Record<string, unknown>;
+        if (typeof o["step"] === "string" && typeof o["role"] === "string") return { ...o, role: roles.get(`${o["step"]}\u0000${o["role"]}`) ?? o["role"] };
+        return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, moveRefs(x)]));
+      };
+      const params = Object.fromEntries((["a_faces", "b_faces", "along"] as const).filter((k) => req.params[k] !== undefined && req.params[k] !== null).map((k) => [k, moveRefs(req.params[k])]));
+      const d = req.decided as Record<string, unknown> | undefined;
+      const makers = Object.fromEntries((["a", "b"] as const).filter((k) => typeof d?.[k] === "string").map((k) => [k, d![k]]));
+      amends.push({ kind: "amend", stepId: req.stepId, params: json(params), ...(Object.keys(makers).length ? { decided: makers as Decided } : {}), ...this.entryMeta(next()) });
+      for (const t of turned) for (const top of t.tops) moved.set(top, [...(moved.get(top) ?? []), { step: t.step, from: t.from, to: t.to }]);
+    }
+    if (amends.length) {
+      for (const e of amends.slice(0, -1)) {
+        const sourced = this.withSources(e);
+        this.log.append(this.unit !== null ? { ...sourced, unit: this.unit } : sourced);
+      }
+      const e = amends.at(-1)!;
+      const r = this.appendEntry(e, next(), (e as { stepId: string }).stepId);
+      if (!r.ok) return r;
+      last = r.value;
+    }
     return ok({ last, moved });
   }
 
@@ -5421,6 +5478,12 @@ export class PilotCadOps implements CadOps {
     const properties = [...new Set([...Object.keys(oldProps), ...Object.keys(newProps)])].sort().filter((k) => oldProps[k] !== newProps[k]).map((k) => ({ property: k, from: oldProps[k] ?? null, to: newProps[k] ?? null, hidden: shown[k] !== (newProps[k] ?? undefined) }));
     const mine = new Set([...after.values()].map((s) => s.stepId));
     const conflicts = this.state.steps.filter((s) => s.status === "conflict" && !mine.has(s.stepId)).map((s) => this.folded.steps.find((f) => f.stepId === s.stepId)!).filter((s) => recordedSources(s).some((x) => Object.keys(x.imports).some((imp) => mine.has(imp))) || [...(this.folded.resolutionSources ?? [])].some(([k, v]) => k.startsWith(`${s.stepId}:`) && parseSources(v).some((x) => Object.keys(x.imports).some((imp) => mine.has(imp))))).map((s) => s.stepId);
+    // A clearance whose faces the update could not all match is a conflict of the requirement's own.
+    for (const v of this.state.requirements) {
+      if (v.status !== "conflict") continue;
+      const req = this.folded.requirements?.find((r) => r.stepId === v.step);
+      if (req && recordedSources(req).some((x) => Object.keys(x.imports).some((imp) => mine.has(imp)))) conflicts.push(v.step);
+    }
     const link = (this.folded.steps.find((s) => s.stepId === w.step.stepId)!.params["link"] ?? null) as LinkRecord | null;
     return {
       component: w.comp,
@@ -5503,8 +5566,10 @@ export class PilotCadOps implements CadOps {
   /** An op or amend with the files its references to imported bodies were picked on (src/ops/sources.ts), recorded in
    *  its `decided`: a reference the amend leaves as it was keeps the file it was picked on. */
   private withSources(entry: Entry): Entry {
-    if (entry.kind !== "op" && entry.kind !== "amend") return entry;
-    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    if (entry.kind !== "op" && entry.kind !== "amend" && entry.kind !== "requirement") return entry;
+    const step = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    const requirement = entry.kind === "amend" && !step ? this.folded.requirements?.find((r) => r.stepId === entry.stepId) : undefined;
+    const held = step ?? requirement;
     if (entry.kind === "amend" && !held) return entry;
     let params = entry.params;
     if (held) {
@@ -5515,7 +5580,11 @@ export class PilotCadOps implements CadOps {
     // A look's faces picked by a point are bound to the face's role in its `decided` (appearance.ts FaceTarget): those
     // references were picked on a file too.
     const looked = entry.kind === "op" && isAppearanceStep(entry.command) ? (entry.decided?.["faces"] as unknown[] | undefined) : undefined;
-    const sources = sourcesFor(looked ? [params, looked.map((f) => (f as { ref?: unknown }).ref ?? null)] : params, this.sourceLookup(), held ? recordedSources(held) : []);
+    // A requirement has no resolutions: an amend that sends a face again picks it again, on the file its import reads now
+    // (a step's face is picked again by a rebind, and an amend that copies its params keeps the file they were picked on).
+    const resent = requirement ? new Set(entityRefsIn(entry.params).map((r) => `${r.step}\u0000${r.role ?? `#${r.index}`}`)) : null;
+    const before = held ? recordedSources(held).filter((x) => !resent?.has(`${x.step}\u0000${x.role ?? `#${x.index}`}`)) : [];
+    const sources = sourcesFor(looked ? [params, looked.map((f) => (f as { ref?: unknown }).ref ?? null)] : params, this.sourceLookup(), before);
     // The files are those of the references the entry holds now: an amend that copies the step's decision (a canvas's)
     // carries no record of a face it moved off.
     if (entry.decided === undefined || !(SOURCES in entry.decided)) return sources.length ? { ...entry, decided: { ...(entry.decided ?? {}), [SOURCES]: sources } } : entry;

@@ -155,6 +155,47 @@ describe("component.apply_link_update", () => {
   });
 });
 
+describe("component.apply_link_update of a clearance on imported faces", () => {
+  /** A clearance from the import's Box, by its face toward Peg, to Peg: 10 mm apart, at least 4. */
+  const clearance = (ops: PilotCadOps, block: string) => {
+    const side = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[0] === 1)!.role;
+    return must(ops.requirement.clearance({ prose: "the box clears the peg", a: "Box", b: "Peg", min_mm: 4, a_faces: [{ step: block, role: side }] }, meta(ops, "keep them apart"))).requirement!;
+  };
+  const verdict = (ops: PilotCadOps, step: string) => (must(ops.requirement.list({})) as { requirements: { step: string; status: string; nominal_mm: number | null; why: string | null }[] }).requirements.find((v) => v.step === step)!;
+
+  // Value: protects=a requirement has no resolutions, so the update amends a clearance whose faces it matched (and
+  // records the new file), and one face it could not match leaves the requirement a conflict the report names, never a
+  // gap measured from whatever face holds the old role now; fails_when=the clearance measures another face of the new
+  // file silently (passing or failing on the wrong face), or a matched one is left a conflict.
+  it("moves a clearance's faces it matched and leaves the others a conflict", () => {
+    const first = stepOf(twoBoxes);
+    const turned = first.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const wider = stepOf((ops) => {
+      box(ops, { p1: [45, 30] });
+      box(ops, { p0: [50, 0], p1: [60, 10], name: "Peg" });
+    });
+    const { ops, other, r } = linked(first, turned);
+    const block = r.generated!["body-1"]!;
+    const req = clearance(ops, block);
+    expect(req).toMatchObject({ status: "pass", nominal_mm: 10 });
+    const u = must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other, link: LINK }] }, meta(ops, "the supplier's new file")));
+    expect(u.link_update!.report[0]!.conflicts).toEqual([]);
+    expect(verdict(ops, req.step)).toMatchObject({ status: "pass", nominal_mm: 10 });
+    // The box grew toward the peg by 5 mm: its side face is another face now, which the matching does not pass off as
+    // the one picked.
+    const grown = must(ops.addAsset(new TextEncoder().encode(wider))).asset;
+    const v = must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: grown, link: LINK }] }, meta(ops, "the box grew")));
+    expect(v.link_update!.report[0]!.conflicts).toContain(req.step);
+    expect(verdict(ops, req.step)).toMatchObject({ status: "conflict" });
+    expect(verdict(ops, req.step).why).toContain("pick the face again");
+    // Picking it again ends the conflict: the amend records the file the face is picked on now. Other faces are a change
+    // the requirement's history keeps, with why (upstream's rule for a_faces).
+    const side = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[0] === 1)!.role;
+    must(ops.amend(req.step, { a_faces: [{ step: block, role: side }], weaken: { reason: "the supplier's box grew toward the peg" } }, meta(ops, "the box's side again")));
+    expect(verdict(ops, req.step)).toMatchObject({ status: "pass", nominal_mm: 5 });
+  });
+});
+
 describe("component.apply_link_update of an assembly", () => {
   /** A box `name` of `size` on XY. */
   const block = (ops: PilotCadOps, name: string, size: [number, number, number]) => {
