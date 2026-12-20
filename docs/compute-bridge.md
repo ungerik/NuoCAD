@@ -253,7 +253,8 @@ not what the tab meant to send, and keeps working while the tab reloads or is cl
   block, its `structuredContent` as a folded tree, its pictures, and the reply as the agent got it. Filters by
   session, tool, and command id or intent.
 - **Agent canvases** (step V2): each agent session's latest picture with the camera it was taken from, and Look,
-  which takes a picture from a camera of the window's own (a standard view or the user's viewport, labels optional),
+  which takes a picture from a camera of the window's own (a standard view or the user's viewport, with labels of the
+  bodies, faces, edges or sketch entities if asked),
   moving neither the user's view nor an agent's camera. Looks are not in the call list or the transcript.
 - **What an agent sees now**: the server instructions, the tool list with each tool's size in bytes and where the
   list comes from (the linked tab, the kept list, the package's own), and `get_state`, `get_history` and

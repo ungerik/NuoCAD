@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the agent points at the design (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V3 of `docs/plans/2026-12-18-agent-views.md`, without
+the named views and upstream's `agent_cursor`, which wait for ports of their own.
+
+- **The user's selection reaches the agent:** every reply carries what the user has selected, each item with the
+  reference a command takes; `selection.get` gives it as JSON, and the `nuocad://selection` resource tells a
+  subscribed agent when it changes.
+- **`view.apply`, `view.fit` and `view.home`** turn the agent's own camera, or with `target: "user"` the user's view,
+  to show the user the work: the view glides there, the Agent chip says why, and the agent waits while the user is
+  dragging. Preferences › Compute › "Let the agent move my view to show its work" turns that off.
+- **`view.pick`** says what pixels of the agent's last picture, of the user's view, or rays in space meet: the body,
+  face, edge or corner with its reference, the point and the normal.
+- **`view.highlight`** lights faces, edges, bodies or sketches in the agent's purple with a short note beside them,
+  until the agent clears them or the user clicks; the selection stays as it is.
+- **`screenshot`'s `labels`** takes `"faces"` (F1, F2…), `"edges"` (E1, E2…) and `"sketch"` (the entities' ids),
+  with a table that gives each tag's reference. The MCP debug window's Look picks the kind.
+- **Every change's reply says whether the user can see what it made** (`userView`: in sight, outside the view,
+  behind other bodies), and suggests how to show it.
+
 ## Unreleased: the agent looks at the design (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V2 of `docs/plans/2026-12-18-agent-views.md`.

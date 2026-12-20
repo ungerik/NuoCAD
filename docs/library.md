@@ -170,6 +170,12 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   the view's state. The open NuoCAD tab is one (`docs/plans/2026-12-18-agent-views.md`, V2); `viewTools(null)` lists
   the tools and answers `Unavailable`. A reply's picture is `ToolResult.images`, written as an MCP image block before
   the text; `ctx.session` is the MCP session a call came from, so each session can keep a camera of its own.
+- **Pointing** (V3): the endpoint also answers `selection()`, `move(request)` (`view.apply`, `view.fit`, `view.home`
+  with `target`), `pick(request)` and `highlight(refs, note)`, and refuses with `ViewRefused` (a code and a recovery).
+  An endpoint with `watch()` lets every change's reply carry `userView`. Two wrappers go around the surface's tools:
+  `withSelection(endpoint)` adds the user's selection to every reply and answers `read`'s `selection.get`, and
+  `withUserView(endpoint)` adds `userView`. `viewResources(endpoint)` gives `nuocad://selection`. `labels` takes
+  `LABEL_KINDS`, at most `MAX_LABELS` a picture.
 - **Picking commands:** `commands` takes ids and prefixes ending in `*`. Outside them `read` and `execute` refuse an
   id as unknown, naming the nearest inside; `list_commands` and `describe_command` do not show it; `amend` and
   `retract` refuse a step of such a command, and `resolve` a conflict of one.

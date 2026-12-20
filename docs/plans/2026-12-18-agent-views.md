@@ -1,8 +1,9 @@
 # Plan: agent views in the open app, the MCP debug window, and views as test oracles
 
 Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day, V1 (the debug window) and
-V2 (pictures: the view endpoint, the agent canvas, `screenshot`) on 2026-12-20. V3 (pointing: `view.*`, the selection,
-labels for faces, edges and sketches) is next.
+V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointing: moving a camera, the selection,
+`view.pick`, `view.highlight`, labels for faces, edges and sketches, the `userView` counts) on 2026-12-20, V3 without
+the named views and `agent_cursor`, which are left for ports of their own. V4 (headless views) is next.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -475,6 +476,41 @@ and V4: the grid and the wireframe silhouettes are built for the user's camera, 
 the user's switches show them; the origin's size follows the user's zoom; sketch glyphs (dimensions, constraints) are
 HTML and so only in viewport pictures, which say so in a warning on model pictures while a sketch is open; HTML
 overlays (value boxes, dialogs, chips) are not in viewport pictures.
+
+**V3 built 2026-12-20:** in `src/mcp/view.ts`, the tab's side in `src/ui/agent/` (`view.ts`, `selection.ts`,
+`refs.ts`, `pick.ts`, `labels.ts`, `userView.ts`, `marks.ts`) and `src/ui/viewport/AgentMarks.tsx`:
+- **The selection:** `selection.get` (a `view` command, and `read` takes it), the `nuocad://selection` resource with
+  its change events through the bridge, and the block every reply carries while something is selected.
+- **Moving a camera:** `view.apply`, `view.fit` (refs or the whole design) and `view.home`, with `target` and `why`.
+  The user's view moves animated and the chip says why; a move is refused `Busy` during the user's gesture and
+  `Disabled` when Preferences › Compute turns it off.
+- **`view.pick`:** pixels of the session's last picture or of the user's viewport, or world rays.
+- **`view.highlight`:** marks in the agent's purple and a note, until the agent replaces or clears them, or the user
+  clicks or presses Esc.
+- **Labels:** `labels` `"faces"`, `"edges"` and `"sketch"`, at most 60 a picture, with the table of refs.
+- **`userView` on every change's reply,** with a note while something is out of sight.
+
+Checked by hand in Chrome:
+- Face and edge labels from iso (an edge behind the pin not counted) and sketch labels from top.
+- Picks at each face label's pixel naming the same faces, in the viewport and along rays.
+- The highlight and its note in the user's tab, cleared by a click.
+- A body built 300 mm off counted outside and brought into view by `view.fit {target: "user"}`; a body inside the
+  plate counted hidden.
+- A face clicked by the user reaching `get_state`'s reply and `selection.get`.
+
+Choices of the build, departing from the text above:
+- **Display meshes:** `view.pick` meets the display meshes (edges within 4 px, corners within 8 px, or the pick slack
+  for rays); upstream meets the exact geometry.
+- **Indices:** labels, picks and the selection number faces and edges as the display mesh does, which `get_state`'s
+  topology need not share (an edge was 2 in one and 0 in the other). The texts therefore give the ref, and the index
+  only where there is none.
+- **`userView` counts bodies,** those the change created or rebuilt (a new mesh), not faces or edges. It is measured
+  against the frame the user's camera is heading to.
+- **Sketch labels** are projected with no test of what covers them.
+- **Marks are depth-tested,** so a highlight does not show through other bodies.
+- **Named views:** `view.save`, `view.list` and the other named-view commands are design data and undo steps upstream
+  (`crates/engine/src/cmd/browser.rs`), so they wait for a port of their own with the Named Views folder.
+- **`agent_cursor`** (~930 lines upstream) waits for its own round too.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and
