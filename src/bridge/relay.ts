@@ -31,9 +31,10 @@
 // needs it): a session that calls while no tab is linked works on that runtime's design instead of answering
 // Unavailable, and moves to the tab once one links, as long as it changed nothing there (no change landed, no file
 // opened), upstream's rule. A session that did design work headless stays there for the rest of the session, and its
-// next reply after a tab links says so. A session that has reached the tab never goes back to the headless design: when
-// the tab goes (a reload), its calls answer Unavailable as before V10, so it never reads or changes a design the user
-// does not see in place of theirs.
+// next reply after a tab links says so. A session that has reached the tab (a call or a read the tab answered) never goes
+// back to the headless design: when the tab goes (a reload), its calls answer Unavailable as before V10, so it never
+// reads or changes a design the user does not see in place of theirs. A client that sends `X-NuoCAD-Headless: no` with
+// its initialize (nuocad-mcp, which has a headless design of its own) is the tab's from the start.
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -52,6 +53,7 @@ import {
   SubscribeRequestSchema,
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { ToolContext } from "../mcp/context.js";
 import { answerMcp, callToolResult, McpRequestError, resourceList, resourceTemplateList, type McpSurface } from "../mcp/dispatch.js";
@@ -545,6 +547,11 @@ export function createRelay(options: RelayOptions): Relay {
    *  tab is linked and it never reached one. */
   const headlessFor = (s: Session | undefined): boolean =>
     options.headless !== undefined && s !== undefined && (s.where === "pinned" || s.changing > 0 || (!tab && (s.where === "new" || s.where === "headless")));
+  /** A session that changed nothing headless and is answered by the tab now (a tab linked since) stays with the tab from
+   *  now on: a call or a read of it there shows it the tab's design, which it must not lose sight of. */
+  const reachedTab = (s: Session | undefined): void => {
+    if (s && (s.where === "new" || s.where === "headless")) s.where = "tab";
+  };
   /** A reply with a line added after its text. */
   const noted = (result: unknown, note: string): unknown => {
     if (!isRecord(result) || !Array.isArray(result["content"])) return result;
@@ -571,12 +578,14 @@ export function createRelay(options: RelayOptions): Relay {
     } finally {
       if (change) s.changing--;
     }
-    if (s.where !== "pinned") s.where = change && result.isError !== true ? "pinned" : "headless";
+    // A read that ran while the session reached the tab leaves it there: it never goes back to the headless design.
+    // (A change keeps every call of its session here while it runs, so the session cannot have reached the tab.)
+    if (s.where === "new" || s.where === "headless") s.where = change && result.isError !== true ? "pinned" : "headless";
     let reply: unknown = result;
     if (s.where === "pinned" && tab && !s.toldPinned) {
       s.toldPinned = true;
       reply = noted(reply, "A NuoCAD tab is linked now, but this session stays on the bridge's own design: it changed that design, which the tab does not have (and which ends when the bridge stops). Start a new session to work in the tab.");
-    } else if (first && !s.toldHeadless) {
+    } else if (first && s.where === "headless" && !s.toldHeadless) {
       s.toldHeadless = true;
       reply = noted(reply, "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.");
     }
@@ -597,8 +606,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (isLongCallTool(name)) return longCall(name, args, session);
         const s = session !== undefined ? sessions.get(session) : undefined;
         if (headlessFor(s)) return headlessCall(name, args, s!, session!);
-        // A tab linked since: a session that changed nothing headless moves to it, and stays with the tab from now on.
-        if (s && (s.where === "new" || s.where === "headless")) s.where = "tab";
+        reachedTab(s);
         // Nothing lands unseen behind a call still running for this session: its design changes wait for it.
         const busy = session !== undefined ? sessions.get(session)?.pending.find((p) => !p.reply) : undefined;
         if (busy && changes(name)) return Promise.resolve({ result: callToolResult(busyRefusal(name, busy.id, busy.tool)), revision: null });
@@ -624,7 +632,11 @@ export function createRelay(options: RelayOptions): Relay {
     server.setRequestHandler(ReadResourceRequestSchema, async (req, extra) => {
       try {
         const s = extra.sessionId !== undefined ? sessions.get(extra.sessionId) : undefined;
-        const read = async (): Promise<Answer> => (headlessFor(s) ? { result: await answerMcp(await headlessNow(), "resources/read", req.params, extra.sessionId), revision: null } : forwardAnswer("resources/read", req.params));
+        const read = async (): Promise<Answer> => {
+          if (headlessFor(s)) return { result: await answerMcp(await headlessNow(), "resources/read", req.params, extra.sessionId), revision: null };
+          reachedTab(s);
+          return forwardAnswer("resources/read", req.params);
+        };
         return (await tapped(extra.sessionId, "resources/read", req.params.uri, req.params, read)) as { contents: [] };
       } catch (e) {
         throw asMcpError(e);
@@ -766,7 +778,10 @@ export function createRelay(options: RelayOptions): Relay {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { transport, server, no: ++sessionsOpened, lastUsed: Date.now(), subscribed: new Set(), pending: [], where: "new", changing: 0, toldHeadless: false, toldPinned: false });
+          // A client that keeps its session off the headless runtime (nuocad-mcp, which has a design of its own) is the
+          // tab's from the start.
+          const where = String(req.headers[HEADLESS_HEADER.toLowerCase()] ?? "").toLowerCase() === "no" ? "tab" : "new";
+          sessions.set(id, { transport, server, no: ++sessionsOpened, lastUsed: Date.now(), subscribed: new Set(), pending: [], where, changing: 0, toldHeadless: false, toldPinned: false });
           // The client's name comes with the initialize this session answers next: recorded once it is known.
           tap?.sessionOpened(id, null);
           server.oninitialized = () => {

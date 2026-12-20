@@ -492,7 +492,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   hold, chord and lasso options; a box selection to drag (not ported). V9 (the port range, `bridge-current.port`,
   `--mcp-setup` reading it, the tab's look for the bridge) the same day. V10 (headless to tab: the bridge's own headless
   runtime, `/mcp/status`, `nuocad-mcp`'s auto mode) the same day. Left from V10: the bridge's headless runtime has no
-  file handlers, so `file` answers `Unavailable` there; `nuocad-mcp` with `--commands` or `--tools` never moves. V6
+  file handlers, so `file` answers `Unavailable` there; `nuocad-mcp` with `--commands` or `--tools` never moves; a call
+  already running in the tab when nuocad-bridge stops or restarts is not answered until the front's own timeout (about
+  an hour: the bridge's SSE answer ends without an error the MCP SDK passes on), where it should answer `Unavailable` at
+  once: close the tab upstream when its stream ends, or give calls that are not long calls a shorter timeout. V6
   (Electron) waits for an Electron edition, which no one is building yet.
 - **Left from the V0–V4 ship review (2026-12-20), none blocking:**
   - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB

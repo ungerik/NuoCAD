@@ -247,8 +247,45 @@ describe("nuocad-mcp's auto mode", () => {
     expect(f.upstream().kind).toBe("tab");
     expect((await f.client.callTool(sketch("after the reconnect"))).isError).toBeFalsy();
     expect(t.ctx.revision).toBe(1);
-    // The list holds while it reconnects.
     expect((await f.client.listTools()).tools.length).toBeGreaterThan(0);
+  });
+
+  // Value: protects=calls that lose the bridge session together share one reconnect: one new bridge session, none of
+  // them failed by a second swap closing the first new upstream; fails_when=each lost request opens its own session
+  // (an extra one per parallel call, each pushing other agents' sessions toward eviction); why_new=found by the ship
+  // review's second pass; seam=the bridge's log line per MCP session; no_claim=a bridge restart with calls in flight.
+  it("opens one new bridge session for calls that lost the old one together", async () => {
+    const { url, token, lines } = await bridge({ maxMcpSessions: 1 });
+    const t = await appTab(url, token);
+    await t.reach("linked");
+    const f = await front(url);
+    await (await agent(url)).callTool({ name: "get_state", arguments: {} });
+    const opened = () => lines.filter((l) => l.includes("an MCP client connected")).length;
+    const before = opened();
+    const both = await Promise.all([f.client.callTool({ name: "get_state", arguments: {} }), f.client.callTool({ name: "get_state", arguments: {} })]);
+    for (const r of both) if (r.isError) expect(all(r)).toContain("connected to the NuoCAD tab");
+    expect(opened() - before).toBe(1);
+    expect((await f.client.callTool(sketch("after the reconnect"))).isError).toBeFalsy();
+    expect(t.ctx.revision).toBe(1);
+  });
+
+  // Value: protects=while the bridge has no tab linked, a front that lost its bridge session keeps answering the tool
+  // list it had and tells the agent when to call again, never moving to a design of its own; fails_when=tools/list
+  // throws (a client drops the server) or the reconnect falls back headless; why_new=the reconnect test only covered a
+  // tab still linked; seam=none; no_claim=the bridge process stopping, which eviction stands in for.
+  it("keeps its tool list and says when to call again while the bridge has no tab to reconnect to", async () => {
+    const { url, token } = await bridge({ maxMcpSessions: 1 });
+    const t = await appTab(url, token);
+    await t.reach("linked");
+    const f = await front(url);
+    const listed = (await f.client.listTools()).tools.map((x) => x.name);
+    await t.link.stop();
+    await (await agent(url)).callTool({ name: "get_state", arguments: {} });
+    expect((await f.client.listTools()).tools.map((x) => x.name)).toEqual(listed);
+    const r = await f.client.callTool({ name: "get_state", arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(all(r)).toContain("Call again once nuocad-bridge runs with the NuoCAD tab linked");
+    expect(f.upstream().kind).toBe("tab");
   });
 
   it("never moves without a bridge to look at (--headless)", async () => {

@@ -61,7 +61,10 @@ describe("the port the bridge takes", () => {
     await hold(first);
     const b = createBridge({ ...defaultSettings(), stateFile: null }, { version: "test", adapters: [], mcpToken: "x".repeat(40), log: () => undefined });
     closers.push(() => b.close());
-    expect(await listenInRange((p) => b.listen(p), first, false)).toBe(first + 1);
+    // The next free one: first + 1, unless another process (a parallel test file) took that one meanwhile.
+    const took = await listenInRange((p) => b.listen(p), first, false);
+    expect(took).toBeGreaterThan(first);
+    expect(took).toBeLessThan(first + 10);
     const c = createBridge({ ...defaultSettings(), stateFile: null }, { version: "test", adapters: [], mcpToken: "x".repeat(40), log: () => undefined });
     closers.push(() => c.close());
     await expect(listenInRange((p) => c.listen(p), first, true)).rejects.toMatchObject({ code: "EADDRINUSE", tried: [first, first] });

@@ -245,8 +245,10 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
   the view tools draw in software, `ui` and `file` answer `Unavailable` (no window, no design folder), and the first
   reply says the session works on the bridge's own design (2026-12-20, V10 of the agent-views plan). When a tab links,
   a session that changed nothing there moves to it; one that did stays on the bridge's design for the rest of the
-  session, and says so once. A session that has reached the tab never goes back to the bridge's design: when the tab
-  goes (a reload), its calls answer `Unavailable` until the tab is back. A mutation is never queued for a tab that comes back. `GET /mcp/status` (the client
+  session, and says so once. A session that has reached the tab (a call or a resource read the tab answered) never
+  goes back to the bridge's design: when the tab goes (a reload), its calls answer `Unavailable` until the tab is
+  back. A client that sends `X-NuoCAD-Headless: no` with its `initialize` is the tab's from the start, so it never
+  works on the bridge's design (`nuocad-mcp`'s auto mode sends it: it has a headless design of its own). A mutation is never queued for a tab that comes back. `GET /mcp/status` (the client
   credential, no `Origin`) answers `{name: "nuocad-bridge", linked, sessions}`, which `nuocad-mcp`'s auto mode asks.
 - **Timeouts.** A tool call the tab does not answer in 60 s (an hour for `batch`) answers the refusal `Running` and
   goes on: the relay keeps its reply for the session's `pending`, refuses the session's design changes `Busy` until it

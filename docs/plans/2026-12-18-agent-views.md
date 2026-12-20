@@ -686,9 +686,11 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   tab's tool names (the view tools drawn in software, `ui` answering `Unavailable`). Its first reply says the session
   works on the bridge's own design. When a tab links, a session that changed nothing there moves to it; one whose
   design change landed there is pinned to the headless design for the rest of the session, and its first reply after
-  the tab linked says so. A new session goes to the tab. A session that has reached the tab never falls back to the
-  headless design: when the tab goes (a reload), its calls answer `Unavailable` as before V10. A design change still
-  running headless holds the move. `createBridge({headlessRuntime: false})` keeps the old
+  the tab linked says so. A new session goes to the tab. A session that has reached the tab (a call or a read the tab
+  answered) never falls back to the headless design: when the tab goes (a reload), its calls answer `Unavailable` as
+  before V10. A design change still running headless holds the move, and a read that ran headless while the session
+  reached the tab leaves it there. A client sending `X-NuoCAD-Headless: no` with its initialize (`nuocad-mcp`) is the
+  tab's from the start. `createBridge({headlessRuntime: false})` keeps the old
   `Unavailable` (two relay tests use it).
 - **`GET /mcp/status`** answers `{name, linked, sessions}` behind the MCP client credential (no `Origin`): how a local
   program learns whether a tab is linked without starting an MCP session.
@@ -700,7 +702,9 @@ two bridges apart); the tab looks only from the agent link, not from a compute j
   resources again, sends `tools/list_changed`, and its next reply says where it went. In the tab, a lost bridge session
   (a restart, an eviction) is opened again when the bridge has a tab linked: the call that found it gone answers
   `Unavailable` (side effects unknown), the next works, and `tools/list` answers the last list meanwhile; it never falls
-  back to a design of its own. The headless list carries `ui`
+  back to a design of its own. Requests that lose the session together share one reconnect (one new bridge session),
+  and only a closed connection, an unknown session (404) or a failed fetch counts as lost. A move waits for every
+  request still running on the headless upstream. The headless list carries `ui`
   (`Unavailable`) and `pending`, `cancel`, `running` (answering that nothing is pending) so the names match the tab's.
 - Tested in `tests/bridge-headless.test.ts` (the bridge's sessions and `/mcp/status`) and `tests/mcp-auto.test.ts`
   (`bridgeAddress`, `tabLinked`, the front's start, move and stay, and the built-in `nuocad-mcp` over stdio with a

@@ -11,10 +11,12 @@ upstream's auto mode of `solidcraft-cli mcp`.
 
 - **`nuocad-bridge` answers an agent before any tab is open:** a call works on a design of the bridge's own, drawn in
   software, instead of answering `Unavailable`. When a tab links, the agent's session moves into it as long as it
-  changed nothing on its own design; otherwise it stays, and says so once.
+  changed nothing on its own design; otherwise it stays, and says so once. A session that has been in the tab stays with
+  it: when the tab reloads, its calls answer `Unavailable` rather than reading a design the user does not see.
 - **`nuocad-mcp` with no design file finds the open app:** it relays to the tab linked to the running
   `nuocad-bridge` (its port and credential from the bridge's state folder), or starts on a design of its own and moves
-  into the tab later under the same rule. `--headless` never moves.
+  into the tab later under the same rule. Once in the tab it reconnects to the bridge after a restart rather than
+  falling back to a design of its own. `--headless` never moves.
 - **`GET /mcp/status`** tells a local program whether a tab is linked.
 
 ## Unreleased: the bridge finds a free port, and the app finds the bridge (2026-12-20)

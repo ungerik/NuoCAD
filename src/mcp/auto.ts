@@ -5,7 +5,8 @@
 // moves to the tab, but only while that headless session has done no design work (no change landed, no file opened):
 // moving would leave that work behind. After design work it stays headless, and its next reply after a tab appears
 // says so. In the tab it stays in the tab: a lost bridge session (a restart, an eviction) is opened again once the
-// bridge has a tab linked, never replaced by a design of its own. The move sends tools/list_changed; the tool names are the same either way (the headless list carries `ui`
+// bridge has a tab linked, never replaced by a design of its own, and its bridge sessions ask the bridge never to
+// answer them from the bridge's own headless design (X-NuoCAD-Headless: no). The move sends tools/list_changed; the tool names are the same either way (the headless list carries `ui`
 // and the long-call tools too), so a client that does not follow the notice (Codex) needs none.
 //
 // The front is an MCP server over stdio whose every request goes to the upstream of the moment, an MCP client: of the
@@ -14,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
@@ -31,7 +32,7 @@ import {
   ToolListChangedNotificationSchema,
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { BRIDGE_NAME } from "../compute/bridgeProtocol.js";
+import { BRIDGE_NAME, HEADLESS_HEADER } from "../compute/bridgeProtocol.js";
 import { BATCH_WAIT_MS, changesDesign } from "./longCalls.js";
 import { createServer, type ServerOptions } from "./server.js";
 import type { ToolAnnotations } from "./tool.js";
@@ -98,7 +99,9 @@ export async function headlessUpstream(options: ServerOptions): Promise<Upstream
 /** An upstream of the bridge at `a`, relaying to its linked tab. */
 export async function tabUpstream(a: BridgeAddress): Promise<Upstream> {
   const client = new Client(CLIENT_INFO);
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${a.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${a.token}` } } }));
+  // X-NuoCAD-Headless: no — this session's work is in the tab, so the bridge never answers it from its own design.
+  const headers = { Authorization: `Bearer ${a.token}`, [HEADLESS_HEADER]: "no" };
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${a.url}/mcp`), { requestInit: { headers } }));
   return { kind: "tab", client, where: `the NuoCAD tab linked to nuocad-bridge at ${a.url}`, close: () => client.close() };
 }
 
@@ -129,8 +132,8 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
   let lastLook = Date.now();
   let note: string | null = null;
   let toldStays = false;
-  // Design-changing calls running on the headless upstream.
-  let changing = 0;
+  // Requests running on the headless upstream: a move waits for them (a change may land, a read would lose its answer).
+  let running = 0;
   const subscribed = new Set<string>();
 
   const server = new Server(
@@ -156,11 +159,11 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
   /** Before a request: a headless session that did no design work moves to a tab that linked since. A design change
    *  still running here holds the move: it may land. */
   const maybeMove = async () => {
-    if (!o.tab || up.kind === "tab" || changing > 0 || Date.now() - lastLook < lookEveryMs) return;
+    if (!o.tab || up.kind === "tab" || running > 0 || Date.now() - lastLook < lookEveryMs) return;
     lastLook = Date.now();
     const next = await o.tab().catch(() => null);
     if (!next) return;
-    if (designWork || changing > 0) {
+    if (designWork || running > 0) {
       await next.close().catch(() => undefined);
       if (designWork && !toldStays) {
         toldStays = true;
@@ -175,22 +178,43 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
 
   /** Whether `e` from the tab's upstream means the bridge session is gone (the bridge stopped or restarted, or dropped
    *  the session), not an answer. */
-  const lost = (at: Upstream, e: unknown): boolean => at.kind === "tab" && (!(e instanceof McpError) || e.code === ErrorCode.ConnectionClosed);
+  const lost = (at: Upstream, e: unknown): boolean =>
+    at.kind === "tab" &&
+    ((e instanceof McpError && e.code === ErrorCode.ConnectionClosed) || (e instanceof StreamableHTTPError && e.code === 404) || e instanceof TypeError);
   /** After the tab's upstream was lost: a new session with the bridge when it has a tab linked again, else none yet
-   *  (the next request tries again). Never the headless design: this session's work is in the tab. */
-  const reconnect = async (at: Upstream): Promise<boolean> => {
-    if (up !== at) return true;
-    const next = await o.tab?.().catch(() => null);
-    if (!next) return false;
-    await swap(next);
-    log(`nuocad-mcp: reconnected to ${next.where}`);
-    return true;
+   *  (the next request tries again). Never the headless design: this session's work is in the tab. Requests that
+   *  lost the same upstream share one attempt, so one new bridge session replaces it. */
+  let reconnecting: { at: Upstream; done: Promise<boolean> } | null = null;
+  const reconnect = (at: Upstream): Promise<boolean> => {
+    if (up !== at) return Promise.resolve(true);
+    if (reconnecting?.at === at) return reconnecting.done;
+    const done = (async () => {
+      const next = await o.tab?.().catch(() => null);
+      if (!next) return false;
+      await swap(next);
+      log(`nuocad-mcp: reconnected to ${next.where}`);
+      return true;
+    })().finally(() => {
+      if (reconnecting?.done === done) reconnecting = null;
+    });
+    reconnecting = { at, done };
+    return done;
+  };
+  /** `f` on the upstream `at`, counted while it runs there when that is the headless one (a move waits for it). */
+  const on = async <T>(at: Upstream, f: (u: Upstream) => Promise<T>): Promise<T> => {
+    if (at.kind !== "headless") return f(at);
+    running++;
+    try {
+      return await f(at);
+    } finally {
+      running--;
+    }
   };
   /** A read on the upstream, tried once more on a new bridge session when the old one was lost. */
   const read = async <T>(f: (u: Upstream) => Promise<T>): Promise<T> => {
     const at = up;
     try {
-      return await f(at);
+      return await on(at, f);
     } catch (e) {
       if (!lost(at, e) || !(await reconnect(at))) throw e;
       return f(up);
@@ -220,10 +244,9 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     const at = up;
     const annotations = o.annotations.get(req.params.name);
     const change = at.kind === "headless" && changesDesign({ name: req.params.name, ...(annotations ? { annotations } : {}) });
-    if (change) changing++;
     let r;
     try {
-      r = await at.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS });
+      r = await on(at, (u) => u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS }));
     } catch (e) {
       // Whether a change landed is unknown (cancelled, or the connection went): the session keeps the design it may
       // have changed.
@@ -235,8 +258,6 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
         structuredContent: { error: { code: "Unavailable", sideEffects: "unknown" } },
         isError: true,
       };
-    } finally {
-      if (change) changing--;
     }
     if (change && r.isError !== true) designWork = true;
     return withNote(r);

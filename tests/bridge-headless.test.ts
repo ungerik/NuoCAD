@@ -10,9 +10,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { defaultSettings } from "../src/bridge/config.js";
 import { createRelay } from "../src/bridge/relay.js";
 import { toolContext } from "../src/mcp/context.js";
-import { agent, bridge, cad, cleanUp, closers, structured, tab, text } from "./bridge-support.js";
+import { HEADLESS_HEADER } from "../src/compute/bridgeProtocol.js";
+import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
+
+/** Until the bridge at `url` has seen its tab go (a call sent sooner meets the tab's link closing, Unavailable all the same). */
+const unlinked = (url: string) => expect.poll(async () => ((await (await fetch(`${url}/mcp/status`, { headers: { Authorization: `Bearer ${CREDENTIAL}` } })).json()) as { linked: boolean }).linked).toBe(false);
 
 const sketch = (intent: string, expected_revision = 0) => ({ name: "execute", arguments: { id: "sketch.create", params: { plane: "XY" }, intent, expected_revision } });
 
@@ -66,10 +70,72 @@ describe("a session before any tab links", () => {
     await t.reach("linked");
     expect((await c.callTool(sketch("in the tab"))).isError).toBeFalsy();
     await t.link.stop();
+    await unlinked(url);
     const after = await c.callTool({ name: "get_state", arguments: {} });
     expect(after.isError).toBe(true);
     expect(text(after)).toContain("Unavailable");
     expect(text(after)).not.toContain("bridge's own design");
+  });
+
+  // Value: protects=a session whose only contact with the tab was a read is the tab's all the same: when the tab goes it
+  // answers Unavailable, not the bridge's empty design; fails_when=only a tools/call marks a session as having reached
+  // the tab; why_new=found by the ship review's second pass (reads were forwarded but never counted); seam=none;
+  // no_claim=none beyond protects
+  it("answers Unavailable for a session that only read from the tab once the tab goes", async () => {
+    const { url, token } = await bridge();
+    const c = await agent(url);
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    await c.readResource({ uri: "nuocad://design/state" });
+    await t.link.stop();
+    await unlinked(url);
+    const after = await c.callTool({ name: "get_state", arguments: {} });
+    expect(after.isError).toBe(true);
+    expect(text(after)).toContain("Unavailable");
+  });
+
+  // Value: protects=a read on the headless design that answers after its session reached the tab leaves the session
+  // with the tab; fails_when=the end of a headless call sets the session headless again (a later tab drop then sends it
+  // to the bridge's design, unannounced); why_new=found by the ship review's second pass (agents call in parallel);
+  // seam=the bridge's headlessRuntime option, a runtime whose get_state waits; no_claim=a change, which holds every call
+  // of its session on the headless runtime while it runs.
+  it("keeps a session that reached the tab there when a read it started headless answers late", async () => {
+    let entered!: () => void, release!: () => void;
+    const inRead = new Promise<void>((r) => (entered = r));
+    const held = new Promise<void>((r) => (release = r));
+    const { url, token } = await bridge({
+      headlessRuntime: async () => {
+        const s = await (await import("../src/bridge/headless.js")).headlessSurface();
+        const slow = (t: (typeof s.tools)[number]) => ({ ...t, handler: async (a: Record<string, unknown>, ctx: typeof s.context) => (entered(), await held, t.handler(a, ctx)) });
+        return { ...s, tools: s.tools.map((t) => (t.name === "get_state" ? slow(t) : t)) };
+      },
+    });
+    const c = await agent(url);
+    const late = c.callTool({ name: "get_state", arguments: {} });
+    await inRead;
+    const t = tab(url, token, toolContext(await cad()));
+    await t.reach("linked");
+    expect((await c.callTool(sketch("in the tab"))).isError).toBeFalsy();
+    release();
+    expect(text(await late)).not.toContain("No NuoCAD tab is linked");
+    await t.link.stop();
+    await unlinked(url);
+    const after = await c.callTool({ name: "execute", arguments: { id: "sketch.create", params: { plane: "XY" }, intent: "after the tab went", expected_revision: 1 } });
+    expect(after.isError).toBe(true);
+    expect(text(after)).toContain("Unavailable");
+  });
+
+  // Value: protects=a client that sends X-NuoCAD-Headless: no (nuocad-mcp, with a design of its own) never works on the
+  // bridge's design; fails_when=the relay ignores the header and starts such a session "new"; why_new=nuocad-mcp's
+  // sessions made after a reconnect were not bound to the tab; seam=none; no_claim=the header on a request after the
+  // initialize, which the relay reads only once.
+  it("keeps a session that asks for no headless runtime off it: Unavailable while no tab is linked", async () => {
+    const { url } = await bridge();
+    const c = await agent(url, CREDENTIAL, { [HEADLESS_HEADER]: "no" });
+    const r = await c.callTool({ name: "get_state", arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("Unavailable");
+    expect(text(r)).not.toContain("bridge's own design");
   });
 
   // Value: protects=a refused change (nothing landed) leaves a headless session free to move, and the no-tab note is said
