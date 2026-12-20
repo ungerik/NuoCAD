@@ -503,6 +503,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
   server's instructions. V6
   (Electron) waits for an Electron edition, which no one is building yet.
+- **Left from the V5–V10 final review (2026-12-20, PR #69), none blocking:**
+  - A tab answer the relay never gets leaves its call pending for good. V7 dropped the relay's 60 s timer for tool
+    calls, and the tab drops an answer the relay refuses: `answer()` in `src/ui/agent/link.ts` ignores the POST's
+    status, so an answer over `maxRequestBytes` (48 MiB: a large `file.export_step` or `file.save_mesh` through `read`)
+    gets a 413 nobody sees. The call then answers `Running`, every later change of that session is refused `Busy`,
+    `cancel` says it will finish, and only a tab reload ends it. Fix: the tab checks `res.ok` and posts a small error
+    for the same id, and the relay gives a waited-out call a long upper bound (`batchTimeoutMs` and a margin) that
+    settles it `Unavailable` with side effects unknown. Two reviewers found it (red team and adversarial).
+  - `sketch.picture` loops forever on a region a picometre wide far from the origin (the grid's `k++` stops moving
+    past 2^53): refuse a side below `MIN_LENGTH_MM`, or cap the loop at the region's width over the step.
+  - A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever
+    listens on that port now (local programs only; the default port has the same exposure): ask `/v1/health`, which
+    takes no token, for `nuocad-bridge` first.
+  - `patchCapture` (`src/ui/agent/input.ts`) swallows pointer-capture errors for the whole page from the link's
+    start, the user's own gestures too and with input off: patch only while an input is sent.
+  - The tab looks for a bridge on another port once per address: a bridge started later on another port is never
+    offered until a reload. Look again on a later `unreachable`, throttled.
+  - `inputAllowed` (who may send `ui` input) is tested only in the browser lane, which skips without Chrome; a
+    node-lane test of both settings would hold it everywhere. `findChrome` returns null when `NUOCAD_CHROME` names a
+    file that does not exist, so the browser lane skips quietly where someone asked for it: fail there instead.
 - **Left from the V0–V4 ship review (2026-12-20), none blocking:**
   - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB
     reply read again and again (the design log, an export) can hold gigabytes. Count replies against a byte budget and
