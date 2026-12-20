@@ -8,6 +8,9 @@ import { debugPageScript } from "../src/bridge/debugPage.js";
 import { Tap, type TapSummary } from "../src/bridge/tap.js";
 import { sseEvents } from "../src/compute/net.js";
 import { toolContext } from "../src/mcp/context.js";
+import { nuocadTools } from "../src/mcp/tools.js";
+import { viewTools } from "../src/mcp/view.js";
+import { headlessViewEndpoint } from "../src/view/headless.js";
 import { agent, bridge, cad, cleanUp, closers, tab } from "./bridge-support.js";
 
 afterEach(cleanUp);
@@ -87,6 +90,34 @@ describe("the tap", () => {
     const t = transcript(tap, "test", null, 0) as { calls: { result: { content: unknown[] } }[] };
     expect(t.calls[0]!.result.content[1]).toMatchObject({ type: "image", dropped: expect.any(String) });
     expect(t.calls[1]!.result.content[1]).toEqual({ type: "image", mimeType: "image/png", data: PNG });
+  });
+
+  // Value: protects=the tap's picture count stays true when a call leaves the list while it runs (its pictures dropped,
+  // not counted), a closed session is forgotten once its calls are gone, a call ends once, and a broken listener stops no
+  // other; fails_when=end() counts an evicted call's pictures (pictureBytes never falls, later pictures drop early),
+  // begin() keeps dead sessions, or a listener's throw escapes; why_new=the tap tests cover eviction of finished calls
+  // only; seam=none; no_claim=the debug window's rendering of these (bridge-debug-page.test.ts).
+  it("keeps no pictures of a call that left the list while it ran, and forgets a closed session once its calls are gone", () => {
+    const tap = new Tap({ maxCalls: 1 });
+    const seen: string[] = [];
+    tap.subscribe(() => {
+      throw new Error("a reader that broke");
+    });
+    tap.subscribe((e) => seen.push(e.kind));
+    tap.sessionOpened("s1", { name: "agent", version: "1" });
+    const a = tap.begin("s1", "tools/call", "screenshot", {});
+    tap.sessionClosed("s1");
+    // Its call is still listed, so the closed session is too.
+    expect(tap.sessionList().map((s) => s.id)).toEqual(["s1"]);
+    tap.begin("s2", "tools/call", "get_state", {});
+    expect(tap.sessionList()).toEqual([]);
+    tap.end(a, { result: { content: [{ type: "image", mimeType: "image/png", data: PNG }] } });
+    expect(a.pictures[0]).toMatchObject({ bytes: 8, data: null });
+    expect(tap.stats()).toEqual({ calls: 1, pictureBytes: 0 });
+    // A call ends once: a late error does not turn a done call into a failed one.
+    tap.end(a, { error: { code: -32001, message: "late" } });
+    expect(a.status).toBe("done");
+    expect(seen).toEqual(["session", "call", "session", "call", "call"]);
   });
 });
 
@@ -191,6 +222,33 @@ describe("the debug window over a linked tab", () => {
       { intent: "a sketch on XY", call: { op: "execute", id: "sketch.create", params: { plane: "XY" } } },
       { intent: "a typo", call: { op: "execute", id: "no.such", params: {} }, refused: expect.any(String) },
     ]);
+  });
+
+  // Value: protects=the debug window gets a call's picture as image bytes of its type, only with the debug token, and
+  // a 404 for one not kept; fails_when=the route serves the tap's base64 text, drops the type or nosniff, answers
+  // without the token, or serves a missing picture as empty bytes; why_new=the page test fakes this route;
+  // seam=none; no_claim=the browser showing it (bridge-debug-page.test.ts, happy-dom).
+  it("serves a call's picture as its bytes, to the debug window only", async () => {
+    const { url, token, bridge: b } = await bridge();
+    const dt = await debugToken(b.debugLink());
+    const events = await debugEvents(url, dt);
+    const ctx = toolContext(await cad());
+    const design = async () => {
+      const r = await ctx.request({ kind: "snapshot" });
+      if (r.kind !== "snapshot") throw new Error(r.kind);
+      return r.snapshot;
+    };
+    await tab(url, token, ctx, { tools: [...nuocadTools(), ...viewTools(headlessViewEndpoint(design))] }).reach("linked");
+    const c = await agent(url);
+    await c.callTool({ name: "screenshot", arguments: { width: 64, height: 48 } });
+    const shot = await events.next<TapSummary>("call", (x) => x.target === "screenshot" && x.status === "done");
+    const r = await get(`${url}/debug/calls/${shot.seq}/pictures/0`, dt);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("image/png");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect([...new Uint8Array(await r.arrayBuffer()).slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect((await fetch(`${url}/debug/calls/${shot.seq}/pictures/0`)).status).toBe(401);
+    expect((await get(`${url}/debug/calls/${shot.seq}/pictures/1`, dt)).status).toBe(404);
   });
 
   it("shows what an agent sees now, and says when the design changes", async () => {

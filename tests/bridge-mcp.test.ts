@@ -9,7 +9,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ResourceUpdatedNotificationSchema, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { defaultSettings } from "../src/bridge/config.js";
 import { mcpClientToken, mcpSetupText, mcpTokenFile } from "../src/bridge/mcpToken.js";
+import { createBridge } from "../src/bridge/server.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { wrapTools } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
@@ -114,6 +116,55 @@ describe("the MCP relay", () => {
     await first.reach("taken");
   });
 
+  // Value: protects=only the tab a request was sent to settles it, and only the tab holding the link sends change
+  // events; fails_when=the tabId check on /v1/tab/answers or /v1/tab/events is dropped or loosened (a second paired tab,
+  // or one taken over and posting late, settles an agent's call or fakes its notifications); why_new=the tab tests above
+  // drive the real link, which always sends its own tabId; seam=none; no_claim=the browser's fetch stream (Node fetch).
+  it("lets only the linked tab answer its requests and send change events", async () => {
+    const { url, token } = await bridge({ relayTimeoutMs: 5000 });
+    const auth = { Authorization: `Bearer ${token}` };
+    const stream = await fetch(`${url}/v1/tab/requests`, { headers: auth });
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    closers.push(() => reader.cancel());
+    let buffered = "";
+    const next = async (): Promise<{ event: string; data: Record<string, unknown> }> => {
+      for (;;) {
+        const end = buffered.indexOf("\n\n");
+        if (end >= 0) {
+          const block = buffered.slice(0, end);
+          buffered = buffered.slice(end + 2);
+          const event = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (event && data) return { event, data: JSON.parse(data) as Record<string, unknown> };
+          continue; // a keep-alive comment
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("the stream ended");
+        buffered += value;
+      }
+    };
+    const post = (route: string, body: unknown) => fetch(`${url}${route}`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const hello = await next();
+    expect(hello.event).toBe("hello");
+    const tabId = hello.data["tabId"] as string;
+
+    const c = await agent(url);
+    const pending = c.callTool({ name: "get_state", arguments: {} });
+    let request = await next();
+    // The agent's own requests on connect (tools/list…): an error makes the relay answer its kept list.
+    while (request.event !== "request" || request.data["method"] !== "tools/call") {
+      if (request.event === "request") await post("/v1/tab/answers", { tabId, id: request.data["id"], error: { code: -32603, message: "not in this test" } });
+      request = await next();
+    }
+    const id = request.data["id"];
+    expect((await post("/v1/tab/answers", { tabId: "another-tab", id, result: { content: [{ type: "text", text: "forged" }] } })).status).toBe(409);
+    expect((await post("/v1/tab/events", { tabId: "another-tab", changed: "revision" })).status).toBe(409);
+    expect((await post("/v1/tab/events", { tabId, changed: "revision" })).status).toBe(200);
+    // The forged answer settled nothing: the request still waits for its own tab.
+    expect((await post("/v1/tab/answers", { tabId, id, result: { content: [{ type: "text", text: "from the linked tab" }] } })).status).toBe(200);
+    expect(text(await pending)).toBe("from the linked tab");
+  });
+
   it("tells the tab to pair again when the bridge does not know its token", async () => {
     const { url } = await bridge();
     const t = tab(url, "not-a-token", toolContext(await cad()));
@@ -156,5 +207,36 @@ describe("the MCP client credential", () => {
     expect(text).toContain(`claude mcp add --transport http nuocad http://127.0.0.1:8765/mcp --header "Authorization: Bearer ${token}"`);
     expect(text).toContain("codex mcp add nuocad --url http://127.0.0.1:8765/mcp --bearer-token-env-var NUOCAD_MCP_TOKEN");
     expect(mcpClientToken(null)).not.toBe(mcpClientToken(null));
+  });
+
+  // Value: protects=a kept token file that is empty or too short is replaced, never taken as the credential (an empty
+  // one would let a request with no Authorization through /mcp's constant-time compare), and a state directory the
+  // credential cannot be kept in leaves the bridge serving with a fresh one; fails_when=the kept-token check is loosened
+  // or a write failure stops the bridge; why_new=the test above reads back a good file only; seam=none;
+  // no_claim=permissions on other platforms (POSIX mode bits only).
+  it("replaces a kept file too short to be a token, and runs with a fresh one where it cannot keep it", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-mcp-token-"));
+    closers.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = mcpTokenFile(path.join(dir, "bridge-tokens.json"))!;
+    for (const kept of ["", "short\n"]) {
+      fs.rmSync(file, { force: true });
+      fs.writeFileSync(file, kept, { mode: 0o644 });
+      const token = mcpClientToken(file);
+      expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(fs.readFileSync(file, "utf8")).toBe(`${token}\n`);
+      // A replaced file is the owner's alone, whatever mode it had.
+      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    }
+    // The state directory is a file: the credential cannot be kept, the bridge still answers with one of its own.
+    const blocker = path.join(dir, "not-a-dir");
+    fs.writeFileSync(blocker, "");
+    const lines: string[] = [];
+    const b = createBridge({ ...defaultSettings(), stateFile: path.join(blocker, "state", "bridge-tokens.json") }, { version: "test", adapters: [], log: (l) => lines.push(l) });
+    const port = await b.listen(0);
+    closers.push(() => b.close());
+    expect(b.mcpToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(lines.join("\n")).toContain("cannot keep the MCP client credential");
+    const r = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST", headers: { Authorization: "Bearer " } });
+    expect(r.status).toBe(401);
   });
 });

@@ -421,5 +421,15 @@ describe("recording from a calls file", () => {
     expect(record(...block, look({ read: "view.highlight", params: { refs: ["Block"] } }))).toMatchObject({ ok: false, what: expect.stringMatching(/^read 4 \("look"\) was refused: UnknownCommand: /) });
     // view.apply turns the recording's one camera; the next picture is taken from it.
     expect(record(...block, look({ read: "view.apply", params: { view: "front" } }), look({ read: "view.render", params: {}, expect: { camera: { yaw: 0, pitch: 0 } } }))).toMatchObject({ ok: true });
+    // Value: protects=a view read's `refused` passes when the refusal matches and fails when the read answers, a pick
+    // before any picture is refused Disabled, view.state answers with no user, and an expect naming no earlier call
+    // fails naming the read; fails_when=the view branch skips the refused checks, or expect's substitution error
+    // escapes as a throw; why_new=the assertions above cover a mismatched refusal only; seam=none;
+    // no_claim=none beyond protects.
+    expect(record(...block, look({ read: "view.render", params: { source: "viewport" }, refused: "Unavailable" }))).toMatchObject({ ok: true });
+    expect(record(...block, look({ read: "view.render", params: { view: "top" }, refused: "Unavailable" }))).toEqual({ ok: false, what: 'read 4 ("look") answered; the file says it is refused with Unavailable' });
+    expect(record(...block, look({ read: "view.pick", params: { pixels: [[10, 10]] }, refused: "Disabled" }))).toMatchObject({ ok: true });
+    expect(record(...block, look({ read: "view.state", params: {}, expect: { user: null, bodies: ["Block"], selection: { count: 0 } } }))).toMatchObject({ ok: true });
+    expect(record(...block, look({ read: "view.render", params: {}, expect: { labelled: [{ ref: { step: "$9" } }] } }))).toEqual({ ok: false, what: 'read 4 ("look"): $9 names call 9, which is not an earlier call that landed' });
   });
 });

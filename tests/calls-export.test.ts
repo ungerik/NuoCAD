@@ -98,4 +98,43 @@ describe("a session exported as a calls file", () => {
     // Every session: the other session's read is in.
     expect(callsFileOf(tap.list(), null, "now").calls).toEqual([{ intent: "inspect.measure", read: "inspect.measure", params: {}, expect: { bodies: [] } }]);
   });
+
+  // Value: protects=the export maps retract and resolve, names a step id deep in a reply as $n.<path>, keeps a refused
+  // read's code (Internal when none) without expect, trims an expect past 4 KB to its scalars, keeps only what a pixel pick met, and counts repeats;
+  // fails_when=a mapping drops weaken or the conflict key, learn() skips nested ids, a huge reply lands whole in the
+  // file, or refusals lose their code; why_new=the session test above makes none of these replies; seam=none;
+  // no_claim=that such a file records again (replies are hand-made tap entries, not the tools').
+  it("maps retract and resolve, names a nested step id by its path, keeps refusals, and trims a large expect", () => {
+    const tap = new Tap();
+    const id = (c: string) => `01JF${"0".repeat(21)}${c}`;
+    const done = (target: string, params: unknown, result: unknown) => tap.end(tap.begin("s1", "tools/call", target, params), { result });
+    done("execute", { id: "sketch.line", params: { sketch: "x" }, intent: "a line" }, { structuredContent: { feature: id("A"), created: { curves: [id("B")] } } });
+    done("execute", { id: "sketch.fillet", params: { curve: id("B") } }, { structuredContent: { feature: id("C") } });
+    done("retract", { step_id: id("A"), weaken: true }, { structuredContent: {} });
+    done("resolve", { conflict_key: "k1", choice: "keep" }, { structuredContent: {} });
+    done("read", { id: "inspect.measure", params: { bodies: [id("C")] } }, { isError: true, structuredContent: { error: { code: "BadParams", what: "no" } } });
+    done("read", { id: "inspect.measure" }, { isError: true, structuredContent: {} });
+    const value = { name: "Plate", count: 3, ok: true, none: null, faces: Array.from({ length: 600 }, (_, i) => ({ index: i })) };
+    done("read", { id: "inspect.measure" }, { structuredContent: { value, revision: 4 } });
+    done("get_state", {}, { structuredContent: {} });
+    done("get_state", {}, { structuredContent: {} });
+    // A pixel pick keeps what it met, not where: the file replays the picture's camera rounded, so the ray moves a hair.
+    const hit = { body: "Plate", face: 5, face_ref: { step: id("C"), role: "top" }, point: [20.000013, 15, 12], normal: [0, 0, 1], depth: 88.000021 };
+    done("view", { id: "view.pick", params: { pixels: [[10, 10], [0, 0]] } }, { structuredContent: { frame: "model", hits: [hit, null], width: 960, height: 600 } });
+    done("view", { id: "view.pick", params: { rays: [{ origin: [20, 15, 100], dir: [0, 0, -1] }] } }, { structuredContent: { frame: "rays", hits: [hit] } });
+
+    const file = callsFileOf(tap.list(), "s1", "now");
+    expect(file.calls).toEqual([
+      { intent: "a line", call: { op: "execute", id: "sketch.line", params: { sketch: "x" } } },
+      { intent: "execute", call: { op: "execute", id: "sketch.fillet", params: { curve: "$0.created.curves.0" } } },
+      { intent: "retract", call: { op: "retract", stepId: "$0", weaken: true } },
+      { intent: "resolve", call: { op: "resolve", conflictKey: "k1", choice: "keep" } },
+      { intent: "inspect.measure", read: "inspect.measure", params: { bodies: ["$1"] }, refused: "BadParams" },
+      { intent: "inspect.measure", read: "inspect.measure", params: {}, refused: "Internal" },
+      { intent: "inspect.measure", read: "inspect.measure", params: {}, expect: { name: "Plate", count: 3, ok: true, none: null } },
+      { intent: "view.pick", read: "view.pick", params: { pixels: [[10, 10], [0, 0]] }, expect: { frame: "model", hits: [{ body: "Plate", face: 5, face_ref: { step: "$1", role: "top" } }, null] } },
+      { intent: "view.pick", read: "view.pick", params: { rays: [{ origin: [20, 15, 100], dir: [0, 0, -1] }] }, expect: { frame: "rays", hits: [{ ...hit, face_ref: { step: "$1", role: "top" } }] } },
+    ]);
+    expect(file.description).toContain("9 calls. Left out: get_state ×2.");
+  });
 });

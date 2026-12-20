@@ -133,8 +133,9 @@ $("pair").onclick = async () => {
     const r = await fetch(`${bridge()}/gate/pair`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("code").value }) });
     const body = await r.json();
     if (!r.ok) return check("pair", false, body.error || `HTTP ${r.status}`);
-    gate.token = body.token;
-    sessionStorage.setItem("gate.token", body.token);
+    const paired = body.token;
+    gate.token = paired;
+    sessionStorage.setItem("gate.token", paired);
     setPaired();
     check("pair", true, "token kept for this tab (sessionStorage)");
   } catch (e) {

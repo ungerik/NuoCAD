@@ -24,8 +24,10 @@ export function mcpClientToken(file: string | null): string {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   const token = fresh();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
+  // The mode above applies only to a new file: a kept file that was replaced keeps its own until set here.
+  fs.chmodSync(file, 0o600);
   return token;
 }
 

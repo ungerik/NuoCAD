@@ -69,7 +69,13 @@ function viewExpect(id: string, s: unknown): Record<string, unknown> | undefined
     const labelled = Array.isArray(s["labelled"]) ? s["labelled"].filter(isRecord).map((l) => pick(l, ["label", "kind", "body", "index", "ref"])) : [];
     return { labelled, ...(Array.isArray(s["hidden"]) ? { hidden: s["hidden"] } : {}) };
   }
-  if (id === "view.pick") return pick(s, ["frame", "hits"]);
+  if (id === "view.pick") {
+    // A pixel's ray comes from the picture's camera, which the file replays rounded (cameras.ts): what a pixel meets
+    // is kept, not where along the ray. Rays are given outright, so their points and depths stay.
+    if (s["frame"] === "rays" || !Array.isArray(s["hits"])) return pick(s, ["frame", "hits"]);
+    const hits = s["hits"].map((h) => (isRecord(h) ? pick(h, ["body", "face", "face_ref", "edge", "edge_ref", "vertex", "vertex_ref"]) : null));
+    return { frame: s["frame"], hits };
+  }
   return pick(s, ["target", "framed"]);
 }
 
