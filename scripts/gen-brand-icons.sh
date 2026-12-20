@@ -26,10 +26,15 @@ BRAND="$ROOT/src/ui/assets/brand"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-brand.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
-# The square tile: the master without the corner radius.
-sed 's/ rx="[^"]*"//' "$BRAND/logo.svg" > "$WORK/square.svg"
+# The square tile: the master with its full-size tile's corner radius taken off, and nothing else.
+sed 's/\(<rect width="64" height="64"\) rx="[^"]*"/\1/' "$BRAND/logo.svg" > "$WORK/square.svg"
+! cmp -s "$BRAND/logo.svg" "$WORK/square.svg" || { echo "logo.svg has no 64x64 tile with a corner radius to square off" >&2; exit 1; }
 rsvg-convert -w 180 -h 180 "$WORK/square.svg" -o "$WORK/apple.png"
-magick "$WORK/apple.png" -strip "$BRAND/apple-touch-icon.png"
+magick "$WORK/apple.png" -strip "$WORK/apple-touch-icon.png"
 
 for size in 16 32 48; do rsvg-convert -w "$size" -h "$size" "$BRAND/logo.svg" -o "$WORK/$size.png"; done
-magick "$WORK/16.png" "$WORK/32.png" "$WORK/48.png" "$ROOT/src/ui/public/favicon.ico"
+magick "$WORK/16.png" "$WORK/32.png" "$WORK/48.png" "$WORK/favicon.ico"
+
+# Both icons go into place only once both are rendered, so a failed render leaves the committed pair as it was.
+mv "$WORK/apple-touch-icon.png" "$BRAND/apple-touch-icon.png"
+mv "$WORK/favicon.ico" "$ROOT/src/ui/public/favicon.ico"

@@ -24,7 +24,7 @@ import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } f
 
 /** NuoCAD's logo (src/ui/assets/brand/logo.svg, the favicon too): an extruded N on the accent tile. */
 function Brand() {
-  return <img className="brand" src={logo} alt="" />;
+  return <img className="brand" src={logo} alt="" draggable={false} />;
 }
 
 /** The Undo or Redo button's tooltip (toolbar.rs model_history_tip, upstream a9de4af40e): `base`, then on a line of its
