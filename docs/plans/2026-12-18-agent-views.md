@@ -6,7 +6,7 @@ V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointin
 the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
 renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
 sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
-`running`, `Busy`) V8 (UI input: the `ui` tool, input steps in calls files) and V9 (the port file and the port range) and V10 (headless to tab: the bridge's own headless runtime, `nuocad-mcp`'s
+`running`, `Busy`), V8 (UI input: the `ui` tool, input steps in calls files), V9 (the port file and the port range) and V10 (headless to tab: the bridge's own headless runtime, `nuocad-mcp`'s
 auto mode) the same day, as the owner asked on 2026-12-20 (all planned steps not waiting for other work). V6
 (Electron) waits for an Electron edition.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids

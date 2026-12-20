@@ -142,7 +142,7 @@ The browser cannot start programs, cannot reach a GPU, and cannot reliably call 
 CORS needs the far side's consent, and Chrome's Local Network Access asks the person before a public page may call
 `127.0.0.1` at all. `nuocad-bridge` is a small Node program on `127.0.0.1` that does those things for the app, after
 the app has paired with it. It is the helper design.md plans for local MCP ("Local MCP in browser and Electron"), in
-two roles on one port (8765) behind the same checks: compute jobs, and the MCP relay through which a local agent works
+two roles on one port (8765, or the next free one when that is taken: "The port" below) behind the same checks: compute jobs, and the MCP relay through which a local agent works
 in the NuoCAD tab that turned on Agent access (below, "MCP relay").
 
 The package is `nuocad`, private and installed from its packed tarball (docs/library.md), not from a registry:
@@ -340,7 +340,7 @@ bridge has one adapter, `unlimited-svg`, forwarding to `http://127.0.0.1:10000/v
 
 | Key | Default | Meaning |
 |---|---|---|
-| `port` | 8765 | the port on 127.0.0.1 |
+| `port` | 8765 | the port on 127.0.0.1; when it is taken, the next free one of the ten from there (without `--port`; "The port" above) |
 | `allowedOrigins` | `https://nuocad.com` and the dev and preview origins | web origins that may call it (scheme, host, port); a list given replaces the default one (`https://nuocad.example` above stands for another host of the app) |
 | `resultTtlMinutes` | 15 | how long a finished job stays fetchable |
 | `maxRequestBytes` | 50331648 | the largest job request |

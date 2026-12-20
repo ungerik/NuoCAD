@@ -59,8 +59,10 @@ None. The plugin asks for no credentials and stores none.
   which every start marks as used; an install removes runtimes of other lockfiles unused for 30 days, and any old one
   can be deleted by hand at any time. A runtime counts as installed only with the mark its install writes last, so a
   runtime a cache cleaner thinned out is moved aside and installed again.
-- **While it runs:** nothing over the network. The design stays on the machine; files are read and written only in
-  the folder below. `PRIVACY.md` says the same as a privacy notice.
+- **While it runs:** nothing beyond this machine. The design stays on the machine; files are read and written only in
+  the folder below. From the release after `v0.1.0` it also reads the port and access token `nuocad-bridge` keeps in
+  `~/.config/nuocad` and asks that bridge on `127.0.0.1` whether a NuoCAD tab is linked ("Working in the open app"
+  below). `PRIVACY.md` says the same as a privacy notice.
 
 ## When something fails
 

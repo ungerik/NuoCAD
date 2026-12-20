@@ -4,7 +4,8 @@ The NuoCAD plugin for Claude Code, Codex, Antigravity and the ChatGPT desktop ap
 sends nothing to its author or to anyone else.
 
 - **What runs:** a launcher (`bin/nuocad-mcp.mjs`) and NuoCAD's MCP server, `nuocad-mcp`, both on your computer.
-  The server talks only to the agent that started it, over that process's standard input and output.
+  The server talks only to the agent that started it, over that process's standard input and output, and, from the
+  release after `v0.1.0`, to `nuocad-bridge` on this machine (below).
 - **What it reads and writes:** `.nuocad` designs and `.jsonl` logs in one folder, and image files an agent names for a
   canvas in that folder (README.md, "Where files go"; with no project folder given, `~/NuoCAD`, never the home
   folder itself), and, on the first

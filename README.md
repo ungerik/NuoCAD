@@ -40,7 +40,8 @@ NuoCAD is built around three pillars:
   schemas and reached by agents through a small set of generic MCP tools (`read`, `execute`,
   `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
   `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers, and `screenshot` and `view`
-  for pictures, cameras, picks and the user's selection). Mutations
+  for pictures, cameras, picks and the user's selection; through `nuocad-bridge` also `ui` for a person's clicks and
+  keys in the open tab, and `pending`, `cancel` and `running` for long calls). Mutations
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
   silent `ok`.
@@ -164,7 +165,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   works in the open tab through `nuocad-bridge` (Preferences › Compute › Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
-  user's selection; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design
+  user's selection; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
+  model's outline against a reference picture; `nuocad-mcp` draws the same pictures in software without a browser, and started with no design
   file works in the tab linked to the bridge, or on a design of its own that moves into a tab linking later while it
   changed nothing; the bridge's MCP debug window
   shows every call, reply and picture and exports a session as a calls file for `tests/sessions/`.
@@ -228,6 +230,8 @@ plugin's listing suite, which `bun run test` runs).
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
 screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from `bun.lock`.
+Chrome or Chromium is optional: `tests/browser-parity.test.ts` and `tests/browser-input.test.ts` run the app in a
+headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).
 
 ## Documentation & Repository Map
 
