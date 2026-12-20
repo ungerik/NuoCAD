@@ -11,7 +11,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import { coincidentGroups, curvePoints } from "../../sketch/model";
-import { asModel, type P2 } from "./geom";
+import { asModel, type P2 } from "../../sketch/geom";
 import { nearestOn, type SnapCurve } from "./snap";
 
 export type DragSnapTarget =

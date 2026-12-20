@@ -4,7 +4,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import { looseEnds, type EndReport } from "../../sketch/ends";
-import { asModel, type Projector } from "./geom";
+import { asModel, type Projector } from "../../sketch/geom";
 
 /** The report of a sketch view and where each marked point is, computed once per view (a camera move redraws the
  *  overlay with the same view). */

@@ -21,7 +21,7 @@ import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
-import { curvePolyline, pickSketch, profileAt } from "../sketch/geom";
+import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { sketchMoveClick, sketchMoveHover } from "../sketch/moveDialog";

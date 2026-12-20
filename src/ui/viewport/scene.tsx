@@ -16,7 +16,8 @@ import { candidatesOf, silhouetteSegments } from "./silhouette";
 import { styleDraws, type VisualStyle } from "./viewSettings";
 import type { BodyTint } from "./previewLook";
 import { bodyMaterial, lifted, srgb } from "./materials";
-import { curvePolyline } from "../sketch/geom";
+import { curvePolyline } from "../../sketch/geom";
+import { gridLayout, gridSegments } from "../../view/grid";
 import { conflictHeld } from "../sketch/annotate";
 import { planeCorners } from "./pick";
 import { pixelSize, view } from "./view";
@@ -79,31 +80,12 @@ export function Grid({ frame }: { frame: Frame | null }) {
     () => () => {
       const g = group.current;
       if (!g) return;
-      const c = camera.get();
-      const hh = halfHeight(c);
-      const { minor, major } = gridStep(hh);
-      const f = frame ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
-      // Centre: the camera target's foot on the plane, snapped to the major step (view.rs:364-367).
-      const rel = new THREE.Vector3(...c.target).sub(new THREE.Vector3(...f.origin));
-      const u0 = Math.round(rel.dot(new THREE.Vector3(...f.xDir)) / major) * major;
-      const v0 = Math.round(rel.dot(new THREE.Vector3(...f.yDir)) / major) * major;
-      const slant = Math.abs(new THREE.Vector3(...back(c)).dot(new THREE.Vector3(...f.normal)));
-      const ext = Math.min(300 * minor, (Math.ceil((3 * hh) / major) * major) / Math.max(slant, 0.25));
-      const n = Math.ceil(ext / minor);
-      const key = `${minor}|${u0}|${v0}|${n}|${frame ? "s" : "w"}|${t.grid}`;
+      // The layout and lines are the view core's, which a picture without a browser draws them from too.
+      const layout = gridLayout(camera.get(), frame);
+      const key = `${layout.minor}|${layout.u0}|${layout.v0}|${layout.n}|${frame ? "s" : "w"}|${t.grid}`;
       if (key === keyRef.current) return;
       keyRef.current = key;
-      const minorPos: number[] = [], majorPos: number[] = [];
-      const P = (u: number, v: number) => {
-        const o = f.origin, x = f.xDir, y = f.yDir;
-        return [o[0] + u * x[0] + v * y[0], o[1] + u * x[1] + v * y[1], o[2] + u * x[2] + v * y[2]];
-      };
-      for (let i = -n; i <= n; i++) {
-        const u = u0 + i * minor, v = v0 + i * minor;
-        const isMajor = (k: number) => Math.abs(Math.round(k / major) * major - k) < minor * 1e-3;
-        (isMajor(u) ? majorPos : minorPos).push(...P(u, v0 - n * minor), ...P(u, v0 + n * minor));
-        (isMajor(v) ? majorPos : minorPos).push(...P(u0 - n * minor, v), ...P(u0 + n * minor, v));
-      }
+      const { minor: minorPos, major: majorPos } = gridSegments(layout);
       for (const child of [...g.children]) {
         g.remove(child);
         (child as THREE.LineSegments).geometry.dispose();

@@ -346,7 +346,8 @@ describe("the entries a host loads without a DOM", () => {
     expect(outside.sort()).toEqual(["src/ops/errors.ts", "src/ops/ids.ts", "src/util/error.ts", "src/util/json.ts"]);
   });
 
-  for (const entry of ["src/lib/index.ts", "src/lib/sdk.ts", "src/lib/worker.ts", "src/lib/mcp.ts", "src/lib/mcp-server.ts", "src/lib/nuocad-mcp.ts", "src/lib/nuocad-bridge.ts"]) {
+  // src/mcp/cli.ts: what nuocad-mcp loads past its dynamic import, which closure() does not follow.
+  for (const entry of ["src/lib/index.ts", "src/lib/sdk.ts", "src/lib/worker.ts", "src/lib/mcp.ts", "src/lib/mcp-server.ts", "src/lib/nuocad-mcp.ts", "src/mcp/cli.ts", "src/lib/nuocad-bridge.ts"]) {
     it(`${entry} loads nothing of the app and no UI package`, () => {
       const { files, packages } = closure(entry);
       expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => f.startsWith("src/ui/"))).toEqual([]);

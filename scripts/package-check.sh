@@ -2,8 +2,8 @@
 # Checks the built package as an embedding app gets it (docs/library.md): packs the tarball, installs it with npm into
 # a fresh project that has only Node (no bun, no TypeScript 7), and there
 #   1. opens tests/sessions/plate.nuocad through `nuocad` under Node and checks the plate's volume, builds a box
-#      through the agent tools of `nuocad/mcp`, and measures the plate through the `nuocad-mcp` command with a client
-#      of the MCP SDK (an optional peer, installed with the others);
+#      through the agent tools of `nuocad/mcp`, and measures the plate and takes a labelled screenshot of it through
+#      the `nuocad-mcp` command with a client of the MCP SDK (an optional peer, installed with the others);
 #   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
 #   3. bundles a host page with Vite: `nuocad/ui`, its stylesheet, and a worker serving `nuocad/worker` with the
 #      .wasm files of the peer packages, and checks both .wasm files were emitted.
@@ -131,7 +131,12 @@ if (!tools.some((t) => t.name === "execute")) throw new Error(`tools: ${tools.ma
 const r = await client.callTool({ name: "read", arguments: { id: "inspect.measure" } });
 const volume = r.structuredContent?.value?.bodies?.[0]?.measures.volume_mm3 ?? NaN;
 if (Math.abs(volume - 19585.398163397447) > 1e-6) throw new Error(`plate volume ${volume}`);
-console.log(`nuocad-mcp: ${tools.length} tools, the plate ${volume.toFixed(3)} mm³`);
+// A picture drawn without a browser (agent views V4): the software renderer, its labels, a PNG image block.
+const shot = await client.callTool({ name: "screenshot", arguments: { view: "iso", labels: "bodies", width: 320, height: 200 } });
+const image = shot.content.find((c) => c.type === "image");
+const labelled = shot.structuredContent?.labelled ?? [];
+if (shot.isError || shot.structuredContent?.renderer !== "software" || !image || !labelled.some((l) => l.body === "Body1")) throw new Error(`screenshot: ${JSON.stringify(shot).slice(0, 400)}`);
+console.log(`nuocad-mcp: ${tools.length} tools, the plate ${volume.toFixed(3)} mm³, a ${shot.structuredContent.width} × ${shot.structuredContent.height} picture labelling ${labelled.map((l) => l.label).join(", ")}`);
 await client.close();
 EOF
 node mcp-client.mjs

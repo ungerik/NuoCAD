@@ -6,7 +6,7 @@
 
 import { MAX_LABELS, type PictureEntity, type PictureLabel } from "../mcp/view.js";
 import { toWorld } from "../geom/frame.js";
-import { curvePolyline, standalonePoints } from "../ui/sketch/geom.js";
+import { curvePolyline, standalonePoints } from "../sketch/geom.js";
 import type { Screen } from "./project.js";
 import type { ViewScene } from "./scene.js";
 import type { SketchView } from "../ops/cadops.js";

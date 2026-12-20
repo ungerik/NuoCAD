@@ -1,24 +1,33 @@
 // The agent canvas without a browser (docs/plans/2026-12-18-agent-views.md, V4): a software renderer of the display
 // meshes from any orbit camera, parallel or in perspective, grown from the demo thumbnails' (src/runtime/thumbnail.ts):
-// the viewport's background, shaded faces in the body colour with their dark edges, the sketches the viewport draws as
-// lines, and an id pass for the labels, counted as the tab's agent canvas counts them. No grid and no origin axes.
-// Projection and depth come from screenFor, so a pixel here is the pixel view.pick picks and the tab draws.
+// the viewport's background and grid, shaded faces in the body colour with their dark edges, the sketches the viewport
+// draws as lines, the origin's axes and plane squares, and an id pass for the labels, counted as the tab's agent canvas
+// counts them. Projection and depth come from screenFor, so a pixel here is the pixel view.pick picks and the tab draws.
+// Unlike the tab's agent canvas, the grid is laid out for this picture's camera, not the user's.
 
-import tokens from "../ui/generated/theme-tokens.json";
-import { axes, fovOf, type OrbitCamera } from "../ui/viewport/camera.js";
+import { PALETTE } from "./palette.js";
+import { axes, fovOf, originSize, type OrbitCamera } from "./orbit.js";
 import { toWorld } from "../geom/frame.js";
-import { curvePolyline } from "../ui/sketch/geom.js";
+import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import { entityPixels, labelledSketches, type EntityPixels, type IdKind } from "./labels.js";
 import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
+import { gridLayout, gridSegments } from "./grid.js";
 
 /** Samples per pixel along each axis in the picture (the id pass takes one). */
 const SS = 2;
 
 type RGB = readonly [number, number, number];
 const rgb = (hex: string): RGB => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+/** A CSS colour, "#rrggbb" or "rgba(r,g,b,a)", and its opacity. */
+function rgba(css: string): { rgb: RGB; a: number } {
+  if (css.startsWith("#")) return { rgb: rgb(css), a: 1 };
+  const [r, g, b, a] = css.slice(css.indexOf("(") + 1, -1).split(",").map(Number);
+  return { rgb: [r!, g!, b!], a: a ?? 1 };
+}
+const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const norm = (v: Vec3): Vec3 => {
   const n = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -67,18 +76,40 @@ function triangle(r: Raster, a: P, b: P, c: P, f: (k: number, depth: number, w0:
 }
 
 /** Calls `f` for each sample whose centre is within `radius` of segment a–b (a centre exactly `radius` away counts, so
- *  a line on a pixel border marks the pixels both sides), with the segment's depth at the nearest point. */
+ *  a line on a pixel border marks the pixels both sides), with the segment's depth at the nearest point. It walks the
+ *  segment's longer axis, testing on each step only the samples the line's band can reach, so a line across the whole
+ *  picture (the grid's) costs its length, not its bounding box. */
 function segment(r: Raster, a: P, b: P, radius: number, f: (k: number, depth: number) => void): void {
   const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
-  const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - radius)), x1 = Math.min(r.W - 1, Math.ceil(Math.max(a[0], b[0]) + radius));
-  const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - radius)), y1 = Math.min(r.H - 1, Math.ceil(Math.max(a[1], b[1]) + radius));
-  for (let y = y0; y <= y1; y++)
-    for (let x = x0; x <= x1; x++) {
+  const steep = Math.abs(dy) > Math.abs(dx);
+  // u: the axis walked, v: the other; in sample coordinates.
+  const au = steep ? a[1] : a[0], av = steep ? a[0] : a[1], du = steep ? dy : dx, dv = steep ? dx : dy;
+  const U = steep ? r.H : r.W, V = steep ? r.W : r.H;
+  // The band's half width across v: a point within radius of the line is at most this far from it along v.
+  const half = l2 > 0 ? (radius * Math.sqrt(l2)) / Math.max(Math.abs(du), 1e-12) : radius;
+  const slope = du !== 0 ? dv / du : 0;
+  const u0 = Math.max(0, Math.floor(Math.min(au, au + du) - radius)), u1 = Math.min(U - 1, Math.ceil(Math.max(au, au + du) + radius));
+  for (let u = u0; u <= u1; u++) {
+    const c = du !== 0 ? av + (u + 0.5 - au) * slope : av;
+    const v0 = Math.max(0, Math.floor(c - half - 1)), v1 = Math.min(V - 1, Math.ceil(c + half + 1));
+    for (let v = v0; v <= v1; v++) {
+      const x = steep ? v : u, y = steep ? u : v;
       const px = x + 0.5, py = y + 0.5;
       const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / l2)) : 0;
       if (Math.hypot(a[0] + dx * t - px, a[1] + dy * t - py) > radius) continue;
       f(y * r.W + x, r.perspective ? 1 / ((1 - t) / a[2] + t / b[2]) : a[2] + (b[2] - a[2]) * t);
     }
+  }
+}
+
+/** Segment p–q cut to the part in front of a perspective eye (depth above `near`), or null when none is. */
+function inFront(screen: Screen, p: Vec3, q: Vec3, near: number): [Vec3, Vec3] | null {
+  const dp = screen.depth(p), dq = screen.depth(q);
+  if (dp <= near && dq <= near) return null;
+  if (dp > near && dq > near) return [p, q];
+  const t = (near - dp) / (dq - dp);
+  const m: Vec3 = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+  return dp > near ? [p, m] : [m, q];
 }
 
 const vertex = (m: DisplayTessellation, i: number): Vec3 => [m.positions[3 * i]!, m.positions[3 * i + 1]!, m.positions[3 * i + 2]!];
@@ -98,9 +129,16 @@ export interface SoftwarePicture {
   readonly pixels: EntityPixels[] | null;
 }
 
+export interface RenderOptions {
+  /** The ground grid, on world XY or the open sketch's plane (the viewport's Grid switch). */
+  readonly grid?: boolean;
+  /** The origin: its axes, plane squares and point. */
+  readonly axes?: boolean;
+}
+
 /** The scene drawn from `c` at `width` × `height`, and, when `ids` asks, each body's, face's or edge's visible pixels. */
-export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height: number, ids: IdKind | null = null): SoftwarePicture {
-  const t = tokens.dark;
+export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height: number, ids: IdKind | null = null, o: RenderOptions = {}): SoftwarePicture {
+  const t = PALETTE;
   const screen = screenFor(c, width, height);
   const perspective = fovOf(c) > 0;
   const r = raster(screen, SS, perspective);
@@ -118,6 +156,26 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   // Edges and sketch lines draw where they are no deeper than the face there by a little (the faces' triangles are not
   // exactly on their edges).
   const bias = b ? Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) * 0.004 : 0.1;
+  const near = c.distance * 1e-3;
+  /** World segment p–q as raster points, cut in front of a perspective eye; null when nothing of it is. */
+  const ends = (p: Vec3, q: Vec3): [P, P] | null => {
+    const cut: [Vec3, Vec3] | null = perspective ? inFront(screen, p, q, near) : [p, q];
+    const a = cut && r.at(cut[0]), bb = cut && r.at(cut[1]);
+    return a && bb ? [a, bb] : null;
+  };
+
+  // The grid first, under everything and hiding nothing (scene.tsx Grid: opaque, the minor colour 70% over the
+  // background, minor lines 0.7 px wide and major 1 px).
+  if (o.grid) {
+    const frame = s.snapshot?.sketches.find((k) => k.stepId === s.snapshot!.state.activeSketch)?.frame ?? null;
+    const lines = gridSegments(gridLayout(c, frame));
+    const at = (l: number[], i: number): Vec3 => [l[i]!, l[i + 1]!, l[i + 2]!];
+    for (const [l, colour, width] of [[lines.minor, mix(bg, rgb(t.grid), 0.7), 0.7], [lines.major, rgb(t.grid_major), 1]] as const)
+      for (let i = 0; i + 5 < l.length; i += 6) {
+        const e = ends(at(l, i), at(l, i + 3));
+        if (e) segment(r, e[0], e[1], (width / 2) * SS, (px) => color.set(colour, 3 * px));
+      }
+  }
 
   for (const { mesh: m } of bodies) {
     const I = m.indices, N = m.normals;
@@ -155,6 +213,8 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
     }
   }
 
+  if (o.axes) origin(r, c, color, depth, ends, bias);
+
   const img: Rgba = { data: new Uint8Array(width * height * 4), width, height };
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
@@ -167,6 +227,47 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       img.data.set([Math.round(cr / (SS * SS)), Math.round(cg / (SS * SS)), Math.round(cb / (SS * SS)), 255], 4 * (y * width + x));
     }
   return { img, pixels: ids ? idPass(s, screen, perspective, ids, bias) : null };
+}
+
+/** The origin as the viewport draws it (scene.tsx Origin), at originSize: each positive half-axis solid to the size
+ *  and dashed on to 1.8 times it, the three plane squares filled and edged, all behind the model where it is in front,
+ *  and the origin's point on top. */
+function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number): void {
+  const size = originSize(c);
+  const over = (px: number, d: number, colour: RGB, a: number) => {
+    if (d > depth[px]! + bias) return;
+    for (let k = 0; k < 3; k++) color[3 * px + k] = color[3 * px + k]! * (1 - a) + colour[k]! * a;
+  };
+  const line = (p: Vec3, q: Vec3, colour: RGB, a: number, width: number) => {
+    const e = ends(p, q);
+    if (e) segment(r, e[0], e[1], (width / 2) * SS, (px, d) => over(px, d, colour, a));
+  };
+  const fill = rgba(PALETTE.origin_plane), edge = rgba(PALETTE.origin_plane_edge);
+  const planes: [Vec3, Vec3][] = [[[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]]];
+  for (const [u, v] of planes) {
+    const q = (a: number, b: number): Vec3 => [(u[0] * a + v[0] * b) * size, (u[1] * a + v[1] * b) * size, (u[2] * a + v[2] * b) * size];
+    const corners = [q(0, 0), q(1, 0), q(1, 1), q(0, 1)];
+    const at = corners.map((p) => r.at(p));
+    if (at.every((p) => p))
+      for (const [i, j, k] of [[0, 1, 2], [0, 2, 3]] as const) triangle(r, at[i]!, at[j]!, at[k]!, (px, d) => over(px, d, fill.rgb, fill.a));
+    for (let i = 0; i < 4; i++) line(corners[i]!, corners[(i + 1) % 4]!, edge.rgb, edge.a, 1.2);
+  }
+  const axesOf: [string, Vec3][] = [[PALETTE.axis_x, [1, 0, 0]], [PALETTE.axis_y, [0, 1, 0]], [PALETTE.axis_z, [0, 0, 1]]];
+  for (const [css, d] of axesOf) {
+    const colour = rgb(css), p = (k: number): Vec3 => [d[0] * k * size, d[1] * k * size, d[2] * k * size];
+    line(p(0), p(1), colour, 1, 2);
+    // Dashes of 0.08 with gaps of 0.08, from 1 to 1.8.
+    for (let k = 1; k < 1.8 - 1e-9; k += 0.16) line(p(k), p(Math.min(k + 0.08, 1.8)), colour, 1, 1.5);
+  }
+  // The point: a 9 px disc, light with a darker rim, over everything.
+  const o = r.at([0, 0, 0]);
+  if (!o) return;
+  const R = 4.5 * SS;
+  for (let y = Math.max(0, Math.floor(o[1] - R)); y <= Math.min(r.H - 1, Math.ceil(o[1] + R)); y++)
+    for (let x = Math.max(0, Math.floor(o[0] - R)); x <= Math.min(r.W - 1, Math.ceil(o[0] + R)); x++) {
+      const dd = Math.hypot(x + 0.5 - o[0], y + 0.5 - o[1]);
+      if (dd <= R) color.set(dd > R - 0.85 * SS ? [110, 110, 110] : [214, 215, 218], 3 * (y * r.W + x));
+    }
 }
 
 /** Each entity's visible pixels: entity k drawn as id k at one sample a pixel. Faces of the edges' pass only hide: an

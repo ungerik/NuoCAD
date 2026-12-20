@@ -20,7 +20,7 @@ import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { LooseEndMarkers } from "./LooseEnds";
-import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "./geom";
+import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "../../sketch/geom";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";

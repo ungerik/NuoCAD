@@ -22,7 +22,7 @@ import { emptySketch, MODEL_RANGE_MM, radiusInRange } from "../../sketch/model";
 import { DrawingError, SVG_DEFAULT_DPI, type DrawingGeom } from "../../sketch/svg";
 import { classifyDxf, filteredDxf, type DxfClassified } from "../../sketch/dxfFilter";
 import { classifySvg, DEFAULT_FILTER, filteredSvg, type FilterSettings, type SvgClassified } from "../../sketch/svgFilter";
-import { asModel } from "../sketch/geom";
+import { asModel } from "../../sketch/geom";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap";
 import { useStore } from "../store";
 import { reloadOnHotUpdate } from "../hot";

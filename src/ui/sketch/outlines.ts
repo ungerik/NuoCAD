@@ -4,7 +4,7 @@
 
 import { edgePolygon, leavingDir, polygonCorners, slotCentrePointCentres, slotOverallCentres, tangentArcCentre, tangentStart } from "../../ops/sketchops";
 import { circumcircle, type SketchModel } from "../../sketch/model";
-import { arcPoints, type P2 } from "./geom";
+import { arcPoints, type P2 } from "../../sketch/geom";
 
 /** The polygon a polygon tool draws from its first click `a` to the cursor `e` with `sides` sides, closed (upstream
  *  polygon_outline): inscribed and circumscribed about `a`, or an edge polygon on the side from `a` to `e`. */

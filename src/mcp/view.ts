@@ -1,9 +1,9 @@
 // The view tools (docs/plans/2026-12-18-agent-views.md, step V2): `screenshot`, upstream's tool (crates/mcp/src/tools.rs
 // at b01cd951), and `view`, the view commands as `read` and `execute` take theirs. They answer through a view endpoint,
-// which the open tab gives (src/ui/agent/view.ts): the agent looks through a canvas of its own, a camera kept per MCP
-// session, and its looking never moves the user's view. Without an endpoint (a headless runtime, until V4's renderer)
-// the tools answer Unavailable. No DOM and no SDK here: the tab builds the endpoint, this file checks the arguments and
-// writes the reply.
+// which the open tab gives (src/ui/agent/view.ts), or a runtime with no tab (src/view/headless.ts, its pictures drawn
+// in software): the agent looks through a canvas of its own, a camera kept per MCP session, and its looking never moves
+// the user's view. Without an endpoint (the bridge's relay while no tab is linked) the tools answer Unavailable. No DOM
+// and no SDK here: the host builds the endpoint, this file checks the arguments and writes the reply.
 //
 // Departures from upstream, each in the plan: angles in degrees (every NuoCAD parameter is); `source` is "model" (the
 // agent canvas, the default) or "viewport" (what the user sees, upstream's "window"); no `path` (the picture travels in
@@ -82,7 +82,7 @@ export interface RenderAnswer {
   readonly source: "model" | "viewport";
   /** The camera the picture was taken from (the agent's, which keeps it, for "model"; the user's for "viewport"). */
   readonly camera: ViewCamera;
-  /** What drew it: "webgl" (the tab's renderer). */
+  /** What drew it: "webgl" (the tab's renderer) or "software" (a runtime with no tab, src/view/render.ts). */
   readonly renderer: string;
   readonly labelled: readonly PictureLabel[];
   /** Seen, but with no room for a label. */
@@ -318,6 +318,12 @@ export const VIEW_INSTRUCTIONS = [
   "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
 ].join("\n");
 
+/** The view instructions where no one is looking (src/view/headless.ts): the agent's own canvas only. */
+export const HEADLESS_VIEW_INSTRUCTIONS = [
+  "Look before you claim: after a change, take a screenshot and check it shows what you meant. screenshot draws your own canvas from your own camera (view or camera turn it; it keeps where you left it). No one is looking at this server's design: there is no user's view, selection or highlight.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows.",
+].join("\n");
+
 const KIND_HEADINGS: Readonly<Record<string, string>> = {
   body: "Bodies",
   face: "Faces",
@@ -415,7 +421,7 @@ async function selectionResult(endpoint: ViewEndpoint): Promise<ToolResult> {
     const a = await endpoint.selection();
     return { structured: a, text: selectionBlock(a) ?? "Nothing is selected." };
   } catch (e) {
-    return unavailable(`the tab could not read the selection: ${errorText(e)}`, "try again");
+    return unavailable(`the selection could not be read: ${errorText(e)}`, "try again");
   }
 }
 
@@ -507,7 +513,8 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     try {
       return renderResult(await endpoint.render(r));
     } catch (e) {
-      return unavailable(`the tab could not draw the picture: ${errorText(e)}`, "the viewport may be hidden or still starting: try again, or ask the user to show NuoCAD's window");
+      if (e instanceof ViewRefused) return refusal({ code: e.code, what: `screenshot: ${e.message}`, recovery: e.recovery, sideEffects: "none", context: {} });
+      return unavailable(`the picture could not be drawn: ${errorText(e)}`, "try again; in the app the viewport may be hidden or still starting: ask the user to show NuoCAD's window");
     }
   };
   const commands: readonly ViewCommand[] = [
@@ -519,7 +526,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
           const state = await e.state(session(ctx));
           return { structured: state, text: renderCompact(state) };
         } catch (err) {
-          return unavailable(`the tab could not read its view: ${errorText(err)}`, "try again");
+          return unavailable(`the view could not be read: ${errorText(err)}`, "try again");
         }
       },
     },
@@ -570,7 +577,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       return await f();
     } catch (err) {
       if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
-      return unavailable(`${id}: the tab could not answer: ${errorText(err)}`, "try again");
+      return unavailable(`${id}: no answer: ${errorText(err)}`, "try again");
     }
   }
   async function move(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, ctx: ToolContext, e: ViewEndpoint): Promise<ToolResult> {
@@ -580,7 +587,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       return moveResult(await e.move(r));
     } catch (err) {
       if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
-      return unavailable(`the tab could not move the view: ${errorText(err)}`, "try again");
+      return unavailable(`the view could not be moved: ${errorText(err)}`, "try again");
     }
   }
   return [

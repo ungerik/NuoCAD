@@ -17,7 +17,7 @@ import { camera } from "../viewport/camera";
 import { pickAt, type PickInput } from "../viewport/pick";
 import { toWorld } from "../viewport/scene";
 import { project } from "../viewport/view";
-import { curvePolyline } from "./geom";
+import { curvePolyline } from "../../sketch/geom";
 import { drawingLineType } from "./lineType";
 import { sketchName as sketchNameOf } from "../shell/features";
 

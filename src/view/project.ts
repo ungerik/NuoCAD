@@ -3,7 +3,7 @@
 // frame) has them: orthographic with half-height 0.4 × distance, or perspective of the camera's field of view, Z up.
 // The tab and the headless renderer both pick and label through it, so their answers agree.
 
-import { axes, eye, fovOf, halfHeight, type OrbitCamera } from "../ui/viewport/camera.js";
+import { axes, eye, fovOf, halfHeight, type OrbitCamera } from "./orbit.js";
 import type { Vec3 } from "../kernel/types.js";
 
 /** A ray in the world: `dir` is a unit vector. */

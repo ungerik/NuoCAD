@@ -176,6 +176,12 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `withSelection(endpoint)` adds the user's selection to every reply and answers `read`'s `selection.get`, and
   `withUserView(endpoint)` adds `userView`. `viewResources(endpoint)` gives `nuocad://selection`. `labels` takes
   `LABEL_KINDS`, at most `MAX_LABELS` a picture.
+- **Pictures without a browser** (V4): `headlessViewEndpoint(design)` from `nuocad/mcp/server` is an endpoint over a
+  runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). It draws in software
+  (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the
+  tab's would; what needs a user (the viewport source, `target: "user"`, `highlight`) it refuses as `Unavailable`, and
+  it has no selection. `HEADLESS_VIEW_INSTRUCTIONS` are the view instructions for it. `nuocad-mcp` serves `screenshot`
+  and `view` this way.
 - **Picking commands:** `commands` takes ids and prefixes ending in `*`. Outside them `read` and `execute` refuse an
   id as unknown, naming the nearest inside; `list_commands` and `describe_command` do not show it; `amend` and
   `retract` refuse a step of such a command, and `resolve` a conflict of one.

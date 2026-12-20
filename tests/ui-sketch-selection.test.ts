@@ -12,7 +12,7 @@ import { idlePoint } from "../src/ui/sketch/readout.js";
 import { activeSketch, endTool, preselectionCall, projector, shiftChanged, sketchPointAt, startTool, toolClick, toolMove, toSketch, useTool } from "../src/ui/sketch/tools.js";
 import { midpointRings, previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
 import { start } from "../src/ui/actions.js";
-import { curvePolyline } from "../src/ui/sketch/geom.js";
+import { curvePolyline } from "../src/sketch/geom.js";
 import { snapPoint, type SnapCurve, type SnapInput } from "../src/ui/sketch/snap.js";
 import { trackPointer } from "../src/ui/sketch/TrackingOverlay.js";
 import { EMPTY_TRACKING, useTracking } from "../src/ui/sketch/tracking.js";

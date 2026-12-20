@@ -43,9 +43,9 @@ export function pickRays(rays: readonly { readonly origin: Vec3; readonly dir: V
   return rays.map((r) => pickRay(r, s, bounds));
 }
 
-/** The refusal of a pixels pick before the session took a picture. */
-export function noPicture(): ViewRefused {
-  return new ViewRefused("Disabled", "there is no picture of yours to pick in yet", "take a screenshot first (source \"model\"), or pick in the user's view with frame \"viewport\"");
+/** The refusal of a pixels pick before the session took a picture (`userView`: the user's view can be picked in). */
+export function noPicture(userView = true): ViewRefused {
+  return new ViewRefused("Disabled", "there is no picture of yours to pick in yet", `take a screenshot first (source \"model\")${userView ? ", or pick in the user's view with frame \"viewport\"" : ""}`);
 }
 
 /** The refs a highlight keeps (those that name something), how many entities they name, and those that name nothing;

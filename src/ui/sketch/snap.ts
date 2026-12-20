@@ -7,7 +7,7 @@
 // takes: the point's id, "x:<a>+<b>:x,y" (held on both curves, #15387), "mid:<line>" or "on:<curve>:x,y".
 
 import type { SketchCurve } from "../../sketch/model";
-import type { P2 } from "./geom";
+import type { P2 } from "../../sketch/geom";
 import { nearestOnPolyline } from "../../sketch/curves";
 import { intersectionsWithin, type AnalyticShape } from "../../sketch/shape";
 import { INFERENCE_LABEL, lines as lineInferences, tangent, throughCenter, type Inference } from "./inference";

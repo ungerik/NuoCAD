@@ -10,7 +10,7 @@ import { useStore } from "../store";
 import { FIXED } from "../theme";
 import { clearAgentMarks, useAgentMarks } from "../agent/marks";
 import { pointsOf, resolveRef, type Found } from "../../view/refs";
-import { curvePolyline } from "../sketch/geom";
+import { curvePolyline } from "../../sketch/geom";
 import { camera } from "./camera";
 import { disposeLine, lineSegments } from "./lines";
 import { edgePositions, FacesTint, toWorld } from "./scene";

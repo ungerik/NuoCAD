@@ -23,7 +23,7 @@ import { useDrawingLineType } from "./lineType";
 import type { DimView } from "./annotate";
 import { READOUT, readoutText } from "./readout";
 import { lineBoxPositions, polygonBoxPositions } from "./boxPlacement";
-import { arcPoints, arcThrough, asModel, type P2 } from "./geom";
+import { arcPoints, arcThrough, asModel, type P2 } from "../../sketch/geom";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline } from "./outlines";
 import { extendEndAt, extendPreview, trimPiece } from "../../sketch/modify";
 import { activeSketch, commitDimension, cycleBox, enterBoxes, offeredMidpoint, projector, setBox, setDimensionText, shownPoint, splineClosing, toolEscape, toSketch, TOOLS, useTool, type LiveDimension, type ToolState, clickThroughBox, sketchPointAt } from "./tools";

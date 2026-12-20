@@ -7,7 +7,7 @@
 // cursor, as before.
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
-import { type OrbitCamera } from "./camera";
+export { STANDARD_VIEWS, standardView } from "../../view/orbit";
 
 /** A swipe ends when no wheel event came for this long (navigation.rs IDLE). */
 const SWIPE_IDLE_MS = 100;
@@ -30,22 +30,4 @@ export function wheelAction(e: { deltaMode: number; deltaX: number; deltaY: numb
   }
   lastSwipe = null;
   return "zoom";
-}
-
-/** Front … Isometric: the camera's yaw and pitch for each (camera.rs StandardView::angles), in the order Ctrl+1…7 take. */
-export const STANDARD_VIEWS = [
-  { id: "view.front", label: "Front", yaw: 0, pitch: 0 },
-  { id: "view.back", label: "Back", yaw: Math.PI, pitch: 0 },
-  { id: "view.left", label: "Left", yaw: Math.PI / 2, pitch: 0 },
-  { id: "view.right", label: "Right", yaw: -Math.PI / 2, pitch: 0 },
-  { id: "view.top", label: "Top", yaw: 0, pitch: Math.PI / 2 - 1e-4 },
-  { id: "view.bottom", label: "Bottom", yaw: 0, pitch: -(Math.PI / 2 - 1e-4) },
-  { id: "view.isometric", label: "Isometric", yaw: -Math.PI / 4, pitch: 0.6154797086703874 },
-] as const;
-
-/** The camera turned to standard view `i` (0 Front … 6 Isometric), upright (camera.rs set_view levels the roll), its
- *  target and distance kept. */
-export function standardView(c: OrbitCamera, i: number): OrbitCamera {
-  const v = STANDARD_VIEWS[i]!;
-  return { ...c, yaw: v.yaw, pitch: v.pitch, roll: 0 };
 }

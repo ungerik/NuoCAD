@@ -1,13 +1,15 @@
 // The picture drawn without a browser (src/view/render.ts and src/view/font.ts, docs/plans/2026-12-18-agent-views.md
 // step V4): the same labels the tab's WebGL picture gets for the same design and camera (a plate, a pin beside it and
 // a guide line, the design the V3 live check used), picks at a label's pixel that land on its entity, bodies the user
-// hid left out, and the label font's pills.
+// hid left out, the grid and origin, the label font's pills, and the view tools over it as nuocad-mcp serves them.
 
 import { beforeAll, describe, expect, it } from "vitest";
 import { decodeOwnPng, encodePng } from "../src/project/png.js";
 import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import tokens from "../src/ui/generated/theme-tokens.json";
+import * as theme from "../src/ui/theme.js";
+import { PALETTE } from "../src/view/palette.js";
 import { DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { labelAnswer, pickPixels } from "../src/view/answers.js";
 import { turned } from "../src/view/cameras.js";
@@ -15,11 +17,16 @@ import { textWidth, writeLabel, type Box, type Rgba } from "../src/view/font.js"
 import { screenFor } from "../src/view/project.js";
 import { renderScene } from "../src/view/render.js";
 import { sceneBounds, sceneOfSnapshot, type ViewScene } from "../src/view/scene.js";
-import type { LabelKind } from "../src/mcp/view.js";
+import { viewTools, type LabelKind } from "../src/mcp/view.js";
+import { toolContext } from "../src/mcp/context.js";
+import { callTool, type ToolResult } from "../src/mcp/tool.js";
+import { headlessViewEndpoint } from "../src/view/headless.js";
 import type { Snapshot } from "../src/runtime/protocol.js";
 import { kernel, solver } from "./support.js";
 
 const W = 960, H = 600;
+
+let recordedLog: string;
 
 function design(): Snapshot {
   const r = recordCalls(kernel, solver, {
@@ -39,6 +46,7 @@ function design(): Snapshot {
     ],
   });
   if (!r.ok) throw new Error(r.what);
+  recordedLog = r.log;
   const opened = new CadRuntime(kernel, solver).handle({ kind: "open", log: r.log });
   if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
   return opened.snapshot;
@@ -113,10 +121,32 @@ describe("a picture drawn without a browser", () => {
     expect([png.width, png.height]).toEqual([W, H]);
   });
 
+  it("draws the grid and the origin when asked, and neither by default", () => {
+    const c = turned(DEFAULT_CAMERA, "iso", W / H, sceneBounds(s));
+    const bare = renderScene(s, c, W, H).img, full = renderScene(s, c, W, H, null, { grid: true, axes: true }).img;
+    const bg = hex(tokens.dark.viewport_top);
+    // A corner of the picture is background without the grid; with it, some pixels along the top row are grid lines.
+    const top = (img: Rgba) => Array.from({ length: W }, (_, x) => pixel(img, x, 0));
+    expect(top(bare).every((p) => p.every((v, i) => v === bg[i]))).toBe(true);
+    expect(top(full).some((p) => p.some((v, i) => v !== bg[i]))).toBe(true);
+    // The origin's point sits on the plate's corner, drawn over it.
+    const o = screenFor(c, W, H).toPixel([0, 0, 0])!;
+    expect(pixel(full, Math.round(o.x), Math.round(o.y))).toEqual([214, 215, 218]);
+    expect(pixel(bare, Math.round(o.x), Math.round(o.y))).not.toEqual([214, 215, 218]);
+  });
+
   it("leaves out a body the user hid", () => {
     const hidden = sceneOfSnapshot(snapshot, new Set(["Pin"]));
     const { answer } = picture(hidden, "iso", "bodies");
     expect(answer.labelled.map((l) => l.label)).toEqual(["Plate"]);
+  });
+});
+
+describe("the colours of a picture without a browser", () => {
+  it("are the dark theme's, as the viewport draws them", () => {
+    const { THEMES, FIXED } = theme;
+    for (const k of ["viewport_top", "body", "body_edge", "sketch", "sketch_fixed", "grid", "grid_major"] as const) expect(PALETTE[k], k).toBe(THEMES.dark[k]);
+    for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
   });
 });
 
@@ -150,5 +180,63 @@ describe("the label font", () => {
     expect(drawn("l")).not.toEqual(drawn("I"));
     expect(drawn("é")).toEqual(drawn("?"));
     expect(drawn(" ")).toEqual([]);
+  });
+});
+
+describe("the view tools without a browser", () => {
+  /** The tools over a runtime holding the design, as nuocad-mcp serves them; `session` names the MCP session. */
+  function served() {
+    const runtime = new CadRuntime(kernel, solver);
+    const opened = runtime.handle({ kind: "open", log: recordedLog });
+    if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
+    const base = toolContext(runtime);
+    const endpoint = headlessViewEndpoint(async () => {
+      const r = await base.request({ kind: "snapshot" });
+      if (r.kind !== "snapshot") throw new Error(r.kind);
+      return r.snapshot;
+    });
+    const tools = viewTools(endpoint);
+    const call = (name: string, args: Record<string, unknown>, session = "a") => callTool(tools, name, args, { ...base, session });
+    return { call, base };
+  }
+  const code = (r: ToolResult) => (r.structured as { error?: { code: string } }).error?.code;
+
+  it("draw a labelled picture in software, and pick what a label names", async () => {
+    const { call } = served();
+    const shot = await call("screenshot", { view: "iso", labels: "faces" });
+    expect(shot.isError).toBeUndefined();
+    const picture = shot.structured as { renderer: string; width: number; height: number; labelled: { label: string; body: string; index: number; pixel: [number, number] }[] };
+    expect([picture.renderer, picture.width, picture.height]).toEqual(["software", 960, 600]);
+    expect(shot.images?.[0]?.mimeType).toBe("image/png");
+    expect(decodeOwnPng(shot.images![0]!.data).width).toBe(960);
+    expect(picture.labelled.map((l) => l.label)).toEqual(["F1", "F2", "F3", "F4", "F5"]);
+    const f1 = picture.labelled[0]!;
+    const pick = await call("view", { id: "view.pick", params: { pixels: [f1.pixel] } });
+    expect((pick.structured as { hits: { body: string; face: number }[] }).hits[0]).toMatchObject({ body: f1.body, face: f1.index });
+  });
+
+  it("keep a camera per session, which view.apply turns", async () => {
+    const { call } = served();
+    const moved = await call("view", { id: "view.apply", params: { view: "top" } }, "a");
+    expect((moved.structured as { camera: { pitch: number } }).camera.pitch).toBeCloseTo(90, 1);
+    const a = (await call("screenshot", { width: 320, height: 200 }, "a")).structured as { camera: { pitch: number } };
+    const b = (await call("screenshot", { width: 320, height: 200 }, "b")).structured as { camera: { pitch: number } };
+    expect(a.camera.pitch).toBeCloseTo(90, 1);
+    expect(b.camera.pitch).not.toBeCloseTo(90, 1);
+  });
+
+  it("refuse what needs someone looking, saying what to do instead", async () => {
+    const { call } = served();
+    const viewport = await call("screenshot", { source: "viewport" });
+    expect(code(viewport)).toBe("Unavailable");
+    expect(viewport.text).toContain("no one is looking");
+    expect(code(await call("view", { id: "view.fit", params: { target: "user" } }))).toBe("Unavailable");
+    expect(code(await call("view", { id: "view.highlight", params: { refs: ["Plate"] } }))).toBe("Unavailable");
+    const early = await call("view", { id: "view.pick", params: { pixels: [[10, 10]] } }, "fresh");
+    expect(code(early)).toBe("Disabled");
+    expect(early.text).not.toContain("viewport");
+    const state = (await call("view", { id: "view.state" })).structured as { user: unknown; bodies: string[] };
+    expect(state.user).toBeNull();
+    expect(state.bodies).toEqual(["Plate", "Pin"]);
   });
 });

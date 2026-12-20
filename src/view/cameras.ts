@@ -3,8 +3,7 @@
 // tab and a headless runtime keep them alike; neither moves the user's view through them.
 
 import { ViewRefused, type MoveAnswer, type MoveTo, type ViewCamera, type ViewName } from "../mcp/view.js";
-import { fit, fovOf, rollOf, type OrbitCamera } from "../ui/viewport/camera.js";
-import { standardView } from "../ui/viewport/gestures.js";
+import { fit, fovOf, rollOf, standardView, type OrbitCamera } from "./orbit.js";
 import { refsBounds } from "./refs.js";
 import type { Bounds, ViewScene } from "./scene.js";
 

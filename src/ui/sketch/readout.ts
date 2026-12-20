@@ -9,7 +9,7 @@
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
-import type { P2, Projector } from "./geom";
+import type { P2, Projector } from "../../sketch/geom";
 import { lengthNumber, prefs, type Prefs } from "../prefs";
 
 /** From the pointer's hot spot to the readout's top-left corner (tool_cursor.rs READOUT). */

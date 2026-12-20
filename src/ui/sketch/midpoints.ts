@@ -8,7 +8,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import type { SketchCurve } from "../../sketch/model";
-import { curveAt, pointAt, type P2, type Projector } from "./geom";
+import { curveAt, pointAt, type P2, type Projector } from "../../sketch/geom";
 
 /** How near (screen px) the pointer takes a line's midpoint (viewport.rs: `distance < 8.0`). */
 export const MID_PICK_PX = 8;
