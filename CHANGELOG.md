@@ -147,6 +147,27 @@ by later steps.
   it; an amend that moved a reference off an imported face (a canvas's, whose amend copies its decision) kept that
   face's file, and a later change of the file raised a conflict about a face the step no longer used; an import whose
   STEP file was missing stayed failed after the file was added, until the design was opened again.
+- **The final review's smaller issues, fixed after landing (PR #66's follow-up):**
+  - *Names by a hash:* `stepEntities` finds each solid's entity by a hash of its TShape (`partnerHash`: no location,
+    forward), `IsPartner` deciding within a bucket, instead of comparing each shape an entity makes with every solid:
+    N `IsPartner` calls where it made N(N+1)/2 (2,001,000 for a generated file of 2000 solids, measured), the names the
+    same. Its time is now the transfer of each entity, linear in the file.
+  - *One bound for `asset.add` and Save:* `AssetStore.add` checks what `writeProject` checks, through the same
+    `partsRefusal` and `fileRefusal` (`src/project/container.ts`): the log and the manifest counted, and near the 256 MiB
+    the project file may be, its size as Save writes it (images stored, STEP files deflated once each, the zip's
+    headers). It refused only past the 512 MiB of the assets alone, so a design near the bound took an import every
+    later save refused. Parts the runtime does not hold (session tracks, evidence, voice notes) are left out, so it
+    never refuses what a save would write.
+  - *Two clients, one file:* the asset store counts each `asset.add` until its caller names the asset or lets it go
+    (`AssetStore.release`), so the app and an agent sharing one runtime no longer drop each other's file when one's call
+    is refused.
+  - *Save off the page:* the app's Save and Save a Copy Without Sessions… write the project file in the worker Open
+    reads in (`src/project/worker.ts`, was `read-worker.ts`), the same bytes, and on the page where no worker starts; a
+    large STEP file no longer freezes the page while it deflates.
+  - *Unused fields:* `StepText.system` and `StepText.shellNames` are gone; upstream reports the originating system only
+    in the `step_import` reply header, which is not ported, and names surface bodies by entity as NuoCAD does.
+  - *Tests* for the MCP `file.save` refusals (a project past the bounds, a directory moved after it was checked): the old
+    file keeps its bytes. No recorded session: none of these changes a command or shows in a design's steps.
 - **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
   `tests/ui-step-import.test.ts`, sessions
   `tests/sessions/step-import`, `tests/sessions/step-import-changed-file` and `tests/sessions/step-import-swapped-names`; the session checks and `scripts/project.ts` now replay a recording with its project's

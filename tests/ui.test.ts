@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
+import type { Project } from "../src/project/container.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { OWN_COMMANDS } from "../src/ops/own-commands.js";
 import { setPref } from "../src/ui/prefs.js";
@@ -5574,13 +5575,17 @@ describe("replay review fixes, round 4", () => {
     setFileIO(null);
   });
 
-  // Value: protects=the browser's Open reads the file in src/project/read-worker.ts, on the page when the worker cannot
-  // load, cannot start or answers what cannot be read, and ends the worker either way; fails_when=a worker error or a
-  // garbled answer leaves Open waiting forever, a blocked worker fails Open, a worker outlives its answer, or its URL
-  // names no file; why_new=the read tests replace the whole FileIO, so the browser's read never ran;
-  // seam=none; no_claim=a browser's module-worker loading, the bundler's worker chunk, structured cloning.
-  it("reads an opened file in a worker, and on the page when the worker cannot load", async () => {
-    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+  // Value: protects=the browser's Open reads the file in src/project/worker.ts, and Save writes it there (a STEP
+  // asset deflates for seconds, which froze the page), the same bytes as on the page and a bounds refusal the same; on
+  // the page when the worker cannot load, cannot start or answers what cannot be read; the worker ended either way;
+  // fails_when=a worker error or a garbled answer leaves Open or Save waiting forever, a blocked worker fails them, a
+  // worker outlives its answer, its URL names no file, the worker's file differs from the page's, or its refusal is
+  // lost; why_new=the read tests replace the whole FileIO, so the browser's read never ran; the final read-only review
+  // of PR #66 found Save deflating on the page; seam=none; no_claim=a browser's module-worker loading, the bundler's
+  // worker chunk, structured cloning and transfer.
+  it("reads and writes a design file in a worker, and on the page when the worker cannot load", async () => {
+    const { openFile, saveCopyWithoutSessions, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { newProject, readDesignFile, writeProject } = await import("../src/project/container.js");
     const { recorder } = await import("../src/ui/track.js");
     recorder.dispose();
     let disk: Uint8Array | null = null;
@@ -5590,7 +5595,7 @@ describe("replay review fixes, round 4", () => {
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
     expect(await saveDesign()).toBe(true);
-    // A stand-in for the browser's Worker that runs the real worker module: read-worker.ts sets the scope's onmessage
+    // A stand-in for the browser's Worker that runs the real worker module: worker.ts sets the scope's onmessage
     // once, and what it posts reaches the page's worker object as a message.
     type Handler = ((e: { data: unknown }) => void) | null;
     let current: { onmessage: Handler } | null = null;
@@ -5600,6 +5605,7 @@ describe("replay review fixes, round 4", () => {
     let mode: "loads" | "fails" | "garbles" | "blocked" = "loads";
     let ended = 0;
     const urls: URL[] = [];
+    const posted: unknown[] = [];
     class StandInWorker {
       onmessage: Handler = null;
       onerror: ((e: unknown) => void) | null = null;
@@ -5610,6 +5616,7 @@ describe("replay review fixes, round 4", () => {
         current = this;
       }
       postMessage(bytes: unknown) {
+        posted.push(bytes);
         setTimeout(() => {
           if (mode === "loads") scope.onmessage?.({ data: bytes });
           else if (mode === "garbles") this.onmessageerror?.({ data: null });
@@ -5623,7 +5630,7 @@ describe("replay review fixes, round 4", () => {
     vi.stubGlobal("self", scope);
     vi.stubGlobal("Worker", StandInWorker);
     try {
-      await import("../src/project/read-worker.js");
+      await import("../src/project/worker.js");
       setFileIO(null); // the browser's IO
       await connected(); // a reloaded page
       useStore.setState({ doc: UNTITLED });
@@ -5644,6 +5651,33 @@ describe("replay review fixes, round 4", () => {
       useStore.setState({ doc: UNTITLED });
       expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
       expect([useStore.getState().snapshot!.state.revision, ended, urls.length]).toEqual([2, 3, 3]);
+      // Save writes in the worker too: the bytes the page would write of the project it was sent, and the file opens.
+      const written: Uint8Array[] = [];
+      const handle = { name: "copy.nuocad", getFile: async () => ({ arrayBuffer: async () => new ArrayBuffer(0) }), createWritable: async () => ({ write: async (b: Uint8Array) => void written.push(b), close: async () => {} }) };
+      vi.stubGlobal("showSaveFilePicker", async () => handle);
+      mode = "loads";
+      expect(await saveDesign(true)).toBe(true);
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      expect([ended, urls.length]).toEqual([5, 5]);
+      const sent = posted.slice(-2).map((m) => (m as { write: Project }).write);
+      expect(sent[0]!.files.size).toBeGreaterThan(sent[1]!.files.size); // the session track, left out of the copy
+      expect(written.map((b, k) => Buffer.from(b).equals(Buffer.from(writeProject(sent[k]!))))).toEqual([true, true]);
+      // On the page when the worker cannot start or answers what cannot be read.
+      mode = "blocked";
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      mode = "garbles";
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      expect(ended).toBe(6);
+      expect(written).toHaveLength(4);
+      for (const b of written) expect(readDesignFile(b)).toMatchObject({ ok: true, zip: true });
+      // A project past the bounds (more parts than a project may hold): the worker's refusal is Save's, nothing written.
+      mode = "loads";
+      const many = new Map<string, Uint8Array>();
+      for (let i = 0; i <= 10_000; i++) many.set(`notes/${i}.txt`, new Uint8Array([i & 255]));
+      useStore.setState({ doc: { ...useStore.getState().doc, project: { ...newProject(""), files: many } } });
+      expect(await saveCopyWithoutSessions()).toBe(false);
+      expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("more than the 10000 a project may hold") });
+      expect([written.length, ended]).toEqual([4, 7]);
     } finally {
       vi.unstubAllGlobals();
       setFileIO(null);
