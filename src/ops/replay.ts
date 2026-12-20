@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepRead, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -50,10 +50,13 @@ import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
 import { readStepText, type StepText } from "./step.js";
+import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
 import { parseSources, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
+import { MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
+import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, type Mat34 } from "../geom/placement.js";
 import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -155,11 +158,16 @@ export interface ReplayState {
   readonly steps: readonly StepResult[];
   /** Each body by name: its shape, the step that last built it, its maker (the step that made it a body: its identity,
    *  which a rename of the body does not change), and its owning component (`"root"` or a component's stepId). */
-  readonly bodies: ReadonlyMap<string, { readonly body: Body; readonly step: string; readonly maker: string; readonly component: string; readonly transferred?: boolean }>;
+  /** `own`: on a state as the world shows it (worldState), a placed body's own name and body, on which its faces are
+   *  named (the kernel's transform keeps the order of faces). */
+  readonly bodies: ReadonlyMap<string, { readonly body: Body; readonly step: string; readonly maker: string; readonly component: string; readonly transferred?: boolean; readonly own?: { readonly name: string; readonly body: Body } }>;
   /** Created (non-root) components on the path, in creation order, by their `component.create` stepId. */
   readonly components: ReadonlyMap<string, Readonly<ComponentState>>;
   /** Name of the root component (the design itself; default "Untitled", changed by `component.rename` on root). */
   readonly rootName: string;
+  /** The placements on the path (step A1), in creation order, by the stepId of the entry that made each: a component's
+   *  first is its `component.create`'s. */
+  readonly occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>;
   /** Effective component of each step after any `component.move_features` (`"root"` or a component's stepId). */
   readonly stepComponent: ReadonlyMap<string, string>;
   /** Steps removed by `component.delete`. */
@@ -252,6 +260,9 @@ interface Ctx {
   bodies: Map<string, { body: Body; step: string; maker: string; component: string; transferred?: boolean }>;
   components: Map<string, ComponentState>;
   rootName: string;
+  occurrences: Map<string, OccurrenceState>;
+  /** The placements a mirror derives from their source (occurrences.ts MirrorSpec), resolved after every step. */
+  mirrored: Map<string, MirrorSpec>;
   stepComponent: Map<string, string>;
   /** Components whose parent was retracted/deleted on this pass: their descendants and steps retract transitively. */
   componentsOff: Set<string>;
@@ -293,9 +304,15 @@ interface Ctx {
   threads: ThreadInfo[];
 }
 
-/** What the replayer read of a STEP file: the kernel's read, the names its text holds (read once with it), and how many
- *  solids the text names that the kernel did not bring (OCCT drops a solid it cannot read without a word). */
-export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText };
+/** What the replayer read of a STEP asset: the kernel's bodies, the names in its text (read once with it), how many
+ *  solids the text names that the kernel did not bring (OCCT drops a solid it cannot read without a word), and its
+ *  product tree with the plan an import brings it in by (stepAssemblyPlan): null for a file that places no product in
+ *  another, `{error}` when the tree cannot be followed or disagrees with the kernel's bodies (the import comes in flat). */
+export type StepFileRead = StepRead & { readonly missing: number; readonly text: StepText; readonly plan: StepPlan | { readonly error: string } | null };
+
+/** The measures kept per body for its places (measurePlaced): a part placed this often in one design is read in full
+ *  without measuring it again; a place moved since falls out last-read first. */
+const PLACED_MEASURES = 1024;
 
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
@@ -303,6 +320,8 @@ export class Replayer {
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
+  private readonly placedMeasures = new WeakMap<Body, Map<string, Measures>>();
+  private readonly placedBodies = new WeakMap<Body, Map<string, Body>>();
   /** A body's faces as the kernel names them now, read once per body (a requirement's faces are looked up on every
    *  replay). */
   private readonly topologies = new WeakMap<Body, Topology>();
@@ -339,8 +358,8 @@ export class Replayer {
 
   /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
    *  design holds no such asset or the kernel cannot read it. */
-  stepFile(name: string, up: StepUp): StepFileRead | { readonly error: string } {
-    const key = `${name}\u0000${up}`;
+  stepFile(name: string, up: StepUp, frame: StepFrame = "file"): StepFileRead | { readonly error: string } {
+    const key = `${name}\u0000${up}\u0000${frame}`;
     const known = this.stepReads.get(key);
     if (known) {
       // Most recently used last, so the oldest goes first.
@@ -352,11 +371,17 @@ export class Replayer {
     if (!bytes) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
     let read: StepFileRead | { readonly error: string };
     try {
-      const shapes = this.kernel.readStep(bytes, up);
+      const shapes = this.kernel.readStep(bytes, up, frame);
       // OCCT leaves out a solid it cannot read (a shell it cannot find, an entity it does not know) and says nothing: the
       // solids the text names and the reader did not bring are counted, so the import says so.
       const text = readStepText(bytes);
-      read = { ...shapes, text, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
+      // The product tree, in the file frame (where the kernel's placements are the file's): the plan an import follows.
+      let plan: StepFileRead["plan"] = null;
+      if (frame === "file") {
+        const tree = readStepAssembly(bytes);
+        plan = tree && !("error" in tree) ? stepAssemblyPlan(tree, shapes.shapes.map((x) => x.entity), shapes.shapes.map((x) => x.location)) : tree;
+      }
+      read = { ...shapes, text, plan, missing: Math.max(0, text.solidNames.length - shapes.shapes.filter((x) => x.solid).length) };
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       read = { error: `the STEP file cannot be read: ${e.detail}` };
@@ -410,7 +435,7 @@ export class Replayer {
   replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -468,6 +493,40 @@ export class Replayer {
       }
     }
     for (const step of waiting) run(step);
+    // Placements in the order the log made them, each numbered there: the lowest number no earlier placement of its
+    // component holds. A placement that waits for a later parent (a reparent) keeps its name.
+    if (ctx.occurrences.size) {
+      const placed = [...ctx.occurrences.values()];
+      const at = new Map(folded.steps.map((s, i) => [s.stepId, i]));
+      placed.sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0));
+      ctx.occurrences.clear();
+      // Upstream's default grounding: the design's first part (the first component.create the log keeps) is grounded,
+      // every later one is not, unless its entry says.
+      const firstPart = folded.steps.find((s) => s.command === "component.create" && !folded.retracted.has(s.stepId))?.stepId;
+      const byId = new Map(folded.steps.map((s) => [s.stepId, s]));
+      for (const o of placed) {
+        const step = byId.get(o.id);
+        const grounded = step?.command === "component.create" && typeof step.params["grounded"] !== "boolean" ? o.id === firstPart : o.grounded;
+        ctx.occurrences.set(o.id, { ...o, grounded, number: nextOccurrenceNumber(ctx.occurrences, o.component) });
+      }
+    }
+    // Mirrored placements follow their source's place in the world as it stands at the end (step A1).
+    if (ctx.mirrored.size) {
+      const failed = resolveMirroredPlacements(ctx.occurrences, ctx.mirrored, (component, axis) => {
+        let lo = Infinity, hi = -Infinity;
+        for (const b of ctx.bodies.values()) {
+          if (b.component !== component) continue;
+          const box = this.measure(b.body).bbox;
+          lo = Math.min(lo, box.min[axis]);
+          hi = Math.max(hi, box.max[axis]);
+        }
+        return lo <= hi ? (lo + hi) / 2 : null;
+      });
+      for (const [id, why] of failed) {
+        const s = folded.steps.find((x) => x.stepId === id);
+        if (s) results.set(id, stepFailed(s, why).result);
+      }
+    }
     this.evictStale();
     // Deleted component steps leave the active path: mark them retracted and drop their conflicts so downstream
     // exports, requirements, warnings, resolve(), and geometry lookups never see zombie deleted steps.
@@ -488,10 +547,29 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads };
     // Requirements are evaluated against the end of the path, after every step (requirements.ts).
     const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
     return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
+  }
+
+  /** Whether every body is its own image under the reflection `m` (upstream symmetric_about): each closed body overlaps
+   *  its image by its whole volume, as the kernel finds it. A body that is not closed, or that the kernel cannot decide,
+   *  is not. */
+  symmetricIn(bodies: readonly Body[], m: Mat34): boolean {
+    try {
+      for (const b of bodies) {
+        const ms = this.measure(b);
+        if (!ms.closed || !ms.volume_mm3) return false;
+        const image = this.kernel.transform(b, m);
+        const shared = this.kernel.boolean("intersect", { body: b, faceRoles: [] }, [{ body: image, faceRoles: [] }]);
+        const v = shared.body ? (this.kernel.measure(shared.body).volume_mm3 ?? 0) : 0;
+        if (Math.abs(v - ms.volume_mm3) > 1e-6 * Math.max(1, ms.volume_mm3)) return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -528,6 +606,18 @@ export class Replayer {
       case "component.rename": {
         const c = typeof p["component"] === "string" && p["component"] !== ROOT_COMPONENT ? [p["component"]] : [];
         return withComp(c);
+      }
+      case "occurrence.copy": {
+        const ids = [p["component"], p["parent"]].filter((x): x is string => typeof x === "string" && x !== ROOT_COMPONENT);
+        return withComp(ids);
+      }
+      case "component.mirror.body": {
+        // It follows its source body: it waits for every step of the source body's component, wherever it stands in the
+        // log, and reads the body as it is once they have run.
+        const maker = typeof p["source"] === "string" ? p["source"] : "";
+        const sourceComp = folded.steps.find((s) => s.stepId === maker)?.component ?? ROOT_COMPONENT;
+        const deps = folded.steps.filter((s) => s !== step && s.stepId !== step.component && (s.stepId === maker || (s.component ?? ROOT_COMPONENT) === sourceComp) && !PLACING_COMMANDS.has(s.command)).map((s) => s.stepId);
+        return withComp(deps);
       }
       case "component.delete": {
         const target = typeof p["component"] === "string" ? p["component"] : "";
@@ -768,6 +858,57 @@ export class Replayer {
     return null;
   }
 
+  /** An `occurrence.copy` (step A1): another placement of a component in a parent, by `transform` or derived from the
+   *  occurrence it mirrors (`mirror`, as: instance). Gone with its component or its parent. */
+  private runOccurrenceCopy(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const component = typeof p["component"] === "string" ? p["component"] : "";
+    const parent = typeof p["parent"] === "string" ? p["parent"] : (step.component ?? ROOT_COMPONENT);
+    const gone = (id: string) => folded.retracted.has(id) || ctx.deletedSteps.has(id) || ctx.componentsOff.has(id);
+    for (const id of [component, parent]) {
+      if (id === ROOT_COMPONENT || ctx.components.has(id)) continue;
+      if (gone(id)) {
+        ctx.onPath.delete(step.stepId);
+        return stepRetracted(base);
+      }
+      return ctx.onPath.has(id) ? stepSkipped(base, `component ${id} did not build`) : stepFailed(base, `no component ${id}`);
+    }
+    if (component === ROOT_COMPONENT) return stepFailed(base, "the design itself is placed nowhere");
+    if (wouldContainItself(ctx.occurrences, component, parent)) return stepFailed(base, "a component can't contain itself");
+    if (ctx.occurrences.size >= MAX_OCCURRENCES) return stepFailed(base, "too many occurrences");
+    const mirror = mirrorSpecOf(p);
+    const transform = mirror ? IDENTITY_MAT : placementOf(p);
+    if (!transform) return stepFailed(base, "`transform` must be a rigid placement (12 numbers, a rotation and a translation within 1e9 mm)");
+    if (mirror) ctx.mirrored.set(step.stepId, mirror);
+    ctx.occurrences.set(step.stepId, { id: step.stepId, component, parent, transform, grounded: p["grounded"] === true, number: nextOccurrenceNumber(ctx.occurrences, component) });
+    ctx.stepComponent.set(step.stepId, parent);
+    return { result: { ...base, status: "ok", memoHit: false } };
+  }
+
+  /** A `component.mirror.body` (NuoCAD's own; what `component.mirror` as opposite_hand makes): one body of the source
+   *  component mirrored in its own plane square to `axis`, through its origin, following the source body (it reads it
+   *  as it is once every step of its component has run). The mirrored component's placement does the rest. */
+  private runMirrorBody(step: FoldedStep, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    const maker = typeof p["source"] === "string" ? p["source"] : "";
+    const axis = p["axis"] === 0 || p["axis"] === 1 || p["axis"] === 2 ? p["axis"] : null;
+    const name = typeof p["name"] === "string" && p["name"].trim() ? p["name"].trim() : null;
+    if (axis === null || !name) return stepFailed(step, "a mirrored body needs its source, an axis (0, 1 or 2) and a name");
+    const sourceName = ctx.makers.get(maker);
+    const source = sourceName === undefined ? undefined : ctx.bodies.get(sourceName);
+    if (!source || source.maker !== maker) return stepFailed(step, `the body it mirrors (made by step ${maker}) is not in the design`);
+    const taken = ctx.bodies.get(name);
+    if (taken && taken.maker !== step.stepId) return stepFailed(step, `a body named ${name} exists already`);
+    const m = ownReflection(axis);
+    const topology = ctx.topologyOf.get(source.body);
+    const key = hash([step.command, ctx.stepHash.get(source.step) ?? source.step, maker, axis]);
+    return this.buildBody(step, ctx, key, name, step.stepId, () => {
+      const body = this.kernel.transform(source.body, m);
+      return { body, topology: topology ? mirroredTopology(topology, m) : this.kernel.topology(body) };
+    });
+  }
+
   /** Runs a logged component tree step (`component.create`, `.rename`, `.delete`, `.move_features`, `.move_bodies`). */
   private runComponentStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
     const p = step.params;
@@ -789,10 +930,18 @@ export class Replayer {
         }
         if (ctx.components.size >= MAX_COMPONENTS) return stepFailed(base, "too many components");
         if (componentDepth(ctx.components, parent) >= MAX_COMPONENT_DEPTH) return stepFailed(base, "new component exceeds occurrence depth limit");
+        const mirror = mirrorSpecOf(p);
+        const transform = mirror ? IDENTITY_MAT : placementOf(p);
+        if (!transform) return stepFailed(base, "`transform` must be a rigid placement (12 numbers, a rotation and a translation within 1e9 mm)");
+        if (mirror) ctx.mirrored.set(step.stepId, mirror);
+        if (ctx.occurrences.size >= MAX_OCCURRENCES) return stepFailed(base, "too many occurrences");
         const raw = typeof p["name"] === "string" ? p["name"].trim() : "";
         const name = raw ? raw : freshComponentName(ctx.components);
         const frame = composeFrame(componentFrame(ctx.components, parent), IDENTITY_FRAME);
+        // Upstream's default (the design's first part grounded) is settled after the run, in log order.
+        const grounded = typeof p["grounded"] === "boolean" ? p["grounded"] : false;
         ctx.components.set(step.stepId, { id: step.stepId, name, parent, frame });
+        ctx.occurrences.set(step.stepId, { id: step.stepId, component: step.stepId, parent, transform, grounded, number: nextOccurrenceNumber(ctx.occurrences, step.stepId) });
         ctx.stepComponent.set(step.stepId, parent);
         return { result: { ...base, status: "ok", componentResult: { kind: "create", component: step.stepId, name, parent }, memoHit: false } };
       }
@@ -814,6 +963,19 @@ export class Replayer {
         if (target === ROOT_COMPONENT) return stepFailed(base, "the design itself can't be deleted");
         if (!ctx.components.has(target)) return stepFailed(base, `no component ${target}`);
         const gone = componentsWithin(ctx.components, target);
+        // A component made inside it that is also placed outside it stays, with everything inside it (upstream
+        // component_removal.rs components_kept_by_outside_placements: "they go with the last placement"); only its
+        // placements inside the deleted tree go, and it moves up to the component the deleted one sat in.
+        const kept = new Set<string>();
+        for (;;) {
+          const before = kept.size;
+          for (const o of ctx.occurrences.values()) {
+            if (o.component !== target && gone.has(o.component) && !(gone.has(o.parent) && !kept.has(o.parent))) kept.add(o.component);
+          }
+          for (const k of [...kept]) for (const c of componentsWithin(ctx.components, k)) kept.add(c);
+          if (kept.size === before) break;
+        }
+        for (const k of kept) gone.delete(k);
         // Guard: refuse deleting a component if a body transferred out of it (or modified by it) still lives outside,
         // or was consumed by a live non-delete step outside the deleted subtree.
         const stepById = new Map(folded.steps.map((s) => [s.stepId, s]));
@@ -837,8 +999,16 @@ export class Replayer {
             }
           }
         }
+        // Only now, past the guards, so a refused delete changes nothing.
+        const up = ctx.components.get(target)!.parent;
+        for (const k of kept) {
+          const c = ctx.components.get(k)!;
+          if (gone.has(c.parent)) ctx.components.set(k, { ...c, parent: up });
+        }
         const deletedComps = [...ctx.components.keys()].filter((id) => gone.has(id));
         for (const id of deletedComps) ctx.components.delete(id);
+        // Its placements go, and every placement inside it (upstream: "its subcomponents, occurrences and features").
+        for (const [oid, o] of [...ctx.occurrences]) if (gone.has(o.component) || gone.has(o.parent)) ctx.occurrences.delete(oid);
         const atOrder = ctx.order.get(step.stepId) ?? Infinity;
         for (const [name, b] of [...ctx.bodies]) {
           if (!gone.has(b.component)) continue;
@@ -860,7 +1030,9 @@ export class Replayer {
           if (s === step) break;
           if (folded.retracted.has(s.stepId) || ctx.deletedSteps.has(s.stepId)) continue;
           const sc = ctx.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
-          if (gone.has(s.stepId)) {
+          // A kept component's own step stays: its placement inside the deleted tree goes with the tree (below).
+          if (s.command === "component.create" && kept.has(s.stepId)) continue;
+          if (gone.has(s.stepId) || (s.command === "occurrence.copy" && gone.has(String(s.params["component"])))) {
             ctx.deletedSteps.add(s.stepId);
             ctx.onPath.delete(s.stepId);
           } else if (gone.has(sc)) {
@@ -976,6 +1148,8 @@ export class Replayer {
     if (isLoggedComponentCommand(step.command)) return this.runComponentStep(step, folded, ctx);
     const stale = this.staleReference(step, folded, ctx);
     if (stale) return stale;
+    if (step.command === "occurrence.copy") return this.runOccurrenceCopy(step, folded, ctx);
+    if (step.command === "component.mirror.body") return this.runMirrorBody(step, ctx);
     /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. A step of
      *  the sketch itself (an edit, its finish) whose sketch.create was retracted (Delete, Cancel Sketch) is gone with it,
      *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. A sketch.create a
@@ -1197,17 +1371,25 @@ export class Replayer {
         const path = p["path"];
         const k = p["solid"];
         const up = p["up"] ?? "z";
+        // `frame: part` (an assembly's import, step A1's placements): the body in its own part's frame, placed by its
+        // component; otherwise where the file places it.
+        const frame = p["frame"] ?? "file";
         if (typeof path !== "string") return stepFailed(base, "path must name a STEP asset of the design (assets/<sha256>.step)");
         if (!(typeof k === "number" && Number.isSafeInteger(k) && k >= 1)) return stepFailed(base, "solid must be a whole number of at least 1");
         if (up !== "z" && up !== "y") return stepFailed(base, `up must be "z" or "y", not ${JSON.stringify(up)}`);
+        if (frame !== "file" && frame !== "part") return stepFailed(base, `frame must be "file" or "part", not ${JSON.stringify(frame)}`);
+        if (frame === "part" && up !== "z") return stepFailed(base, "a body in its part's frame is turned by its component's placement, not by up");
+        // An import that brings an assembly in flat although it was not asked to says why (the owner's flatten).
+        const ownerStep = step.owner !== undefined ? folded.steps[ctx.order.get(step.owner) ?? -1] : undefined;
+        const flatOnPurpose = ownerStep?.params["flatten"] === true || ownerStep?.params["body_index"] !== undefined;
         const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
         const holder = ctx.bodies.get(name);
         if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
         // The file is read inside the build, behind the memo: a replay that finds the body built reads no file (a design
         // of more imports than the read cache holds would read them all again on every change otherwise).
         // Whether the file is there is part of the key: a build that failed for want of it is built when it comes.
-        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, this.assetBytes(path) !== undefined]), [name], () => {
-          const read = this.stepFile(path, up);
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, frame, flatOnPurpose, this.assetBytes(path) !== undefined]), [name], () => {
+          const read = this.stepFile(path, up, frame);
           if ("error" in read) throw new Error(read.error);
           const shape = read.shapes[k - 1];
           if (!shape) throw new Error(`the STEP file holds ${read.shapes.length} bodies, not ${k}`);
@@ -1217,6 +1399,7 @@ export class Replayer {
             ...(shape.valid ? [] : [`OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`]),
             ...(read.leftOut > 0 ? [`the STEP file also holds ${read.leftOut} loose faces and edges in no solid or shell; they were left out`] : []),
             ...(read.missing > 0 ? [`the STEP file names ${read.missing} more solids than OCCT could read; they were left out`] : []),
+            ...(frame === "file" && !flatOnPurpose && read.plan && "error" in read.plan ? [`the STEP file's assembly tree could not be followed (${read.plan.error}): it came in flat, a body per placement`] : []),
           ];
           const warning = warnings.length ? warnings.join("; ") : undefined;
           return { changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) };
@@ -3514,6 +3697,29 @@ export class Replayer {
     return this.kernel.writeStep(product, bodies);
   }
 
+  /** STEP text of an assembly (the kernel's writeStepAssembly), for file.export_step. */
+  stepAssemblyText(products: readonly StepProduct[], root: number): string {
+    return this.kernel.writeStepAssembly(products, root);
+  }
+
+  /** `body` where `world` puts it (a new body; the same one for the identity), for an export that writes each placement. */
+  placedBody(body: Body, world: Mat34, live = 0): Body {
+    if (isIdentityMat(world)) return body;
+    // Kept per body and place, so the checks that compare placed bodies (worldBodies) find their pairs measured before.
+    // Each is a whole copy of the body: `live` (how many places the body stands in now) of them and a few more.
+    const key = world.join(",");
+    let byPlace = this.placedBodies.get(body);
+    if (!byPlace) this.placedBodies.set(body, (byPlace = new Map()));
+    let b = byPlace.get(key);
+    if (b) byPlace.delete(key);
+    else {
+      b = this.kernel.transform(body, world);
+      while (byPlace.size >= live + 16) byPlace.delete(byPlace.keys().next().value!);
+    }
+    byPlace.set(key, b);
+    return b;
+  }
+
   /** The shortest distance between two bodies, or chosen faces of each (by index), on their exact faces: cached per pair
    *  of bodies, as bodies are immutable. A KernelFailure when the kernel cannot measure it. */
   distanceBetween(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
@@ -3570,10 +3776,12 @@ export class Replayer {
     const info = topology.faces.find((f) => f.role === ref.role);
     const candidates = topology.faces.map((f) => f.role);
     if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
-    const faces = this.topologyOf(b.body).faces;
+    // A placed body's faces are found on the body as its steps built it: the index is the same on the placed one.
+    const own = b.own?.body ?? b.body;
+    const faces = this.topologyOf(own).faces;
     const same = faces.filter((f) => sameFace(f, info));
     if (same.length === 1) return { index: same[0]!.index };
-    const at = this.reads.facesAt(b.body, info.center);
+    const at = this.reads.facesAt(own, info.center);
     if (at.length === 1) return { index: at[0]! };
     return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
   }
@@ -3616,8 +3824,9 @@ export class Replayer {
     const b = state.bodies.get(name);
     if (!b) return [];
     const s = state.steps.find((x) => x.stepId === b.step);
-    const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
-    const faces = this.topologyOf(b.body).faces;
+    const topology = s?.bodies?.find((x) => x.name === (b.own?.name ?? name))?.topology ?? s?.topology;
+    // `at` is on the body as it stands; the faces there are matched by index on the body its steps built.
+    const faces = this.topologyOf(b.own?.body ?? b.body).faces;
     return this.reads.facesAt(b.body, at).flatMap((index) => {
       const face = faces[index];
       const named = face && topology?.faces.find((f) => sameFace(f, face));
@@ -3633,6 +3842,25 @@ export class Replayer {
       this.topologies.set(body, t);
     }
     return t;
+  }
+
+  /** A body's measures where a placement puts it (world, step A1): exact, from the body moved by the kernel; the body's
+   *  own when the placement is the identity. Kept per body and placement. */
+  measurePlaced(body: Body, world: Mat34): Measures {
+    if (isIdentityMat(world)) return this.measure(body);
+    const key = world.join(",");
+    let byPlace = this.placedMeasures.get(body);
+    if (!byPlace) this.placedMeasures.set(body, (byPlace = new Map()));
+    let m = byPlace.get(key);
+    if (m) {
+      // Least recently read first, so a read of every place (component.properties) keeps them all.
+      byPlace.delete(key);
+    } else {
+      m = this.kernel.measure(this.kernel.transform(body, world));
+      if (byPlace.size >= PLACED_MEASURES) byPlace.delete(byPlace.keys().next().value!);
+    }
+    byPlace.set(key, m);
+    return m;
   }
 
   measure(body: Body): Measures {
@@ -4414,4 +4642,14 @@ function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { read
   const c = Math.hypot(f.center[0] - g.center[0], f.center[1] - g.center[1], f.center[2] - g.center[2]);
   const n = Math.hypot(f.normal[0] - g.normal[0], f.normal[1] - g.normal[1], f.normal[2] - g.normal[2]);
   return c <= 1e-6 && n <= 1e-6 * Math.max(1, Math.hypot(f.normal[0], f.normal[1], f.normal[2]));
+}
+
+/** A topology moved by `m` (a reflection or a placement): the same faces, edges and corners under the same roles, their
+ *  points and normals where `m` puts them (the kernel's transform keeps the order of faces). */
+function mirroredTopology(t: Topology, m: Mat34): Topology {
+  return {
+    faces: t.faces.map((f) => ({ ...f, center: applyPoint(m, f.center), normal: applyDir(m, f.normal) })),
+    edges: t.edges.map((e) => ({ ...e, midpoint: applyPoint(m, e.midpoint) })),
+    ...(t.vertices ? { vertices: t.vertices.map((v) => ({ ...v, point: applyPoint(m, v.point) })) } : {}),
+  };
 }

@@ -77,7 +77,9 @@ Upstream's result fields and units: `overlaps[{a, b, volume_mm3, area_mm2, bbox,
 
 Refused by name, each with its reason: `skip_within` and `envelopes` (until components and occurrences), and
 `ignore_thread_engagement` (NuoCAD has no library threads; `thread_engagements` and `thread_hand_mismatches` are
-always `[]`).
+always `[]`). *(As built: all three are taken with upstream's meaning rather than refused; `skip_within` works as
+upstream's since occurrences (the extensions plan's A1, 2026-12-20), and `envelopes` and `ignore_thread_engagement`
+change nothing.)*
 
 NuoCAD adds fields upstream's readers can ignore:
 
@@ -96,7 +98,8 @@ holds tens of bodies, not 20,000.
 
 `bodies`, `against` (including `"*"`), `budget_s` and `exclude_pairs`. Result: `interferences[{…overlap, intent}]`,
 `count`, `checked`, `unchecked`, `pairs_*`, `budget_exceeded`, `truncated`, `ms`. `a_part` and `b_part` are the root
-component until components exist. `exclude_pairs` stays a call-only filter (a reason is not kept: a read writes
+component until components exist. *(Since A1, 2026-12-20: each names its body's component and the path of placements
+it stands at.)* `exclude_pairs` stays a call-only filter (a reason is not kept: a read writes
 nothing); a pair saved with `assembly.intended_contact.add` is "intended: declared (reason)", a pair a Combine takes
 "intended: combined by <step>". `inspect.clearance` lists saved pairs apart, under `intended` (upstream #32248).
 
@@ -250,6 +253,10 @@ from a knowledge unit that carries a check template with `prose` and `source`.
 An operand gains `occurrence` (an id, which survives renames); evaluation applies the occurrence's world transform,
 and the memo key includes it. `skip_within` and `envelopes` come with components. `inspect.sweep_clearance` adds
 `through: {joint, range}`, so a requirement holds over a motion ("clears at one angle, clips 18° later").
+*(Built 2026-12-20 with the extensions plan's A1, in another form: the checks and the requirements measure every
+placement of a body where it stands, a further one named by its occurrence path ("Block (Bracket:2)"); a requirement
+still names a body and holds over every pair of its placements within one copy of the part both sit in, its verdict
+the worst pair's. An operand naming one occurrence, `envelopes` and `inspect.sweep_clearance` are not built.)*
 
 ## Units
 

@@ -18,7 +18,7 @@ export function selectAllItems(snap: Snapshot, hidden: ReadonlySet<string>): Sel
     const lone = sk.points.filter((p) => p.link === undefined && p.id !== ORIGIN && !onCurve.has(p.id));
     return [...own.map((c): Sel => ({ kind: "skcurve", id: c.id })), ...lone.map((p): Sel => ({ kind: "skpoint", id: p.id }))];
   }
-  return snap.bodies.filter((b) => !hidden.has(b.name)).map((b): Sel => ({ kind: "body", body: b.name }));
+  return snap.bodies.filter((b) => b.placement === undefined && !hidden.has(b.name)).map((b): Sel => ({ kind: "body", body: b.name }));
 }
 
 export function selectAll(): void {

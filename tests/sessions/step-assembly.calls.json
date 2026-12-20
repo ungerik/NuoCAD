@@ -1,0 +1,197 @@
+{
+  "description": "STEP assemblies (the extensions plan's \"STEP assemblies (after A1)\"): step-conformance's cylinder_twice (CC0; one cylinder placed twice, the second turned onto X) brought in by file.insert_step as a component holding the cylinder's component placed twice (component.create, file.import_body frame: part, occurrence.copy); a non-boolean flatten and a part-frame body turned Y up refused; an imported placement moved by occurrence.move; the design exported as an assembly; the import amended to flatten (a body per placement) and back; undo and redo; a second import Y up, its top placements turned.",
+  "assets": [
+    "SVNPLTEwMzAzLTIxOwpIRUFERVI7CkZJTEVfREVTQ1JJUFRJT04oKCdzdGVwLWNvbmZvcm1hbmNlIGdlbmVyYXRlZCBwYXJ0JyksJzI7MScpOwpGSUxFX05BTUUoJ2N5bGluZGVyX3R3aWNlLnN0ZXAnLCcyMDI2LTEwLTEyVDAwOjAwOjAwJywoJycpLCgnJyksJ3N0ZXAtY29uZm9ybWFuY2UgZ2VuZXJhdGUnLCdzdGVwLWNvbmZvcm1hbmNlIGdlbmVyYXRlJywnJyk7CkZJTEVfU0NIRU1BKCgnQVVUT01PVElWRV9ERVNJR04geyAxIDAgMTAzMDMgMjE0IDEgMSAxIDEgfScpKTsKRU5EU0VDOwpEQVRBOwojMT0oIExFTkdUSF9VTklUKCkgTkFNRURfVU5JVCgqKSBTSV9VTklUKC5NSUxMSS4sLk1FVFJFLikgKTsKIzI9KCBOQU1FRF9VTklUKCopIFBMQU5FX0FOR0xFX1VOSVQoKSBTSV9VTklUKCQsLlJBRElBTi4pICk7CiMzPSggTkFNRURfVU5JVCgqKSBTSV9VTklUKCQsLlNURVJBRElBTi4pIFNPTElEX0FOR0xFX1VOSVQoKSApOwojND1VTkNFUlRBSU5UWV9NRUFTVVJFX1dJVEhfVU5JVChMRU5HVEhfTUVBU1VSRSgxLkUtNyksIzEsJ2Rpc3RhbmNlX2FjY3VyYWN5X3ZhbHVlJywnY29uZnVzaW9uIGFjY3VyYWN5Jyk7CiM1PSggR0VPTUVUUklDX1JFUFJFU0VOVEFUSU9OX0NPTlRFWFQoMykgR0xPQkFMX1VOQ0VSVEFJTlRZX0FTU0lHTkVEX0NPTlRFWFQoKCM0KSkgR0xPQkFMX1VOSVRfQVNTSUdORURfQ09OVEVYVCgoIzEsIzIsIzMpKSBSRVBSRVNFTlRBVElPTl9DT05URVhUKCcnLCczRCcpICk7CiM2PUFQUExJQ0FUSU9OX0NPTlRFWFQoJ2F1dG9tb3RpdmUgZGVzaWduJyk7CiM3PUFQUExJQ0FUSU9OX1BST1RPQ09MX0RFRklOSVRJT04oJ2ludGVybmF0aW9uYWwgc3RhbmRhcmQnLCdhdXRvbW90aXZlX2Rlc2lnbicsMjAwMCwjNik7CiM4PVBST0RVQ1RfQ09OVEVYVCgnJywjNiwnbWVjaGFuaWNhbCcpOwojOT1QUk9EVUNUX0RFRklOSVRJT05fQ09OVEVYVCgncGFydCBkZWZpbml0aW9uJywjNiwnZGVzaWduJyk7CiMxMD1QUk9EVUNUKCdjeWxpbmRlcl90d2ljZSBhc3NlbWJseScsJ2N5bGluZGVyX3R3aWNlIGFzc2VtYmx5JywnJywoIzgpKTsKIzExPVBST0RVQ1RfREVGSU5JVElPTl9GT1JNQVRJT04oJycsJycsIzEwKTsKIzEyPVBST0RVQ1RfREVGSU5JVElPTignZGVzaWduJywnJywjMTEsIzkpOwojMTM9UFJPRFVDVF9ERUZJTklUSU9OX1NIQVBFKCcnLCcnLCMxMik7CiMxND1BUFBMSUNBVElPTl9DT05URVhUKCdhdXRvbW90aXZlIGRlc2lnbicpOwojMTU9QVBQTElDQVRJT05fUFJPVE9DT0xfREVGSU5JVElPTignaW50ZXJuYXRpb25hbCBzdGFuZGFyZCcsJ2F1dG9tb3RpdmVfZGVzaWduJywyMDAwLCMxNCk7CiMxNj1QUk9EVUNUX0NPTlRFWFQoJycsIzE0LCdtZWNoYW5pY2FsJyk7CiMxNz1QUk9EVUNUX0RFRklOSVRJT05fQ09OVEVYVCgncGFydCBkZWZpbml0aW9uJywjMTQsJ2Rlc2lnbicpOwojMTg9UFJPRFVDVCgnY3lsaW5kZXJfdHdpY2UnLCdjeWxpbmRlcl90d2ljZScsJycsKCMxNikpOwojMTk9UFJPRFVDVF9ERUZJTklUSU9OX0ZPUk1BVElPTignJywnJywjMTgpOwojMjA9UFJPRFVDVF9ERUZJTklUSU9OKCdkZXNpZ24nLCcnLCMxOSwjMTcpOwojMjE9UFJPRFVDVF9ERUZJTklUSU9OX1NIQVBFKCcnLCcnLCMyMCk7CiMyMj1DQVJURVNJQU5fUE9JTlQoJycsKDAuMCwwLjAsMC4wKSk7CiMyMz1ESVJFQ1RJT04oJycsKDAuMCwwLjAsMS4wKSk7CiMyND1ESVJFQ1RJT04oJycsKDEuMCwwLjAsMC4wKSk7CiMyNT1BWElTMl9QTEFDRU1FTlRfM0QoJycsIzIyLCMyMywjMjQpOwojMjY9Q0FSVEVTSUFOX1BPSU5UKCcnLCgwLjAsMC4wLDAuMCkpOwojMjc9RElSRUNUSU9OKCcnLCgwLjAsMC4wLDEuMCkpOwojMjg9RElSRUNUSU9OKCcnLCgxLjAsMC4wLDAuMCkpOwojMjk9QVhJUzJfUExBQ0VNRU5UXzNEKCcnLCMyNiwjMjcsIzI4KTsKIzMwPUNJUkNMRSgnJywjMjksMTAuMCk7CiMzMT1DQVJURVNJQU5fUE9JTlQoJycsKDEwLjAsMC4wLDAuMCkpOwojMzI9VkVSVEVYX1BPSU5UKCcnLCMzMSk7CiMzMz1FREdFX0NVUlZFKCcnLCMzMiwjMzIsIzMwLC5ULik7CiMzND1DQVJURVNJQU5fUE9JTlQoJycsKDAuMCwwLjAsMzAuMCkpOwojMzU9RElSRUNUSU9OKCcnLCgwLjAsMC4wLDEuMCkpOwojMzY9RElSRUNUSU9OKCcnLCgxLjAsMC4wLDAuMCkpOwojMzc9QVhJUzJfUExBQ0VNRU5UXzNEKCcnLCMzNCwjMzUsIzM2KTsKIzM4PUNJUkNMRSgnJywjMzcsMTAuMCk7CiMzOT1DQVJURVNJQU5fUE9JTlQoJycsKDEwLjAsMC4wLDMwLjApKTsKIzQwPVZFUlRFWF9QT0lOVCgnJywjMzkpOwojNDE9RURHRV9DVVJWRSgnJywjNDAsIzQwLCMzOCwuVC4pOwojNDI9Q0FSVEVTSUFOX1BPSU5UKCcnLCgwLjAsMC4wLDAuMCkpOwojNDM9RElSRUNUSU9OKCcnLCgwLjAsMC4wLDEuMCkpOwojNDQ9RElSRUNUSU9OKCcnLCgxLjAsMC4wLDAuMCkpOwojNDU9QVhJUzJfUExBQ0VNRU5UXzNEKCcnLCM0MiwjNDMsIzQ0KTsKIzQ2PVBMQU5FKCcnLCM0NSk7CiM0Nz1PUklFTlRFRF9FREdFKCcnLCosKiwjMzMsLkYuKTsKIzQ4PUVER0VfTE9PUCgnJywoIzQ3KSk7CiM0OT1GQUNFX09VVEVSX0JPVU5EKCcnLCM0OCwuVC4pOwojNTA9QURWQU5DRURfRkFDRSgnJywoIzQ5KSwjNDYsLkYuKTsKIzUxPUNBUlRFU0lBTl9QT0lOVCgnJywoMC4wLDAuMCwwLjApKTsKIzUyPURJUkVDVElPTignJywoMC4wLDAuMCwxLjApKTsKIzUzPURJUkVDVElPTignJywoMS4wLDAuMCwwLjApKTsKIzU0PUFYSVMyX1BMQUNFTUVOVF8zRCgnJywjNTEsIzUyLCM1Myk7CiM1NT1DWUxJTkRSSUNBTF9TVVJGQUNFKCcnLCM1NCwxMC4wKTsKIzU2PU9SSUVOVEVEX0VER0UoJycsKiwqLCMzMywuVC4pOwojNTc9RURHRV9MT09QKCcnLCgjNTYpKTsKIzU4PU9SSUVOVEVEX0VER0UoJycsKiwqLCM0MSwuRi4pOwojNTk9RURHRV9MT09QKCcnLCgjNTgpKTsKIzYwPUZBQ0VfT1VURVJfQk9VTkQoJycsIzU3LC5ULik7CiM2MT1GQUNFX0JPVU5EKCcnLCM1OSwuVC4pOwojNjI9QURWQU5DRURfRkFDRSgnJywoIzYwLCM2MSksIzU1LC5ULik7CiM2Mz1DQVJURVNJQU5fUE9JTlQoJycsKDAuMCwwLjAsMzAuMCkpOwojNjQ9RElSRUNUSU9OKCcnLCgwLjAsMC4wLDEuMCkpOwojNjU9RElSRUNUSU9OKCcnLCgxLjAsMC4wLDAuMCkpOwojNjY9QVhJUzJfUExBQ0VNRU5UXzNEKCcnLCM2MywjNjQsIzY1KTsKIzY3PVBMQU5FKCcnLCM2Nik7CiM2OD1PUklFTlRFRF9FREdFKCcnLCosKiwjNDEsLlQuKTsKIzY5PUVER0VfTE9PUCgnJywoIzY4KSk7CiM3MD1GQUNFX09VVEVSX0JPVU5EKCcnLCM2OSwuVC4pOwojNzE9QURWQU5DRURfRkFDRSgnJywoIzcwKSwjNjcsLlQuKTsKIzcyPUNMT1NFRF9TSEVMTCgnJywoIzUwLCM2MiwjNzEpKTsKIzczPU1BTklGT0xEX1NPTElEX0JSRVAoJycsIzcyKTsKIzc0PUFEVkFOQ0VEX0JSRVBfU0hBUEVfUkVQUkVTRU5UQVRJT04oJycsKCM3MywjMjUpLCM1KTsKIzc1PVNIQVBFX0RFRklOSVRJT05fUkVQUkVTRU5UQVRJT04oIzIxLCM3NCk7CiM3Nj1DQVJURVNJQU5fUE9JTlQoJycsKDAuMCwwLjAsMC4wKSk7CiM3Nz1ESVJFQ1RJT04oJycsKDAuMCwwLjAsMS4wKSk7CiM3OD1ESVJFQ1RJT04oJycsKDEuMCwwLjAsMC4wKSk7CiM3OT1BWElTMl9QTEFDRU1FTlRfM0QoJycsIzc2LCM3NywjNzgpOwojODA9Q0FSVEVTSUFOX1BPSU5UKCcnLCgwLjAsMC4wLDAuMCkpOwojODE9RElSRUNUSU9OKCcnLCgwLjAsMC4wLDEuMCkpOwojODI9RElSRUNUSU9OKCcnLCgxLjAsMC4wLDAuMCkpOwojODM9QVhJUzJfUExBQ0VNRU5UXzNEKCcnLCM4MCwjODEsIzgyKTsKIzg0PUNBUlRFU0lBTl9QT0lOVCgnJywoNjAuMCwwLjAsMTAuMCkpOwojODU9RElSRUNUSU9OKCcnLCgxLjAsMC4wLDAuMCkpOwojODY9RElSRUNUSU9OKCcnLCgwLjAsMS4wLDAuMCkpOwojODc9QVhJUzJfUExBQ0VNRU5UXzNEKCcnLCM4NCwjODUsIzg2KTsKIzg4PVNIQVBFX1JFUFJFU0VOVEFUSU9OKCcnLCgjNzksIzgzLCM4NyksIzUpOwojODk9U0hBUEVfREVGSU5JVElPTl9SRVBSRVNFTlRBVElPTigjMTMsIzg4KTsKIzkwPU5FWFRfQVNTRU1CTFlfVVNBR0VfT0NDVVJSRU5DRSgnMScsJ2N5bGluZGVyX3R3aWNlJywnJywjMTIsIzIwLCQpOwojOTE9UFJPRFVDVF9ERUZJTklUSU9OX1NIQVBFKCcnLCcnLCM5MCk7CiM5Mj1JVEVNX0RFRklORURfVFJBTlNGT1JNQVRJT04oJycsJycsIzI1LCM4Myk7CiM5Mz0oIFJFUFJFU0VOVEFUSU9OX1JFTEFUSU9OU0hJUCgnJywnJywjNzQsIzg4KSBSRVBSRVNFTlRBVElPTl9SRUxBVElPTlNISVBfV0lUSF9UUkFOU0ZPUk1BVElPTigjOTIpIFNIQVBFX1JFUFJFU0VOVEFUSU9OX1JFTEFUSU9OU0hJUCgpICk7CiM5ND1DT05URVhUX0RFUEVOREVOVF9TSEFQRV9SRVBSRVNFTlRBVElPTigjOTMsIzkxKTsKIzk1PU5FWFRfQVNTRU1CTFlfVVNBR0VfT0NDVVJSRU5DRSgnMicsJ2N5bGluZGVyX3R3aWNlJywnJywjMTIsIzIwLCQpOwojOTY9UFJPRFVDVF9ERUZJTklUSU9OX1NIQVBFKCcnLCcnLCM5NSk7CiM5Nz1JVEVNX0RFRklORURfVFJBTlNGT1JNQVRJT04oJycsJycsIzI1LCM4Nyk7CiM5OD0oIFJFUFJFU0VOVEFUSU9OX1JFTEFUSU9OU0hJUCgnJywnJywjNzQsIzg4KSBSRVBSRVNFTlRBVElPTl9SRUxBVElPTlNISVBfV0lUSF9UUkFOU0ZPUk1BVElPTigjOTcpIFNIQVBFX1JFUFJFU0VOVEFUSU9OX1JFTEFUSU9OU0hJUCgpICk7CiM5OT1DT05URVhUX0RFUEVOREVOVF9TSEFQRV9SRVBSRVNFTlRBVElPTigjOTgsIzk2KTsKRU5EU0VDOwpFTkQtSVNPLTEwMzAzLTIxOwo="
+  ],
+  "calls": [
+    {
+      "intent": "bring the step-conformance assembly in: one cylinder placed twice",
+      "call": {
+        "op": "execute",
+        "id": "file.insert_step",
+        "params": {
+          "path": "assets/ac7c6593181a62d9ba61af0d216c9530b5f9aee12ca2275e4feffcfd3ccd5870.step",
+          "name": "Twice"
+        }
+      }
+    },
+    {
+      "intent": "the import's component holds the part's component, placed twice, its body once",
+      "read": "component.list",
+      "params": {},
+      "expect": {
+        "components": [
+          {
+            "id": "root",
+            "bodies": []
+          },
+          {
+            "name": "Twice",
+            "bodies": []
+          },
+          {
+            "name": "cylinder_twice",
+            "bodies": [
+              "cylinder_twice"
+            ],
+            "occurrences": [
+              {
+                "name": "cylinder_twice:1"
+              },
+              {
+                "name": "cylinder_twice:2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "intent": "the design measures both placements",
+      "read": "component.properties",
+      "params": {
+        "component": "root"
+      },
+      "expect": {
+        "body_count": 2
+      }
+    },
+    {
+      "intent": "a flag that is no flag is refused",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "file.insert_step",
+        "params": {
+          "path": "assets/ac7c6593181a62d9ba61af0d216c9530b5f9aee12ca2275e4feffcfd3ccd5870.step",
+          "flatten": "yes"
+        }
+      }
+    },
+    {
+      "intent": "a body in its part's frame takes no up",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "file.import_body",
+        "params": {
+          "path": "assets/ac7c6593181a62d9ba61af0d216c9530b5f9aee12ca2275e4feffcfd3ccd5870.step",
+          "solid": 1,
+          "frame": "part",
+          "up": "y"
+        }
+      }
+    },
+    {
+      "intent": "move the second cylinder 30 mm along Y: an imported placement moves like any",
+      "call": {
+        "op": "execute",
+        "id": "occurrence.move",
+        "params": {
+          "occurrence": "cylinder_twice:2",
+          "translate": [
+            0,
+            30,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the moved cylinder stands there",
+      "read": "occurrence.properties",
+      "params": {
+        "occurrence": "cylinder_twice:2"
+      },
+      "expect": {
+        "name": "cylinder_twice:2",
+        "placement": {
+          "world": {
+            "position": [
+              60,
+              30,
+              10
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "the design exports as an assembly again",
+      "read": "file.export_step",
+      "params": {},
+      "expect": {
+        "structure": "assembly",
+        "bodies": [
+          {
+            "name": "cylinder_twice"
+          }
+        ]
+      }
+    },
+    {
+      "intent": "bring it in flat after all: a body per placement in the import's own component",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "flatten": true
+        }
+      }
+    },
+    {
+      "intent": "one component, two bodies",
+      "read": "component.list",
+      "params": {},
+      "expect": {
+        "components": [
+          {
+            "id": "root",
+            "bodies": []
+          },
+          {
+            "name": "Twice",
+            "bodies": [
+              "Twice",
+              "Twice 2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "intent": "as an assembly again",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "flatten": null
+        }
+      }
+    },
+    {
+      "intent": "take that back",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "and again",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "a second import of the same file, Y up",
+      "call": {
+        "op": "execute",
+        "id": "file.insert_step",
+        "params": {
+          "path": "assets/ac7c6593181a62d9ba61af0d216c9530b5f9aee12ca2275e4feffcfd3ccd5870.step",
+          "name": "Turned",
+          "up": "y"
+        }
+      }
+    }
+  ]
+}

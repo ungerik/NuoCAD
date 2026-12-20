@@ -17,6 +17,7 @@ import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
+import { MoveOccurrenceDialog } from "./MoveOccurrenceDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { InterferenceDialog } from "./InterferenceDialog";
 import { HoleDialog } from "./HoleDialog";
@@ -890,5 +891,6 @@ export function DialogDock() {
     case "traceCanvas": return <TraceRegionDialog key={gen} d={d} />;
     case "saveMesh": return <SaveMeshDialog key={gen} d={d} />;
     case "interference": return <InterferenceDialog key={gen} d={d} />;
+    case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
   }
 }

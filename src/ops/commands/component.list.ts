@@ -1,15 +1,26 @@
 // component.list (upstream crates/engine/src/cmd/component.rs `list` and crates/engine/src/schema/component.rs
 // ListResult at b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under MIT; see NOTICE and
 // ATTRIBUTION.md): lists the design (root) and every component as a tree with its bodies, features, sketches,
-// construction planes and child components, and which component is active. Occurrences, active_path and pending_moves
-// wait for step A1 (occurrences).
+// construction planes and child components, and which component is active; with step A1 (occurrences) where each
+// component is placed and the active placement. pending_moves is always empty: every move is captured (Capture Position
+// is not ported).
 
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { defineCommand } from "../registry.js";
 import { FEATURE_COMMANDS, featureNamesOf } from "../replay.js";
-import { array, flag, integer, nullable, object, optional, string, union, type Infer } from "../schema.js";
+import { isIdentityMat } from "../../geom/placement.js";
+import { occurrenceName } from "../occurrences.js";
+import { array, flag, integer, nullable, number, object, optional, string, union, type Infer } from "../schema.js";
 
 const namesOrCount = union([array(string()), integer()], "names, or their count when compact is true");
+
+const placementEntry = object({
+  id: string("the occurrence id (the step that placed it)"),
+  name: string("the occurrence name, `<component>:<n>`"),
+  parent: string("the component it sits in (`\"root\"` for the design)"),
+  grounded: flag("whether it is grounded"),
+  transform: optional(array(number(), { min: 12, max: 12 }, "its placement in its parent, row-major 3×4; left out when it is the identity")),
+});
 
 const componentNode = object({
   id: string("the component id (`\"root\"` for the design, or its component.create step id)"),
@@ -20,6 +31,7 @@ const componentNode = object({
   sketches: namesOrCount,
   construction: namesOrCount,
   children: array(string(), {}, "direct child component ids in creation order"),
+  occurrences: array(placementEntry, {}, "where it is placed (empty for the design)"),
 });
 
 export const componentListParams = object({
@@ -29,6 +41,8 @@ export const componentListParams = object({
 
 export const componentListResult = object({
   active: string("the active component id"),
+  active_path: array(string(), {}, "the active placement, occurrence ids from the design down; empty when none was chosen (component.activate `occurrence`/`path`)"),
+  pending_moves: array(string(), {}, "occurrences with a move not captured yet: always empty (every move is captured)"),
   components: array(componentNode, {}, "the design (root) and its components"),
 });
 
@@ -39,7 +53,7 @@ export type ComponentListNode = Infer<typeof componentNode>;
 export const componentList = defineCommand({
   id: "component.list",
   effects: "read-only",
-  summary: "Lists the design and its components as a tree, with each component's bodies, features, sketches and children, and which component is active.",
+  summary: "Lists the design and its components as a tree, with each component's bodies, features, sketches, children and placements, and which component and placement are active.",
   params: componentListParams,
   result: componentListResult,
   supported: [
@@ -47,7 +61,7 @@ export const componentList = defineCommand({
     "bodies: with compact, keeps body names while counting the rest",
   ],
   rejected: [
-    "occurrences, active_path and pending_moves (placements wait for step A1)",
+    "pending_moves holds nothing: Capture Position is not ported, every move is captured",
     "link (linked designs wait for step A3)",
   ],
   read: (p, doc) => {
@@ -90,6 +104,14 @@ export const componentList = defineCommand({
       else childrenOf.set(c.parent, [c.id]);
     }
 
+    const placementsOf = new Map<string, Infer<typeof placementEntry>[]>();
+    for (const o of state.occurrences.values()) {
+      const list = placementsOf.get(o.component) ?? [];
+      const compName = state.components.get(o.component)?.name ?? o.component;
+      list.push({ id: o.id, name: occurrenceName(compName, o.number), parent: o.parent, grounded: o.grounded, ...(isIdentityMat(o.transform) ? {} : { transform: [...o.transform] }) });
+      placementsOf.set(o.component, list);
+    }
+
     const node = (id: string, name: string, parent: string | null): ComponentListNode => {
       const bodies = bodiesOf.get(id) ?? [];
       const features = featuresOf.get(id) ?? [];
@@ -103,6 +125,7 @@ export const componentList = defineCommand({
         sketches: compact ? sketches.length : sketches,
         construction: compact ? 0 : [],
         children: childrenOf.get(id) ?? [],
+        occurrences: placementsOf.get(id) ?? [],
       };
     };
 
@@ -111,6 +134,6 @@ export const componentList = defineCommand({
       components.push(node(c.id, c.name, c.parent));
     }
 
-    return { ok: true, value: { active: doc.activeComponent, components } };
+    return { ok: true, value: { active: doc.activeComponent, active_path: [...(doc.activePath ?? [])], components, pending_moves: [] } };
   },
 });

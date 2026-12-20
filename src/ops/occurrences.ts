@@ -1,0 +1,389 @@
+// Occurrences (docs/plans/2026-11-18-extensions-mesh-assemblies.md, step A1 and "Assemblies"; upstream solidcraft
+// crates/doc/src/assembly.rs `Occurrence` and `add_occurrence`, crates/engine/src/cmd/component.rs `occurrence.*`
+// and `component.paste_new`, crates/engine/src/cmd/component_mirror.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e,
+// MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+//
+// A component is a definition: its steps build its bodies and sketches in its own frame. An occurrence places it in a
+// parent component by a rigid placement (Mat34, no mirror: owner decision of 2026-12-20, upstream's model). A component
+// placed several times shows its bodies once per placement. An occurrence's id is the stepId of the entry that made it:
+// `component.create` makes a component and its first occurrence under one id, `occurrence.copy`, `component.paste_new`
+// and `component.mirror` make more. The placement lives in that entry's params (`transform`, `grounded`, `parent`), and
+// `occurrence.move`, `.ground` and `.reparent` amend it (owner decision of 2026-12-20: a move is no step in the history).
+
+import { IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthonormalised, readMat, reflectionMat, tidyMat, type Mat34 } from "../geom/placement.js";
+import type { Vec3 } from "../geom/types.js";
+import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
+import { clip, preview, type ErrorBase } from "./errors.js";
+
+/** The most occurrences a design holds (upstream `MAX_OCCURRENCES`). */
+export const MAX_OCCURRENCES = 100_000;
+/** The most placements of one body the world shows: a component placed in a component placed in … multiplies. */
+export const MAX_INSTANCES = 10_000;
+
+/** An occurrence on the path. `name` is `<component name>:<k>`, upstream's, `k` the lowest number not taken when it was
+ *  made. */
+export interface OccurrenceState {
+  readonly id: string;
+  readonly component: string;
+  parent: string;
+  transform: Mat34;
+  grounded: boolean;
+  readonly number: number;
+}
+
+/** An occurrence as State, snapshots and component.list show it. */
+export interface OccurrenceView {
+  readonly id: string;
+  readonly component: string;
+  readonly parent: string;
+  readonly name: string;
+  /** Placement in the parent component, row-major 3×4. */
+  readonly transform: Mat34;
+  readonly grounded: boolean;
+}
+
+/** One place in the world where a component shows: the occurrence ids from the root down, and where that puts the
+ *  component's own frame. */
+export interface Instance {
+  readonly path: readonly string[];
+  readonly world: Mat34;
+}
+
+/** The occurrence commands A1 ports, with the keys each takes. `occurrence.move`, `.ground` and `.reparent` land as
+ *  amends of the occurrence's placing entry; `occurrence.copy` lands as an op of its own. */
+export const OCCURRENCE_KEYS = {
+  "occurrence.copy": ["component", "occurrence", "path", "parent", "translate", "in_place", "parent_path"],
+  "occurrence.move": ["occurrence", "path", "space", "translate", "axis", "angle", "origin", "to", "to_matrix", "matrix", "tolerance", "capture", "move_grounded", "keep_joints", "until_contact"],
+  "occurrence.ground": ["occurrence", "path", "grounded"],
+  "occurrence.reparent": ["occurrence", "path", "parent", "parent_path"],
+  "component.paste_new": ["component", "occurrence", "path", "parent", "in_place", "parent_path", "translate"],
+  "component.mirror": ["components", "plane", "as", "symmetry", "follow"],
+} as const;
+export type OccurrenceCommand = keyof typeof OCCURRENCE_KEYS;
+
+export function isOccurrenceCommand(id: string): id is OccurrenceCommand {
+  return Object.hasOwn(OCCURRENCE_KEYS, id);
+}
+
+/** The entries that place an occurrence: the ones occurrence.move, .ground and .reparent amend. */
+export const PLACING_COMMANDS: ReadonlySet<string> = new Set(["component.create", "occurrence.copy", "component.mirror"]);
+/** The keys of a placing entry an occurrence command amends: an extension that generated the entry does not own them. */
+export const PLACEMENT_KEYS: ReadonlySet<string> = new Set(["transform", "grounded", "parent"]);
+
+/** The placement a placing entry's params hold: identity when absent, null when not a placement. */
+export function placementOf(params: Readonly<Record<string, unknown>>): Mat34 | null {
+  const t = params["transform"];
+  if (t === undefined) return IDENTITY_MAT;
+  return isPlacement(t, 1e-6) ? [...t] : null;
+}
+
+/** `<component name>:<k>`. */
+export function occurrenceName(componentName: string, number: number): string {
+  return `${componentName}:${number}`;
+}
+
+/** A placement's label: the names of the occurrences on its path from the design, joined by "/" ("Hinge:2/Pin:1"), as
+ *  upstream names a further placement's body (assembly.rs placed_name). An id no occurrence has stays as it is. */
+export function placementLabel(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, nameOf: (component: string) => string, path: readonly string[]): string {
+  return path.map((id) => { const o = occurrences.get(id); return o ? occurrenceName(nameOf(o.component), o.number) : id; }).join("/");
+}
+
+/** The lowest number from 1 no occurrence of `component` holds. */
+export function nextOccurrenceNumber(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, component: string): number {
+  const taken = new Set<number>();
+  for (const o of occurrences.values()) if (o.component === component) taken.add(o.number);
+  let k = 1;
+  while (taken.has(k)) k++;
+  return k;
+}
+
+/** Each component's places in the world: the root once at the identity, every other component once per path of
+ *  occurrences from the root down to it. A component placed nowhere (every occurrence gone) shows nowhere. At most
+ *  MAX_INSTANCES per component. */
+export function componentInstances(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>): Map<string, Instance[]> {
+  const byParent = new Map<string, Readonly<OccurrenceState>[]>();
+  for (const o of occurrences.values()) {
+    const list = byParent.get(o.parent);
+    if (list) list.push(o);
+    else byParent.set(o.parent, [o]);
+  }
+  const out = new Map<string, Instance[]>([[ROOT_COMPONENT, [{ path: [], world: IDENTITY_MAT }]]]);
+  // Breadth first from the root; a cycle (which the commands refuse) stops at the depth limit.
+  let frontier: { component: string; inst: Instance }[] = [{ component: ROOT_COMPONENT, inst: { path: [], world: IDENTITY_MAT } }];
+  for (let depth = 0; frontier.length && depth < 64; depth++) {
+    const next: { component: string; inst: Instance }[] = [];
+    for (const { component, inst } of frontier) {
+      for (const o of byParent.get(component) ?? []) {
+        const list = out.get(o.component) ?? [];
+        if (list.length >= MAX_INSTANCES) continue;
+        const placed: Instance = { path: [...inst.path, o.id], world: mulMat(inst.world, o.transform) };
+        list.push(placed);
+        out.set(o.component, list);
+        next.push({ component: o.component, inst: placed });
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+/** The places of `components` inside one place of their ancestor (`anchor`, its occurrence path; `[]` for the design):
+ *  each instance whose path runs through the anchor's. */
+export function instancesWithin(instances: ReadonlyMap<string, readonly Instance[]>, components: Iterable<string>, anchor: readonly string[]): Map<string, Instance[]> {
+  const out = new Map<string, Instance[]>();
+  for (const c of components) {
+    const list = (instances.get(c) ?? []).filter((i) => i.path.length >= anchor.length && anchor.every((x, k) => i.path[k] === x));
+    if (list.length) out.set(c, list);
+  }
+  return out;
+}
+
+/** Whether placing `component` in `parent` would put a component inside itself: `parent` is `component` or is placed,
+ *  through occurrences, somewhere inside it. */
+export function wouldContainItself(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, component: string, parent: string): boolean {
+  if (parent === component) return true;
+  const inside = new Set<string>([component]);
+  // Every component placed inside `component`, transitively.
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const o of occurrences.values()) {
+      if (inside.has(o.parent) && !inside.has(o.component)) {
+        inside.add(o.component);
+        grew = true;
+      }
+    }
+  }
+  return inside.has(parent);
+}
+
+/** The views State carries, in creation order. */
+export function occurrenceViews(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, nameOf: (component: string) => string): OccurrenceView[] {
+  return [...occurrences.values()].map((o) => ({ id: o.id, component: o.component, parent: o.parent, name: occurrenceName(nameOf(o.component), o.number), transform: [...o.transform], grounded: o.grounded }));
+}
+
+/** An occurrence by id or by name (`Bracket:2`), or why not. */
+export function resolveOccurrence(
+  occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>,
+  nameOf: (component: string) => string,
+  value: unknown,
+): { readonly id: string } | { readonly error: string } {
+  if (typeof value !== "string" || !value) return { error: "`occurrence` must be an occurrence id or name" };
+  if (occurrences.has(value)) return { id: value };
+  const hits = [...occurrences.values()].filter((o) => occurrenceName(nameOf(o.component), o.number) === value);
+  if (hits.length === 1) return { id: hits[0]!.id };
+  if (hits.length > 1) return { error: `ambiguous occurrence \`${clip(value)}\`; matching IDs: ${hits.map((h) => h.id).join(", ")}; use an occurrence ID` };
+  return { error: `no occurrence \`${clip(value)}\`` };
+}
+
+/** The instance a `path` names (occurrence ids from the root down, ending at an occurrence of the component), or why
+ *  not. */
+export function instanceAt(instances: ReadonlyMap<string, readonly Instance[]>, component: string, path: unknown): { readonly instance: Instance } | { readonly error: string } {
+  if (!Array.isArray(path) || path.length === 0 || path.some((x) => typeof x !== "string" || !x)) return { error: "`path` must list occurrence ids from the design down" };
+  const hit = (instances.get(component) ?? []).find((i) => i.path.length === path.length && i.path.every((x, k) => x === path[k]));
+  return hit ? { instance: hit } : { error: `no placement of this component at path ${clip(JSON.stringify(path))}` };
+}
+
+/** A placement a mirror derives from its source (upstream `OccurrenceMirror`, component_mirror.rs), stored as the placing
+ *  entry's `mirror` param: the source occurrence, the mirror plane in world coordinates, and the reflection in the part's
+ *  own frame that follows it so the placement stays rigid: across its own plane square to `axis` (0, 1, 2: X, Y, Z),
+ *  through its own origin, or through the middle of its box when `mid` (`as: instance`, a part symmetric there). */
+export interface MirrorSpec {
+  readonly of: string;
+  readonly plane: { readonly origin: Vec3; readonly normal: Vec3 };
+  readonly axis: 0 | 1 | 2;
+  readonly mid?: true;
+}
+
+function vec3(v: unknown): Vec3 | null {
+  return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? [v[0], v[1], v[2]] : null;
+}
+
+/** The mirror a placing entry's params hold, or null. */
+export function mirrorSpecOf(params: Readonly<Record<string, unknown>>): MirrorSpec | null {
+  const m = params["mirror"];
+  if (m === null || typeof m !== "object" || Array.isArray(m)) return null;
+  const r = m as Record<string, unknown>;
+  const plane = r["plane"] as Record<string, unknown> | undefined;
+  const origin = vec3(plane?.["origin"]), normal = vec3(plane?.["normal"]);
+  if (typeof r["of"] !== "string" || !origin || !normal || !(Math.hypot(...normal) > 0) || (r["axis"] !== 0 && r["axis"] !== 1 && r["axis"] !== 2)) return null;
+  return { of: r["of"], plane: { origin, normal }, axis: r["axis"], ...(r["mid"] === true ? { mid: true as const } : {}) };
+}
+
+/** The reflection in a part's own plane square to `axis`, through `at` along that axis. */
+export function ownReflection(axis: 0 | 1 | 2, at = 0): Mat34 {
+  const n: Vec3 = [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0];
+  const o: Vec3 = [n[0] * at, n[1] * at, n[2] * at];
+  return reflectionMat(o, n)!;
+}
+
+/** Where a mirror places its occurrence within `parentWorld` (its parent's place in the world): the source's place in
+ *  the world reflected across the plane, then reflected in the part's own plane (`own`), so the result is rigid. */
+export function mirroredTransform(parentWorld: Mat34, sourceWorld: Mat34, spec: MirrorSpec, own: Mat34): Mat34 {
+  const world = mulMat(reflectionMat(spec.plane.origin, spec.plane.normal)!, mulMat(sourceWorld, own));
+  return tidyMat(orthonormalised(mulMat(invertRigid(parentWorld), world)));
+}
+
+/** The own-frame axis a mirror reflects in: the part's own axis nearest the mirror plane's normal as the source's place
+ *  in the world turns it, so the mirrored part keeps the source's orientation as far as it can. */
+export function nearestOwnAxis(sourceWorld: Mat34, normal: Vec3): 0 | 1 | 2 {
+  let best: 0 | 1 | 2 = 0, score = -1;
+  for (const k of [0, 1, 2] as const) {
+    const col: Vec3 = [sourceWorld[k]!, sourceWorld[4 + k]!, sourceWorld[8 + k]!];
+    const d = Math.abs(col[0] * normal[0] + col[1] * normal[1] + col[2] * normal[2]) / (Math.hypot(...normal) || 1);
+    if (d > score + 1e-12) (best = k), (score = d);
+  }
+  return best;
+}
+
+/** Resolves every mirrored placement in creation order (one may mirror another): each gets its transform from its
+ *  source's place in the world as it stands now. Returns the ones that could not be placed, with why (their source is
+ *  gone, or it or their parent is placed nowhere); those keep the identity. `midOf` answers the middle of a component's
+ *  box along its own axis, in its own frame (null: it shows nothing). */
+export function resolveMirroredPlacements(
+  occurrences: Map<string, OccurrenceState>,
+  mirrored: ReadonlyMap<string, MirrorSpec>,
+  midOf: (component: string, axis: 0 | 1 | 2) => number | null,
+): Map<string, string> {
+  const failed = new Map<string, string>();
+  for (const [id, spec] of mirrored) {
+    const o = occurrences.get(id);
+    if (!o) continue;
+    const source = occurrences.get(spec.of);
+    if (!source) {
+      failed.set(id, `the occurrence it mirrors (${spec.of}) is not in the design`);
+      continue;
+    }
+    const instances = componentInstances(occurrences);
+    const parentWorld = instances.get(o.parent)?.[0]?.world;
+    const sourceParent = instances.get(source.parent)?.[0]?.world;
+    if (!parentWorld || !sourceParent) {
+      failed.set(id, "its parent or its source's parent is placed nowhere");
+      continue;
+    }
+    let at = 0;
+    if (spec.mid) {
+      const mid = midOf(source.component, spec.axis);
+      if (mid === null) {
+        failed.set(id, "the part it mirrors shows nothing, so it has no middle to mirror in");
+        continue;
+      }
+      at = mid;
+    }
+    o.transform = mirroredTransform(parentWorld, mulMat(sourceParent, source.transform), spec, ownReflection(spec.axis, at));
+  }
+  return failed;
+}
+
+/** What an occurrence command, as called or as its entry records it, may hold beyond the keys a call sends: the
+ *  placement its entry stores (`transform`, `grounded`, `mirror`). */
+export const OCCURRENCE_LOGGED_KEYS: Readonly<Record<"occurrence.copy", readonly string[]>> = {
+  "occurrence.copy": ["transform", "grounded", "mirror"],
+};
+
+/** `component.mirror.body` (NuoCAD's own; what component.mirror as opposite_hand records per body). */
+export const MIRROR_BODY_KEYS = ["source", "axis", "name"] as const;
+
+/** An occurrence command's refusal, with the reason (inputs clipped per docs/cad-api.md §3). */
+export function occurrenceRefused(id: string, pointer: string, reason: string, got?: unknown): ErrorBase {
+  const safe = clip(reason);
+  return {
+    code: "BadParams",
+    what: `${id}: ${safe}`,
+    fix: "change the arguments (component.list lists the components and their occurrences)",
+    recovery: "fix the arguments and retry; nothing was changed",
+    sideEffects: "none",
+    context: { id, pointer, reason: safe, ...(got !== undefined ? { got: preview(got) } : {}) },
+  };
+}
+
+const isId = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= MAX_ID_CHARS;
+const isRef = (v: unknown) => isId(v) || v === 0;
+const isPath = (v: unknown) => Array.isArray(v) && v.length > 0 && v.length <= 64 && v.every(isId);
+const isVec = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MAX_PLACEMENT_MM);
+
+/** An angle: a plain number of degrees, or a string such as "30 deg", "30°" or "0.5 rad". Upstream reads a plain number
+ *  as radians; NuoCAD's angles are degrees everywhere (design.md decision 8, porting guide §5; owner's choice
+ *  2026-12-20). */
+export function readAngle(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? (v * Math.PI) / 180 : null;
+  if (typeof v !== "string") return null;
+  const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(deg|degrees?|°|rad|radians?)?\s*$/i.exec(v);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = (m[2] ?? "deg").toLowerCase();
+  return unit.startsWith("rad") ? n : (n * Math.PI) / 180;
+}
+
+/** Stateless checks of an occurrence command's params, as called and as logged (loadedParamsError). */
+export function occurrenceParamsError(id: OccurrenceCommand | "component.mirror.body", p: Readonly<Record<string, unknown>>): ErrorBase | null {
+  const r = (pointer: string, reason: string, got?: unknown) => occurrenceRefused(id, pointer, reason, got);
+  const ref = (k: string, required = false) => (p[k] === undefined ? (required ? r(`/${k}`, `\`${k}\` is required`) : null) : isRef(p[k]) ? null : r(`/${k}`, `\`${k}\` must be an id or a name`, p[k]));
+  const path = (k: string) => (p[k] === undefined || isPath(p[k]) ? null : r(`/${k}`, `\`${k}\` must list occurrence ids from the design down`, p[k]));
+  const vec = (k: string) => (p[k] === undefined || isVec(p[k]) ? null : r(`/${k}`, `\`${k}\` must be [x, y, z] in mm (numbers; expressions wait for parameters, step P1)`, p[k]));
+  const bool = (k: string) => (p[k] === undefined || typeof p[k] === "boolean" ? null : r(`/${k}`, `\`${k}\` must be true or false`, p[k]));
+  const placement = (k: string) => (p[k] === undefined || isPlacement(p[k], 1e-6) ? null : r(`/${k}`, `\`${k}\` must be a rigid placement: 12 numbers, row-major 3×4, a rotation (no scale or mirror) and a translation within 1e9 mm`, p[k]));
+  const mirror = () => (p["mirror"] === undefined || mirrorSpecOf(p) ? null : r("/mirror", "`mirror` must be {of, plane: {origin, normal}, axis: 0|1|2, mid?: true}", p["mirror"]));
+  const first = (...checks: (ErrorBase | null)[]) => checks.find((c) => c !== null) ?? null;
+  switch (id) {
+    case "occurrence.copy": {
+      if (p["component"] === undefined && p["occurrence"] === undefined) return r("/component", "`component` or `occurrence` is required: what to place again");
+      if (p["transform"] !== undefined && (p["translate"] !== undefined || p["in_place"] !== undefined)) return r("/transform", "`transform` places the copy outright: not with `translate` or `in_place`");
+      return first(ref("component"), ref("occurrence"), path("path"), ref("parent"), vec("translate"), bool("in_place"), path("parent_path"), placement("transform"), bool("grounded"), mirror());
+    }
+    case "occurrence.move": {
+      const absolute = ["to", "to_matrix"].filter((k) => p[k] !== undefined);
+      const relative = ["translate", "axis", "angle", "origin", "matrix"].filter((k) => p[k] !== undefined);
+      if (absolute.length > 1) return r("/to_matrix", "`to` and `to_matrix` are two ways to say where it goes: give one");
+      if (absolute.length && relative.length) return r(`/${relative[0]}`, `\`${absolute[0]}\` places it outright: not with ${relative.map((k) => `\`${k}\``).join(", ")}`);
+      if (p["matrix"] !== undefined && relative.length > 1) return r("/matrix", "`matrix` is the whole move: not with translate, axis, angle or origin");
+      if (!absolute.length && !relative.length) return r("/translate", "a move needs translate, axis and angle, matrix, to or to_matrix");
+      if ((p["axis"] === undefined) !== (p["angle"] === undefined)) return r(p["axis"] === undefined ? "/axis" : "/angle", "`axis` and `angle` go together");
+      if (p["origin"] !== undefined && p["axis"] === undefined) return r("/origin", "`origin` is the point a turn is about: give `axis` and `angle` too");
+      if (p["angle"] !== undefined && readAngle(p["angle"]) === null) return r("/angle", "`angle` must be degrees (a number) or a string such as \"30 deg\" or \"0.5 rad\"", p["angle"]);
+      if (p["space"] !== undefined && p["space"] !== "local" && p["space"] !== "world") return r("/space", "space must be local or world", p["space"]);
+      if (p["tolerance"] !== undefined && !(typeof p["tolerance"] === "number" && p["tolerance"] > 0 && p["tolerance"] <= MAX_ROTATION_TOLERANCE)) return r("/tolerance", `\`tolerance\` must be above 0 and at most ${MAX_ROTATION_TOLERANCE}`, p["tolerance"]);
+      for (const k of ["matrix", "to_matrix"]) if (p[k] !== undefined && readMat(p[k]) === null) return r(`/${k}`, `\`${k}\` must be 12 numbers (row-major 3×4, flat or as three rows) or 16 (a 4×4 ending [0, 0, 0, 1])`, p[k]);
+      if (p["to"] !== undefined) {
+        const to = p["to"];
+        if (to === null || typeof to !== "object" || Array.isArray(to) || Object.keys(to).some((k) => k !== "position" && k !== "axis" && k !== "angle")) return r("/to", "`to` must be {position: [x, y, z], axis?: [x, y, z], angle?}", to);
+        const t = to as Record<string, unknown>;
+        if (!isVec(t["position"])) return r("/to/position", "`to.position` must be [x, y, z] in mm", t["position"]);
+        if ((t["axis"] === undefined) !== (t["angle"] === undefined)) return r("/to/axis", "`to.axis` and `to.angle` go together");
+        if (t["axis"] !== undefined && !isVec(t["axis"])) return r("/to/axis", "`to.axis` must be [x, y, z]", t["axis"]);
+        if (t["angle"] !== undefined && readAngle(t["angle"]) === null) return r("/to/angle", "`to.angle` must be degrees (a number) or a string such as \"30 deg\" or \"0.5 rad\"", t["angle"]);
+      }
+      if (p["capture"] === false) return r("/capture", "`capture: false` keeps a move pending until Capture Position, which is not ported: every move is captured (placements in the log, step A1)");
+      if (p["keep_joints"] === true) return r("/keep_joints", "`keep_joints` changes joints, which are not ported (joint.* is outside the extensions plan)");
+      if (p["until_contact"] !== undefined) return r("/until_contact", "`until_contact` is not ported yet: a move that stops at the first contact waits for a swept-volume check");
+      return first(ref("occurrence", true), path("path"), vec("translate"), vec("axis"), vec("origin"), bool("capture"), bool("move_grounded"), bool("keep_joints"));
+    }
+    case "occurrence.ground":
+      return first(ref("occurrence", true), path("path"), bool("grounded"));
+    case "occurrence.reparent":
+      if (p["parent"] === undefined) return r("/parent", "`parent` is required: the component it goes into (0 or \"root\" for the design)");
+      return first(ref("occurrence", true), path("path"), ref("parent"), path("parent_path"));
+    case "component.paste_new":
+      return first(ref("component", true), ref("occurrence"), path("path"), ref("parent"), bool("in_place"), path("parent_path"), vec("translate"));
+    case "component.mirror": {
+      const list = p["components"];
+      if (!Array.isArray(list) || list.length === 0 || list.length > 1000 || !list.every(isId)) return r("/components", "`components` must list 1…1000 component or occurrence names", list);
+      const plane = p["plane"];
+      const named = typeof plane === "string" && ["XY", "XZ", "YZ"].includes(plane.toUpperCase());
+      const custom = plane !== null && typeof plane === "object" && !Array.isArray(plane) && isVec((plane as Record<string, unknown>)["origin"]) && isVec((plane as Record<string, unknown>)["normal"]) && Object.keys(plane).every((k) => k === "origin" || k === "normal");
+      if (!named && !custom) return r("/plane", "`plane` must be XY, XZ, YZ or {origin: [x, y, z], normal: [x, y, z]} in world coordinates (construction planes are not ported)", plane);
+      if (custom && !(Math.hypot(...((plane as { normal: number[] }).normal as [number, number, number])) > 1e-12)) return r("/plane/normal", "the plane's normal must not be zero", plane);
+      const as = typeof p["as"] === "string" ? p["as"].trim().toLowerCase() : p["as"];
+      if (as !== undefined && as !== "instance" && as !== "opposite_hand" && as !== "opposite") return r("/as", `\`as\` must be instance or opposite_hand, not ${JSON.stringify(p["as"])}`, p["as"]);
+      const sym = typeof p["symmetry"] === "string" ? p["symmetry"].trim().toUpperCase() : p["symmetry"];
+      if (sym !== undefined && !["AUTO", "X", "Y", "Z"].includes(sym as string)) return r("/symmetry", `\`symmetry\` must be auto, X, Y or Z, not ${JSON.stringify(p["symmetry"])}`, p["symmetry"]);
+      return bool("follow");
+    }
+    case "component.mirror.body": {
+      if (!isId(p["source"])) return r("/source", "`source` must be the step id that made the body it mirrors", p["source"]);
+      if (p["axis"] !== 0 && p["axis"] !== 1 && p["axis"] !== 2) return r("/axis", "`axis` must be 0, 1 or 2 (the part's own X, Y or Z)", p["axis"]);
+      if (!isId(p["name"]) || !(p["name"] as string).trim()) return r("/name", "`name` must name the mirrored body", p["name"]);
+      return null;
+    }
+  }
+}

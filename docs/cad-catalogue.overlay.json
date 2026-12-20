@@ -27,7 +27,7 @@
         "no params: every saved pair"
       ],
       "rejectedModes": [
-        "occurrences as sides (no components yet)"
+        "occurrences as sides (a side names a body)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1901,10 +1901,12 @@
       "supportedVariants": [
         "name (optional, default Component1, Component2, …)",
         "parent (optional component id or name, default active component)",
-        "activate (optional boolean, default true)"
+        "parent_path (optional, validated)",
+        "activate (optional boolean, default true)",
+        "grounded (optional boolean, default true for the design's first part)",
+        "transform (NuoCAD: the first placement in the parent)"
       ],
       "rejectedModes": [
-        "parent_path and grounded (placements wait for step A1)",
         "bom_quantity and virtual (BOM properties wait for step L5)"
       ],
       "dependencies": [],
@@ -1933,9 +1935,13 @@
           "parent_path": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             },
-            "description": "not ported yet (placements wait for step A1)"
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the parent's exact placement, occurrence ids from the design down (validated: the new component is placed in its parent's frame, which every placement of the parent shares)"
           },
           "activate": {
             "type": "boolean",
@@ -1943,7 +1949,7 @@
           },
           "grounded": {
             "type": "boolean",
-            "description": "not ported yet (grounding waits for step A1)"
+            "description": "the placement stays where it is when others move (default: true for the design's first part, false otherwise)"
           },
           "bom_quantity": {
             "type": "integer",
@@ -1952,6 +1958,111 @@
           "virtual": {
             "type": "boolean",
             "description": "not ported yet (virtual BOM components wait for step L5)"
+          },
+          "transform": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 12,
+                "maxItems": 12
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 16,
+                "maxItems": 16
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "minItems": 3,
+                "maxItems": 4
+              }
+            ],
+            "description": "NuoCAD: where the first placement sits in its parent, a rigid row-major 3×4 (default identity)"
+          },
+          "mirror": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "of",
+              "plane",
+              "axis"
+            ],
+            "properties": {
+              "of": {
+                "type": "string"
+              },
+              "plane": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "description": "a point of the plane (world, mm)"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "description": "the plane's normal (world)"
+                  }
+                }
+              },
+              "axis": {
+                "enum": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "mid": {
+                "const": true
+              }
+            },
+            "description": "what component.mirror records: the placement mirrored, the plane, and the part's own axis it is symmetric across (written by component.mirror, not sent)"
           }
         }
       },
@@ -2157,7 +2268,7 @@
         "bodies: with compact, keeps body names while counting the rest"
       ],
       "rejectedModes": [
-        "occurrences, active_path and pending_moves (placements wait for step A1)",
+        "pending_moves holds nothing: Capture Position is not ported, every move is captured",
         "link (linked designs wait for step A3)"
       ],
       "dependencies": [],
@@ -2186,6 +2297,24 @@
             "type": "string",
             "x-kind": "text",
             "description": "the active component id"
+          },
+          "active_path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the active placement, occurrence ids from the design down; empty when none was chosen (component.activate `occurrence`/`path`)"
+          },
+          "pending_moves": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "occurrences with a move not captured yet: always empty (every move is captured)"
           },
           "components": {
             "type": "array",
@@ -2292,6 +2421,55 @@
                   },
                   "x-kind": "array",
                   "description": "direct child component ids in creation order"
+                },
+                "occurrences": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the occurrence id (the step that placed it)"
+                      },
+                      "name": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the occurrence name, `<component>:<n>`"
+                      },
+                      "parent": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the component it sits in (`\"root\"` for the design)"
+                      },
+                      "grounded": {
+                        "type": "boolean",
+                        "x-kind": "flag",
+                        "description": "whether it is grounded"
+                      },
+                      "transform": {
+                        "type": "array",
+                        "items": {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        "minItems": 12,
+                        "maxItems": 12,
+                        "x-kind": "array",
+                        "description": "its placement in its parent, row-major 3×4; left out when it is the identity"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "parent",
+                      "grounded"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array",
+                  "description": "where it is placed (empty for the design)"
                 }
               },
               "required": [
@@ -2302,7 +2480,8 @@
                 "features",
                 "sketches",
                 "construction",
-                "children"
+                "children",
+                "occurrences"
               ],
               "x-kind": "object"
             },
@@ -2312,6 +2491,8 @@
         },
         "required": [
           "active",
+          "active_path",
+          "pending_moves",
           "components"
         ],
         "x-kind": "object"
@@ -2354,12 +2535,113 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "as: instance (default; the same part placed mirrored, for a part symmetric about one of its own mid-planes) or opposite_hand (a new `<name> (mirror)` part)",
+        "symmetry: auto|X|Y|Z",
+        "plane: XY|XZ|YZ|{origin, normal}"
+      ],
+      "rejectedModes": [
+        "follow: false (a mirror always follows its source and the plane)",
+        "a construction plane (construction planes are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 1000,
+            "description": "component or occurrence names"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "description": "mm"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "description": "plane normal"
+                  }
+                }
+              }
+            ]
+          },
+          "as": {
+            "enum": [
+              "instance",
+              "opposite_hand"
+            ]
+          },
+          "symmetry": {
+            "enum": [
+              "auto",
+              "X",
+              "Y",
+              "Z"
+            ]
+          },
+          "follow": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "components",
+          "plane"
+        ]
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.move_bodies": {
       "canonicalId": "component.move_bodies",
@@ -2527,12 +2809,85 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "component or occurrence (and path): the source placement",
+        "parent (default: the source placement's)",
+        "in_place, parent_path, translate as occurrence.copy"
+      ],
+      "rejectedModes": [
+        "materials and styles (not ported)",
+        "a component holding an extension step that lies outside the copy"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the component to copy with its history"
+          },
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the source placement"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the source placement's exact path"
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "component the copy goes in"
+          },
+          "in_place": {
+            "type": "boolean"
+          },
+          "parent_path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the parent's placement in_place works against"
+          },
+          "translate": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "description": "mm"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.physical_override": {
       "canonicalId": "component.physical_override",
@@ -2562,7 +2917,7 @@
       "rejectedModes": [
         "about: inertia tensors wait for material.* and kernel inertia",
         "material density, mass_g and inertia_g_mm2 (material.* not ported)",
-        "multiple placements and pending moves (occurrences wait for step A1)"
+        "pending moves (every move is captured: Capture Position is not ported)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -2655,6 +3010,15 @@
                   "type": "string",
                   "x-kind": "text",
                   "description": "owning component id"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the placement measured, occurrence ids from the design down; given when the body's component stands in more than one place"
                 },
                 "closed": {
                   "type": "boolean",
@@ -4141,15 +4505,17 @@
         "bodies (default all)",
         "name (the product's name, for the path's file stem)",
         "header from the design properties (author, organization, description)",
-        "surface bodies as named surface models"
+        "surface bodies as named surface models",
+        "a design with components as an assembly (a product per component, a placement per occurrence)",
+        "structure: products",
+        "instance_suffix"
       ],
       "rejectedModes": [
         "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
-        "structure: products (a product per body)",
         "face_names, persistent_face_names (named faces)",
         "stamp (the provenance stamp waits for file.verify_export)",
-        "instance_suffix (no occurrences before step A1)",
-        "writer: cadmpeg"
+        "writer: cadmpeg",
+        "pmi"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4208,6 +4574,34 @@
               }
             ],
             "x-kind": "nullable"
+          },
+          "structure": {
+            "anyOf": [
+              {
+                "enum": [
+                  "products"
+                ],
+                "x-kind": "one-of",
+                "description": "products: one product per body under one assembly, placed where each of its placements puts it (default: a design with components, with no bodies listed, is an assembly of its components; otherwise one flat product)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "instance_suffix": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "default true: an assembly names each placement `<component>:<n>`; false: `<component>` (refused with structure: products)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           }
         },
         "x-kind": "object"
@@ -4245,6 +4639,15 @@
             "x-kind": "integer",
             "description": "the file's size in bytes"
           },
+          "structure": {
+            "enum": [
+              "flat",
+              "assembly",
+              "products"
+            ],
+            "x-kind": "one-of",
+            "description": "flat: one product holding every body where it stands; assembly: a product per component with its placements; products: a product per body"
+          },
           "bodies": {
             "type": "array",
             "items": {
@@ -4261,6 +4664,13 @@
                   "type": "boolean",
                   "x-kind": "flag",
                   "description": "false: a surface body, written as a surface model"
+                },
+                "placement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the placement this copy of the body stands at (`Bracket:2`), when a flat file holds the body once per placement"
                 }
               },
               "required": [
@@ -4340,6 +4750,7 @@
           "encoding",
           "data",
           "bytes",
+          "structure",
           "bodies",
           "warnings"
         ],
@@ -4425,14 +4836,15 @@
         "up z|y",
         "body_index",
         "names: auto (a solid's own name, else the product's)",
-        "surface bodies (shells in no solid)"
+        "surface bodies (shells in no solid)",
+        "an assembly's products as nested components, a repeated part as one component with several placements",
+        "flatten"
       ],
       "rejectedModes": [
         "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
         "names: solid|product|instance (auto only)",
-        "flatten: false (OCCT's reader keeps no product structure: every import is flat)",
         "folder, split_to_files, split_folder, overwrite, structure",
-        "matrix, tolerance (no occurrences before step A1)",
+        "matrix, tolerance (wired once both step A1 and step P1's expressions are on main)",
         "envelope, link (a copy is always kept), history, pmi"
       ],
       "dependencies": [],
@@ -4465,7 +4877,12 @@
           "body_index": {
             "type": "integer",
             "x-kind": "integer",
-            "description": "only this body of the file, zero-based in the kernel's order (its solids, then its surface bodies); default every body"
+            "description": "only this body of the file, zero-based in the kernel's order (its solids, then its surface bodies); default every body; the file then comes in flat"
+          },
+          "flatten": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "default false: an assembly's products become nested components, a part placed several times one component with a placement each; true: every body in the import's own component, a body per placement where the file places it"
           }
         },
         "required": [
@@ -4931,6 +5348,13 @@
                   "maxLength": 200,
                   "x-kind": "text"
                 },
+                "placement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text",
+                  "description": "the occurrence that places this copy of the body (`Bracket:2`), when its component stands in more than one place"
+                },
                 "triangles": {
                   "type": "integer",
                   "x-kind": "integer",
@@ -5138,7 +5562,8 @@
       "supportedVariants": [
         "bodies, against, pairs (which pairs are checked)",
         "clearance (mm), min_volume (mm³), tolerance (mm), nearest (n)",
-        "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)",
+        "every placement of a component's bodies, by world name (\"Block (Bracket:2)\" for a further place), and skip_within",
+        "envelopes, ignore_thread_engagement (taken; no envelopes, no threads yet)",
         "a_side and b_side on each near pair and overlap (NuoCAD's): the maker step and the faces at the closest point",
         "evidence (NuoCAD's): the shared volume's triangles on each overlap, for a view to draw"
       ],
@@ -5293,7 +5718,7 @@
                   "component"
                 ],
                 "x-kind": "one-of",
-                "description": "pairs of bodies of one occurrence or one placed component are skipped; every body sits at the root until components are ported, so nothing is"
+                "description": "pairs of bodies of one placement (occurrence), or of one component placed in the design and what it holds (component), are skipped"
               },
               {
                 "type": "null"
@@ -6295,10 +6720,11 @@
         "bodies, against (a list or \"*\")",
         "budget_s (pairs past it are listed as not checked)",
         "exclude_pairs ([a, b] or [a, b, reason]: left out of this call)",
-        "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)"
+        "every placement of a component's bodies, by world name (\"Block (Bracket:2)\" for a further place), and skip_within",
+        "envelopes, ignore_thread_engagement (taken; no envelopes, no threads yet)"
       ],
       "rejectedModes": [
-        "an occurrence in exclude_pairs (no components yet)",
+        "an occurrence in exclude_pairs (a side names a body)",
         "a reason in exclude_pairs kept for later calls (assembly.intended_contact.add saves the pair in the design)"
       ],
       "dependencies": [],
@@ -6364,7 +6790,7 @@
                   "component"
                 ],
                 "x-kind": "one-of",
-                "description": "pairs of bodies of one occurrence or one placed component are skipped; every body sits at the root until components are ported, so nothing is"
+                "description": "pairs of bodies of one placement (occurrence), or of one component placed in the design and what it holds (component), are skipped"
               },
               {
                 "type": "null"
@@ -6552,7 +6978,8 @@
                         "type": "string",
                         "x-kind": "text"
                       },
-                      "x-kind": "array"
+                      "x-kind": "array",
+                      "description": "the placements from the design down to the body, by occurrence name"
                     },
                     "path_ids": {
                       "type": "array",
@@ -6560,7 +6987,8 @@
                         "type": "integer",
                         "x-kind": "integer"
                       },
-                      "x-kind": "array"
+                      "x-kind": "array",
+                      "description": "always empty: NuoCAD's occurrence ids are text, and `path` names them"
                     }
                   },
                   "required": [
@@ -6585,7 +7013,8 @@
                         "type": "string",
                         "x-kind": "text"
                       },
-                      "x-kind": "array"
+                      "x-kind": "array",
+                      "description": "the placements from the design down to the body, by occurrence name"
                     },
                     "path_ids": {
                       "type": "array",
@@ -6593,7 +7022,8 @@
                         "type": "integer",
                         "x-kind": "integer"
                       },
-                      "x-kind": "array"
+                      "x-kind": "array",
+                      "description": "always empty: NuoCAD's occurrence ids are text, and `path` names them"
                     }
                   },
                   "required": [
@@ -6703,7 +7133,8 @@
                         "type": "string",
                         "x-kind": "text"
                       },
-                      "x-kind": "array"
+                      "x-kind": "array",
+                      "description": "the placements from the design down to the body, by occurrence name"
                     },
                     "path_ids": {
                       "type": "array",
@@ -6711,7 +7142,8 @@
                         "type": "integer",
                         "x-kind": "integer"
                       },
-                      "x-kind": "array"
+                      "x-kind": "array",
+                      "description": "always empty: NuoCAD's occurrence ids are text, and `path` names them"
                     }
                   },
                   "required": [
@@ -6738,7 +7170,8 @@
                             "type": "string",
                             "x-kind": "text"
                           },
-                          "x-kind": "array"
+                          "x-kind": "array",
+                          "description": "the placements from the design down to the body, by occurrence name"
                         },
                         "path_ids": {
                           "type": "array",
@@ -6746,7 +7179,8 @@
                             "type": "integer",
                             "x-kind": "integer"
                           },
-                          "x-kind": "array"
+                          "x-kind": "array",
+                          "description": "always empty: NuoCAD's occurrence ids are text, and `path` names them"
                         }
                       },
                       "required": [
@@ -7697,12 +8131,197 @@
       "namespace": "occurrence",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "component or occurrence: what to place again (a component: its first placement)",
+        "parent (default: the same parent)",
+        "translate [x,y,z] mm",
+        "in_place: where the selected placement is in the world, translate in world axes",
+        "transform (NuoCAD: the copy's placement in its parent outright)",
+        "grounded"
+      ],
+      "rejectedModes": [
+        "mirror (component.mirror writes it)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "component id or name: its first placement is copied"
+          },
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "occurrence id or name (`Bracket:2`)"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the selected placement's exact path (occurrence ids from the design down)"
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "component the copy goes in (default: the same parent)"
+          },
+          "translate": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "description": "offset in the parent's axes (world axes with in_place), mm"
+          },
+          "in_place": {
+            "type": "boolean",
+            "description": "keep the selected placement's world position (default false)"
+          },
+          "parent_path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the parent's placement in_place works against (default: its first)"
+          },
+          "transform": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 12,
+                "maxItems": 12
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 16,
+                "maxItems": 16
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "minItems": 3,
+                "maxItems": 4
+              }
+            ],
+            "description": "NuoCAD: the copy's placement in its parent, a rigid row-major 3×4; not with translate or in_place"
+          },
+          "grounded": {
+            "type": "boolean",
+            "description": "ground the copy (default false)"
+          },
+          "mirror": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "of",
+              "plane",
+              "axis"
+            ],
+            "properties": {
+              "of": {
+                "type": "string"
+              },
+              "plane": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "description": "a point of the plane (world, mm)"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "description": "the plane's normal (world)"
+                  }
+                }
+              },
+              "axis": {
+                "enum": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "mid": {
+                "const": true
+              }
+            },
+            "description": "what component.mirror records: the placement mirrored, the plane, and the part's own axis it is symmetric across (written by component.mirror, not sent)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "occurrence.drag": {
       "canonicalId": "occurrence.drag",
@@ -7739,12 +8358,42 @@
       "namespace": "occurrence",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "grounded (default: toggles)"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "occurrence id or name"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the exact placement"
+          },
+          "grounded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "occurrence"
+        ]
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "occurrence.move": {
       "canonicalId": "occurrence.move",
@@ -7753,12 +8402,264 @@
       "namespace": "occurrence",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "space local (default) or world",
+        "translate; axis + angle (+ origin)",
+        "matrix (rigid, orthonormalised within tolerance)",
+        "to {position, axis?, angle?} or to_matrix: absolute placement",
+        "move_grounded"
+      ],
+      "rejectedModes": [
+        "capture: false (Capture Position is not ported: every move is captured)",
+        "keep_joints (joints are not ported)",
+        "until_contact (waits for a swept-volume check)",
+        "length expressions in translate and origin (parameters are not ported)",
+        "a mirror placement (it follows its source)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "occurrence id or name"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the exact placement (occurrence ids from the design down)"
+          },
+          "space": {
+            "enum": [
+              "local",
+              "world"
+            ]
+          },
+          "translate": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "description": "mm"
+          },
+          "axis": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "description": "rotation axis"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 40
+              }
+            ],
+            "description": "degrees (a plain number) or a string such as \"30 deg\" or \"0.5 rad\""
+          },
+          "origin": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "description": "the point the turn is about, mm"
+          },
+          "to": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "position"
+            ],
+            "properties": {
+              "position": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "description": "mm"
+              },
+              "axis": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "description": "rotation axis"
+              },
+              "angle": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                ]
+              }
+            }
+          },
+          "to_matrix": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 12,
+                "maxItems": 12
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 16,
+                "maxItems": 16
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "minItems": 3,
+                "maxItems": 4
+              }
+            ],
+            "description": "absolute placement in the parent, row-major 3×4 or 4×4"
+          },
+          "matrix": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 12,
+                "maxItems": 12
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 16,
+                "maxItems": 16
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                },
+                "minItems": 3,
+                "maxItems": 4
+              }
+            ],
+            "description": "a rigid move, row-major 3×4 or 4×4"
+          },
+          "tolerance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 0.001,
+            "description": "largest accepted |RᵀR − I| (default 1e-9)"
+          },
+          "capture": {
+            "type": "boolean"
+          },
+          "move_grounded": {
+            "type": "boolean",
+            "description": "move a grounded occurrence (default false: refused)"
+          },
+          "keep_joints": {
+            "type": "boolean"
+          },
+          "until_contact": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "occurrence"
+        ]
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "occurrence.properties": {
       "canonicalId": "occurrence.properties",
@@ -7767,12 +8668,579 @@
       "namespace": "occurrence",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "occurrence: id or name (`Bracket:2`)",
+        "path: the exact placement when its parent stands in more than one place",
+        "descendants: include the placements inside it (default true)",
+        "placement: in_parent and world, each {position, axis, angle_deg, matrix}"
+      ],
+      "rejectedModes": [
+        "about: inertia tensors wait for material.* and kernel inertia",
+        "with: other placements measured together (not ported yet)",
+        "material density, mass_g and inertia_g_mm2 (material.* not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the occurrence, by id or name (`Bracket:2`)"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "the exact placement, occurrence ids from the design down (needed when its parent stands in more than one place)"
+          },
+          "descendants": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "include the placements inside it (default true)"
+          },
+          "about": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "point [x, y, z] in mm for inertia calculation (not ported yet)"
+          },
+          "with": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              "minItems": 1,
+              "maxItems": 64,
+              "x-kind": "array"
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "x-kind": "array",
+            "description": "other placements measured together with this one (not ported yet)"
+          }
+        },
+        "required": [
+          "occurrence"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the occurrence id"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the occurrence name (`<component>:<n>`)"
+          },
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component it places"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the placement measured, occurrence ids from the design down"
+          },
+          "coordinate_frame": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "always `\"world\"`"
+          },
+          "descendants": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether the placements inside it were included"
+          },
+          "grounded": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether it is grounded"
+          },
+          "placement": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "in_parent": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "position": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "where the component's origin stands, mm"
+                  },
+                  "axis": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the rotation's axis (unit; [0, 0, 1] when it does not turn)"
+                  },
+                  "angle_deg": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the rotation about axis, degrees"
+                  },
+                  "matrix": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "minItems": 12,
+                    "maxItems": 12,
+                    "x-kind": "array",
+                    "description": "the placement as occurrence.move's to_matrix takes it: row-major 3×4"
+                  }
+                },
+                "required": [
+                  "position",
+                  "axis",
+                  "angle_deg",
+                  "matrix"
+                ],
+                "x-kind": "object"
+              },
+              "world": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "position": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "where the component's origin stands, mm"
+                  },
+                  "axis": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3",
+                    "description": "the rotation's axis (unit; [0, 0, 1] when it does not turn)"
+                  },
+                  "angle_deg": {
+                    "type": "number",
+                    "x-kind": "number",
+                    "description": "the rotation about axis, degrees"
+                  },
+                  "matrix": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "minItems": 12,
+                    "maxItems": 12,
+                    "x-kind": "array",
+                    "description": "the placement as occurrence.move's to_matrix takes it: row-major 3×4"
+                  }
+                },
+                "required": [
+                  "position",
+                  "axis",
+                  "angle_deg",
+                  "matrix"
+                ],
+                "x-kind": "object"
+              }
+            },
+            "required": [
+              "in_parent",
+              "world"
+            ],
+            "x-kind": "object"
+          },
+          "body_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "number of bodies measured"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "body name"
+                },
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "owning component id"
+                },
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the placement measured, occurrence ids from the design down; given when the body's component stands in more than one place"
+                },
+                "closed": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true for a closed solid, false for an open surface body"
+                },
+                "volume_mm3": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "volume in mm³; null for open bodies"
+                },
+                "area_mm2": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "surface area in mm²"
+                },
+                "center_of_mass": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "centre of mass [x, y, z] in mm; null for open bodies"
+                },
+                "bbox": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "minimum corner [x, y, z] in mm"
+                    },
+                    "max": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "maximum corner [x, y, z] in mm"
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "x-kind": "object"
+                },
+                "faces": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "face count"
+                },
+                "edges": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "edge count"
+                }
+              },
+              "required": [
+                "name",
+                "component",
+                "closed",
+                "volume_mm3",
+                "area_mm2",
+                "center_of_mass",
+                "bbox",
+                "faces",
+                "edges"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "per-body measurements"
+          },
+          "total": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "open_bodies_skipped": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "number of open bodies excluded from volume and centre-of-mass totals"
+              },
+              "volume_mm3": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "total volume of closed bodies in mm³"
+              },
+              "area_mm2": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "total surface area of all bodies in mm²"
+              },
+              "center_of_mass": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "volume-weighted centre of mass of closed bodies in mm; null when volume is zero"
+              },
+              "bbox": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "min": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "minimum corner [x, y, z] in mm"
+                      },
+                      "max": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "maximum corner [x, y, z] in mm"
+                      }
+                    },
+                    "required": [
+                      "min",
+                      "max"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "bounding box of all bodies; null when empty"
+              },
+              "faces": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "total face count"
+              },
+              "edges": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "total edge count"
+              }
+            },
+            "required": [
+              "open_bodies_skipped",
+              "volume_mm3",
+              "area_mm2",
+              "center_of_mass",
+              "bbox",
+              "faces",
+              "edges"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "occurrence",
+          "name",
+          "component",
+          "path",
+          "coordinate_frame",
+          "descendants",
+          "grounded",
+          "placement",
+          "body_count",
+          "bodies",
+          "total"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "occurrence.reparent": {
       "canonicalId": "occurrence.reparent",
@@ -7781,12 +9249,59 @@
       "namespace": "occurrence",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "parent: component id or name (\"root\" for the design)",
+        "parent_path: the parent's placement (default its first)",
+        "keeps the world position"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "occurrence id or name"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the exact placement"
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new parent component"
+          },
+          "parent_path": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 64,
+            "description": "the parent's placement to place it by"
+          }
+        },
+        "required": [
+          "occurrence",
+          "parent"
+        ]
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "parameters.add": {
       "canonicalId": "parameters.add",

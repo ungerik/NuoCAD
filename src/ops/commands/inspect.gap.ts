@@ -4,7 +4,8 @@
 // side). A read, so a person or an agent can try a requirement's measure before writing one.
 
 import { measureGap } from "../clearance.js";
-import { badParams, ok } from "../errors.js";
+import { badParams, fail, ok, unresolvedReference } from "../errors.js";
+import { worldState } from "../worldBodies.js";
 import { defineCommand } from "../registry.js";
 import { array, bodyRef, nullable, number, object, oneOf, optional, point3, string, text, tuple, union, type Infer } from "../schema.js";
 
@@ -23,8 +24,8 @@ export const alongSchema = union(
 );
 
 const params = object({
-  a: bodyRef("the body that moves along the direction"),
-  b: bodyRef("the body it moves toward"),
+  a: text(undefined, "the body that moves along the direction, by name (a further place of a component's body by its world name)"),
+  b: text(undefined, "the body it moves toward, by name (a further place of a component's body by its world name)"),
   a_faces: faces("a"),
   b_faces: faces("b"),
   along: optional(nullable(alongSchema)),
@@ -59,10 +60,14 @@ export const inspectGap = defineCommand({
   summary: "The gap between two bodies or chosen faces of each: the shortest 3D distance, or how far the first travels along a direction before it touches the second, with the faces where they meet; none when the bodies overlap.",
   params,
   result,
-  supported: ["a, b (bodies by name)", "a_faces, b_faces ({step, role}: only these faces)", "along (a world axis, a vector or a flat face's normal)"],
+  supported: ["a, b (bodies by name; a further place of a component's body by its world name, \"Block (Bracket:2)\")", "a_faces, b_faces ({step, role}: only these faces)", "along (a world axis, a vector or a flat face's normal)"],
   check: (p) => (p.a === p.b ? badParams("inspect.gap", "/b", "another body than `a`: a body has no gap to itself", p.b) : null),
   read: (p, doc) => {
-    const m = measureGap(doc.state, doc.replayer, { name: p.a, ...(p.a_faces ? { faces: p.a_faces } : {}) }, { name: p.b, ...(p.b_faces ? { faces: p.b_faces } : {}) }, p.along ?? undefined);
+    // The bodies where the world shows them (step A1): a further place of a component's body by its world name,
+    // "Block (Bracket:2)".
+    const world = worldState(doc.state, doc.replayer);
+    for (const k of ["a", "b"] as const) if (!world.bodies.has(p[k])) return fail({ ...unresolvedReference(p[k], p[k], [...world.bodies.keys()], "bodies"), context: { pointer: `/${k}`, ref: p[k], candidates: [...world.bodies.keys()] } });
+    const m = measureGap(world, doc.replayer, { name: p.a, ...(p.a_faces ? { faces: p.a_faces } : {}) }, { name: p.b, ...(p.b_faces ? { faces: p.b_faces } : {}) }, p.along ?? undefined);
     const { nominal_mm, ...rest } = m;
     return ok({ ...rest, gap_mm: nominal_mm });
   },

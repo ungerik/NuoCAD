@@ -175,7 +175,8 @@ describe("execute as the generic entry", () => {
       "canvas.insert", "canvas.edit", "canvas.frame_sketch", "canvas.calibrate", "canvas.straighten", "canvas.delete", "canvas.to_sketch", "canvas.decal", "selection.delete", "document.metadata.set", "document.metadata.remove",
       "requirement.clearance", "requirement.no_overlap", "requirement.rationale", "assembly.intended_contact.add", "assembly.intended_contact.remove",
       "component.create", "component.activate", "component.activate.parent", "component.rename", "component.delete", "component.from_bodies", "component.move_features", "component.move_bodies",
-      "sketch.sweep", "sketch.drawing_bounds", "file.save_mesh", "file.export_step", "file.insert_step", "document.metadata", "inspect.clearance", "inspect.gap", "inspect.interference", "requirement.list", "assembly.intended_contact.list", "component.list", "component.properties",
+      "occurrence.copy", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror", "component.mirror.body",
+      "sketch.sweep", "sketch.drawing_bounds", "file.save_mesh", "file.export_step", "file.insert_step", "document.metadata", "inspect.clearance", "inspect.gap", "inspect.interference", "requirement.list", "assembly.intended_contact.list", "component.list", "component.properties", "occurrence.properties",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });

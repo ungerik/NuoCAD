@@ -23,7 +23,8 @@ import type { ErrorBase } from "./errors.js";
 import type { Folded, FoldedStep, RequirementCheck } from "../log/document.js";
 import { GAP_CONTACT_MM, measureGap, measurePair, sliverVolume, type Along, type GapReads, type PairSide } from "./clearance.js";
 import { isMetadataCommand } from "./metadata.js";
-import type { ReplayState } from "./replay.js";
+import type { Replayer, ReplayState } from "./replay.js";
+import { sameCopy, worldBodies, worldState } from "./worldBodies.js";
 import { isContactCommand, type FaceRef, type RequirementCommand } from "./requirement-params.js";
 
 /** The command that makes a requirement with this check (requirement.rationale: none). */
@@ -216,13 +217,16 @@ export const LIMIT_EPS_MM = 1e-6;
 const EMPTY = { min_mm: null, max_mm: null, allowances_mm: 0, measured: null, along: null, nominal_mm: null, worst_mm: null, margin_mm: null, shortest_mm: null, overlap_mm3: null, from: null, to: null, a_side: null, b_side: null } as const;
 
 /** Each requirement step on the path, evaluated against the design `state` leaves. */
-export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads): RequirementVerdict[] {
+export function evaluateRequirements(state: Omit<ReplayState, "requirements">, folded: Folded, rp: GapReads & Pick<Replayer, "placedBody">): RequirementVerdict[] {
   const out: RequirementVerdict[] = [];
   const status = new Map(state.steps.map((s) => [s.stepId, s]));
   // A step that did not build leaves the design other than the log says: nothing measured on it is evidence.
   // Steps that build no geometry (intended contacts, design properties) leave the design as the log says when they fail.
   const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command) && !isMetadataCommand(s.command));
   const onPath = new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
+  // The bodies where the world shows them: a moved part is measured where it stands.
+  const placed = worldBodies(state, rp);
+  const world = worldState(state, rp, placed);
   for (const req of folded.requirements ?? []) {
     if (folded.retracted.has(req.stepId)) continue;
     const step = { stepId: req.stepId, command: commandOf(req.check), params: req.params, decided: req.decided };
@@ -257,53 +261,70 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
       out.push(lost);
       continue;
     }
-    const an = a!.body!, bn = b!.body!;
-    let v: RequirementVerdict;
-    if (step.command === "requirement.no_overlap") {
-      let pair;
-      try {
-        const A = state.bodies.get(an)!.body, B = state.bodies.get(bn)!.body;
-        // Touching is allowed: a shared sliver below sliverVolume is the boolean's noise at the contact, not an overlap.
-        pair = measurePair(rp, A, B, sliverVolume(rp, A, B), GAP_CONTACT_MM);
-      } catch (e) {
-        if (!(e instanceof KernelFailure)) throw e;
-        pair = { overlap: null, distance: null, unchecked: `the pair could not be measured: ${e.detail}` };
+    // Between every place of a and every place of b (step A1: a component placed twice holds its bodies twice), within
+    // one copy of a component that holds both (sameCopy): the requirement holds when it holds for each pair, and the
+    // verdict is the worst pair's.
+    const measure = (an: string, bn: string): RequirementVerdict => {
+      let v: RequirementVerdict;
+      if (step.command === "requirement.no_overlap") {
+        let pair;
+        try {
+          const A = world.bodies.get(an)!.body, B = world.bodies.get(bn)!.body;
+          // Touching is allowed: a shared sliver below sliverVolume is the boolean's noise at the contact, not an overlap.
+          pair = measurePair(rp, A, B, sliverVolume(rp, A, B), GAP_CONTACT_MM);
+        } catch (e) {
+          if (!(e instanceof KernelFailure)) throw e;
+          pair = { overlap: null, distance: null, unchecked: `the pair could not be measured: ${e.detail}` };
+        }
+        if (pair.unchecked) v = verdict({ status: "unknown", why: pair.unchecked });
+        else if (pair.overlap && pair.distance === null) v = verdict({ status: "fail", why: `${an} and ${bn} overlap by ${round(pair.overlap.volume_mm3)} mm³`, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0, from: pair.overlap.center as Vec3, to: pair.overlap.center as Vec3 });
+        else {
+          const dist = pair.distance?.distance ?? 0;
+          v = verdict({ status: "pass", why: null, measured: "shortest_3d", nominal_mm: dist, worst_mm: dist, margin_mm: dist, shortest_mm: dist, from: pair.distance?.from ?? null, to: pair.distance?.to ?? null });
+        }
+      } else {
+        const operand = (name: string, k: string) => (Array.isArray(p[k]) ? { name, faces: p[k] as FaceRef[] } : { name });
+        const along = p["along"] === undefined || p["along"] === null ? undefined : (p["along"] as Along);
+        let m;
+        try {
+          m = measureGap(world as ReplayState, rp, operand(an, "a_faces"), operand(bn, "b_faces"), along);
+        } catch (e) {
+          if (!(e instanceof KernelFailure)) throw e;
+          m = null;
+        }
+        const seen = m ? { measured: m.measured, along: m.along, shortest_mm: m.shortest_mm, overlap_mm3: m.overlap_mm3, from: m.from, to: m.to, a_side: m.a_side, b_side: m.b_side } : {};
+        if (!m) v = verdict({ status: "unknown", why: "the gap could not be measured" });
+        else if (m.lost) v = verdict({ ...seen, status: "conflict", why: `${m.lost.side === "along" ? "along" : m.lost.side + "_faces"}: face ${m.lost.ref.role} of step ${m.lost.ref.step} ${m.lost.error}`, candidates: m.lost.candidates });
+        else if (m.unknown) v = verdict({ ...seen, status: "unknown", why: m.unknown });
+        else if (m.overlap_mm3 !== null) v = verdict({ ...seen, status: "fail", why: `${an} and ${bn} overlap by ${round(m.overlap_mm3)} mm³: no gap at all` });
+        else if (m.nominal_mm === null) v = verdict({ ...seen, status: "unknown", why: "no gap was measured" });
+        else {
+          const worst = m.nominal_mm - limits.allowances_mm;
+          const margin = worst - limits.min_mm;
+          const measured = { ...seen, nominal_mm: m.nominal_mm, worst_mm: worst, margin_mm: margin };
+          if (margin < -LIMIT_EPS_MM) v = verdict({ ...measured, status: "fail", why: `the worst gap is ${round(worst)} mm, ${round(-margin)} mm short of ${limits.min_mm} mm` });
+          else if (limits.max_mm !== null && m.nominal_mm > limits.max_mm + LIMIT_EPS_MM) v = verdict({ ...measured, status: "fail", why: `the gap is ${round(m.nominal_mm)} mm, ${round(m.nominal_mm - limits.max_mm)} mm over the ${limits.max_mm} mm the fit allows` });
+          else v = verdict({ ...measured, status: "pass", why: null });
+        }
       }
-      if (pair.unchecked) v = verdict({ status: "unknown", why: pair.unchecked });
-      else if (pair.overlap && pair.distance === null) v = verdict({ status: "fail", why: `${an} and ${bn} overlap by ${round(pair.overlap.volume_mm3)} mm³`, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0, from: pair.overlap.center as Vec3, to: pair.overlap.center as Vec3 });
-      else {
-        const dist = pair.distance?.distance ?? 0;
-        v = verdict({ status: "pass", why: null, measured: "shortest_3d", nominal_mm: dist, worst_mm: dist, margin_mm: dist, shortest_mm: dist, from: pair.distance?.from ?? null, to: pair.distance?.to ?? null });
-      }
-    } else {
-      const operand = (name: string, k: string) => (Array.isArray(p[k]) ? { name, faces: p[k] as FaceRef[] } : { name });
-      const along = p["along"] === undefined || p["along"] === null ? undefined : (p["along"] as Along);
-      let m;
-      try {
-        m = measureGap(state as ReplayState, rp, operand(an, "a_faces"), operand(bn, "b_faces"), along);
-      } catch (e) {
-        if (!(e instanceof KernelFailure)) throw e;
-        m = null;
-      }
-      const seen = m ? { measured: m.measured, along: m.along, shortest_mm: m.shortest_mm, overlap_mm3: m.overlap_mm3, from: m.from, to: m.to, a_side: m.a_side, b_side: m.b_side } : {};
-      if (!m) v = verdict({ status: "unknown", why: "the gap could not be measured" });
-      else if (m.lost) v = verdict({ ...seen, status: "conflict", why: `${m.lost.side === "along" ? "along" : m.lost.side + "_faces"}: face ${m.lost.ref.role} of step ${m.lost.ref.step} ${m.lost.error}`, candidates: m.lost.candidates });
-      else if (m.unknown) v = verdict({ ...seen, status: "unknown", why: m.unknown });
-      else if (m.overlap_mm3 !== null) v = verdict({ ...seen, status: "fail", why: `${an} and ${bn} overlap by ${round(m.overlap_mm3)} mm³: no gap at all` });
-      else if (m.nominal_mm === null) v = verdict({ ...seen, status: "unknown", why: "no gap was measured" });
-      else {
-        const worst = m.nominal_mm - limits.allowances_mm;
-        const margin = worst - limits.min_mm;
-        const measured = { ...seen, nominal_mm: m.nominal_mm, worst_mm: worst, margin_mm: margin };
-        if (margin < -LIMIT_EPS_MM) v = verdict({ ...measured, status: "fail", why: `the worst gap is ${round(worst)} mm, ${round(-margin)} mm short of ${limits.min_mm} mm` });
-        else if (limits.max_mm !== null && m.nominal_mm > limits.max_mm + LIMIT_EPS_MM) v = verdict({ ...measured, status: "fail", why: `the gap is ${round(m.nominal_mm)} mm, ${round(m.nominal_mm - limits.max_mm)} mm over the ${limits.max_mm} mm the fit allows` });
-        else v = verdict({ ...measured, status: "pass", why: null });
-      }
-    }
+      return v;
+    };
+    const placesOf = (n: string) => [...placed.values()].filter((w) => w.source === n);
+    const pairs = placesOf(a!.body!).flatMap((x) => placesOf(b!.body!).filter((y) => y.name !== x.name && sameCopy(state.occurrences, x.path, y.path)).map((y) => [x.name, y.name] as const));
+    let v = pairs.length ? worstVerdict(pairs.map(([x, y]) => measure(x, y))) : measure(a!.body!, b!.body!);
     if (broken && (v.status === "pass" || v.status === "fail")) v = { ...v, status: "unknown", why: `step ${broken.stepId} (${broken.command}) did not build, so the design is not what the log describes${v.why ? `; as built: ${v.why}` : ""}` };
     out.push(v);
   }
   return out;
+}
+
+const RANK: Readonly<Record<string, number>> = { fail: 0, conflict: 1, unknown: 2, pass: 3 };
+
+/** The worst of a requirement's verdicts over pairs of places: a fail before a conflict, an unknown and a pass, and
+ *  among equals the smallest margin. */
+function worstVerdict(vs: readonly RequirementVerdict[]): RequirementVerdict {
+  const margin = (v: RequirementVerdict) => v.margin_mm ?? (v.overlap_mm3 !== null ? -v.overlap_mm3 : Infinity);
+  return vs.reduce((w, v) => ((RANK[v.status] ?? 2) < (RANK[w.status] ?? 2) || ((RANK[v.status] ?? 2) === (RANK[w.status] ?? 2) && margin(v) < margin(w)) ? v : w));
 }
 
 function round(x: number): number {

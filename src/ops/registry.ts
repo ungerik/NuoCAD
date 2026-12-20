@@ -10,6 +10,7 @@ import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./er
 import type { Replayer, ReplayState } from "./replay.js";
 import { array, integer, openObject, optional, string, text, type ObjectSchema, type Schema } from "./schema.js";
 import type { StepUp } from "../kernel/types.js";
+import type { StepPlan } from "./stepAssembly.js";
 import type { StepText } from "./step.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
@@ -23,7 +24,10 @@ export interface ReadContext {
   readonly head: number;
   /** The active component (session state; "root" for the design, or a component's stepId). */
   readonly activeComponent: string;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "stepText" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
+  /** The active placement (component.activate `occurrence`/`path`, step A1): occurrence ids from the design down; empty
+   *  when none is chosen. */
+  readonly activePath?: readonly string[];
+  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "measurePlaced" | "printMesh" | "stepText" | "stepAssemblyText" | "placedBody" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {
@@ -70,6 +74,10 @@ export interface GeneratedStep {
   readonly params: Record<string, unknown>;
   /** One line for the step's history entry; default the extension step's intent. */
   readonly intent?: string;
+  /** NuoCAD's own builders only (file.insert_step's assemblies): the local name of an earlier generated component.create
+   *  the step lands in; default the step's own component. Such a builder may also name an earlier generated step in a
+   *  param as `$<local>` (`$component` its own component), landed as that step's id. */
+  readonly component?: string;
 }
 
 /** What a builder may read: the extension step's id and the steps on the path before it (their params, as amended). It
@@ -91,6 +99,9 @@ export interface StepFileInfo {
   readonly entities: readonly (number | null)[];
   readonly text: StepText;
   readonly taken: ReadonlySet<string>;
+  /** How the file comes in as components (src/ops/stepAssembly.ts): null when it places no product in another, `{error}`
+   *  when its tree cannot be followed (then flat). */
+  readonly plan: StepPlan | { readonly error: string } | null;
 }
 
 /** A builder's refusal of the values it was given, as the call's error (a builder of NuoCAD's own throws it: the values

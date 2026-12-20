@@ -134,7 +134,7 @@ export function disabledReason(id: string): string | null {
     }
     case "solid.combine": {
       const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const inComp = s.snapshot?.bodies.filter((b) => (b.component ?? ROOT_COMPONENT) === comp).length ?? 0;
+      const inComp = s.snapshot?.bodies.filter((b) => b.placement === undefined && (b.component ?? ROOT_COMPONENT) === comp).length ?? 0;
       return inComp >= 2 ? null : "combine needs two bodies";
     }
     case "solid.emboss": {

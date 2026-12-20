@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) built 2026-12-20, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import), A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
@@ -133,6 +133,9 @@ mechanical parts, fasteners first; Studio's library of RC components is a librar
     applied after its placement. `solid.mirror` stays for mirroring a body inside one component.
     A mirror inside a builder, before placement, puts the half of anything off-centre (twin fins,
     winglets) in the wrong place; Studio mirrors after placing, across the aircraft's centre plane.
+    *Revised 2026-12-20 (decision 45):* the mirror is upstream's `component.mirror`, and every
+    placement stays rigid. Studio's need stands: the mirror is made after placing, across any
+    plane of the design, and follows its source.
 24. **Components are the base of assemblies and of extensions** (owner, 2026-12-01). They come
     before the assembly steps and before the rest of the extension steps (C1), as upstream has
     them: a component is a part inside one design, with its own origin, steps, bodies and
@@ -189,6 +192,23 @@ Decided 2026-12-18, each an answer to a point under "Open" below, which keeps th
 38. **A user's own library is kept in the app's storage,** as an unsigned library every design
     of that user can insert from, exported as an ordinary library zip.
 
+## Decisions (owner, 2026-12-20): occurrences (A1)
+
+Numbered after step P1's decisions 39 to 44 (parameters and expressions, section "Parameters"), which
+were taken the same day on the P1 branch.
+
+45. **Mirroring is upstream's `component.mirror`, not a reflected placement** (revises decision 23).
+    `as: instance` places the same part again, rigidly, where its mirror image stands; it takes a
+    part symmetric about one of its own mid-planes, which it finds (`symmetry: auto`) or is told.
+    `as: opposite_hand` makes a new part, `<name> (mirror)`, whose bodies are the exact mirror
+    image and follow their source. Every placement is rigid (determinant +1), so display,
+    measure, print output and references need no reversed faces.
+46. **Moving a placement is not a step in the history.** `occurrence.move` amends the entry that
+    made the placement (its `transform`), `.ground` its `grounded`, `.reparent` its `parent` and
+    `transform` together (the world position kept). Undo takes a move back as it takes back any
+    amend. The placement keys are not what an extension's builder owns, so an imported or
+    generated component is moved like any other; its rebuild leaves them alone.
+
 ## Open, with a recommendation each
 
 - **Whose app shell a Studio user sees.** *Studio's shell with NuoCAD's viewport and tools
@@ -230,7 +250,7 @@ Decided 2026-12-18, each an answer to a point under "Open" below, which keeps th
   ledger's scope: C1 takes the component tree (`component.create`, `.activate`, `.activate.parent`,
   `.list`, `.rename`, `.delete`, `.from_bodies`, `.move_features`, `.move_bodies`, `.properties`);
   A1 takes the placements (`occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`,
-  `component.paste_new`), rigid only, mirrored or not (decision 23); A3 takes the links
+  `component.paste_new`), rigid only, with upstream's `component.mirror` (decision 45, built 2026-12-20); A3 takes the links
   (`component.insert_design`, `.update_links`, `.relink`, `.break_link`, `.links`). `joint.*` and
   `assembly.constraint.*` follow when a hinge or a tilt mechanism needs them.
 - **How a step records its component.** Upstream stores `component` on each feature (0, the root,
@@ -633,6 +653,125 @@ are shown as overlays in the viewport only (decision 21).
 - **Recorded sessions and old logs** read as all-root: an entry without a component belongs to the
   root, so C1 changes no golden file for a log that creates no component.
 
+### Occurrences (A1)
+
+Built 2026-12-20 at upstream `b01cd9515700` (`src/ops/occurrences.ts`, `src/geom/placement.ts`).
+
+- **A component is a definition, built in its own frame; an occurrence places it.** An
+  occurrence is `{component, parent, transform, grounded}`, its `transform` a rigid row-major 3×4
+  in the parent's frame. Its id is the step id of the entry that placed it: the component's first
+  placement is its `component.create` entry, every further one an `occurrence.copy` entry. Names
+  follow upstream: `<component>:<n>`, numbered in log order, each the lowest number no earlier
+  placement of the component holds.
+- **Where a component shows** is every path of occurrences from the root down to it, the world
+  matrix the product along the path (`componentInstances`). The app draws a body once per place,
+  its mesh moved there by the runtime, so picking and hover need no change in the viewport; a
+  component's sketches are drawn at its active placement, else its first. STL and 3MF export write
+  every place. `component.properties` measures a component where its first placement puts it and
+  the design with every placement; `occurrence.properties` measures one placement and gives where
+  it sits.
+- **Moves amend the placing entry** (decision 46), in upstream's two spaces: `local` is the
+  parent's frame (`T' = M·T`), `world` the world's (`T' = inv(Wp)·M·Wp·T`). `to` and `to_matrix`
+  place it outright; `matrix` must be rigid within `tolerance` and is orthonormalised. Refused:
+  `capture: false` (Capture Position is not ported), `keep_joints` (no joints), `until_contact`
+  (waits for a swept-volume check), length expressions (P1), and a mirror placement (it follows its
+  source).
+- **Grounding** defaults as upstream: the design's first part (the first `component.create` the
+  log keeps) is grounded, every later one not, unless its entry says. A grounded placement refuses
+  a move unless `move_grounded`.
+- **Paste New** (`component.paste_new`) copies every live step of the component and the
+  components inside it under new step ids, in one unit: references are remapped by id, the copied
+  bodies get ` (n)` names, the component ` (copy)`. It is refused when the component holds an
+  extension step that lies outside the copy, or a `component.move_bodies` or `.move_features` step
+  (copying work moved across components waits for A2's references across components).
+- **Mirror** (decision 45) records its result as data, resolved after every step so it follows:
+  as instance an `occurrence.copy` with `mirror: {of, plane, axis, mid}`, its transform
+  `T = inv(Wparent)·Rplane·Wsource·Rown`, where `Rown` reflects the part in its own mid-plane
+  across `axis`; as opposite hand a `component.create` with the same `mirror` and one NuoCAD-own
+  `component.mirror.body` step per body (`{source, axis, name}`), which reflects the body in its
+  component's origin plane and waits for every step of the source's component. Every mirror
+  follows its source: `follow: false` is refused.
+- **Moving geometry between components** (`component.move_bodies`, `.move_features`) is refused
+  when the two stand in different places or one is placed more than once: geometry is built in its
+  component's frame, and moving it with its placement is not ported.
+- **The active placement** (`component.activate` with `occurrence` or `path`) is session state,
+  like the active component: the placement a sketch is drawn at and `in_place` works against.
+  `component.list` gives it as `active_path`.
+- **Checks see the world** (pre-landing review, owner's choice 2026-12-20: every placement, upstream's world state):
+  `inspect.interference`, `.clearance` and `.gap` check each body once per place its component stands in, moved
+  there, a further place named by its occurrence path, "Block (Bracket:2)" or "Shaft (Hinge:2/Pin:1)" (upstream
+  `placed_name`, "Body1 (Occ:2)"); `a_part`/`b_part` give the placement path and `skip_within` is upstream's. A saved
+  intended contact excuses only the first placements it names, a Combine every placement (upstream `Intents::why`). A
+  requirement holds when it holds between every pair of placements of its two bodies within one copy of the part they
+  share, and reports the worst pair (NuoCAD's own: requirements have no upstream).
+- **Deleting a placed component** (second pre-landing review): a part made inside the deleted one but also placed
+  outside it stays, with what it holds, and moves up to where the deleted one sat; only its placements inside go
+  (upstream `component_removal.rs` `components_kept_by_outside_placements`).
+- **Not in A1:** 3D points picked on a placement away from the design's origin reach commands in
+  world coordinates (`TODOS.md`); joints, `occurrence.align`, `.drag`, `.enable`, `.bom_type` and
+  `component.copy_bodies` stay `not_started`.
+
+### STEP assemblies (after A1)
+
+**Built 2026-12-20** on top of X1 and X2 (`CHANGELOG.md`, "Occurrences (A1)"). Upstream at `b01cd9515700`
+(`crates/engine/src/cmd/file.rs`, `crates/io/src/lib.rs` `step_assembly_with_options`): an imported assembly's products
+become nested components, a part placed several times one component with an occurrence per placement (`flatten: true`
+keeps it flat); a design with components exports as an assembly, a product per component and a placement per
+occurrence named `<component>:<n>` (`instance_suffix: false` drops the `:n`); `structure: products` writes a product
+per body.
+
+- **Export** (`file.export_step`, `ReplicadKernel.writeStepAssembly`): XCAF, a label per component holding its bodies
+  in its own frame, written once however often it is placed, an `AddComponent` per occurrence with its transform and
+  name. Listed `bodies` write flat, each body once per placement where it stands (a further one named
+  `<body> (<component>:<n>)`, as `file.save_mesh` names it). The reply says which `structure` it wrote. XCAF keeps an
+  assembly's shape to its components, so a product with bodies and components holds its bodies as a part of its own
+  name placed where it stands (upstream writes them into the assembly product).
+- **Import** (`file.insert_step`, `src/ops/stepAssembly.ts`): the product tree read from the text (products, product
+  definitions, NEXT_ASSEMBLY_USAGE_OCCURRENCE, the CONTEXT_DEPENDENT_SHAPE_REPRESENTATION's ITEM_DEFINED_TRANSFORMATION
+  between two AXIS2_PLACEMENT_3D, the length unit), checked against OCCT's placed read (each body's `location`): a part's
+  solids must come once per place the tree gives it, at those places. The builder then generates the import's own
+  component, a `component.create` per part where the file first places it, an `occurrence.copy` per further placement,
+  and the bodies once in their part's own frame (`file.import_body` `frame: part`: OCCT's location taken off).
+  NuoCAD's own builders may now generate `component.create` and `occurrence.copy`, land a step in a component they made
+  (`GeneratedStep.component`) and name a step they made as `$<local>`; an amend remakes a step whose component changes.
+  A tree it cannot follow (MAPPED_ITEM placements, a transformation other than an ITEM_DEFINED_TRANSFORMATION, two
+  length units, a tree that disagrees with OCCT's bodies) comes in flat with a warning saying why. A part placed once
+  where its parent stands, with its parent's name and nothing in it, is its parent's own bodies, as XCAF writers
+  (NuoCAD's included) write them, so NuoCAD's own export comes back as the components it was written from. `up: y`
+  turns what stands in the import's own component. `body_index` imports flat.
+- **Not built:** colours, `names` other than auto, the occurrences' names from the file (NuoCAD numbers them
+  `<component>:<n>`), the rigid group upstream holds an import in until `component.unlock`, `matrix` and `tolerance`
+  (below), MAPPED_ITEM placements.
+
+What replicad-opencascadejs 1.2.1 binds (`node_modules/replicad-opencascadejs/dist/replicad_single.d.ts`):
+
+- **Export: everything it needs.** `STEPCAFControl_Writer`, `XCAFDoc_DocumentTool`, `XCAFDoc_ShapeTool` (`NewShape`,
+  `AddShape`, `AddComponent` with a `TopLoc_Location`, `SetShape`), `TDocStd_Document`, `TDF_Label`, `TDataStd_Name`,
+  `TopLoc_Location` and `gp_Trsf`. Plan: one label per component holding its bodies, one `AddComponent` per
+  occurrence with its transform, names from `TDataStd_Name`.
+- **Import: no XCAF reader.** `STEPCAFControl_Reader` and `TopoDS_Iterator` are not bound, so the assembly tree can't
+  be read through OCCT. Bound: `XSControl_Reader` (`TransferEntity`, `TransferOneRoot`, `Model`, `OneShape`),
+  `StepData_StepModel` (`Entity`), `TopoDS_Shape` (`IsPartner`, `Location`, `Located`, `NbChildren`),
+  `TopExp_Explorer`. Built: the product structure read from the file's text (above), each part's body taken from
+  OCCT's placed read with its location taken off (`Located`), which keeps OCCT's reading of the solids and their face
+  order; the review's finding that names were matched by position was fixed on X2's branch (names by entity). A
+  rebuilt binding with `STEPCAFControl_Reader` would replace the text reading.
+- **`file.insert_step`'s `matrix`** (owner, 2026-12-20, agreed with P1 (parameters and expressions)): refused until A1
+  is on `main`; whichever of A1 and P1 lands second wires it as upstream has it (`file.rs` ~line 138): the placement
+  of the new component's occurrence, stored as that occurrence's `transform`, whose translation entries (4, 8 and 12,
+  one-based) may be numbers or length expressions, one naming a parameter followed when it changes.
+
+**Placements and expressions (P1).** A placement is stored as upstream's flat row-major 3×4 `transform` on its
+placing entry, so P1 lets the translation entries (indices 3, 7 and 11) hold expression text without changing the
+log format; rotation entries stay numbers, as upstream's do. P1's `HAND_FIELDS` (`src/ops/exprFields.ts`), which
+marks a hand-written command's expression fields by top-level key, then marks these entries by JSON Pointer
+(`/transform/3`, `/transform/7`, `/transform/11` of `component.create` and `occurrence.copy`): any array of
+translations needs that, and upstream's own `matrix` carries its expressions inside the matrix. `occurrence.move`
+today folds the move into the numeric `transform`, so a move given by expressions would keep only their value.
+Upstream keeps such a move's expressions per axis and moves the occurrence again when a parameter changes
+(`expressed_point`, `follow_expressed_moves` in `component.rs`); with P1 that becomes an added key on the amend (the
+move's `translate`/`origin` as typed), which old logs simply lack.
+
 ### Assemblies
 
 - **An assembly is components placed in their parents:** each component is placed once or several
@@ -640,10 +779,9 @@ are shown as overlays in the viewport only (decision 21).
 - **A reference across components** names the placement path with the entity:
   `(path, stepId, role)`. When the component or the step is gone the reference is a conflict, as
   any reference that stops resolving is today.
-- **Placement is rigid, or rigid plus a mirror across a principal plane of the root** (decision
-  23). A mirrored occurrence flips orientation, so its faces are reversed for display, measure and
-  print output. References into a mirrored occurrence name the occurrence, so left and right stay
-  apart. A hinge is a joint and comes later.
+- **Placement is rigid** (decision 45, which replaced decision 23's mirrored placement). A
+  mirror is upstream's `component.mirror`: the same part placed again where its mirror image
+  stands, or a new opposite-hand part. A hinge is a joint and comes later.
 - **Every occurrence's resolved transform is in the log:** its placement in world coordinates
   after any reference across components is resolved, reflection included. A change that moves an
   occurrence, a change to the parent geometry it is attached to included, writes the new transform
@@ -928,7 +1066,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
 | **C1** | Components (decision 24): the ledger's scope widened to the component tree; `component` on every `op` entry, the root left out; `component.create` minting the component's id; the active component; steps, bodies and sketches scoped to their component and drawn in its frame; moving features and bodies between components; the browser tree. Every component sits once at its parent's origin until A1. **Done** 2026-12-18 (`CHANGELOG.md`): all ten component tree commands (`component.create`, `.activate`, `.activate.parent`, `.list`, `.rename`, `.delete`, `.from_bodies`, `.move_features`, `.move_bodies`, `.properties`) ported at `b01cd9515700`, extension `component: "own" | "active"` supported, browser component tree scoped per component, pre-C1 logs open as all-root unchanged | nothing | L |
 | **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app; an extension step as a `CommandDef` whose `build` is its builder, its reads run with the builders, and its change report listing which values changed; an extension step that makes a part owning a component of its own. **Partly done** 2026-11-23 and 2026-12-18: the builder contract, regeneration by difference, the lock on owned steps, registration in code, `changed.values`, and the owned component (`component: "own" | "active"`). Open: the builder worker (builders and reads run in the runtime's process) | E2, C1 | M |
-| **E4** | The wing: Studio's wing builder as a registered extension generating one half in a component of its own, its result checked against Studio's numeric references. Built in Studio's repository; the mirrored half is a mirrored placement of that component (A1) | E3, K1 | M |
+| **E4** | The wing: Studio's wing builder as a registered extension generating one half in a component of its own, its result checked against Studio's numeric references. Built in Studio's repository; the mirrored half is that component mirrored by `component.mirror` (A1, decision 45) | E3, K1 | M |
 | **E5** | The zip loader, the manifest, the two version rules, "without the extension" in the UI | E3 | M |
 | **E6** | Signing and the install review | E5 | S |
 | **E7** | The SDK's UI: generated dialogs, context-menu entries that trigger an action of the extension on the selected step, part or assembly, widgets as data, canvases of the extension's own | E3 | L |
@@ -939,11 +1077,11 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
 | **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces`, and the MCP host writing the file | M1 | S |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
-| **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree | C1 | L |
+| **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree. **Done** 2026-12-20 ("Occurrences (A1)", `CHANGELOG.md`): `occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`, `component.paste_new` and `component.mirror` ported at `b01cd9515700`, mirroring as upstream's `component.mirror` (decision 45), moves as amends (decision 46), placements drawn and exported in the world, a Placements folder and Move dialog in the browser | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
-| **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). Open: `structure: products`, face names, colours and materials (NuoCAD's bodies have none), the provenance stamp (waits for `file.verify_export`), occurrences (A1), the product data candidate above | nothing | S |
-| **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). Open: the product structure (an assembly comes in flat, a repeated part once per placement: occurrences wait for A1), colours, `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
+| **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). Open: face names, colours and materials (NuoCAD's bodies have none), the provenance stamp (waits for `file.verify_export`), the product data candidate above; assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)") | nothing | S |
+| **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: colours, `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
 | **L1** | A library as an extension: kinds, with the interfaces they declare, and records in the manifest and `library/`, a library without code, records checked on load; a kind made by the library's builder or from a record's body file; the reads `partlib.kinds` and `partlib.records` and the library browser; inserting a part as an extension step that holds the record and owns a placed component | E5, A1 | M |
 | **L2** | Interfaces: `partlib.interface`, the five types, a part placed by its fixed interface, interface values named in expressions and read by builders wherever the part's step stands, dependents regenerated in the unit of the change, the cycle refusal; a swap as an amend that keeps the fixed interface in place; `partlib.mate` and its owned holes | L1, K4, P1, A2 | L |

@@ -19,18 +19,27 @@
 // Where NuoCAD differs:
 // - The core reads no files: `path` names the asset (the runtime's asset.add puts the bytes in; the app's Insert STEP and
 //   the MCP server do it for a file).
-// - OCCT's reader (STEPControl_Reader), not upstream's: no IGES, FreeCAD or Rhino files, no `reader: cadmpeg`; the
-//   reader keeps no product structure, so an assembly comes in flat in one component (as upstream's `flatten: true`, but
-//   without the product prefixes), a part placed several times as one body per placement; no colours or PMI.
-// - Not ported: `names` other than auto, `flatten` (always flat), `folder`, `split_to_files` and its options, `matrix`
-//   and `tolerance` (no occurrences before A1), `envelope`, `link` (a copy is always kept), `history`, `reader`,
-//   `exporter` and `pmi`; the reply's step_import header, content_sha256 (the asset's name holds it) and surface_bodies.
+// - An assembly (the extensions plan's "STEP assemblies (after A1)") comes in as upstream's does: the top product is the
+//   import's own component, each product placed in it a component inside it, placed where the file places it, a product
+//   placed several times one component with an occurrence.copy per further placement, its bodies once, each in its own
+//   part's frame (file.import_body `frame: part`). OCCT's reader binds no STEPCAFControl_Reader, so the tree comes from
+//   the file's text (src/ops/stepAssembly.ts) and is checked against the bodies OCCT placed: a tree it cannot follow,
+//   or that disagrees with them, comes in flat with a warning saying why. A file of several top products makes each a
+//   component in the import's own. `flatten: true` and `body_index` come in flat: one component, a body per placement.
+// - OCCT's reader (STEPControl_Reader), not upstream's: no IGES, FreeCAD or Rhino files, no `reader: cadmpeg`; no
+//   colours or PMI; a flat import's bodies take no product prefix.
+// - Not ported: `names` other than auto, `folder`, `split_to_files` and its options, `matrix` and `tolerance` (the
+//   plan wires them once both A1 and P1's expressions are on main), `envelope`, `link` (a copy is always kept), the
+//   rigid group (component.unlock is not ported), `history`, `reader`, `exporter` and `pmi`; the reply's step_import
+//   header, content_sha256 (the asset's name holds it) and surface_bodies.
 // - `body_index` is upstream's: zero-based over the bodies in the kernel's order (solids, then surface bodies).
 
-import { MAX_GENERATED_STEPS_IMPORT, stepBodyNames } from "../step.js";
+import { isIdentityMat, orthonormalised, tidyMat } from "../../geom/placement.js";
+import { headerLine, MAX_GENERATED_STEPS_IMPORT, MAX_IMPORTED_NAME, placeholderName, stepBodyNames, type StepText } from "../step.js";
+import { mul, type Placement, type StepPlan } from "../stepAssembly.js";
 import { badParams } from "../errors.js";
 import { BuildRefused, BUILDER_RESULT, defineCommand, type GeneratedStep } from "../registry.js";
-import { integer, object, oneOf, optional, text, type Infer } from "../schema.js";
+import { flag, integer, object, oneOf, optional, text, type Infer } from "../schema.js";
 
 const ID = "file.insert_step";
 
@@ -38,7 +47,8 @@ const params = object({
   path: text(200, "the STEP file: an asset of this design, assets/<sha256>.step (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"),
   name: optional(text(200, "the new component's name, and its bodies' where the file names none (default Import; the app and the MCP server give the file's name)")),
   up: optional(oneOf(["z", "y"], "z (default: the file's axes are kept) or y (the file has Y up: its bodies are turned a quarter turn about X, Y becoming Z)")),
-  body_index: optional(integer("only this body of the file, zero-based in the kernel's order (its solids, then its surface bodies); default every body")),
+  body_index: optional(integer("only this body of the file, zero-based in the kernel's order (its solids, then its surface bodies); default every body; the file then comes in flat")),
+  flatten: optional(flag("default false: an assembly's products become nested components, a part placed several times one component with a placement each; true: every body in the import's own component, a body per placement where the file places it")),
 });
 
 export type InsertStepParams = Infer<typeof params>;
@@ -51,13 +61,12 @@ export const fileInsertStep = defineCommand({
   result: BUILDER_RESULT,
   component: "own",
   componentName: "Import",
-  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)"],
+  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten"],
   rejected: [
     "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
     "names: solid|product|instance (auto only)",
-    "flatten: false (OCCT's reader keeps no product structure: every import is flat)",
     "folder, split_to_files, split_folder, overwrite, structure",
-    "matrix, tolerance (no occurrences before step A1)",
+    "matrix, tolerance (wired once both step A1 and step P1's expressions are on main)",
     "envelope, link (a copy is always kept), history, pmi",
   ],
   build(v, ctx): GeneratedStep[] {
@@ -67,6 +76,8 @@ export const fileInsertStep = defineCommand({
     if ("error" in file) throw new BuildRefused(file.error);
     const count = file.solids + file.shells;
     if (v.body_index !== undefined && v.body_index < 0) throw new BuildRefused(badParams(ID, "/body_index", `a body of the file: 0 to ${count - 1}`, v.body_index));
+    const plan = v.flatten === true || v.body_index !== undefined || !file.plan || "error" in file.plan ? null : file.plan;
+    if (plan) return assemblySteps(v.path, up, plan, file.text, file.entities, v.name?.trim() || "Import", file.taken);
     const names = stepBodyNames(file.text, file.entities, v.name?.trim() || "Import", file.taken);
     const picked = v.body_index === undefined ? names.map((_, k) => k) : [v.body_index];
     if (v.body_index !== undefined && v.body_index >= count) throw new BuildRefused(badParams(ID, "/body_index", `a body of the file: 0 to ${count - 1}`, v.body_index));
@@ -79,3 +90,58 @@ export const fileInsertStep = defineCommand({
     }));
   },
 });
+
+/** A quarter turn about X, Y becoming Z (`up: y`), as the kernel turns a body read Y up. */
+const Y_UP: Placement = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0];
+
+/** The steps that bring an assembly in (stepAssemblyPlan): the top part's bodies in the import's own component, a
+ *  component.create per part where the file first places it, an occurrence.copy per further placement, each part's
+ *  bodies in its component in their own frame. `up: y` turns what stands in the import's own component. */
+function assemblySteps(path: string, up: "z" | "y", plan: StepPlan, text: StepText, entities: readonly (number | null)[], fallback: string, taken: ReadonlySet<string>): GeneratedStep[] {
+  const out: GeneratedStep[] = [];
+  const used = new Set(taken);
+  const clip = (name: string) => (name.length > MAX_IMPORTED_NAME ? name.slice(0, MAX_IMPORTED_NAME).trimEnd() : name);
+  const unique = (w: string) => {
+    let name = w;
+    for (let k = 2; used.has(name); k++) name = `${w} ${k}`;
+    used.add(name);
+    return name;
+  };
+  const said = (name: string) => (placeholderName(name) ? null : clip(headerLine(name)));
+  const made = new Map<number, string>();
+  const tag = (n: number) => (n < 0 ? `top${-n}` : String(n));
+  const emit = (pd: number, local: string | null, depth: number) => {
+    const part = plan.parts.get(pd)!;
+    for (const k of part.bodies) {
+      const entity = entities[k];
+      const own = entity === null || entity === undefined ? undefined : text.named.get(entity);
+      const name = unique((own !== undefined ? said(own) : null) ?? said(part.name) ?? fallback);
+      out.push({
+        local: `body-${k + 1}`,
+        command: "file.import_body",
+        params: { path, solid: k + 1, name, ...(local ? { frame: "part" } : up === "y" ? { up } : {}) },
+        ...(local ? { component: local } : {}),
+        intent: `body ${k + 1} of the STEP file: ${name}`,
+      });
+    }
+    for (const u of part.uses) {
+      // What stands in the import's own component is turned with it.
+      const at = tidyMat(orthonormalised(local === null && up === "y" ? mul(Y_UP, u.placement) : u.placement));
+      const parent = local === null ? "$component" : `$${local}`;
+      const child = plan.parts.get(u.child)!;
+      const name = said(child.name) ?? fallback;
+      const mine = made.get(u.child);
+      if (mine === undefined) {
+        const childLocal = `part-${tag(u.child)}`;
+        made.set(u.child, childLocal);
+        out.push({ local: childLocal, command: "component.create", params: { name, parent, activate: false, ...(isIdentityMat(at, 1e-12) ? {} : { transform: at }) }, ...(local ? { component: local } : {}), intent: `part ${name} of the STEP file` });
+        if (depth < 64) emit(u.child, childLocal, depth + 1);
+      } else {
+        out.push({ local: `use-${tag(u.id)}`, command: "occurrence.copy", params: { component: `$${mine}`, parent, transform: at }, ...(local ? { component: local } : {}), intent: `part ${name} placed again` });
+      }
+    }
+  };
+  emit(plan.top, null, 0);
+  if (out.length > MAX_GENERATED_STEPS_IMPORT) throw new BuildRefused(badParams(ID, "/path", `a file the import makes at most ${MAX_GENERATED_STEPS_IMPORT} steps of (this one needs ${out.length}); bring it in with flatten: true, or one body with body_index`, path));
+  return out;
+}

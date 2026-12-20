@@ -21,6 +21,7 @@ import { applyTheme } from "./theme";
 import type { ThemeName } from "./themeName";
 import type { PatternDialogState } from "./dialogs/pattern";
 import type { SketchMoveDialogState } from "./dialogs/sketchMove";
+import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
@@ -257,7 +258,9 @@ export type Dialog =
   | StraightenCanvasState
   | TraceCanvasState
   /** File › Save as mesh… (dialogs_save_mesh.rs, with NuoCAD's chord, ASCII, unit and per-body rows): src/ui/meshExport.ts. */
-  | SaveMeshState;
+  | SaveMeshState
+  /** Move Occurrence (step A1): src/ui/dialogs/occurrenceMove.ts. */
+  | MoveOccurrenceState;
 
 export interface InterferenceState {
   readonly kind: "interference";
@@ -516,8 +519,9 @@ export const useStore = create<AppState>()((set, get) => {
     const components = new Set((snap.state.components ?? []).map((c) => c.id));
     // A face or edge is an index into its body's mesh: a rebuilt body (a new mesh id: undo, redo, an amend) numbers them
     // anew, so the old index would light, and preselect for Fillet, another one.
-    const meshOf = new Map(snap.bodies.map((b) => [b.name, b.meshId]));
-    const before = new Map((get().snapshot?.bodies ?? []).map((b) => [b.name, b.meshId]));
+    // A body's first place stands for it (a component placed more than once lists each place: BodyView.placement).
+    const meshOf = new Map(snap.bodies.flatMap((b) => (b.placement === undefined ? [[b.name, b.meshId] as const] : [])));
+    const before = new Map((get().snapshot?.bodies ?? []).flatMap((b) => (b.placement === undefined ? [[b.name, b.meshId] as const] : [])));
     // A dialog whose command works only in a sketch (Move/Copy, Offset, the patterns, Intersect) has nothing left to work
     // on once its sketch closes or another opens: it is cancelled rather than staying open to act on the next sketch's
     // ids (lib.rs sketch_closed_in, #7424).

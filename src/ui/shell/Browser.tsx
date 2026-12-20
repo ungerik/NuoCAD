@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
 import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, start } from "../actions";
+import { newMoveOccurrence } from "../dialogs/occurrenceMove";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
@@ -196,6 +197,25 @@ export function Browser() {
     return items;
   };
 
+  // A component's placements (step A1): every row runs an occurrence command through the registry (agent parity).
+  const allOccurrences = snap?.state.occurrences ?? [];
+  const occurrenceMenu = (o: (typeof allOccurrences)[number]): MenuItem[] => {
+    const m = (id: string, params: Record<string, unknown>, intent: string) => void s.mutate({ op: "execute", id, params }, intent);
+    const items: MenuItem[] = [
+      { label: "Activate Placement", icon: "component", run: () => m("component.activate", { component: o.component, occurrence: o.id }, `activate ${o.name}`) },
+      { label: "Move…", icon: "move", run: () => s.openDialog(newMoveOccurrence(o.id, o.name, [o.transform[3]!, o.transform[7]!, o.transform[11]!], o.grounded)) },
+      { label: o.grounded ? "Unground" : "Ground", icon: "component", run: () => m("occurrence.ground", { occurrence: o.id, grounded: !o.grounded }, `${o.grounded ? "unground" : "ground"} ${o.name}`) },
+      { label: "Copy Instance", icon: "component", tip: "place the same component again, on top of this placement: move it after", run: () => m("occurrence.copy", { occurrence: o.id }, `place ${o.name} again`) },
+      { label: "Paste New", icon: "component", tip: "an independent copy of the component and its history", run: () => m("component.paste_new", { component: o.component, occurrence: o.id }, `paste a new copy of ${o.name}`) },
+      { heading: "Mirror" },
+      ...(["YZ", "XZ", "XY"] as const).map((plane): MenuItem => ({ label: `Mirror across ${plane}`, icon: "mirror", tip: "the same part placed where its mirror image stands (a part symmetric about one of its own mid-planes)", run: () => m("component.mirror", { components: [o.id], plane }, `mirror ${o.name} across ${plane}`) })),
+      ...(["YZ", "XZ", "XY"] as const).map((plane): MenuItem => ({ label: `Mirror Opposite Hand across ${plane}`, icon: "mirror", tip: "a new mirrored part that follows this one", run: () => m("component.mirror", { components: [o.id], plane, as: "opposite_hand" }, `mirror ${o.name} across ${plane} as the opposite hand`) })),
+    ];
+    const dests = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== o.parent && d.id !== o.component);
+    if (dests.length) items.push({ heading: "Move to" }, ...dests.map((d): MenuItem => ({ label: `Move to ${d.name}`, icon: "component", run: () => m("occurrence.reparent", { occurrence: o.id, parent: d.id }, `move ${o.name} into ${d.name}`) })));
+    return items;
+  };
+
   const featureMenu = (stepId: string, ownerComp: string): MenuItem[] => {
     const dests: { id: string; name: string }[] = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== ownerComp);
     const picked = selection.flatMap((x) => (x.kind === "sketch" || x.kind === "feature" ? [x.step] : []));
@@ -304,9 +324,34 @@ export function Browser() {
       const originKey = `${keyPrefix}origin`;
       rows.push(<Row key={originKey} depth={depth + 1} icon="origin" label="Origin" open={isOpen(originKey)} onFold={() => fold(originKey)} />);
       if (isOpen(originKey)) renderOriginChildren(`${originKey}-`, depth + 2, false);
+      const placements = allOccurrences.filter((o) => o.component === compId);
+      const placementsKey = `${keyPrefix}placements`;
+      if (placements.length) {
+        rows.push(<Row key={placementsKey} depth={depth + 1} icon="folder" label="Placements" open={isOpen(placementsKey, true)} onFold={() => fold(placementsKey, true)} />);
+        if (isOpen(placementsKey, true)) {
+          const activePath = snap?.state.activePath ?? [];
+          for (const o of placements) {
+            rows.push(
+              <Row key={`occ-${o.id}`}
+                depth={depth + 2}
+                icon="component"
+                label={o.name}
+                title={`${o.name}: placed in ${o.parent === ROOT_COMPONENT ? rootLabel : (allComponents.find((c) => c.id === o.parent)?.name ?? o.parent)}${o.grounded ? ", grounded" : ""}`}
+                selected={activePath.at(-1) === o.id}
+                badges={o.grounded ? <span className="badge" title="Grounded" aria-label="grounded" role="img">📌</span> : undefined}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ x: e.clientX, y: e.clientY, items: occurrenceMenu(o) });
+                }}
+              />,
+            );
+          }
+        }
+      }
     }
 
-    const bodies = allBodies.filter((b) => (b.component ?? ROOT_COMPONENT) === compId);
+    // Each body once: a component placed more than once lists each place (BodyView.placement).
+    const bodies = allBodies.filter((b) => b.placement === undefined && (b.component ?? ROOT_COMPONENT) === compId);
     const bodiesKey = `${keyPrefix}bodies`;
     if (bodies.length) {
       rows.push(<Row key={bodiesKey} depth={depth + 1} icon="folder" label="Bodies" open={isOpen(bodiesKey, true)} onFold={() => fold(bodiesKey, true)} />);

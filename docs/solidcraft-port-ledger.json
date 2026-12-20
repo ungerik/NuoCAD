@@ -662,10 +662,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:126",
       "target": "src/ops/cadops.ts#activateComponent",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: C1: active component as session state (no log entry); occurrence/path wait for A1"
+      "notes": "b01cd9515700: C1: active component as session state (no log entry); occurrence/path wait for A1; b01cd9515700: C1+A1: active component and placement as session state (no log entry), by occurrence or path"
     },
     {
       "id": "component.activate.parent",
@@ -722,10 +722,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:109",
       "target": "src/ops/cadops.ts#createComponent",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: C1: component tree create (id minted by stepId, parent, activate); parent_path/grounded wait for A1, bom_quantity/virtual wait for L5"
+      "notes": "b01cd9515700: C1: component tree create (id minted by stepId, parent, activate); parent_path/grounded wait for A1, bom_quantity/virtual wait for L5; b01cd9515700: C1+A1: component tree create (id minted by stepId, parent or parent_path, grounded, transform, activate); bom_quantity/virtual wait for L5"
     },
     {
       "id": "component.cycle_color",
@@ -832,10 +832,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:168",
       "target": "src/ops/commands/component.list.ts#componentList",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: C1: component tree read with compact/bodies options; occurrences/active_path wait for A1, link waits for A3"
+      "notes": "b01cd9515700: C1: component tree read with compact/bodies options; occurrences/active_path wait for A1, link waits for A3; b01cd9515700: C1+A1: component tree read with compact/bodies options, occurrences per node and active_path; pending_moves always empty (moves are not pending), link waits for A3"
     },
     {
       "id": "component.metadata",
@@ -861,11 +861,11 @@
       "id": "component.mirror",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:292",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#mirrorComponents",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A1: as instance (rigid placement of the reflected source, decision 45) or opposite_hand (new component of component.mirror.body steps)"
     },
     {
       "id": "component.move_bodies",
@@ -921,11 +921,11 @@
       "id": "component.paste_new",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:307",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#pasteNewComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A1: an independent copy of a component's steps as a new component"
     },
     {
       "id": "component.physical_override",
@@ -1582,10 +1582,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:256",
       "target": "src/ops/commands/file.export_step.ts#file.export_step",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: X1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: a read with no log entry (ops.file.exportStep; execute refuses it): bodies? (default all; an unknown name is UnresolvedReference), name? (the product's name and the header's file name, as the path's file stem; default the one body's name, else design), proceed?. Upstream's flat structure: one PRODUCT named after the file, each body a named MANIFOLD_SOLID_BREP (a surface body a named surface model), AP242, mm; header as step_header/product_header: FILE_NAME('<name>.step','',(author),(organization),'NuoCAD','NuoCAD',''), an empty time stamp, FILE_DESCRIPTION the design's description (default NuoCAD model); characters past ASCII as \\X2\\ / \\X4\\ escapes (OCCT writes UTF-8). Adapt: path is refused (the core writes no files: the text comes back as data and the app saves it, File > Export STEP...); OCCT's STEPCAFControl_Writer writes the entities, so no colours, layers or materials; refused while a step does not build or a requirement is not met (proceed). Not ported: structure: products, face names and persistent face names, stamp (waits for file.verify_export), instance_suffix (no occurrences before A1), writer: cadmpeg, PMI. Tests: tests/step-export.test.ts, session tests/sessions/step-import"
+      "notes": "b01cd9515700: X1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: a read with no log entry (ops.file.exportStep; execute refuses it): bodies? (default all; an unknown name is UnresolvedReference), name? (the product's name and the header's file name, as the path's file stem; default the one body's name, else design), proceed?. Upstream's flat structure: one PRODUCT named after the file, each body a named MANIFOLD_SOLID_BREP (a surface body a named surface model), AP242, mm; header as step_header/product_header: FILE_NAME('<name>.step','',(author),(organization),'NuoCAD','NuoCAD',''), an empty time stamp, FILE_DESCRIPTION the design's description (default NuoCAD model); characters past ASCII as \\X2\\ / \\X4\\ escapes (OCCT writes UTF-8). Adapt: path is refused (the core writes no files: the text comes back as data and the app saves it, File > Export STEP...); OCCT's STEPCAFControl_Writer writes the entities, so no colours, layers or materials; refused while a step does not build or a requirement is not met (proceed). Not ported: structure: products, face names and persistent face names, stamp (waits for file.verify_export), instance_suffix (no occurrences before A1), writer: cadmpeg, PMI. Tests: tests/step-export.test.ts, session tests/sessions/step-import; b01cd9515700: X1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: a read with no log entry (ops.file.exportStep; execute refuses it): bodies? (default all; an unknown name is UnresolvedReference), name? (the product's name and the header's file name, as the path's file stem; default the one body's name, else design), proceed?. Upstream's flat structure: one PRODUCT named after the file, each body a named MANIFOLD_SOLID_BREP (a surface body a named surface model), AP242, mm; header as step_header/product_header: FILE_NAME('<name>.step','',(author),(organization),'NuoCAD','NuoCAD',''), an empty time stamp, FILE_DESCRIPTION the design's description (default NuoCAD model); characters past ASCII as \\X2\\ / \\X4\\ escapes (OCCT writes UTF-8). Adapt: path is refused (the core writes no files: the text comes back as data and the app saves it, File > Export STEP...); OCCT's STEPCAFControl_Writer writes the entities, so no colours, layers or materials; refused while a step does not build or a requirement is not met (proceed). Assemblies (A1, 2026-12-20): a design with components and no bodies listed is an assembly (step_assembly_with_options): a product per component, a NEXT_ASSEMBLY_USAGE_OCCURRENCE per occurrence named <component>:<n> (instance_suffix: false drops :n), written by XCAF (ReplicadKernel.writeStepAssembly); a product with bodies and components holds its bodies as a part of its own name (XCAF); structure: products (a product per body, refused with instance_suffix: false); listed bodies flat, once per placement; reply structure. Not ported: face names and persistent face names, stamp (waits for file.verify_export), writer: cadmpeg, PMI, posed occurrences. Tests: tests/step-export.test.ts, tests/step-assembly.test.ts, sessions tests/sessions/step-import and step-assembly"
     },
     {
       "id": "file.export_stl",
@@ -1632,10 +1632,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/file.rs:119",
       "target": "src/ops/commands/file.insert_step.ts#file.insert_step",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: X2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: path (a STEP asset of the design, assets/<sha256>.step, kept beside the log and saved in the project), name?, up? (z|y: a Y-up file turned a quarter turn about X), body_index? (zero-based, the kernel's order: solids, then surface bodies). Owner decisions 2026-12-20: one body per solid (each a file.import_body step, NuoCAD's own, owned and locked by the import, as an extension step's), in a component of the import's own named by name (default Import; the app and the MCP server give the file's name); imported faces named f1, f2... in the file's order, edges and corners by their faces, and later steps may reference them. Names as upstream names: auto (a solid's own name, else the one product's, else the import's name, made unique with ' 2'). An amend rebuilds by difference (a new name renames the component); a retract takes the import's steps and component. Adapt: the core reads no files (the runtime's asset.add puts the bytes in; the MCP server reads a file path, nodeStepReader); OCCT's STEPControl_Reader reads the file, so no IGES, FreeCAD or Rhino files, no product structure (an assembly comes in flat, a repeated part once per placement), no colours or PMI. Not ported: names other than auto, flatten (always flat), folder, split_to_files and its options, overwrite, structure, matrix and tolerance (no occurrences before A1), envelope, link (a copy is always kept), history, reader, exporter, pmi. Tests: tests/step-import.test.ts, session tests/sessions/step-import"
+      "notes": "b01cd9515700: X2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: path (a STEP asset of the design, assets/<sha256>.step, kept beside the log and saved in the project), name?, up? (z|y: a Y-up file turned a quarter turn about X), body_index? (zero-based, the kernel's order: solids, then surface bodies). Owner decisions 2026-12-20: one body per solid (each a file.import_body step, NuoCAD's own, owned and locked by the import, as an extension step's), in a component of the import's own named by name (default Import; the app and the MCP server give the file's name); imported faces named f1, f2... in the file's order, edges and corners by their faces, and later steps may reference them. Names as upstream names: auto (a solid's own name, else the one product's, else the import's name, made unique with ' 2'). An amend rebuilds by difference (a new name renames the component); a retract takes the import's steps and component. Adapt: the core reads no files (the runtime's asset.add puts the bytes in; the MCP server reads a file path, nodeStepReader); OCCT's STEPControl_Reader reads the file, so no IGES, FreeCAD or Rhino files, no product structure (an assembly comes in flat, a repeated part once per placement), no colours or PMI. Not ported: names other than auto, flatten (always flat), folder, split_to_files and its options, overwrite, structure, matrix and tolerance (no occurrences before A1), envelope, link (a copy is always kept), history, reader, exporter, pmi. Tests: tests/step-import.test.ts, session tests/sessions/step-import; b01cd9515700: X2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: path (a STEP asset of the design, assets/<sha256>.step, kept beside the log and saved in the project), name?, up? (z|y: a Y-up file turned a quarter turn about X), body_index? (zero-based, the kernel's order: solids, then surface bodies). Owner decisions 2026-12-20: one body per solid (each a file.import_body step, NuoCAD's own, owned and locked by the import, as an extension step's), in a component of the import's own named by name (default Import; the app and the MCP server give the file's name); imported faces named f1, f2... in the file's order, edges and corners by their faces, and later steps may reference them. Names as upstream names: auto (a solid's own name, else the one product's, else the import's name, made unique with ' 2'). An amend rebuilds by difference (a new name renames the component); a retract takes the import's steps and component. Adapt: the core reads no files (the runtime's asset.add puts the bytes in; the MCP server reads a file path, nodeStepReader); OCCT's STEPControl_Reader reads the file, so no IGES, FreeCAD or Rhino files, no colours or PMI. Assemblies (A1, 2026-12-20): products become nested components (component.create), a part placed several times one component with an occurrence.copy per further placement, its bodies once in their part's frame (file.import_body frame: part); flatten: true (and body_index) keeps it flat. No STEPCAFControl_Reader in the binding: the tree is read from the text (src/ops/stepAssembly.ts) and checked against OCCT's placed bodies; a tree it cannot follow comes in flat with a warning. Occurrence names are NuoCAD's (<component>:<n>), not the file's; no rigid group (component.unlock not ported). Not ported: names other than auto, folder, split_to_files and its options, overwrite, structure, matrix and tolerance (wired once both A1 and P1's expressions are on main), envelope, link (a copy is always kept), history, reader, exporter, pmi. Tests: tests/step-import.test.ts, tests/step-assembly.test.ts, sessions tests/sessions/step-import and step-assembly"
     },
     {
       "id": "file.new",
@@ -1782,10 +1782,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/clearance.rs:31",
       "target": "src/ops/commands/inspect.clearance.ts#inspect.clearance",
-      "status": "ported",
-      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
+      "status": "reconciled",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "0d753a903ace: 2026-12-18: a registry read as clearance.rs: upstream's params, defaults, refusals and result fields; every pair whose grown boxes meet is measured on the exact faces (no mesh pruning); skip_within, envelopes and ignore_thread_engagement are taken and change nothing (no components, envelopes or threads yet); a_side and b_side (NuoCAD's) name the maker step and the faces at the closest point. Tests: tests/clearance.test.ts, session tests/sessions/clearance"
+      "notes": "0d753a903ace: 2026-12-18: a registry read as clearance.rs: upstream's params, defaults, refusals and result fields; every pair whose grown boxes meet is measured on the exact faces (no mesh pruning); skip_within, envelopes and ignore_thread_engagement are taken and change nothing (no components, envelopes or threads yet); a_side and b_side (NuoCAD's) name the maker step and the faces at the closest point. Tests: tests/clearance.test.ts, session tests/sessions/clearance; b01cd9515700: 2026-12-20 (occurrences, step A1): bodies are checked as the world shows them (doc eval.rs world_state): every placement of a component's bodies, a further one named \"Block (Bracket:2)\"; a_part/b_part give the placement path by occurrence name (path_ids empty: NuoCAD's ids are text); skip_within is upstream's (clearance.rs skip_keeps_pair); envelopes and threads still change nothing. Tests: tests/occurrences.test.ts (checks between placed parts)"
     },
     {
       "id": "inspect.colored_components",
@@ -1932,10 +1932,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:239",
       "target": "src/ops/commands/inspect.interference.ts#inspect.interference",
-      "status": "ported",
-      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
+      "status": "reconciled",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "0d753a903ace: registry read: boxes, then exact distance, then intersect; budget_s, call-only exclude_pairs; intent from a Combine (keep_tools) on the path; no components, envelopes or threads yet"
+      "notes": "0d753a903ace: registry read: boxes, then exact distance, then intersect; budget_s, call-only exclude_pairs; intent from a Combine (keep_tools) on the path; no components, envelopes or threads yet; b01cd9515700: 2026-12-20 (occurrences, step A1): bodies are checked as the world shows them (doc eval.rs world_state): every placement of a component's bodies, a further one named \"Block (Bracket:2)\"; a_part/b_part give the placement path by occurrence name (path_ids empty: NuoCAD's ids are text); skip_within is upstream's (clearance.rs skip_keeps_pair); envelopes and threads still change nothing. Tests: tests/occurrences.test.ts (checks between placed parts)"
     },
     {
       "id": "inspect.isocurve",
@@ -2351,11 +2351,11 @@
       "id": "occurrence.copy",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:302",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#copyOccurrence",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A1: place a component again (rigid transform, grounded); a mirrored placement is component.mirror's"
     },
     {
       "id": "occurrence.drag",
@@ -2381,41 +2381,41 @@
       "id": "occurrence.ground",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:337",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#groundOccurrence",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A1: amends the placing entry's grounded key; first placement grounded by default"
     },
     {
       "id": "occurrence.move",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:312",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#moveOccurrence",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A1: local (parent frame, about origin) or world transform; amends the placing entry, not a history step (decision 46)"
     },
     {
       "id": "occurrence.properties",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:205",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/occurrence.properties.ts#occurrenceProperties",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A1: placement in parent and world, body measures at that placement, descendants toggle; about/with wait for material.*"
     },
     {
       "id": "occurrence.reparent",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:342",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#reparentOccurrence",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A1: amends the placing entry's parent, keeping the world placement; refuses cycles"
     },
     {
       "id": "parameters.add",

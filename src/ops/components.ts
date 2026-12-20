@@ -3,14 +3,16 @@
 // crates/engine/src/cmd/component.rs, component_move_features.rs and component_transfer.rs at
 // b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
-// Every component sits once at its parent's origin in C1 (placements and multiple occurrences are A1; cross-component
-// references are A2; linked designs are A3). A component's id is the stepId of the `component.create` entry that made
+// A component is a definition built in its own frame; its placements are occurrences (occurrences.ts, step A1);
+// cross-component references are A2; linked designs are A3. A component's id is the stepId of the `component.create` entry that made
 // it; the design itself is `"root"`, left out of `op` entries in the log so logs written before C1 read as all-root.
 
 import type { Frame } from "../kernel/types.js";
 import { IDENTITY_FRAME } from "../geom/frame.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
+import { isPlacement } from "../geom/placement.js";
+import { mirrorSpecOf } from "./occurrences.js";
 
 export { ROOT_COMPONENT };
 
@@ -42,7 +44,7 @@ export interface ComponentView {
 
 /** The mutating component commands C1 ports, with the keys each accepts. */
 export const COMPONENT_KEYS = {
-  "component.create": ["name", "parent", "parent_path", "activate", "grounded", "bom_quantity", "virtual"],
+  "component.create": ["name", "parent", "parent_path", "activate", "grounded", "bom_quantity", "virtual", "transform", "mirror"],
   "component.activate": ["component", "occurrence", "path"],
   "component.activate.parent": [],
   "component.rename": ["component", "name"],
@@ -152,7 +154,8 @@ export function componentsWithin(components: ReadonlyMap<string, Readonly<Compon
   return inside;
 }
 
-/** World frame of component `id` (identity in C1; composed with parent placements from A1 on). */
+/** The frame a component's steps build in: its own, which is the identity (a component is a definition; where it shows in
+ *  the world is its occurrences', occurrences.ts componentInstances). */
 export function componentFrame(components: ReadonlyMap<string, Readonly<ComponentState>>, id: string): Frame {
   if (id === ROOT_COMPONENT) return IDENTITY_FRAME;
   return components.get(id)?.frame ?? IDENTITY_FRAME;
@@ -197,8 +200,13 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       if (p["activate"] !== undefined && typeof p["activate"] !== "boolean") {
         return componentRefused(id, "/activate", "`activate` must be true or false", p["activate"]);
       }
-      if (p["parent_path"] !== undefined) return componentRefused(id, "/parent_path", "`parent_path` is not ported yet: placements wait for occurrences (step A1)", p["parent_path"]);
-      if (p["grounded"] !== undefined) return componentRefused(id, "/grounded", "`grounded` is not ported yet: grounding waits for occurrences (step A1)", p["grounded"]);
+      if (p["parent_path"] !== undefined && !(Array.isArray(p["parent_path"]) && p["parent_path"].length > 0 && p["parent_path"].length <= MAX_COMPONENT_DEPTH && p["parent_path"].every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS))) {
+        return componentRefused(id, "/parent_path", "`parent_path` must list occurrence ids from the design down to a placement of the parent", p["parent_path"]);
+      }
+      if (p["grounded"] !== undefined && typeof p["grounded"] !== "boolean") return componentRefused(id, "/grounded", "`grounded` must be true or false", p["grounded"]);
+      if (p["transform"] !== undefined && !isPlacement(p["transform"], 1e-6)) return componentRefused(id, "/transform", "`transform` must be a rigid placement in the parent: 12 numbers, row-major 3×4, a rotation (no scale or mirror) and a translation within 1e9 mm", p["transform"]);
+      if (p["mirror"] !== undefined && !mirrorSpecOf(p)) return componentRefused(id, "/mirror", "`mirror` must be {of, plane: {origin, normal}, axis: 0|1|2} (what component.mirror records)", p["mirror"]);
+      if (p["transform"] !== undefined && p["mirror"] !== undefined) return componentRefused(id, "/transform", "a mirrored component's placement follows its source: not with `transform`", p["transform"]);
       if (p["bom_quantity"] !== undefined) return componentRefused(id, "/bom_quantity", "`bom_quantity` is not ported yet: BOM properties wait for step L5", p["bom_quantity"]);
       if (p["virtual"] !== undefined) return componentRefused(id, "/virtual", "`virtual` is not ported yet: virtual BOM components wait for step L5", p["virtual"]);
       return null;
@@ -206,8 +214,10 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
     case "component.activate": {
       const compErr = componentKeyError(id, "component", p["component"], true);
       if (compErr) return compErr;
-      if (p["occurrence"] !== undefined) return componentRefused(id, "/occurrence", "`occurrence` is not ported yet: placements wait for occurrences (step A1)", p["occurrence"]);
-      if (p["path"] !== undefined) return componentRefused(id, "/path", "`path` is not ported yet: placement paths wait for occurrences (step A1)", p["path"]);
+      if (p["occurrence"] !== undefined && !(typeof p["occurrence"] === "string" && p["occurrence"].length > 0 && p["occurrence"].length <= MAX_ID_CHARS)) return componentRefused(id, "/occurrence", "`occurrence` must be an occurrence id or name", p["occurrence"]);
+      if (p["path"] !== undefined && !(Array.isArray(p["path"]) && p["path"].length > 0 && p["path"].length <= MAX_COMPONENT_DEPTH && p["path"].every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS))) {
+        return componentRefused(id, "/path", "`path` must list occurrence ids from the design down", p["path"]);
+      }
       return null;
     }
     case "component.activate.parent":
@@ -228,8 +238,8 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       if (bErr) return bErr;
       const compErr = componentKeyError(id, "component", p["component"], true);
       if (compErr) return compErr;
-      if (p["component_path"] !== undefined) return componentRefused(id, "/component_path", "`component_path` is not ported yet: placements wait for occurrences (step A1)", p["component_path"]);
-      if (p["from_path"] !== undefined) return componentRefused(id, "/from_path", "`from_path` is not ported yet: placements wait for occurrences (step A1)", p["from_path"]);
+      if (p["component_path"] !== undefined) return componentRefused(id, "/component_path", "`component_path` is not ported yet: bodies move only between components that sit at the same place in the world, each placed once", p["component_path"]);
+      if (p["from_path"] !== undefined) return componentRefused(id, "/from_path", "`from_path` is not ported yet: bodies move only between components that sit at the same place in the world, each placed once", p["from_path"]);
       return null;
     }
     case "component.move_features": {

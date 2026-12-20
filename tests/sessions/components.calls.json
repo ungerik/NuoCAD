@@ -15,7 +15,7 @@
     { "intent": "refuse extruding root's sketch while LeftBracket is active (waits for A2)", "refused": "BadParams", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 5 } } },
     { "intent": "refuse combining across components (waits for A2)", "refused": "BadParams", "call": { "op": "solid.combine", "params": { "target": "LeftBody", "tools": ["BasePlate"], "operation": "join" } } },
     { "intent": "refuse filleting root's body while LeftBracket is active (waits for A2)", "refused": "BadParams", "call": { "op": "solid.fillet", "params": { "edges": { "all": "$3" }, "radius": 1 } } },
-    { "intent": "refuse unported grounded key on component.create (waits for A1)", "refused": "BadParams", "call": { "op": "execute", "id": "component.create", "params": { "name": "Bad", "grounded": true } } },
+    { "intent": "refuse a grounded key that is not true or false", "refused": "BadParams", "call": { "op": "execute", "id": "component.create", "params": { "name": "Bad", "grounded": "yes" } } },
 
     { "intent": "create a nested subcomponent with default name under LeftBracket", "call": { "op": "execute", "id": "component.create", "params": { "activate": false } } },
     { "intent": "rename the nested subcomponent", "call": { "op": "execute", "id": "component.rename", "params": { "component": "$13.component", "name": "LeftTab" } } },

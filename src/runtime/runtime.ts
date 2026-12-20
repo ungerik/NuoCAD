@@ -3,7 +3,7 @@
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
 import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type Entry } from "../log/document.js";
@@ -15,6 +15,7 @@ import { checkCommand, describeCommand, listCommandSummaries, registryCount } fr
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
 import type { StepResult } from "../ops/replay.js";
+import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
 const MESH_TOLERANCE = 0.01;
@@ -35,6 +36,7 @@ export class RuntimeSession {
 export class CadRuntime {
   private _ops: PilotCadOps;
   private readonly meshes = new WeakMap<Body, { id: string; mesh: DisplayTessellation }>();
+  private readonly placedMeshes = new WeakMap<Body, Map<string, { id: string; mesh: DisplayTessellation }>>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
   private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] }>();
   /** The session of handle() called without one (tests, a host calling the runtime in process). */
@@ -178,8 +180,8 @@ export class CadRuntime {
       case "preview": {
         const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
         if (!r.ok) return { kind: "preview", ok: false, error: r.error };
-        const { bodies, meshes } = this.views(r.value.bodies, session, false);
-        const preview: PreviewSnapshot = { result: r.value.result, sketches: r.value.sketches, bodies, meshes };
+        const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
+        const preview: PreviewSnapshot = { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), bodies, meshes };
         return { kind: "preview", ok: true, preview };
       }
       case "measure": {
@@ -275,8 +277,8 @@ export class CadRuntime {
         before.setActiveComponent(stepComp);
         const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
-        const { bodies, meshes } = this.views(r.value.bodies, session, false);
-        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: r.value.sketches, bodies, meshes } };
+        const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
+        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), bodies, meshes } };
       }
       case "replay.end":
         // Only the client that began a replay ends it; another one's end answers the open document, which it sees anyway.
@@ -305,10 +307,11 @@ export class CadRuntime {
     }
     const state: State = shown.getState();
     const steps = shown.foldedSteps();
-    const sketches = shown.sketches();
+    const placements = shown.displayPlacements();
+    const sketches = placedSketches(shown.sketches(), placements);
     const undoRedo = shown.nextUndoRedo();
     // Last, so the held set changes only once everything else in the snapshot is built.
-    const { bodies, meshes } = this.views(shown.displayBodies(), session, true);
+    const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     return { state, steps, sketches, bodies, meshes, undoRedo };
   }
 
@@ -354,7 +357,7 @@ export class CadRuntime {
   }
 
   /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the session's held set. */
-  private views(display: readonly DisplayBody[], session: RuntimeSession, commit: boolean): { bodies: BodyView[]; meshes: Record<string, DisplayTessellation> } {
+  private views(display: readonly DisplayBody[], session: RuntimeSession, commit: boolean, placements: DisplayPlacements): { bodies: BodyView[]; meshes: Record<string, DisplayTessellation> } {
     // The last extrude, combine, emboss or engrave that built each body: its roles are what a fillet references, on
     // whichever body is current (a join or a combine names the faces of every body it took in). A step that changed
     // several bodies (a cut across two) names each body's faces and edges in its part of its topology.
@@ -366,14 +369,23 @@ export class CadRuntime {
     }
     const meshes: Record<string, DisplayTessellation> = {};
     const ids = new Set<string>();
-    const bodies = display.map((b) => {
-      const { id, mesh } = this.meshOf(b.body);
-      ids.add(id);
-      if (!session.held.has(id)) meshes[id] = mesh;
+    const bodies = display.flatMap((b) => {
+      const own = this.meshOf(b.body);
       const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
-      const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, topology, commit);
-      return { name: b.name, step: b.step, meshId: id, faces, edges, vertices, ...(b.component !== undefined ? { component: b.component } : {}) };
+      const { faces, edges, vertices } = this.refsOf(b, own.mesh, extrude?.stepId, topology, commit);
+      // A component's body once per place it stands in the world (step A1): the mesh and the points a pick reads moved
+      // there; what a pick names (the body, its faces and edges) is the same in every place.
+      const worlds = (b.component !== undefined ? placements.bodies.get(b.component) : undefined) ?? [IDENTITY_MAT];
+      return worlds.map((world, k): BodyView => {
+        const { id, mesh } = isIdentityMat(world) ? own : this.placedMeshOf(b.body, own.mesh, world, worlds.length);
+        ids.add(id);
+        if (!session.held.has(id)) meshes[id] = mesh;
+        const placed = isIdentityMat(world)
+          ? { faces, edges, vertices }
+          : { faces: faces.map((f) => placedRef(f, world)), edges, vertices: vertices.map((v) => ({ ...v, point: applyPoint(world, v.point) })) };
+        return { name: b.name, step: b.step, meshId: id, ...placed, ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}) };
+      });
     });
     if (commit) session.held = ids;
     return { bodies, meshes };
@@ -400,6 +412,25 @@ export class CadRuntime {
     } catch {
       return [];
     }
+  }
+
+  /** A body's display mesh where a placement puts it, kept per body and placement while the body lives. `live` is how
+   *  many places the body stands in now: each of them stays cached, however many there are. */
+  private placedMeshOf(body: Body, mesh: DisplayTessellation, world: Mat34, live: number): { id: string; mesh: DisplayTessellation } {
+    let byPlace = this.placedMeshes.get(body);
+    if (!byPlace) this.placedMeshes.set(body, (byPlace = new Map()));
+    const key = world.join(",");
+    let m = byPlace.get(key);
+    if (m) {
+      // Least recently drawn first: the places drawn on every snapshot stay at the end.
+      byPlace.delete(key);
+    } else {
+      // A placement moved many times leaves its old meshes behind: keep the latest few past the live ones.
+      while (byPlace.size >= live + 16) byPlace.delete(byPlace.keys().next().value!);
+      m = { id: `m${++this.nextMesh}`, mesh: placeTessellation(mesh, world) };
+    }
+    byPlace.set(key, m);
+    return m;
   }
 
   private meshOf(body: Body): { id: string; mesh: DisplayTessellation } {
@@ -530,4 +561,19 @@ function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] 
     if (typeof path === "string" && path.startsWith("assets/") && !assets.has(path)) out.add(path);
   }
   return [...out].sort();
+}
+
+/** A face's pick reference where a placement puts its body: a cylinder wall's axis moved with it. */
+function placedRef(ref: PickRef, world: Mat34): PickRef {
+  return ref.wall ? { ...ref, wall: { ...ref.wall, origin: applyPoint(world, ref.wall.origin), axis: applyDir(world, ref.wall.axis) } } : ref;
+}
+
+/** Sketches where their component is drawn (step A1; DisplayPlacements.sketches): the frame moved, the 2D geometry in
+ *  it unchanged. */
+function placedSketches(sketches: readonly SketchView[], placements: DisplayPlacements): readonly SketchView[] {
+  if (!placements.sketches.size) return sketches;
+  return sketches.map((k) => {
+    const world = k.component !== undefined ? placements.sketches.get(k.component) : undefined;
+    return world && !isIdentityMat(world) ? { ...k, frame: placeFrame(world, k.frame) } : k;
+  });
 }

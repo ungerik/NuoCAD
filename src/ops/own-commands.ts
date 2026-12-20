@@ -132,8 +132,31 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
         solid: { type: "integer", minimum: 1, description: "The body's number in the file, from 1: its solids, then its surface bodies" },
         name: { type: "string", minLength: 1, maxLength: 200, description: "The new body's name; default the next free Body <n>" },
         up: { enum: ["z", "y"], description: "z (default: the file's axes are kept) or y (the file has Y up: turned a quarter turn about X)" },
+        frame: { enum: ["file", "part"], description: "file (default: the body where the file places it) or part (in its own part's frame, placed by its component: an assembly's import; not with up)" },
       },
       required: ["path", "solid"],
+      additionalProperties: false,
+    },
+  },
+  // Occurrences (step A1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the step component.mirror writes per
+  // body when it mirrors as opposite_hand. Upstream holds the mirror image inside its mirror command; NuoCAD logs one step
+  // per body so later features can name the mirrored body's faces. No toolbar place: Mirror (component.mirror) makes it.
+  {
+    id: "component.mirror.body",
+    label: "Mirrored Body",
+    tab: "",
+    panel: "",
+    icon: "mirror",
+    after: "component.mirror",
+    summary: "Builds the mirror image of a body in the active component, reflected in the body's own origin plane across the given axis, and follows the source body as it changes; component.mirror (as opposite_hand) writes it for each body of the part.",
+    paramsSchema: {
+      type: "object",
+      properties: {
+        source: { type: "string", minLength: 1, maxLength: 200, description: "The step id of the step that made the source body" },
+        axis: { enum: [0, 1, 2], description: "The component's own axis the reflection reverses (0 x, 1 y, 2 z)" },
+        name: { type: "string", minLength: 1, maxLength: 200, description: "The mirrored body's name" },
+      },
+      required: ["source", "axis", "name"],
       additionalProperties: false,
     },
   },

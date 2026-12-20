@@ -261,6 +261,22 @@ export interface StepShape {
   /** The number (`#n`) of the STEP entity it came from (a solid's, a surface model's), when the reader tells; its name
    *  in the file's text is the body's own name. */
   readonly entity: number | null;
+  /** Where the file places it (an assembly's part placed in its product's frame and on up the tree), as a row-major 3×4
+   *  matrix in mm, before `up`; null where the file places it as it is. */
+  readonly location: readonly number[] | null;
+}
+
+/** Where a STEP read leaves the bodies (readStep): `file`, placed where the file places them (an assembly's parts where
+ *  its tree puts them); `part`, each in its own product's frame (its placement taken off, `up` not applied), for an
+ *  import that places the parts itself. */
+export type StepFrame = "file" | "part";
+
+/** One product of a STEP assembly (writeStepAssembly): its own bodies, each a named solid or surface model, and the
+ *  products placed in it, each by index into the list, a rigid row-major 3×4 matrix in mm and the instance's name. */
+export interface StepProduct {
+  readonly name: string;
+  readonly bodies: readonly { readonly name: string; readonly body: Body }[];
+  readonly children: readonly { readonly product: number; readonly placement: readonly number[]; readonly name: string }[];
 }
 
 /** What a STEP file holds: its bodies in the reader's order (the solids, then the shells that lie in no solid), and how
@@ -293,6 +309,10 @@ export interface GeometryKernel {
   /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
    *  other). */
   meets(a: Body, b: Body): boolean;
+  /** A copy of `body` moved by `m`, a row-major 3×4 matrix (geom/placement.ts): a rigid placement, or a reflection, whose
+   *  result is a valid body the right way out (an occurrence's place in the world, an opposite-hand mirror). Faces keep
+   *  their order, so a topology read of the copy names the same faces. */
+  transform(body: Body, m: readonly number[]): Body;
   /** The shortest distance between `a` and `b` on their exact faces and edges (OCCT BRepExtrema_DistShapeShape), or between
    *  only the faces of each listed by index (`aFaces`, `bFaces`: the body's own face order); a list that is absent means
    *  the whole body. `shift` measures `a` moved by that vector (the closest points then lie on the moved `a`), without
@@ -362,9 +382,14 @@ export interface GeometryKernel {
   silhouette(body: Body, frame: Frame): EdgeCurve[];
   /** The bodies a STEP file holds (OCCT STEPControl_Reader, lengths in mm whatever unit the file is in), turned `up`. A
    *  file OCCT cannot read, or one with no face in it, is a KernelFailure. */
-  readStep(bytes: Uint8Array, up: StepUp): StepRead;
+  readStep(bytes: Uint8Array, up: StepUp, frame?: StepFrame): StepRead;
   /** STEP text (AP242, mm) of `bodies` as named solids (or surface models) of one product named `product` (OCCT
    *  STEPCAFControl_Writer), the flat structure of upstream's step_export_bodies. The header is OCCT's: the caller writes
    *  its own (src/ops/step.ts). */
   writeStep(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string;
+  /** STEP text (AP242, mm) of an assembly (OCCT STEPCAFControl_Writer with XCAF components): `products[root]` and the
+   *  products placed in it, each product written once however often it is placed, each placement a
+   *  NEXT_ASSEMBLY_USAGE_OCCURRENCE named after its instance. A product with bodies and children holds its bodies as a
+   *  part of its own name placed where it stands. A product with neither is left out. The header is OCCT's. */
+  writeStepAssembly(products: readonly StepProduct[], root: number): string;
 }

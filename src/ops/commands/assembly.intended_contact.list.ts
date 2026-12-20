@@ -18,6 +18,6 @@ export const intendedContactList = defineCommand({
   params: contactListParams,
   result: object({ contacts: array(object({ a: side, b: side, reason: string() })) }),
   supported: ["no params: every saved pair"],
-  rejected: ["occurrences as sides (no components yet)"],
+  rejected: ["occurrences as sides (a side names a body)"],
   read: (_p, doc) => ({ ok: true, value: { contacts: doc.state.contacts.map((c) => contactInfo(doc.state, c)) } }),
 });
