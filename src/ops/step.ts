@@ -579,8 +579,12 @@ function stepColours(t: StepText): ReadonlyMap<number, StepColour> {
 /** The faces of a solid or surface model (`entity`), in its shells' order (the outer shell's first, then each void's): the
  *  order OCCT's reader builds them in. */
 function stepFaces(t: StepText, entity: number): number[] {
+  // A file is untrusted: an oriented shell that leads back to itself is read once.
+  const seen = new Set<number>();
   const shellFaces = (id: number | null): number[] => {
-    const e = id === null ? null : paramsOf(t, id);
+    if (id === null || seen.has(id)) return [];
+    seen.add(id);
+    const e = paramsOf(t, id);
     if (!e) return [];
     if (e.type === "ORIENTED_CLOSED_SHELL" || e.type === "ORIENTED_OPEN_SHELL") return shellFaces(refOf(e.params[2]));
     if (e.type !== "CLOSED_SHELL" && e.type !== "OPEN_SHELL") return [];
@@ -604,7 +608,12 @@ function stepFaces(t: StepText, entity: number): number[] {
  *  and each face's own, by its index among the body's `faceCount` faces. A face is found by its place in the solid's shells,
  *  the order the kernel's reader keeps: where the file lists another number of faces than the body has (the reader healed
  *  or split some), no face is painted. Null when the file paints neither. */
-export function stepPaint(t: StepText, entity: number | null, faceCount: number): { readonly body: StepColour | null; readonly faces: readonly (readonly [number, StepColour])[] } | null {
+export interface StepPaint {
+  readonly body: StepColour | null;
+  readonly faces: readonly (readonly [number, StepColour])[];
+}
+
+export function stepPaint(t: StepText, entity: number | null, faceCount: number): StepPaint | null {
   if (entity === null || !t.styling?.size) return null;
   const colours = stepColours(t);
   if (!colours.size) return null;
@@ -614,21 +623,28 @@ export function stepPaint(t: StepText, entity: number | null, faceCount: number)
   return body || faces.length ? { body, faces } : null;
 }
 
-/** STEP text with each COLOUR_RGB OCCT wrote unnamed called by the first of `looks` of its colour (upstream's export
- *  writes a look's name with its colour, so an import calls it the same); a look called plain `Custom` names none. */
+/** STEP text with each colour OCCT wrote as upstream's writer writes it: a COLOUR_RGB called by the first of `looks` of its
+ *  colour (upstream writes a look's name with its colour, so an import calls it the same; a look called plain `Custom`
+ *  names none). OCCT writes a colour that is one of the eight pre-defined ones as DRAUGHTING_PRE_DEFINED_COLOUR (measured
+ *  2026-12-20: #ff0000 came out `'red'`), which an import would call by that name: it becomes a COLOUR_RGB too. */
 export function withColourNames(text: string, looks: readonly { readonly name: string; readonly color: string }[]): string {
   const names = new Map<string, string>();
   for (const l of looks) {
     const name = l.name === "Custom" ? null : colourName(stepString(l.name).slice(1, -1));
     if (name && !names.has(l.color.toLowerCase())) names.set(l.color.toLowerCase(), name);
   }
-  if (!names.size) return text;
+  const hexOf = (rgb: readonly number[]) => `#${rgb.map((x) => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, "0")).join("")}`;
+  const named = (hex: string) => stepString(names.get(hex) ?? "");
   const num = "([-+0-9.Ee]+)";
-  return text.replace(new RegExp(`COLOUR_RGB\\(\\s*''\\s*,\\s*${num}\\s*,\\s*${num}\\s*,\\s*${num}\\s*\\)`, "gu"), (whole, r: string, g: string, b: string) => {
-    const hex = `#${[r, g, b].map((x) => Math.round(Math.min(1, Math.max(0, Number(x))) * 255).toString(16).padStart(2, "0")).join("")}`;
-    const name = names.get(hex);
-    return name ? `COLOUR_RGB(${stepString(name)},${r},${g},${b})` : whole;
-  });
+  return text
+    .replace(new RegExp(`COLOUR_RGB\\(\\s*''\\s*,\\s*${num}\\s*,\\s*${num}\\s*,\\s*${num}\\s*\\)`, "gu"), (whole, r: string, g: string, b: string) => {
+      const hex = hexOf([r, g, b].map(Number));
+      return names.has(hex) ? `COLOUR_RGB(${named(hex)},${r},${g},${b})` : whole;
+    })
+    .replace(/DRAUGHTING_PRE_DEFINED_COLOUR\(\s*'([a-z]+)'\s*\)/gu, (whole, colour: string) => {
+      const rgb = PRE_DEFINED[colour];
+      return rgb ? `COLOUR_RGB(${named(hexOf(rgb))},${rgb.map((x) => (x ? "1." : "0.")).join(",")})` : whole;
+    });
 }
 
 /** The longest name an import gives a body before its ` 2`, ` 3`…, in UTF-16 units (a body's name is at most

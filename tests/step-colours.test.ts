@@ -114,6 +114,23 @@ describe("STEP colours (AP3)", () => {
     const painted = (cut.topology ?? st.steps.find((x) => x.stepId === feature)!.topology)!.faces.find((f) => f.index === s.faces[0]!.face)!;
     expect(painted.center[2]).toBeCloseTo(top.center[2], 6);
   });
+  // Value: protects=a look of one of the eight pre-defined colours keeps its name: OCCT writes #ff0000 as
+  // DRAUGHTING_PRE_DEFINED_COLOUR('red') (measured 2026-12-20), which an import would call 'red'; the export writes a
+  // COLOUR_RGB with the look's name, as upstream's writer does; fails_when=a pure colour's name is lost on the way out or
+  // a pure white face comes back named 'white'; why_new=the 2026-12-20 ship review; seam=withColourNames;
+  // no_claim=another reader's handling of pre-defined colours.
+  it("names pure colours as it names the others", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops, { name: "Part", distance: 10 });
+    must(ops.appearance.assign({ bodies: ["Part"], color: "#ff0000", name: "Brake Red" }, meta(ops, "red")));
+    must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#ffffff" }, meta(ops, "white")));
+    const text = must(ops.file.exportStep({})).data;
+    expect(text).not.toMatch(/DRAUGHTING_PRE_DEFINED_COLOUR/u);
+    expect(text).toMatch(/COLOUR_RGB\('Brake Red',1\.,0\.,0\.\)/u);
+    const { ops: back, body } = imported(text);
+    const s = shown(back, body);
+    expect([s.appearance?.name, s.faces.map((f) => f.appearance.name)]).toEqual(["Brake Red", ["Custom(255,255,255)"]]);
+  });
 });
 
 describe("reading a file's colours", () => {
@@ -142,6 +159,23 @@ describe("reading a file's colours", () => {
     // A face list of another length than the body's: no face is painted.
     expect(stepPaint(readStepText(new TextEncoder().encode(file(style(80, "#104", "COLOUR_RGB('Accent',0.,0.,1.)")))), 101, 4)).toBeNull();
     expect(colourName("x".repeat(300))?.length).toBe(128);
+  });
+
+  // Value: protects=faces found by their place in a solid with a void (outer shell first, then the void's), through an
+  // ORIENTED_FACE, in a surface model's shells, and a file whose oriented shell leads back to itself read without
+  // recursing forever; fails_when=a void's faces are skipped or come first, an ORIENTED_FACE is taken for the face, or a
+  // cycle overflows the stack and fails the import; why_new=the 2026-12-20 ship review; seam=stepFaces through stepPaint;
+  // no_claim=OCCT's own order for such files (the round trip above checks it for a plain solid).
+  it("finds faces through voids, oriented faces and surface models", () => {
+    const blue = "COLOUR_RGB('Accent',0.,0.,1.)";
+    const text = (data: string) => readStepText(new TextEncoder().encode(`ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n${data}ENDSEC;\nEND-ISO-10303-21;\n`));
+    const faces = "#103=ADVANCED_FACE('',(),#9,.T.);\n#104=ADVANCED_FACE('',(),#9,.T.);\n#112=ADVANCED_FACE('',(),#9,.T.);\n";
+    const voided = text(`#101=BREP_WITH_VOIDS('V',#102,(#110));\n#102=CLOSED_SHELL('',(#103,#120));\n#120=ORIENTED_FACE('',*,#104,.F.);\n#110=ORIENTED_CLOSED_SHELL('',*,#111,.F.);\n#111=CLOSED_SHELL('',(#112));\n${faces}${style(80, "#112", blue)}${style(90, "#104", blue)}`);
+    expect(stepPaint(voided, 101, 3)?.faces.map(([k]) => k)).toEqual([1, 2]);
+    const model = text(`#101=SHELL_BASED_SURFACE_MODEL('S',(#102,#111));\n#102=OPEN_SHELL('',(#103,#104));\n#111=OPEN_SHELL('',(#112));\n${faces}${style(80, "#112", blue)}`);
+    expect(stepPaint(model, 101, 3)?.faces.map(([k]) => k)).toEqual([2]);
+    const cyclic = text(`#101=BREP_WITH_VOIDS('V',#102,(#110));\n#102=CLOSED_SHELL('',(#103));\n#110=ORIENTED_CLOSED_SHELL('',*,#110,.F.);\n${faces}${style(70, "#101", blue)}`);
+    expect(stepPaint(cyclic, 101, 1)).toEqual({ body: { color: "#0000ff", opacity: 1, name: "Accent" }, faces: [] });
   });
 
   // Value: protects=upstream's unnamed colour name (two decimals, a trailing zero dropped, none when opaque) and the

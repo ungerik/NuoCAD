@@ -252,6 +252,29 @@ export function onFace(f: Pick<FaceLook, "maker" | "ref" | "point">, t: Pick<Fac
  * where it wins); a replacement rewrites every override whose look is exactly `from`, within the scope. Returns how many
  * overrides it rewrote (a replacement's count).
  */
+/** Why a look step's `decided`, as a file holds it, is not what the step records (a file edited by hand, cut short or
+ *  written by another version), or null. Replay fails such a step alone rather than reading past its shape. */
+export function appearanceDecidedError(command: AppearanceStep, decided: unknown): string | null {
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const isLook = (v: unknown) => isObj(v) && typeof v["name"] === "string" && typeof v["color"] === "string" && /^#[0-9a-f]{6}$/i.test(v["color"]) && typeof v["opacity"] === "number" && Number.isFinite(v["opacity"]);
+  const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
+  const isPoint = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x));
+  const isRef = (v: unknown) => v === null || (isObj(v) && typeof v["step"] === "string" && typeof v["role"] === "string");
+  if (!isObj(decided)) return `${command} records no decided targets`;
+  if (command === "appearance.replace") {
+    const scope = decided["scope"];
+    if (!isLook(decided["from"]) || !isLook(decided["to"])) return `${command}'s decided from and to are not looks`;
+    if (scope !== null && !(isObj(scope) && strings(scope["makers"]) && strings(scope["components"]))) return `${command}'s decided scope is not makers and components`;
+    return null;
+  }
+  if (decided["look"] !== null && !isLook(decided["look"])) return `${command}'s decided look is not a look`;
+  const bodies = decided["bodies"], faces = decided["faces"];
+  if (!Array.isArray(bodies) || !bodies.every((b) => isObj(b) && typeof b["maker"] === "string" && typeof b["body"] === "string")) return `${command}'s decided bodies are not bodies`;
+  if (!Array.isArray(faces) || !faces.every((f) => isObj(f) && typeof f["maker"] === "string" && typeof f["body"] === "string" && isRef(f["ref"]) && isPoint(f["point"]))) return `${command}'s decided faces are not faces`;
+  if (!strings(decided["components"])) return `${command}'s decided components are not component ids`;
+  return null;
+}
+
 export function applyAppearanceStep(command: AppearanceStep, decided: Readonly<Record<string, unknown>> | undefined, a: Appearances): number {
   if (!decided) return 0;
   if (command === "appearance.replace") {

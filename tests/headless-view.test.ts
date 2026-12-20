@@ -140,6 +140,21 @@ describe("a picture drawn without a browser", () => {
     const { answer } = picture(hidden, "iso", "bodies");
     expect(answer.labelled.map((l) => l.label)).toEqual(["Plate"]);
   });
+
+  // Value: protects=agent parity for appearances: the picture an agent gets without a browser shows each body and face in
+  // its look, as the tab draws it, so an agent sees the colour appearance.assign gave; fails_when=the software renderer
+  // paints every body in the theme colour; why_new=looks reached only the tab's viewport; seam=renderScene over the
+  // snapshot's BodyView.looks; no_claim=see-through faces' order (blended unsorted over what is behind them).
+  it("draws the bodies in their looks", () => {
+    const red = { name: "ABS - Red", color: "#ff0000", opacity: 1 };
+    const painted = { ...snapshot, bodies: snapshot.bodies.map((b) => (b.name === "Plate" ? { ...b, looks: { body: red, faces: [] } } : b)) };
+    const c = turned(DEFAULT_CAMERA, "top", W / H, sceneBounds(s));
+    const at = screenFor(c, W, H).toPixel([20, 15, 12])!;
+    const plain = pixel(renderScene(s, c, W, H).img, Math.round(at.x), Math.round(at.y));
+    const coloured = pixel(renderScene(sceneOfSnapshot(painted), c, W, H).img, Math.round(at.x), Math.round(at.y));
+    expect(coloured).not.toEqual(plain);
+    expect(coloured[0]!).toBeGreaterThan(2 * Math.max(coloured[1]!, coloured[2]!));
+  });
 });
 
 describe("the colours of a picture without a browser", () => {

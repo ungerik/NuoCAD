@@ -1,6 +1,6 @@
 // The agent canvas without a browser (docs/plans/2026-12-18-agent-views.md, V4): a software renderer of the display
 // meshes from any orbit camera, parallel or in perspective, grown from the demo thumbnails' (src/runtime/thumbnail.ts):
-// the viewport's background and grid, shaded faces in the body colour with their dark edges, the sketches the viewport
+// the viewport's background and grid, shaded faces in their looks (else the body colour) with their dark edges, the sketches the viewport
 // draws as lines, the origin's axes and plane squares, and an id pass for the labels, counted as the tab's agent canvas
 // counts them. Projection and depth come from screenFor, so a pixel here is the pixel view.pick picks and the tab draws.
 // Unlike the tab's agent canvas, the grid is laid out for this picture's camera, not the user's.
@@ -10,6 +10,8 @@ import { axes, fovOf, originSize, type OrbitCamera } from "./orbit.js";
 import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import type { BodyLookView } from "../ops/cadops.js";
+import { drawnOpacity } from "../ui/viewport/looks.js";
 import { entityPixels, labelledSketches, type EntityPixels, type IdKind } from "./labels.js";
 import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";
@@ -115,12 +117,27 @@ function inFront(screen: Screen, p: Vec3, q: Vec3, near: number): [Vec3, Vec3] |
 const vertex = (m: DisplayTessellation, i: number): Vec3 => [m.positions[3 * i]!, m.positions[3 * i + 1]!, m.positions[3 * i + 2]!];
 const lineEnd = (m: DisplayTessellation, i: number): Vec3 => [m.lines[3 * i]!, m.lines[3 * i + 1]!, m.lines[3 * i + 2]!];
 
-/** The bodies drawn, with their meshes. */
-function shown(s: ViewScene): { name: string; mesh: DisplayTessellation }[] {
+/** The bodies drawn, with their meshes and their looks. */
+function shown(s: ViewScene): { name: string; mesh: DisplayTessellation; looks?: BodyLookView }[] {
   return (s.snapshot?.bodies ?? []).flatMap((b) => {
     const mesh = s.meshes.get(b.meshId);
-    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh }] : [];
+    return mesh && !s.hiddenBodies.has(b.name) ? [{ name: b.name, mesh, ...(b.looks ? { looks: b.looks } : {}) }] : [];
   });
+}
+
+/** Each triangle's colour and opacity (looks.ts, as the viewport draws them): its face's look, else its body's, else
+ *  the theme's body colour. */
+function triangleLooks(m: DisplayTessellation, looks: BodyLookView | undefined, base: RGB): { rgb: RGB; a: number }[] | null {
+  if (!looks || (!looks.body && !looks.faces.length)) return null;
+  const own = new Map(looks.faces);
+  const out: { rgb: RGB; a: number }[] = new Array(m.indices.length / 3).fill({ rgb: base, a: 1 });
+  m.faces.forEach((f, k) => {
+    const l = own.get(k) ?? looks.body;
+    if (!l) return;
+    const look = { rgb: rgb(l.color), a: drawnOpacity(l.opacity) };
+    for (let t = f.start / 3; t < (f.start + f.count) / 3; t++) out[t] = look;
+  });
+  return out;
 }
 
 export interface SoftwarePicture {
@@ -177,22 +194,31 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       }
   }
 
-  for (const { mesh: m } of bodies) {
+  // Each face in its look (appearance.*): opaque faces first, then the see-through ones blended over them without
+  // hiding what is behind (upstream's Glass class, without sorting them back to front).
+  const lit = (rgbOf: RGB, lk: number): RGB => [Math.min(255, rgbOf[0] * lk), Math.min(255, rgbOf[1] * lk), Math.min(255, rgbOf[2] * lk)];
+  for (const glass of [false, true]) for (const { mesh: m, looks } of bodies) {
     const I = m.indices, N = m.normals;
+    const tris = triangleLooks(m, looks, body);
+    if (glass && !tris) continue;
     const normal = (i: number): Vec3 => [N[3 * i]!, N[3 * i + 1]!, N[3 * i + 2]!];
     for (let k = 0; k + 2 < I.length; k += 3) {
+      const look = tris?.[k / 3] ?? { rgb: body, a: 1 };
+      if (glass !== look.a < 1) continue;
       const ia = I[k]!, ib = I[k + 1]!, ic = I[k + 2]!;
       const a = r.at(vertex(m, ia)), bb = r.at(vertex(m, ib)), cc = r.at(vertex(m, ic));
       if (!a || !bb || !cc) continue;
       const na = normal(ia), nb = normal(ib), nc = normal(ic);
       triangle(r, a, bb, cc, (px, d, w0, w1, w2) => {
         if (d >= depth[px]!) return;
-        depth[px] = d;
+        if (!glass) depth[px] = d;
         let n = norm([w0 * na[0] + w1 * nb[0] + w2 * nc[0], w0 * na[1] + w1 * nb[1] + w2 * nc[1], w0 * na[2] + w1 * nb[2] + w2 * nc[2]]);
         // The side facing the eye is the one lit (a face seen from behind, inside a cut).
         if (dot(n, back) < 0 && !perspective) n = [-n[0], -n[1], -n[2]];
         const lk = 0.45 + 0.55 * Math.max(0, dot(n, key)) + 0.2 * Math.max(0, dot(n, fill));
-        color.set([Math.min(255, body[0] * lk), Math.min(255, body[1] * lk), Math.min(255, body[2] * lk)], 3 * px);
+        const c = lit(look.rgb, lk);
+        if (glass) for (let j = 0; j < 3; j++) color[3 * px + j] = color[3 * px + j]! * (1 - look.a) + c[j]! * look.a;
+        else color.set(c, 3 * px);
       });
     }
   }

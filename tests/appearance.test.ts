@@ -140,6 +140,25 @@ describe("appearance.assign", () => {
     expect(bodyLooks(reopened, "Part").faces[0]!.appearance).toEqual({ name: "Signal green", color: "#00ff00", opacity: 1 });
   });
 
+  // Value: protects=a look step whose decided targets a file holds in another shape (edited by hand, cut short) fails on
+  // its own when the design opens, and the rest of the design and its other looks still build; fails_when=the bad entry
+  // throws out of the replay (a face without its point reached the kernel's facesAt) and the design does not open;
+  // why_new=the 2026-12-20 ship review; seam=appearanceDecidedError in Replayer.runStep; no_claim=a well-formed decided
+  // naming steps that are gone (that look waits, unattached).
+  it("fails a look step whose decided is malformed, alone", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "Part" });
+    assign(ops, { bodies: ["Part"], appearance: "Copper" });
+    assign(ops, { faces: [[10, 10, 20]], color: "#00ff00" });
+    const entries = ops.entries().map((e) => structuredClone(e.entry));
+    const last = entries[entries.length - 1]! as unknown as { decided: { faces: { point?: unknown }[] } };
+    delete last.decided.faces[0]!.point;
+    const reopened = PilotCadOps.fromEntries(kernel, solver, entries);
+    const steps = reopened.getState().steps;
+    expect(steps.filter((x) => x.status === "failed").map((x) => [x.command, x.error])).toEqual([["appearance.assign", "appearance.assign's decided faces are not faces"]]);
+    expect(bodyLooks(reopened, "Part")).toMatchObject({ appearance: { name: "Copper" }, faces: [] });
+  });
+
   // Value: protects=upstream's refusals, word for word where it has them, and NuoCAD's for what it does not take (PBR,
   // starter recipes, face names); fails_when=a bad call lands or is refused with a different pointer; seam=lookParam,
   // shapeError, faceTarget; no_claim=none.
@@ -193,6 +212,34 @@ describe("appearance.copy, .paste, .replace", () => {
     expect(must(ops.appearance.pickUp({ target: { body: "C" } }))).toEqual({ look: { name: "Default", color: "#b0bac6", opacity: 1 } });
     const listed = must(ops.appearance.list({})) as { in_design: { name: string; bodies: string[]; sources: string[] }[] };
     expect(listed.in_design.map((l) => [l.name, l.bodies, l.sources])).toEqual([["Gold", ["A"], ["assigned"]], ["Brass - Polished", ["B"], ["assigned"]]]);
+  });
+
+  // Value: protects=a scoped replace reaches face looks of the bodies in scope and component looks of the components in
+  // scope, and nothing outside them; fails_when=the scope filters body looks only, or a component scope rewrites the
+  // looks of the bodies in it; seam=applyAppearanceStep (appearance.replace); no_claim=none.
+  it("scopes a replace to the faces of its bodies and to its components", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "A" });
+    box(ops, { p0: [50, 0], p1: [60, 10], name: "B" });
+    must(ops.component.create({ name: "Case" }, meta(ops, "a component")));
+    box(ops, { p0: [80, 0], p1: [90, 10], name: "Shell" });
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    assign(ops, { faces: [[10, 10, 20]], appearance: "Brass - Polished" });
+    assign(ops, { faces: [[55, 5, 20]], appearance: "Brass - Polished" });
+    assign(ops, { bodies: ["Shell"], appearance: "Brass - Polished" });
+    assign(ops, { components: ["Case"], appearance: "Brass - Polished" });
+    const gold = { name: "Gold", color: "#ffd700", opacity: 1 };
+    const onA = must(ops.appearance.replace({ from: "Brass - Polished", to: gold, scope: { bodies: ["A"] } }, meta(ops, "replace on A")));
+    expect(onA.appearance).toEqual({ count: 1 });
+    expect(bodyLooks(ops, "A").faces.map((f) => f.appearance.name)).toEqual(["Gold"]);
+    expect(bodyLooks(ops, "B").faces.map((f) => f.appearance.name)).toEqual(["Brass - Polished"]);
+    const components = () => (must(ops.appearance.list({})) as { components: { component: string; appearance: LookReply }[] }).components.map((c) => c.appearance.name);
+    expect(components()).toEqual(["Brass - Polished"]);
+    const onCase = must(ops.appearance.replace({ from: "Brass - Polished", to: gold, scope: { components: ["Case"] } }, meta(ops, "replace on Case")));
+    expect(onCase.appearance).toEqual({ count: 1 });
+    expect(components()).toEqual(["Gold"]);
+    expect(bodyLooks(ops, "Shell").appearance?.name).toBe("Brass - Polished");
+    expect(bodyLooks(ops, "B").faces.map((f) => f.appearance.name)).toEqual(["Brass - Polished"]);
   });
 });
 
