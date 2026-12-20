@@ -11,15 +11,28 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
 `.github/workflows/deploy.yml`, on every push to `main`:
 
 - **build**: `bun install --frozen-lockfile`, the full check lane (`scripts/test.sh --all`), then
-  `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which builds the app into `public/`, checks that
-  `index.html` and `licences.txt` are there, that `licences.txt` links the source archives' release, that `index.html`
-  loads nothing from outside `/assets/`, that the tar holds only plain files and directories and stays under the
-  host's 100 MB, and writes the tar. It is kept as the workflow artifact `release`.
-- **sources**, only while the source archives' release (below) does not exist yet: publishes it. It holds
-  `contents: write` and runs no repository code; it checks each archive against the hash `licenses/sources.txt` pins.
+  `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks that `node_modules` holds the library
+  versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, checks
+  that `index.html` and `licences.txt` are there, that `licences.txt` links the source archives' release, that every
+  file `index.html` loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files
+  and directories and stays under the host's 100 MB, and writes the tar. It is kept as the workflow artifact
+  `release`.
+- **sources**, only while the source archives' release (below) is not public with every file as pinned (a missing
+  release, a draft, an upload that broke off, or a file with other bytes, by the SHA-256 GitHub reports for it):
+  publishes it, or completes and publishes the one an earlier run left unfinished, uploading only the files it lacks.
+  The build job fetches the archives for it, only while deploys are on; an error from GitHub's API fails the run rather
+  than counting as missing. It holds `contents: write` and runs no repository code; it publishes only the archives the
+  commit's own `licenses/sources.txt` names (read from the commit, not taken from the build job), each checked against
+  the hash pinned there, and ends only once the release is public and complete.
 - **deploy**, a separate job that holds the deploy key and runs no repository code:
   `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA < release.tar.gz`, with host key checking on against
-  `DEPLOY_KNOWN_HOSTS`. One upload at a time, in push order (`concurrency: deploy-nuocad`).
+  `DEPLOY_KNOWN_HOSTS`. A re-run of a run (attempt 2 or later) uploads only while its commit is still the head of
+  `main`, so re-running an old failed run does not put an older commit back; going back is `rollback` (below).
+
+One run at a time (`concurrency: deploy-nuocad` on the workflow), so releases go up in push order: a push waits for the
+run before it, a newer push replaces one still waiting (GitHub shows that one as cancelled), and an upload in progress
+is never cancelled. A re-run joins the same queue: re-running an old run while a newer one waits cancels the newer one,
+and the re-run uploads nothing (its commit is not the head of `main`), so re-run the head's run afterwards.
 
 **sources** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to
 `main` builds the release and stops there. The deploy secrets live in the GitHub environment `production`:
@@ -43,7 +56,9 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   switch can still load them.
 - No cross-origin isolation headers are needed, and nothing is loaded from another site. The app reaches another
   address only when the visitor turns it on: Agent access and the Local bridge (nuocad-bridge on `127.0.0.1`), or a
-  Hugging Face Space or Endpoint for Vectorize (Preferences › Compute).
+  Hugging Face Space or Endpoint for Vectorize (Preferences › Compute). For Agent access and the Local bridge, the
+  visitor's nuocad-bridge must list `https://nuocad.com` in `allowedOrigins`: its default list holds only the dev and
+  preview servers, so it refuses nuocad.com until then (docs/compute-bridge.md, "Security model").
 
 ## The source archives
 
@@ -64,8 +79,10 @@ beside `licences.txt` in `sources/`.
 The app's Help menu has **Legal Notice** (`https://unger.software/en/legal-notice`, the operator's Impressum under § 5
 ECG and § 25 MedienG, which names nuocad.com) and **Privacy** (`https://unger.software/en/privacy#nuocad`, the
 nuocad.com section of the privacy policy), both published from ungerik/website; Help › About NuoCAD shows them too,
-with the copyright (© 2026 Erik Unger), a link to the licence and the source on GitHub. Only the app's own entry
-(`src/ui/main.tsx`) sets the legal pages (`src/ui/about.ts`); an embedding app has its own operator and shows none.
+with the copyright (© 2026 Erik Unger), a link to the licence and the source on GitHub. Only nuocad.com's release sets the legal pages:
+`scripts/build-release.sh` builds with `VITE_LEGAL_LINKS=nuocad.com`, and `src/ui/main.tsx` sets them
+(`src/ui/about.ts`) only then. Any other build (`bun run build:distribution`, the dev server) and an embedding app
+have their own operator and show none; whoever hosts such a build links legal pages of their own.
 
 The privacy section says what the app does: designs stay on the visitor's computer, preferences are in the browser's
 localStorage, voice notes are saved in the design, and nuocad-bridge on `127.0.0.1` is reached only when the visitor

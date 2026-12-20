@@ -29,14 +29,19 @@ printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || usage_fail "$USAGE" "not a ful
 need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
 case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 
+# The library versions the source archives are for: a release never ships other builds beside their links.
+"$HERE/lgpl-sources.sh" installed
+
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-release.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 
-(cd "$ROOT" && bunx vite build --logLevel error --outDir "$STAGE/public" --emptyOutDir)
+# VITE_LEGAL_LINKS: the Help menu links nuocad.com's legal notice and privacy note in this release alone (main.tsx).
+(cd "$ROOT" && VITE_LEGAL_LINKS=nuocad.com bunx vite build --logLevel error --outDir "$STAGE/public" --emptyOutDir)
 
 # The checks the host would otherwise find at upload, or a visitor afterwards: the app and its notices are there, the
 # notices linking the source archives' release; the tar holds only directories and plain files (the host refuses a
-# link); and every file index.html loads is the build's own, below assets/ (the files cached for a year).
+# link); and every file index.html loads, with either quote or none, is the build's own and there: licences.txt or a file
+# directly below assets/ (the files cached for a year), at least one of them a script.
 for file in index.html licences.txt; do
   [ -f "$STAGE/public/$file" ] || { echo "public/$file is missing" >&2; exit 1; }
 done
@@ -44,10 +49,21 @@ tag=$("$HERE/lgpl-sources.sh" tag)
 grep -q "/releases/tag/$tag\$" "$STAGE/public/licences.txt" || { echo "public/licences.txt does not link the source archives' release $tag" >&2; exit 1; }
 other=$(find "$STAGE/public" ! -type f ! -type d)
 [ -z "$other" ] || { echo "public/ holds something other than files and directories:" >&2; echo "$other" >&2; exit 1; }
-if grep -Eo '(src|href)="[^"]*"' "$STAGE/public/index.html" | grep -Ev '"(/assets/[^"/]+|\./licences\.txt)"$' >&2; then
-  echo "index.html loads a file from outside the build's assets/ (above)" >&2
-  exit 1
-fi
+refs=$(grep -Eio "(src|href)[[:space:]]*=[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:]>\"']+)" "$STAGE/public/index.html" |
+  sed -E "s/^[^=]*=[[:space:]]*//; s/^[\"']//; s/[\"']\$//") || true
+printf '%s\n' "$refs" | grep -q '^/assets/[^/]*\.js$' || { echo "index.html loads no script from the build's assets/" >&2; exit 1; }
+while IFS= read -r ref; do
+  case "$ref" in
+    ./licences.txt) file=licences.txt ;;
+    /assets/*/*) file= ;;
+    /assets/?*) file=${ref#/} ;;
+    *) file= ;;
+  esac
+  [ -n "$file" ] || { echo "index.html loads a file from outside the build's assets/: $ref" >&2; exit 1; }
+  [ -f "$STAGE/public/$file" ] || { echo "index.html loads $ref, which the build does not hold" >&2; exit 1; }
+done <<EOF
+$refs
+EOF
 
 # COPYFILE_DISABLE: macOS's tar would add ._ files with extended attributes; Linux's ignores it.
 COPYFILE_DISABLE=1 tar -C "$STAGE" -czf "$OUT" public

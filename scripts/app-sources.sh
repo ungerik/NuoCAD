@@ -8,13 +8,7 @@ set -euo pipefail
 app=${1:-dist/app}
 case "$app" in /*) ;; *) app="$PWD/$app" ;; esac
 cd "$(dirname "$0")/.."
-# Changes to either npm package require checking its gitHead and transitive build inputs.
-bun -e '
-  for (const [name, version] of [["@salusoft89/planegcs", "1.3.0"], ["replicad-opencascadejs", "1.2.1"]]) {
-    const actual = (await Bun.file(`node_modules/${name}/package.json`).json()).version;
-    if (actual !== version) throw new Error(`Update NOTICE and licenses/sources.txt for ${name} ${actual}`);
-  }
-'
+scripts/lgpl-sources.sh installed
 sha256_file() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{print $1}'

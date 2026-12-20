@@ -1133,11 +1133,61 @@ expect "release: a short sha is refused" 2 "not a full commit sha: abc1234" -- "
 expect "release: an upper-case sha is refused" 2 "not a full commit sha" -- "$S/build-release.sh" 0123456789ABCDEF0123456789ABCDEF01234567 "$TMP/r.tar.gz"
 expect "release: --help prints the tar's layout" 0 "public/" -- "$S/build-release.sh" --help
 REL_SHA=0123456789abcdef0123456789abcdef01234567
-expect "release: builds the app into one tar" 0 "release $REL_SHA" -- "$S/build-release.sh" "$REL_SHA" "$TMP/release.tar.gz"
+# Value: protects=the tar lands where a relative <out.tar.gz> names it, as deploy.yml passes release.tar.gz;
+# fails_when=OUT is no longer made absolute and tar -C writes it into the stage the trap deletes;
+# why_new=the fixture passed an absolute path only; seam=none; no_claim=the upload itself.
+expect "release: builds the app into one tar, at a path relative to the caller's folder as CI passes it" 0 "release $REL_SHA" -- sh -c "cd '$TMP' && '$S/build-release.sh' $REL_SHA release.tar.gz"
 expect "release: ... holding public/ alone: the app, its notices and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
   ! grep -v '^public/' '$TMP/release.list' && grep -qx 'public/index.html' '$TMP/release.list' &&
   grep -qx 'public/licences.txt' '$TMP/release.list' && ! grep -q '^public/sources/' '$TMP/release.list' &&
   grep -q '^public/assets/replicad_single-.*\\.wasm\$' '$TMP/release.list'"
+# Value: protects=nuocad.com's Help menu offers its legal notice (Impressum) and privacy note: its release sets them;
+# fails_when=build-release.sh stops setting VITE_LEGAL_LINKS or main.tsx stops reading it, so the bundle drops both
+# pages; why_new=ui-about.test.ts sets them itself; seam=none; no_claim=the pages' content or that the menu renders them.
+# (test.sh's app build checks the other side: a plain build links neither.)
+expect "release: ... whose app links nuocad.com's legal notice and privacy note" 0 "" -- sh -c "mkdir '$TMP/release' &&
+  tar -xzf '$TMP/release.tar.gz' -C '$TMP/release' &&
+  grep -rqF 'https://unger.software/en/legal-notice' '$TMP/release/public/assets' &&
+  grep -rqF 'https://unger.software/en/privacy#nuocad' '$TMP/release/public/assets'"
+# Value: protects=build-release.sh refuses a build the host would refuse or serve broken: a failed build, a missing
+# notice, notices without the source release, a link, a file loaded from outside assets/ (either quote) or missing from
+# the build, an index.html with no script, a tar over 100 MB;
+# fails_when=one of its checks goes or no longer fails the script; why_new=the real build passes every check, so no
+# fixture reached their failures; seam=none (a stand-in bunx first on PATH); no_claim=that vite builds such output.
+mkdir -p "$TMP/fakebin"
+cat > "$TMP/fakebin/bunx" <<'EOF'
+#!/bin/sh
+# Stands in for `bunx vite build ... --outDir <dir>`: writes into <dir> the build $FAKE_BUILD names.
+out= prev=
+for a; do [ "$prev" = --outDir ] && out=$a; prev=$a; done
+[ "$FAKE_BUILD" = fail ] && { echo "vite: the build failed" >&2; exit 1; }
+mkdir -p "$out/assets"
+echo '<script type="module" src="/assets/index-0a1b2c3d.js"></script><link rel="license" href="./licences.txt">' > "$out/index.html"
+echo 'export {}' > "$out/assets/index-0a1b2c3d.js"
+printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt"
+case "$FAKE_BUILD" in
+  no-notices) rm "$out/licences.txt" ;;
+  no-release) echo notices > "$out/licences.txt" ;;
+  link) ln -s index-0a1b2c3d.js "$out/assets/again.js" ;;
+  outside) echo '<script src="https://cdn.example.invalid/x.js"></script>' >> "$out/index.html" ;;
+  outside-single) echo "<script src='https://cdn.example.invalid/x.js'></script>" >> "$out/index.html" ;;
+  missing) echo '<link rel="stylesheet" href="/assets/index-0a1b2c3d.css">' >> "$out/index.html" ;;
+  no-script) echo '<link rel="license" href="./licences.txt">' > "$out/index.html" ;;
+  huge) head -c 100000100 /dev/urandom > "$out/assets/huge-0a1b2c3d.bin" ;;
+esac
+EOF
+chmod +x "$TMP/fakebin/bunx"
+fake_release() { env PATH="$TMP/fakebin:$PATH" FAKE_BUILD="$1" FAKE_TAG="$("$S/lgpl-sources.sh" tag)" "$S/build-release.sh" "$REL_SHA" "$TMP/fake.tar.gz"; }
+expect "release: the stand-in build passes every check" 0 "release $REL_SHA" -- fake_release ok
+expect "release: a failed build fails the release" 1 "the build failed" -- fake_release fail
+expect "release: a build without licences.txt is refused" 1 "public/licences.txt is missing" -- fake_release no-notices
+expect "release: notices that do not link the source release are refused" 1 "does not link the source archives' release lgpl-sources-" -- fake_release no-release
+expect "release: a link in public/ is refused" 1 "holds something other than files and directories" -- fake_release link
+expect "release: index.html loading a file from outside assets/ is refused" 1 "loads a file from outside the build's assets/" -- fake_release outside
+expect "release: ... with a single-quoted URL too" 1 "loads a file from outside the build's assets/: https://cdn.example.invalid/x.js" -- fake_release outside-single
+expect "release: index.html loading a file the build does not hold is refused" 1 "loads /assets/index-0a1b2c3d.css, which the build does not hold" -- fake_release missing
+expect "release: index.html loading no script is refused" 1 "loads no script from the build's assets/" -- fake_release no-script
+expect "release: a tar over the host's 100 MB is refused" 1 "the host takes at most 100 MB" -- fake_release huge
 expect "sources: the release tag carries the hash of licenses/sources.txt" 0 "lgpl-sources-" -- "$S/lgpl-sources.sh" tag
 expect "sources: verify refuses a folder without sources.txt" 1 "sources.txt is missing" -- "$S/lgpl-sources.sh" verify "$TMP"
 mkdir -p "$TMP/lgpl" && printf 'not the archive' > "$TMP/lgpl/one.tar.gz" &&
@@ -1145,8 +1195,20 @@ mkdir -p "$TMP/lgpl" && printf 'not the archive' > "$TMP/lgpl/one.tar.gz" &&
 expect "sources: verify refuses an archive whose hash is not the pinned one" 1 "SHA-256 mismatch for one" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl"
 printf 'the archive' > "$TMP/lgpl/one.tar.gz"
 expect "sources: verify takes the pinned archive" 0 "" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl"
+# Value: protects=verify checks the last archive of a sources.txt whose last line has no newline; fails_when=the read
+# loop drops its last-line guard and that archive goes unchecked, so a wrong one ships; why_new=every other case ends
+# its sources.txt with a newline; seam=none; no_claim=fetch over the network.
+mkdir -p "$TMP/lgpl-nonl" && printf 'not the archive' > "$TMP/lgpl-nonl/one.tar.gz" &&
+  printf 'one %s https://example.invalid/one' "$(printf 'the archive' | shasum -a 256 | cut -c1-64)" > "$TMP/lgpl-nonl/sources.txt"
+expect "sources: verify checks the last archive when sources.txt does not end in a newline" 1 "SHA-256 mismatch for one" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl-nonl"
 printf 'x' > "$TMP/lgpl/extra.tar.gz"
 expect "sources: verify refuses a file sources.txt does not name" 1 "does not name" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl"
+# Value: protects=verify fails when sources.txt pins no archive, so CI never publishes an empty source release;
+# fails_when=the count check goes: an empty list beside only sources.txt passes the file-count check; why_new=no case had
+# an empty list; seam=none; no_claim=fetch over the network.
+mkdir -p "$TMP/lgpl-empty" && printf '\n' > "$TMP/lgpl-empty/sources.txt"
+expect "sources: verify refuses a sources.txt that names no archive" 1 "names no archive" -- "$S/lgpl-sources.sh" verify "$TMP/lgpl-empty"
+expect "sources: node_modules holds the library versions sources.txt is for" 0 "" -- "$S/lgpl-sources.sh" installed
 expect "sources: an unknown command exits 2 with usage" 2 "usage: scripts/lgpl-sources.sh" -- "$S/lgpl-sources.sh" bogus
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2

@@ -1,7 +1,8 @@
 // Help › About NuoCAD (dialogs/AboutWindow.tsx): who holds the copyright, the licence, where the source is, and on the
 // hosted site its legal pages: the operator's legal notice (Impressum, § 5 ECG and § 25 MedienG) and privacy note
-// (docs/deploy.md, "Legal pages"). Only the app's own entry (main.tsx) sets the legal pages, as it sets the demo
-// gallery: an embedding app has an operator and pages of its own, and shows none of nuocad.com's.
+// (docs/deploy.md, "Legal pages"). Only nuocad.com's release sets the legal pages (main.tsx, when
+// scripts/build-release.sh builds it): an embedding app, or another host of the app's build, has an operator and pages
+// of its own, and shows none of nuocad.com's.
 
 import { create } from "zustand";
 import type { MenuItem } from "./shell/Menu";

@@ -6,7 +6,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeAbout, legalMenuItems, LICENCE_ONLINE, licenceUrl, NUOCAD_COM, setLegalLinks } from "../src/ui/about.js";
+import { closeAbout, legalMenuItems, LICENCE_ONLINE, licenceUrl, NUOCAD_COM, openAbout, setLegalLinks } from "../src/ui/about.js";
 import { AboutWindow } from "../src/ui/dialogs/AboutWindow.js";
 import { AppBar } from "../src/ui/shell/AppBar.js";
 import { connected } from "./ui-support.js";
@@ -71,7 +71,9 @@ describe("Help › About NuoCAD", () => {
     expect(menu.labels.slice(-4)).toEqual(["Source on GitHub", "Legal Notice", "Privacy", "About NuoCAD"]);
     menu.click("Legal Notice");
     menu.close();
-    withHelpMenu().click("Privacy");
+    const second = withHelpMenu();
+    second.click("Privacy");
+    second.close();
     expect(opened).toEqual([
       ["https://unger.software/en/legal-notice", "_blank", "noopener"],
       ["https://unger.software/en/privacy#nuocad", "_blank", "noopener"],
@@ -81,6 +83,67 @@ describe("Help › About NuoCAD", () => {
     const hrefs = [...again.el.querySelectorAll('[role="dialog"] a')].map((a) => a.getAttribute("href"));
     expect(hrefs.slice(-2)).toEqual([NUOCAD_COM.legalNotice, NUOCAD_COM.privacy]);
     again.close();
+  });
+
+  // Value: protects=About is modal: the app beside it is inert and gets no keys while it is open, Esc or a press on the
+  // backdrop closes it, and the app is usable again afterwards; fails_when=inert is left on the app after closing, the
+  // capture listener goes or stays, or a press inside the window closes it; why_new=the earlier cases only open it;
+  // seam=none; no_claim=where the focus goes back to, or the window's look.
+  it("is modal while open, closes on Esc or the backdrop, and gives the app back", async () => {
+    await connected();
+    const menu = withHelpMenu();
+    const bar = menu.el.firstElementChild!.firstElementChild!;
+    const keys: string[] = [];
+    const appKey = (e: KeyboardEvent) => keys.push(e.key);
+    document.addEventListener("keydown", appKey);
+    const press = (key: string) => act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+    const pointer = (el: Element) => act(() => void el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    try {
+      menu.click("About NuoCAD");
+      const dialog = () => menu.el.querySelector('[role="dialog"][aria-label="About NuoCAD"]');
+      expect(dialog()).not.toBeNull();
+      expect(bar.hasAttribute("inert")).toBe(true);
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
+      press("s");
+      expect(keys).toEqual([]); // the app's keys do not run behind the window
+      pointer(dialog()!.querySelector(".about-body")!);
+      expect(dialog()).not.toBeNull(); // a press inside the window keeps it
+      press("Escape");
+      expect(dialog()).toBeNull();
+      expect(bar.hasAttribute("inert")).toBe(false);
+      press("s");
+      expect(keys).toEqual(["s"]); // the app has its keys again
+
+      act(() => menu.el.querySelector<HTMLButtonElement>('button[title="Help"]')!.click());
+      menu.click("About NuoCAD");
+      pointer(menu.el.querySelector(".prefs-backdrop")!);
+      expect(dialog()).toBeNull();
+      expect(bar.hasAttribute("inert")).toBe(false);
+    } finally {
+      document.removeEventListener("keydown", appKey);
+      menu.close();
+    }
+  });
+
+  // Value: protects=closing About gives the focus back to what had it before, so a keyboard user carries on there;
+  // fails_when=the cleanup stops refocusing and the focus falls to the page body; why_new=the modal case checks the
+  // focus on opening only; seam=none; no_claim=the scroll position.
+  it("gives the focus back to what had it before it opened", () => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(el);
+    try {
+      act(() => root.render(createElement("div", null, createElement("button", { id: "before" }, "x"), createElement(AboutWindow))));
+      const before = el.querySelector<HTMLButtonElement>("#before")!;
+      before.focus();
+      act(() => openAbout());
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
+      act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      expect(el.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(before);
+    } finally {
+      act(() => root.unmount());
+      el.remove();
+    }
   });
 
   it("links the build's own licences.txt where the page carries it", () => {

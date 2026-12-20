@@ -14,17 +14,21 @@ Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says 
   every push to `main`, keeps the tar as a workflow artifact, and, while the repository variable `NUOCAD_DEPLOY` is
   `true`, uploads it with `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA` from a job that holds the deploy key
   (environment `production`: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS`) and runs no repository code, with
-  host key checking against the pinned `DEPLOY_KNOWN_HOSTS`. No sign-in: designs are saved to and opened from the
-  visitor's own computer.
+  host key checking against the pinned `DEPLOY_KNOWN_HOSTS`. Runs go one at a time, in push order; a re-run of an old
+  run does not put an older commit back. No sign-in: designs are saved to and opened from the visitor's own computer.
 - **The LGPL source archives as a GitHub release**: the four archives of `licenses/sources.txt` (about 69 MB) are
   published once per version of that file as the release `lgpl-sources-<hash>` (`scripts/lgpl-sources.sh`), and the
-  app's `licences.txt` links it and each archive, so each nuocad.com release stays about 9 MB.
-  `scripts/app-sources.sh` takes the app directory to fetch into.
+  app's `licences.txt` links it and each archive, so each nuocad.com release stays about 9 MB. A deploy waits until
+  that release is public with every file as pinned, and a release an earlier run left unfinished is completed.
+  `scripts/lgpl-sources.sh installed` checks that `node_modules` holds the library versions the archives are for, on
+  every release build; `scripts/app-sources.sh` takes the app directory to fetch into.
 - **Help › About NuoCAD** is a window: the version, © 2026 Erik Unger with a link to the licence (the build's
   `licences.txt`, else the repository's `LICENSE`), the source on GitHub, and solidcraft's credit. **Help › Source on
   GitHub** opens the repository. On nuocad.com the Help menu and the About window also link the **Legal Notice**
-  (Impressum) and **Privacy** pages at unger.software; only the app's own entry sets them, so an embedding app shows
-  none. `tests/ui-about.test.ts`.
+  (Impressum) and **Privacy** pages at unger.software; only nuocad.com's release build sets them
+  (`VITE_LEGAL_LINKS=nuocad.com` in `scripts/build-release.sh`), so another host of the build and an embedding app show
+  none. Like Preferences and the demo gallery, the About window is modal: Ctrl+S, Ctrl+O and the voice key do nothing
+  behind it. `tests/ui-about.test.ts`, `tests/demos.test.ts`.
 
 ## Unreleased: the bill of materials (step L5), part data in 3MF and STEP, ported from b01cd951 (2026-12-20)
 

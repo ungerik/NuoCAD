@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+# One run at a time, so releases go up in push order: a push waits for the run before it, and a newer push replaces one
+# still waiting (its commit is in the newer release anyway). An upload in progress is never cancelled.
+concurrency:
+  group: deploy-nuocad
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -44,28 +50,43 @@ jobs:
           name: release
           path: release.tar.gz
           if-no-files-found: error
-      # The source archives' release: fetched (and their pinned hashes checked) only while it does not exist yet.
+      # The source archives' release, looked at only while deploys are on: its archives are fetched (and their pinned
+      # hashes checked) when the published release lacks one of its files as pinned: every archive licenses/sources.txt
+      # names, with its SHA-256, and sources.txt itself. A draft, an upload that broke off or a file with other bytes
+      # counts as missing, so the next run completes it before any deploy links it. An API error fails the run rather
+      # than counting as missing.
       - name: Is the source archives' release published?
         id: sources
+        if: vars.NUOCAD_DEPLOY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           tag=$(scripts/lgpl-sources.sh tag)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if gh release view "$tag" >/dev/null 2>&1; then echo "published=true" >> "$GITHUB_OUTPUT"; else echo "published=false" >> "$GITHUB_OUTPUT"; fi
+          want=$(awk 'NF { print $1 ".tar.gz sha256:" $2 }' licenses/sources.txt; echo "sources.txt sha256:$(sha256sum licenses/sources.txt | cut -c1-64)")
+          # releases/tags/<tag> finds published releases only, never a draft.
+          if have=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"' 2> err.txt); then
+            missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
+          elif grep -q "HTTP 404" err.txt; then
+            missing=all
+          else
+            cat err.txt >&2; exit 1
+          fi
+          if [ -z "$missing" ]; then echo "published=true" >> "$GITHUB_OUTPUT"; else echo "published=false" >> "$GITHUB_OUTPUT"; fi
       - name: Fetch the source archives
-        if: steps.sources.outputs.published != 'true'
+        if: vars.NUOCAD_DEPLOY == 'true' && steps.sources.outputs.published != 'true'
         run: scripts/lgpl-sources.sh fetch lgpl-sources
-      - if: steps.sources.outputs.published != 'true'
+      - if: vars.NUOCAD_DEPLOY == 'true' && steps.sources.outputs.published != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: lgpl-sources
           path: lgpl-sources/
           if-no-files-found: error
 
-  # The only job that can write to the repository: it runs no repository code, it publishes the archives the build job
-  # fetched, after checking each against the hash licenses/sources.txt pins.
+  # The only job that can write to the repository: it runs no repository code, and it publishes only the archives the
+  # commit's own licenses/sources.txt names, each checked against the hash that file pins (read from the commit here,
+  # not taken from the build job, which runs the repository's code). It ends when the release is public with every file.
   sources:
     if: vars.NUOCAD_DEPLOY == 'true' && needs.build.outputs.sources-published != 'true'
     needs: build
@@ -73,29 +94,53 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-    concurrency:
-      group: lgpl-sources
-      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: commit
+          sparse-checkout: licenses/sources.txt
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: lgpl-sources
+          path: lgpl-sources
       - name: Publish the source archives' release
+        working-directory: lgpl-sources
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.build.outputs.sources-tag }}
+          BUILD_TAG: ${{ needs.build.outputs.sources-tag }}
         run: |
           set -eu
-          [ "lgpl-sources-$(sha256sum sources.txt | cut -c1-12)" = "$TAG" ] || { echo "sources.txt is not the one $TAG names" >&2; exit 1; }
-          while read -r name sha _; do
-            [ -n "$name" ] && printf '%s  %s.tar.gz\n' "$sha" "$name"
-          done < sources.txt | sha256sum -c -
-          # Not the repository's latest release: that stays the newest version tag.
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --latest=false \
-            --title "Source archives ($TAG)" \
-            --notes "The source archives of the LGPL libraries NuoCAD's browser app ships (NOTICE, licenses/sources.txt), as nuocad.com offers them. sources.txt names each archive, its SHA-256 and the upstream it was fetched from."
-          gh release upload "$TAG" ./*.tar.gz sources.txt --clobber
+          cmp sources.txt ../commit/licenses/sources.txt || { echo "the build's sources.txt is not the commit's" >&2; exit 1; }
+          TAG="lgpl-sources-$(sha256sum sources.txt | cut -c1-12)"
+          [ "$TAG" = "$BUILD_TAG" ] || { echo "the build named another release than $TAG" >&2; exit 1; }
+          # The files to publish, "<name> sha256:<hash>": sources.txt and each archive it names, each checked here;
+          # nothing else from the artifact.
+          want=$(awk 'NF { print $1 ".tar.gz sha256:" $2 }' sources.txt; echo "sources.txt sha256:$(sha256sum sources.txt | cut -c1-64)")
+          printf '%s\n' "$want" | awk '{ sub(/^sha256:/, "", $2); print $2 "  " $1 }' | sha256sum --strict -c -
+          files=$(printf '%s\n' "$want" | cut -d' ' -f1)
+          [ "$(find . -type f | wc -l)" -eq "$(printf '%s\n' "$files" | wc -l)" ] || { echo "the artifact holds files sources.txt does not name" >&2; exit 1; }
+          # Drafts too (the list shows them to this token): a release an earlier run left unfinished.
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | .tag_name as $t | "\($t) -", (.assets[] | select(.state == "uploaded") | "\($t) \(.name) \(.digest)")')
+          if printf '%s\n' "$releases" | grep -qxF "$TAG -"; then
+            # Complete it: upload only the files it lacks or holds with other bytes, then publish it.
+            have=$(printf '%s\n' "$releases" | sed -n "s/^$TAG //p")
+            lacking=$(printf '%s\n' "$want" | grep -vxF -e "$have" | cut -d' ' -f1 || true)
+            [ -z "$lacking" ] || gh release upload "$TAG" $lacking --clobber
+            gh release edit "$TAG" --draft=false --latest=false
+          else
+            # With its files in one call: gh keeps the release a draft until every file is up. Not the repository's
+            # latest release: that stays the newest version tag.
+            gh release create "$TAG" $files --target "$GITHUB_SHA" --latest=false \
+              --title "Source archives ($TAG)" \
+              --notes "The source archives of the LGPL libraries NuoCAD's browser app ships (NOTICE, licenses/sources.txt), as nuocad.com offers them. sources.txt names each archive, its SHA-256 and the upstream it was fetched from."
+          fi
+          # Public, with every file as pinned: only then may a deploy link it.
+          have=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"')
+          missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
+          [ -z "$missing" ] || { echo "release $TAG is not complete:" >&2; echo "$missing" >&2; exit 1; }
 
   # The only job that holds the deploy key: it runs no repository code, it sends the tar the build job made, once the
   # source archives its licences.txt links are published.
@@ -105,22 +150,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
-    # One release at a time, in push order: a later push waits rather than overtaking or cancelling an upload.
-    concurrency:
-      group: deploy-nuocad
-      cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release
       - name: Upload the release
         env:
+          GH_TOKEN: ${{ github.token }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           # The server's host key line(s), as `ssh-keygen -F <host>` prints them, checked against the server by hand.
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           set -eu
+          # A re-run (a later attempt of this run) uploads only while its commit is still the head of main: re-running an
+          # old failed run must not put an older commit back. Going back is `ssh deploy-nuocad@<server> rollback`.
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [ "$head" != "$GITHUB_SHA" ]; then
+              echo "::notice::not uploaded: $GITHUB_SHA is no longer the head of main ($head)"
+              exit 0
+            fi
+          fi
           for name in DEPLOY_HOST DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
             eval "value=\${$name}"
             [ -n "$value" ] || { echo "secret $name is not set" >&2; exit 1; }
