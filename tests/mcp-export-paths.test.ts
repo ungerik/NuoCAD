@@ -13,7 +13,7 @@ import { callTool, nuocadTools, toolContext, type ToolContext } from "../src/lib
 import { nodeFileHandlers } from "../src/lib/mcp-server.js";
 import { EVIDENCE_INDEX, evidenceOf, findEvidence } from "../src/project/evidence.js";
 import { makeAlsoExports, recordAlsoExports, siblingName, stemOf, type ExportReader } from "../src/project/alsoExport.js";
-import { newProject } from "../src/project/container.js";
+import { MAX_ENTRIES, newProject } from "../src/project/container.js";
 import type { RequirementRow } from "../src/ops/requirements.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 import type { Tool } from "../src/mcp/tool.js";
@@ -192,6 +192,50 @@ describe("exports written by the MCP host", () => {
     const [record] = recordsIn(file).records;
     expect(record).toMatchObject({ id: "x1", params: { path: "part.stl", proceed: true }, requirements_unmet: [req.stepId] });
     expect(record!.requirements?.map((x) => [x.step, x.status])).toEqual([[req.stepId, "fail"]]);
+  });
+
+  // Value: protects=an export never replaces the open design's file, and a record never names a revision or a design its file did not come from; fails_when=the own-file guard goes, or the revision or opened check before addEvidence goes; why_new=exportTo's guards were untested; seam=none; no_claim=a doc.open that fails
+  // A design opened from a file with an export's extension (part.stl) is never overwritten by that export. An export
+  // whose design changes, or is replaced by doc.open, between its read and its record still writes the file but adds no
+  // record, and says why; the next save holds none.
+  it("never writes over the design's own file, and records no export the design moved past", async () => {
+    const { dir, file, tools, ctx, revision } = await plate();
+    fs.copyFileSync(file, path.join(dir, "part.stl"));
+    expect((await callTool(tools, "file", { id: "doc.open", params: { path: "part.stl" } }, ctx)).isError).toBeFalsy();
+    const own = fs.readFileSync(path.join(dir, "part.stl"));
+    const onto = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "part.stl" } }, ctx);
+    expect(onto.structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("is the design's own file"), context: { pointer: "/path" } } });
+    expect(fs.readFileSync(path.join(dir, "part.stl")).equals(own)).toBe(true);
+    expect((await callTool(tools, "file", { id: "doc.open", params: { path: "plate.nuocad" } }, ctx)).isError).toBeFalsy();
+
+    // A step lands between the export's read and its record.
+    const changing: ToolContext = { ...ctx, read: async (id, params) => {
+      const r = await ctx.read(id, params);
+      if (id === "file.save_mesh") {
+        const set = await callTool(tools, "execute", { id: "document.metadata.set", params: { key: "project", value: "Bracket" }, intent: "name the project", expected_revision: await revision() }, ctx);
+        expect(set.isError).toBeFalsy();
+      }
+      return r;
+    } };
+    const changed = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "changed.stl" } }, changing);
+    expect(changed.structured).toMatchObject({ path: "changed.stl", evidence_warning: expect.stringContaining("the design changed while it was exported") });
+    expect(changed.structured).not.toHaveProperty("evidence");
+    expect(fs.existsSync(path.join(dir, "changed.stl"))).toBe(true);
+    expect((await callTool(tools, "file", { id: "file.save", params: {} }, ctx)).isError).toBeFalsy();
+    expect(recordsIn(file).records).toEqual([]);
+
+    // Another design opened between the export's read and its record: the record goes into neither.
+    fs.copyFileSync(file, path.join(dir, "other.nuocad"));
+    const opening: ToolContext = { ...ctx, read: async (id, params) => {
+      const r = await ctx.read(id, params);
+      if (id === "file.save_mesh") expect((await callTool(tools, "file", { id: "doc.open", params: { path: "other.nuocad" } }, ctx)).isError).toBeFalsy();
+      return r;
+    } };
+    const opened = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "opened.stl" } }, opening);
+    expect(opened.structured).toMatchObject({ path: "opened.stl", evidence_warning: expect.stringContaining("another design was opened meanwhile") });
+    expect(fs.existsSync(path.join(dir, "opened.stl"))).toBe(true);
+    expect((await callTool(tools, "file", { id: "file.save", params: {} }, ctx)).structured).toMatchObject({ path: "other.nuocad" });
+    expect(recordsIn(path.join(dir, "other.nuocad")).records).toEqual([]);
   });
 
   // The file tool's description says which exports it writes, so an agent finds the way without describe_command.
@@ -402,6 +446,90 @@ describe("Also save as from the MCP server's file.save", () => {
     const saved = b.structured as { bytes: number; revision: number };
     expect(saved.revision).toBe(await revision());
     expect(fs.statSync(file).size).toBe(saved.bytes);
+  });
+
+  // Value: protects=a save past the project bounds removes the Also save as files it staged and writes nothing; fails_when=unstage is dropped from the write's catch, or the refusal is thrown instead of returned; why_new=the rebase moved the bounds refusal inside the try after staging; seam=none; no_claim=the .jsonl MAX_PART_BYTES branch (a log of about 240 MiB)
+  // A design holding more parts than a project may is refused after its STL was staged: the refusal names the bound,
+  // and neither the STL, its staging file, nor a new design file is left on disk.
+  it("refuses a design past the project bounds, leaving no Also save as file behind", async () => {
+    const { dir, file, ctx } = await plate();
+    const read = readProject(new Uint8Array(fs.readFileSync(file)));
+    if (!read.ok) throw new Error(read.error.what);
+    const many = new Map([...read.project.files, ...Array.from({ length: MAX_ENTRIES }, (_, k) => [`sessions/${k}.jsonl`, new Uint8Array(1)] as const)]);
+    const tools = nuocadTools({ files: nodeFileHandlers({ root: dir, file, project: { ...read.project, files: many } }) });
+    const before = fs.readFileSync(file);
+    const r = await callTool(tools, "file", { id: "file.save", params: { also_export: ["stl"] } }, ctx);
+    expect(r.structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining(`more than the ${MAX_ENTRIES} a project may hold`), context: { pointer: "/path" } } });
+    expect(fs.existsSync(path.join(dir, "plate.stl"))).toBe(false);
+    expect(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
+  });
+
+  // Value: protects=a design opened while a save makes its Also save as files is never written under the old log, and the staged files are removed; fails_when=the opened-counter check or its unstage goes; why_new=the Conflict branch was untested; seam=none; no_claim=a doc.open that fails
+  // doc.open lands while the save waits on its STL export: the save writes nothing (Conflict), neither design file
+  // changes, and no STL or staging file is left.
+  it("writes nothing when another design is opened while it saves", async () => {
+    const { dir, file, tools, ctx } = await plate();
+    fs.copyFileSync(file, path.join(dir, "other.nuocad"));
+    const before = fs.readFileSync(file);
+    let release = () => {};
+    let held = false;
+    const slow: ToolContext = { ...ctx, read: async (id, params) => {
+      const r = await ctx.read(id, params);
+      if (!held && id === "file.save_mesh") {
+        held = true;
+        await new Promise<void>((go) => (release = go));
+      }
+      return r;
+    } };
+    const saving = callTool(tools, "file", { id: "file.save", params: { also_export: ["stl"] } }, slow);
+    await vi.waitFor(() => expect(held).toBe(true));
+    expect((await callTool(tools, "file", { id: "doc.open", params: { path: "other.nuocad" } }, ctx)).isError).toBeFalsy();
+    release();
+    expect((await saving).structured).toMatchObject({ error: { code: "Conflict", what: expect.stringContaining("another design was opened while this one was saved") } });
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
+    expect(fs.readFileSync(path.join(dir, "other.nuocad")).equals(before)).toBe(true);
+    expect(fs.existsSync(path.join(dir, "plate.stl"))).toBe(false);
+    expect(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  });
+
+  // Value: protects=Also save as never writes files of another revision than the saved one, and a failed read never fails the save; fails_when=the revision check or the warnings go, or a failed read throws; why_new=saveNow's warning branches were untested; seam=none; no_claim=a failure outside the tool context
+  // The design is saved, with a warning and no file beside it, when the design changes between the log and the state
+  // read, when the state cannot be read, and when the design's properties (its own also_export) cannot be read.
+  it("saves without Also save as files when it cannot read the saved design, and says why", async () => {
+    const { dir, tools, ctx, revision } = await plate();
+    const set = await callTool(tools, "execute", { id: "document.metadata.set", params: { key: "also_export", value: ["stl"] }, intent: "every save also writes an STL", expected_revision: await revision() }, ctx);
+    expect(set.isError).toBeFalsy();
+    const failure = { code: "Internal" as const, what: "the kernel is gone", recovery: "retry", sideEffects: "none" as const, context: {} };
+    const cases: [string, ToolContext, Record<string, unknown>, string][] = [
+      [
+        "a step lands after the log is fetched",
+        { ...ctx, request: async (req) => {
+          const r = await ctx.request(req);
+          if (req.kind === "log") {
+            const moved = await callTool(tools, "execute", { id: "document.metadata.set", params: { key: "project", value: "Bracket" }, intent: "name the project", expected_revision: await revision() }, ctx);
+            expect(moved.isError).toBeFalsy();
+          }
+          return r;
+        } },
+        { also_export: ["stl"] },
+        "Also save as wrote nothing: the design changed while it was saved; save again",
+      ],
+      ["the state cannot be read", { ...ctx, state: async () => ({ ok: false, error: failure }) }, { also_export: ["stl"] }, "Also save as wrote nothing: the kernel is gone"],
+      [
+        "the properties cannot be read",
+        { ...ctx, read: async (id, params) => (id === "document.metadata" ? { ok: false, error: failure } : ctx.read(id, params)) },
+        {},
+        "Also save as wrote nothing: the design's properties could not be read (the kernel is gone)",
+      ],
+    ];
+    for (const [what, at, params, warning] of cases) {
+      const r = await callTool(tools, "file", { id: "file.save", params }, at);
+      expect(r.isError, what).toBeFalsy();
+      expect(r.structured, what).toMatchObject({ path: "plate.nuocad", warnings: [warning] });
+      expect(r.structured, what).not.toHaveProperty("also_exported");
+      expect(fs.existsSync(path.join(dir, "plate.stl")), what).toBe(false);
+    }
   });
 
   it("names the files beside the design as upstream's sibling_path does", () => {

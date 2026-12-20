@@ -94,6 +94,24 @@ describe("Also save as in the app", () => {
     expect(evidenceOf(lastSaved(b.designs)).records).toHaveLength(4);
   });
 
+  // Value: protects=the app writes Also save as STEP beside the design through the store's reads, with its record; fails_when=the step format's export read or its bytes break in the app; why_new=the newest commit adds STEP and the app's tests ticked only STL and 3MF; seam=none; no_claim=browserIO's folder writes
+  // A design that ticks STEP gets Bracket.step beside Bracket.nuocad at Save, the product named after the file, and the
+  // design file written again holds its record.
+  it("writes a STEP file beside the design", async () => {
+    await block(["step"]);
+    const b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
+    expect(await saveDesign()).toBe(true);
+    expect([...b.folder.keys()]).toEqual(["Bracket.step"]);
+    const text = new TextDecoder().decode(b.folder.get("Bracket.step")!);
+    expect(text).toMatch(/^ISO-10303-21;/);
+    expect(text).toContain("FILE_NAME('Bracket.step'");
+    const project = lastSaved(b.designs);
+    expect(evidenceOf(project).records.map((r) => [r.command, r.files[0]!.name, r.params])).toEqual([["file.export_step", "Bracket.step", { name: "Bracket", path: "Bracket.step" }]]);
+    expect(findEvidence(project, b.folder.get("Bracket.step")!)).toHaveLength(1);
+    expect(said()).toMatchObject({ text: expect.stringContaining("also saved Bracket.step (with export records)"), error: false });
+  });
+
   // Save As into the chosen folder: the file is known only after its picker, and the folder still holds it.
   it("writes them after a Save As into the folder chosen", async () => {
     await block(["stl"]);
