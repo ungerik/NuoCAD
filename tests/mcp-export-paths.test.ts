@@ -493,6 +493,38 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
   });
 
+  // Value: protects=no Also save as file is staged through a directory swapped for a link out of the root while the exports ran; fails_when=the directory is resolved again only after staging; why_new=the delta review found staging used the directory resolved before the awaits; seam=none; no_claim=a swap between the last check and the rename (no await there)
+  // The design's folder is replaced by a link to a folder outside the root while the save waits on its STL export: the
+  // save is refused and nothing is created in (or removed from) the outside folder, whose modification time would
+  // show even a staging file written and removed again.
+  it("stages nothing through a folder swapped for a link out of its root", async () => {
+    const { dir, tools, ctx } = await plate();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-outside-"));
+    cleanups.push(() => fs.rmSync(outside, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(dir, "d"));
+    const past = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(outside, past, past);
+    let release = () => {};
+    let held = false;
+    const slow: ToolContext = { ...ctx, read: async (id, params) => {
+      const r = await ctx.read(id, params);
+      if (!held && id === "file.save_mesh") {
+        held = true;
+        await new Promise<void>((go) => (release = go));
+      }
+      return r;
+    } };
+    const saving = callTool(tools, "file", { id: "file.save", params: { path: "d/part.nuocad", also_export: ["stl"] } }, slow);
+    await vi.waitFor(() => expect(held).toBe(true));
+    fs.renameSync(path.join(dir, "d"), path.join(dir, "d.old"));
+    fs.symlinkSync(outside, path.join(dir, "d"));
+    release();
+    expect((await saving).structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("outside") } });
+    expect(fs.readdirSync(outside)).toEqual([]);
+    expect(fs.statSync(outside).mtimeMs).toBe(past.getTime());
+    expect(fs.readdirSync(path.join(dir, "d.old"))).toEqual([]);
+  });
+
   // Value: protects=Also save as never writes files of another revision than the saved one, and a failed read never fails the save; fails_when=the revision check or the warnings go, or a failed read throws; why_new=saveNow's warning branches were untested; seam=none; no_claim=a failure outside the tool context
   // The design is saved, with a warning and no file beside it, when the design changes between the log and the state
   // read, when the state cannot be read, and when the design's properties (its own also_export) cannot be read.

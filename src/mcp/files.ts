@@ -184,6 +184,11 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         } catch (e) {
           warnings.push(`Also save as wrote nothing: ${errorText(e)}`);
         }
+        // Past the last await, the directory is resolved again before anything is staged in it: one swapped for a link
+        // out of the root while the exports ran gets no file. Nothing below awaits, so it is the one the design goes to.
+        const here = inside(given, "/path", false);
+        if (typeof here !== "string") return here;
+        if (here !== target) throw new Error(`${given} resolves elsewhere than when the save began; nothing was written`);
         // Each file staged beside its target first; one that cannot be gets no record.
         for (const f of made) {
           if ("error" in f) continue;
