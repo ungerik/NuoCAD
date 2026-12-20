@@ -342,6 +342,9 @@ export interface BodyLooks {
   readonly faces: ReadonlyMap<number, Look>;
   /** The faces whose look is the file's colour, not one the design gives (none listed: every face look is the design's). */
   readonly importedFaces?: ReadonlySet<number>;
+  /** The design's entry each face shows (absent: none of the design's, or the file's colour): a clear on any piece of
+   *  a face a later step split takes the entry away. */
+  readonly faceEntries?: ReadonlyMap<number, FaceLook>;
 }
 
 /** The name of a colour a file gave without one (upstream unnamed_colour): `Custom(R,G,B)` when it is opaque, else

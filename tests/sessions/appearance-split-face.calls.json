@@ -1,0 +1,20 @@
+{
+  "description": "A face look on a top a slot cuts off its centre (the 2026-12-20 ship review, Codex findings 4 and 5): a 100 by 40 block; a yellow look given at a point on what becomes the left piece; a slot from x 65 to 75 cut through it; both pieces of the top keep the look; a clear on the right piece, away from where the look was given, takes it from both; a cyan look given to the right piece after the cut stays on that piece.",
+  "calls": [
+    { "intent": "Base's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "Base's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [100, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "Base", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Base" } } },
+    { "intent": "a yellow top, picked on the left", "call": { "op": "execute", "id": "appearance.assign", "params": { "faces": [[20, 20, 10]], "color": "#ffff00" } } },
+    { "intent": "the slot's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the slot, off the top's centre", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [65, -1], "p1": [75, 41] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the slot's tool", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Slot" } } },
+    { "intent": "cut the slot", "call": { "op": "solid.combine", "params": { "target": "Base", "tools": ["Slot"], "operation": "cut" } } },
+    { "intent": "both pieces keep the look", "read": "appearance.list", "params": { "body": "Base" }, "expect": { "body": { "faces": [{ "appearance": { "color": "#ffff00" } }, { "appearance": { "color": "#ffff00" } }] } } },
+    { "intent": "clear the right piece", "call": { "op": "execute", "id": "appearance.assign", "params": { "faces": [[90, 20, 10]] } } },
+    { "intent": "the look is off both", "read": "appearance.list", "params": { "body": "Base" }, "expect": { "body": { "faces": [] } } },
+    { "intent": "a cyan right piece", "call": { "op": "execute", "id": "appearance.assign", "params": { "faces": [[90, 20, 10]], "color": "#00ffff" } } },
+    { "intent": "on that piece alone", "read": "appearance.list", "params": { "body": "Base" }, "expect": { "body": { "faces": [{ "appearance": { "color": "#00ffff" } }] } } }
+  ]
+}

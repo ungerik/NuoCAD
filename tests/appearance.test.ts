@@ -102,6 +102,34 @@ describe("appearance.assign", () => {
     expect(painted.every((f) => f.appearance.color === "#ffff00")).toBe(true);
   });
 
+  // Value: protects=a face look on every piece of a face a cut splits off its centre (the role's own place then names
+  // one piece), and a clear on any piece takes the look away, as the look shows on all; fails_when=the role's face is
+  // taken alone when it still resolves (the other piece loses the look), or a clear matches the stored point only (a
+  // clear of the other piece changes nothing); why_new=the 2026-12-20 Codex review, findings 4 and 5;
+  // seam=faceLookIndices, BodyLooks.faceEntries in assignLook; no_claim=keeping the look on one piece only (upstream
+  // keys a face look by the face it was given to, which both pieces descend from).
+  it("keeps a look on both pieces of a top a slot cuts off its centre, and clears it from either", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p0: [0, 0], p1: [100, 40], distance: 10, name: "Base" });
+    // Given at a point on what becomes the left piece (x 0 to 65).
+    assign(ops, { faces: [[20, 20, 10]], color: "#ffff00" });
+    const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "slot sketch"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [65, -1], p1: [75, 41] }, meta(ops, "slot")));
+    must(ops.sketch.finish({ sketch: sk }, meta(ops, "done")));
+    must(ops.solid.extrude({ sketch: sk, distance: 20, name: "Slot" }, meta(ops, "slot tool")));
+    must(ops.solid.combine({ target: "Base", tools: ["Slot"], operation: "cut" }, meta(ops, "cut the slot")));
+    const tops = topFaces(ops, "Base", 10);
+    expect(tops).toHaveLength(2);
+    expect(bodyLooks(ops, "Base").faces.map((f) => f.face).sort()).toEqual([...tops].sort());
+    // Cleared from the right piece (x 75 to 100), away from the point it was given at.
+    assign(ops, { faces: [[90, 20, 10]] });
+    expect(bodyLooks(ops, "Base").faces).toEqual([]);
+    // A look given to a piece after the cut is that piece's alone.
+    assign(ops, { faces: [[90, 20, 10]], color: "#00ffff" });
+    const right = ops.displayBodies().find((b) => b.name === "Base")!.topology!.faces.find((f) => tops.includes(f.index) && f.center[0] > 75)!.index;
+    expect(bodyLooks(ops, "Base").faces.map((f) => f.face)).toEqual([right]);
+  });
+
   // Value: protects=a look bound by the step that made the body survives its rename, and undo and redo take the step;
   // a call that changes nothing adds no step and keeps redo (upstream SETS_A_VALUE); fails_when=looks are keyed by name, or
   // a repeat adds an undo step; why_new=as above; seam=AssignDecided, sameAppearances; no_claim=none.
