@@ -2,11 +2,11 @@
 // screen-space hit test of ui-egui viewport.rs `pick` for sketch entities (points within 8 px, curves within 6 px, the
 // open sketch's 2 px more), and the read-only model view the core's measuring functions take.
 
-import type { SketchView } from "../../ops/cadops";
-import { arcAnglesAt, circumcircle, curvePoints, ORIGIN, type SketchCurve, type SketchModel } from "../../sketch/model";
-import { splineCurve } from "../../sketch/spline";
-import { ellipseCurve } from "../../sketch/ellipse";
-import { insidePolygon } from "../../geom/polygon";
+import type { SketchView } from "../ops/cadops";
+import { arcAnglesAt, circumcircle, curvePoints, ORIGIN, type SketchCurve, type SketchModel } from "./model";
+import { splineCurve } from "./spline";
+import { ellipseCurve } from "./ellipse";
+import { insidePolygon } from "../geom/polygon";
 
 export type P2 = readonly [number, number];
 export type Projector = (p: P2) => { x: number; y: number } | null;

@@ -1,0 +1,31 @@
+{
+  "description": "View reads (agent views V4: the view tool's commands, answered without the app from a picture drawn in software): a plate, a guide line and a pin beside the plate. Before the pin, the plate's bodies from iso; after it, the faces from iso (F1 to F5, the plate's top, front and right and the pin's side and top), the edges (the plate's back corner unseen), the guide line from the top, a ray down onto the plate's top and one up into nothing, the pin framed and seen alone, a perspective picture of both. Refused: the user's view (taking, moving, picking in it), a label kind that does not exist, a fit of a body that does not exist, view.highlight.",
+  "calls": [
+    { "intent": "the plate's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate", "call": { "op": "solid.extrude", "params": { "distance": 12, "name": "Plate" } } },
+    { "intent": "the plate alone from iso", "read": "view.render", "params": {"view": "iso", "labels": "bodies"}, "expect": {"renderer": "software", "width": 960, "height": 600, "labelled": [{"label": "Plate", "kind": "body", "body": "Plate"}], "hidden": []}},
+    { "intent": "the pin's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the pin's section", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [60, 15], "radius": 6 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the pin", "call": { "op": "solid.extrude", "params": { "distance": 30, "name": "Pin" } } },
+    { "intent": "the guide line's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the guide line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-20, -10], [80, -10]] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the faces from iso", "read": "view.render", "params": {"view": "iso", "labels": "faces"}, "expect": {"labelled": [{"label": "F1", "kind": "face", "body": "Plate", "index": 5, "ref": {"role": "top"}}, {"label": "F2", "kind": "face", "body": "Pin", "index": 0, "ref": {"role": "side:c1"}}, {"label": "F3", "kind": "face", "body": "Plate", "index": 0, "ref": {"role": "side:l1"}}, {"label": "F4", "kind": "face", "body": "Plate", "index": 1, "ref": {"role": "side:l2"}}, {"label": "F5", "kind": "face", "body": "Pin", "index": 2, "ref": {"role": "top"}}], "unlabelled": [], "hidden": []}},
+    { "intent": "the edges from iso", "read": "view.render", "params": {"labels": "edges"}, "expect": {"labelled": [{"label": "E1", "kind": "edge", "body": "Plate", "index": 3, "ref": {"role": "side:l1|top"}}, {"label": "E2", "kind": "edge", "body": "Plate", "index": 2, "ref": {"role": "bottom|side:l1"}}, {"label": "E3", "kind": "edge", "body": "Plate", "index": 9, "ref": {"role": "side:l3|top"}}, {"label": "E4", "kind": "edge", "body": "Pin", "index": 2, "ref": {"role": "side:c1|top"}}, {"label": "E5", "kind": "edge", "body": "Plate", "index": 11, "ref": {"role": "side:l4|top"}}, {"label": "E6", "kind": "edge", "body": "Pin", "index": 0, "ref": {"role": "edge:0"}}, {"label": "E7", "kind": "edge", "body": "Plate", "index": 5, "ref": {"role": "bottom|side:l2"}}, {"label": "E8", "kind": "edge", "body": "Plate", "index": 6, "ref": {"role": "side:l2|top"}}, {"label": "E9", "kind": "edge", "body": "Plate", "index": 1, "ref": {"role": "side:l1|side:l2"}}, {"label": "E10", "kind": "edge", "body": "Pin", "index": 1, "ref": {"role": "bottom|side:c1"}}, {"label": "E11", "kind": "edge", "body": "Plate", "index": 0, "ref": {"role": "side:l1|side:l4"}}], "unlabelled": []}},
+    { "intent": "the guide line from the top", "read": "view.render", "params": {"view": "top", "labels": "sketch"}, "expect": {"camera": {"yaw": 0}, "labelled": [{"label": "l1", "kind": "sketch_curve", "ref": {"id": "l1"}}]}},
+    { "intent": "a ray down onto the plate", "read": "view.pick", "params": {"rays": [{"origin": [20, 15, 100], "dir": [0, 0, -1]}, {"origin": [20, 15, 100], "dir": [0, 0, 1]}]}, "expect": {"frame": "rays", "hits": [{"body": "Plate", "face": 5, "face_ref": {"role": "top"}, "point": [20, 15, 12], "normal": [0, 0, 1], "depth": 88}, null]}},
+    { "intent": "the pin framed", "read": "view.fit", "params": {"refs": ["Pin"]}, "expect": {"target": "agent", "camera": {"target": [60, 15, 15]}, "framed": {"found": 1, "missing": []}}},
+    { "intent": "the pin seen", "read": "view.render", "params": {"labels": "bodies", "width": 400, "height": 400}, "expect": {"width": 400, "height": 400, "labelled": [{"label": "Pin", "body": "Pin"}], "hidden": [{"body": "Plate", "why": "covered"}]}},
+    { "intent": "both in perspective", "read": "view.render", "params": {"camera": {"target": [30, 15, 10], "yaw": -40, "pitch": 30, "distance": 180, "fov": 40}, "labels": "bodies"}, "expect": {"camera": {"fov": 40}, "labelled": [{"label": "Plate"}, {"label": "Pin"}], "hidden": []}},
+    { "intent": "the camera kept", "read": "view.state", "params": {}, "expect": {"agent": {"camera": {"target": [30, 15, 10], "yaw": -40, "pitch": 30, "distance": 180, "fov": 40}, "own": true}, "user": null, "bodies": ["Plate", "Pin"]}},
+    { "intent": "what the user sees", "read": "view.render", "params": { "source": "viewport" }, "refused": "Unavailable" },
+    { "intent": "move the user's view", "read": "view.fit", "params": { "refs": ["Pin"], "target": "user" }, "refused": "Unavailable" },
+    { "intent": "pick in the user's view", "read": "view.pick", "params": { "pixels": [[10, 10]], "frame": "viewport" }, "refused": "Unavailable" },
+    { "intent": "labels of a kind that does not exist", "read": "view.render", "params": { "labels": "holes" }, "refused": "BadParams" },
+    { "intent": "a fit of a body that does not exist", "read": "view.fit", "params": { "refs": ["Lid"] }, "refused": "UnresolvedReference" },
+    { "intent": "light the pin for the user", "read": "view.highlight", "params": { "refs": ["Pin"] }, "refused": "UnknownCommand" }
+  ]
+}

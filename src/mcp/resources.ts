@@ -20,8 +20,8 @@ export interface ResourceDef {
   /** Reads it: `vars` holds a template's segments by name (empty for a fixed URI). A throw is the client's error. */
   readonly read: (uri: string, vars: Readonly<Record<string, string>>, ctx: ToolContext) => Promise<ResourceContent>;
   /** Which pushes of the runtime change it, so a client that subscribed is told: `revision` (another client changed
-   *  the design) and `commands` (a command was registered). */
-  readonly changesWith?: readonly ("revision" | "commands")[];
+   *  the design), `commands` (a command was registered) and `selection` (the user's selection in the open tab). */
+  readonly changesWith?: readonly ("revision" | "commands" | "selection")[];
 }
 
 export type Resource = ResourceDef & { readonly checked: true };

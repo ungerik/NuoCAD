@@ -8,7 +8,7 @@
 
 import { MODEL_RANGE_MM } from "../../sketch/model";
 import { MAX_POLYGON_SIDES, MIN_TYPED_LENGTH } from "../../ops/sketchops";
-import type { P2 } from "./geom";
+import type { P2 } from "../../sketch/geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";
 
 export interface DimBox {

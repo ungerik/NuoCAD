@@ -3,16 +3,14 @@
 
 import * as THREE from "three";
 import { axes, back, dot, eye, fovOf, halfHeight, sub, type OrbitCamera, type V3 } from "./camera";
+import { boundsRadius, type Bounds } from "../../view/scene";
 
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
 const persp = new THREE.PerspectiveCamera(35, 1, 0.1, 1000);
 // react-three-fiber must not resize their frustums: syncCamera does.
 for (const c of [ortho, persp]) (c as THREE.Camera & { manual?: boolean }).manual = true;
 
-export interface Bounds {
-  readonly min: V3;
-  readonly max: V3;
-}
+export { boundsRadius, type Bounds } from "../../view/scene";
 
 export const view = {
   /** The camera the view is drawn with: orthographic, or perspective while the camera says so (syncCamera). */
@@ -27,11 +25,16 @@ export const view = {
    *  scene_pick_slack depends on the model's diagonal alone), so neither zooming out nor panning away lets a pick reach
    *  through a face. */
   pickRadius: 50,
+  /** A pointer gesture is under way in the viewport (a drag that orbits, pans, zooms or moves something). */
+  dragging: false,
+  /** When the last wheel event reached the viewport (performance.now()), for a swipe or a zoom under way. */
+  wheelAt: -Infinity,
 };
 
-/** Half the diagonal of `b`, at least 10 (50 for an empty design): the model's size alone, for picking's depth slack. */
-export function boundsRadius(b: Bounds | null): number {
-  return b ? Math.max(Math.hypot(...sub(b.max, b.min)) / 2, 10) : 50;
+/** Whether the user is moving the view now: a drag, or a wheel event within the last 300 ms. The agent does not move the
+ *  user's view then (docs/plans/2026-12-18-agent-views.md, V3: "never during a gesture the user is making"). */
+export function userGesture(now = performance.now()): boolean {
+  return view.dragging || now - view.wheelAt < 300;
 }
 
 /** The radius about the camera's target that holds `b`, at least 10 (50 for an empty design): the model's part of
@@ -72,12 +75,25 @@ export function minZoomDistance(b: Bounds | null = view.bounds): number {
 /** Puts the orbit camera onto a three.js camera: basis right/up/back, Z up; orthographic half-height 0.4·d, or a
  *  perspective of the setting's field of view. */
 export function syncCamera(c: OrbitCamera): void {
-  const hh = halfHeight(c);
-  const aspect = view.width / Math.max(1, view.height);
   view.sceneRadius = sceneRadius(c, view.bounds);
   view.pickRadius = boundsRadius(view.bounds);
-  const { near, far } = clipPlanes(c, view.bounds);
   const cam = c.perspective ? persp : ortho;
+  frame(cam, c, view.width / Math.max(1, view.height), view.bounds);
+  view.camera = cam;
+}
+
+/** A three.js camera of its own for `c` drawn `width` × `height`, apart from the view's (the agent's canvas,
+ *  docs/plans/2026-12-18-agent-views.md V2): the view's camera and sizes stay as they are. */
+export function cameraFor(c: OrbitCamera, width: number, height: number, bounds: Bounds | null = view.bounds): THREE.OrthographicCamera | THREE.PerspectiveCamera {
+  const cam = c.perspective ? new THREE.PerspectiveCamera() : new THREE.OrthographicCamera();
+  frame(cam, c, width / Math.max(1, height), bounds);
+  return cam;
+}
+
+/** Puts `c` onto `cam`: frustum, clip planes, position and orientation. */
+function frame(cam: THREE.OrthographicCamera | THREE.PerspectiveCamera, c: OrbitCamera, aspect: number, bounds: Bounds | null): void {
+  const hh = halfHeight(c);
+  const { near, far } = clipPlanes(c, bounds);
   if (cam instanceof THREE.PerspectiveCamera) {
     cam.fov = (fovOf(c) * 180) / Math.PI;
     cam.aspect = aspect;
@@ -89,7 +105,6 @@ export function syncCamera(c: OrbitCamera): void {
   }
   cam.near = near;
   cam.far = far;
-  view.camera = cam;
   const e = eye(c);
   cam.position.set(e[0], e[1], e[2]);
   const { right, up, back } = axes(c);

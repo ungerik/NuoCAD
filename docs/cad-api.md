@@ -144,6 +144,7 @@ never thrown across the interface or the MCP boundary:
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
+| `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it (2026-12-20) | none | recovery: call again in a moment |
 | `Unavailable` | a command is registered but this server runs nothing for it (an external or file-io command its host passed no handler for; NuoCAD's own, not upstream's) | none | `id`, `effects` |
 
 The four failure outcomes and their next safe actions are in the guide, §7.
@@ -271,6 +272,26 @@ figure for `claude-opus-5-5` is **not yet recorded**: run
 paste the `tokens` value here with its date. Expect the order of 50,000 input tokens for 228 KB of
 JSON [estimated from the byte count, not measured]; the number is a floor because draft schemas
 understate the authored ones.
+
+**MCP-only tools, not catalogue rows** (`docs/plans/2026-12-18-agent-views.md`, "Ledger and upstream"; each follows
+upstream at `b01cd951`):
+
+- `screenshot` (built 2026-12-20, V2; upstream's tool in `crates/mcp/src/tools.rs`): a picture as image content, upstream's
+  params and reply fields (`source`, `width`, `height`, `bytes`, `renderer`, `warning`), 960 × 600 by default and
+  2048 pixels at most on the long side. Differs: angles in degrees; `source` is `"model"` (the agent's own canvas and
+  camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
+  the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. In `src/mcp/view.ts`,
+  answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp`, drawn in software (`src/view/headless.ts`).
+- `selection.get` (built 2026-12-20, V3; upstream's command in `crates/engine/src/cmd/selection.rs`, a ledger row now
+  ported): a command of the `view` tool, which `read` also answers: the user's selection as upstream's items, 64 at most; also the
+  `nuocad://selection` resource with change events, and a "Selected in NuoCAD right now" block on replies (upstream's
+  `reply_block`). An agent reads the selection and cannot set it.
+- `view` (built 2026-12-20, V2 and V3; NuoCAD's own tool, `{id, params}`): `view.state`, `view.render` and
+  `view.highlight` (NuoCAD's own), `view.apply`, `view.fit`, `view.home` and `view.pick` (upstream's commands, ledger
+  rows ported; a move turns the agent's own camera, with `target: "user"` the user's view), and `selection.get`. They
+  are not registry commands, so `list_commands` does not list them; the tool is not read-only, since a move with
+  `target: "user"` changes the user's view.
+- `compare_picture` and `agent_cursor`: not built (V5 and a later round of the plan).
 
 ## 7. Seams
 

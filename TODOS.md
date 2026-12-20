@@ -263,6 +263,53 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** Stage 1 human ~6 days / CC ~4 h; per stage in the plan's table. **Priority:** P2. **Depends on:** nothing
   for stages 1 and 3.
 
+## P2 — Agent views in the open app, and the MCP debug window (the plan)
+
+- **What:** `docs/plans/2026-12-18-agent-views.md`, the spec of stage 6 of the agent-interface plan. In steps V0 to V6:
+  the relay that lets an agent work in the user's open tab (`/mcp` on `nuocad-bridge`); an
+  MCP debug window served by the bridge in a new browser tab, showing every call, reply and picture; the agent's own
+  canvas (an offscreen view with its own camera, so the agent looks without moving the user's view, and moves it only
+  to show its work); upstream's `screenshot` with labels
+  for bodies, faces, edges and sketch entities; upstream's `view.*` commands, `selection.get` and `agent_cursor`;
+  `view.highlight`; a headless software renderer (`src/view/`, beside `src/runtime/thumbnail.ts`); label tables as test oracles; a session
+  in the debug window exported as a calls file for `tests/sessions/`; the sketch-plane picture of the plan-scans entry
+  and `compare_picture`; Electron last.
+- **Why:** An agent cannot see the design or know what the user has selected, and nobody can see what an agent was
+  told.
+- **Context:** Plan of 2026-12-18; the owner decided on 2026-12-19: the local bridge as the web edition's endpoint,
+  the debug window in a new browser tab served by the bridge, the agent canvas. GATE-LOCAL-BRIDGE (design.md's check that a
+  hosted HTTPS page can reach the loopback bridge in Chrome) passed on 2026-12-19 with both transports
+  (`scripts/gates/local-bridge/README.md`); the owner took its fetch stream down
+  and POST up over the WebSocket (design.md amended). V0 (the relay, Agent access) built the same day, V1 (the MCP
+  debug window), V2 (pictures: the agent canvas and `screenshot`) and V3 (pointing: cameras, the selection,
+  `view.pick`, `view.highlight`, face, edge and sketch labels, `userView`) on 2026-12-20. Left from V3: upstream's
+  named views (`view.save`, `view.list`…, design data and undo steps, a port of their own with the Named Views
+  folder) and `agent_cursor`. Left from V2: the debug window's agent canvas pane lacks the plan's label table beside
+  the picture, the ring on a label when its table row is hovered, and Look from a typed camera or a session's camera
+  copied. V4 (headless views: the software renderer, `screenshot` and `view` in `nuocad-mcp`,
+  view reads in calls files, the debug window's Export as a calls file) on 2026-12-20 too. V5 (the sketch-plane
+  picture, the renderer parity test) is next. Its parity test should cover the label pills: the tab sizes them from the
+  system font (`agentCanvas.ts`, `measureText`), the software renderer at 12 px a glyph (`src/view/font.ts`), so pills
+  collide differently and a faces or edges picture of a busy design exported from the debug window can label other
+  entities when recorded headless (found at the V0–V4 ship review, 2026-12-20).
+- **Left from the V0–V4 ship review (2026-12-20), none blocking:**
+  - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB
+    reply read again and again (the design log, an export) can hold gigabytes. Count replies against a byte budget and
+    drop the oldest, as pictures are.
+  - A tab refused the link ("taken") never tries again: when the holding tab closes, the others stay taken until the
+    user clicks Take Over. Retry on a back-off without takeover, or have the bridge tell waiting tabs.
+  - A screenshot or `view.pick` right after a change can show the design before it: the tab draws from its display
+    state, which catches up with the agent's session asynchronously. Pass the context's revision and wait for it.
+  - The debug window's agent-view refresh on each `changed` event makes four calls through the tab, which the chip
+    shows as the agent's; mark the debug window's requests so the tab does not report them.
+  - An agent session evicted past the 64-session cap loses a call it has running; `/debug/session` reads an
+    oversized body to its end before refusing it; the relay answers 413 to a tab answer that is not JSON.
+- **Added 2026-12-20** (the owner, after comparing upstream's `--control PORT` channel): V7 `pending` and `cancel`
+  for long calls, V8 UI input for tests and debugging, V9 a port discovery file, V10 the move from a headless
+  `nuocad-mcp` session to the live tab while no design work happened; MCP stays the whole way down, Electron too.
+- **Effort:** V0 to V5 human ~8 weeks / CC ~7.5 days, per the plan's table; V7 to V10 another ~3.5 weeks / ~3 days. **Priority:** P2. **Depends on:** stage 4
+  (built).
+
 ## P1 — Upstream's shell redesign (#2016), with its icons and palette
 
 - **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.

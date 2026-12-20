@@ -1,0 +1,20 @@
+// The colours a picture without a browser is drawn in (render.ts): the dark theme's, as the viewport draws them
+// (ui/theme.ts THEMES.dark and FIXED). Copied rather than imported so the view core loads nothing of the app; a test
+// (tests/headless-view.test.ts) holds each equal to the theme's.
+
+export const PALETTE = {
+  viewport_top: "#2e3440",
+  body: "#989ca2",
+  body_edge: "#101012",
+  /** The open sketch's curves. */
+  sketch: "#5c96ff",
+  /** A finished sketch's curves. */
+  sketch_fixed: "#e8eaee",
+  grid: "#3b414c",
+  grid_major: "#494f5a",
+  axis_x: "#dc3c3c",
+  axis_y: "#3caa3c",
+  axis_z: "#3c64e6",
+  origin_plane: "rgba(249,184,134,0.369)",
+  origin_plane_edge: "rgba(214,140,84,0.784)",
+} as const;

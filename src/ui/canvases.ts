@@ -14,7 +14,7 @@ import type { Frame, Vec2, Vec3 } from "../kernel/types";
 import type { SketchView } from "../ops/cadops";
 import { anchorFrame, canvasCorners, type CanvasState, type CanvasView } from "../ops/canvas";
 import { cloneCanvas, runCanvasStep, type CanvasCommand } from "../ops/canvasops";
-import { asModel } from "./sketch/geom";
+import { asModel } from "../sketch/geom";
 import { toLocal, toWorld } from "../geom/frame";
 import { dot } from "../geom/vec3";
 

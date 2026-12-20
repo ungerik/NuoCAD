@@ -21,7 +21,7 @@ import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
-import { curvePolyline, pickSketch, profileAt } from "../sketch/geom";
+import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { sketchMoveClick, sketchMoveHover } from "../sketch/moveDialog";
@@ -58,6 +58,9 @@ import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
 import { setLineResolution } from "./lines";
+import { AgentViewHost } from "./agentCanvas";
+import { AgentMarks3D, AgentNote } from "./AgentMarks";
+import { clearAgentMarks } from "../agent/marks";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
 import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
@@ -550,6 +553,7 @@ export function Viewport() {
   const onPointerDown = (e: React.PointerEvent) => {
     if (drag.current && drag.current.pointerId !== e.pointerId) return; // one gesture at a time
     setMenu(null);
+    clearAgentMarks(); // the user's own press takes the view back from what the agent pointed at
     // A grip, handle or value box over the view owns its press (they stop it themselves; this keeps one that does not
     // from starting an orbit under it).
     if ((e.target as Element | null)?.closest?.(".extrude-grip, .place-grip, .canvas-value")) return;
@@ -566,6 +570,7 @@ export function Viewport() {
     // The free-orbit key counts at the press only, and only for an orbit whose binding does not need it.
     const flip = kind === "orbit" && orbitFlip(prefs().free_orbit_key, press);
     drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, moved: false, flip, orbit: new OrbitDrag(), ox: x, oy: y };
+    view.dragging = true;
     if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
@@ -648,6 +653,7 @@ export function Viewport() {
   const onPointerCancel = (e: React.PointerEvent) => {
     if (drag.current && drag.current.pointerId !== e.pointerId) return;
     drag.current = null;
+    view.dragging = false;
     dragCancel();
     canvasDragCancel();
     trimDragCancel();
@@ -663,6 +669,7 @@ export function Viewport() {
     const d = drag.current;
     if (d && d.pointerId !== e.pointerId) return; // another pointer than the gesture's
     drag.current = null;
+    view.dragging = false;
     if (!d) return;
     const { x, y } = local(e);
     const s = useStore.getState();
@@ -879,6 +886,7 @@ export function Viewport() {
   };
 
   const onWheel = (e: React.WheelEvent) => {
+    view.wheelAt = performance.now();
     const { x, y } = local(e);
     const c = camera.get();
     // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446).
@@ -941,6 +949,7 @@ export function Viewport() {
     >
       <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
         <Sync />
+        <AgentViewHost />
         <CameraAnimator />
         {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
             (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
@@ -960,6 +969,7 @@ export function Viewport() {
         })}
         <ToolPreview />
         <EvidenceOverlay />
+        <AgentMarks3D />
         {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
       </Canvas>
       <Compass />
@@ -979,6 +989,7 @@ export function Viewport() {
       <ReferenceOverlay />
       <CanvasPointsOverlay />
       <TraceRegionOverlay />
+      <AgentNote />
       <ExtrudeArrow />
       <EmbossHandles />
       <SketchMoveHandles />

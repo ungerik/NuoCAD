@@ -16,7 +16,8 @@ import { candidatesOf, silhouetteSegments } from "./silhouette";
 import { styleDraws, type VisualStyle } from "./viewSettings";
 import type { BodyTint } from "./previewLook";
 import { bodyMaterial, lifted, srgb } from "./materials";
-import { curvePolyline } from "../sketch/geom";
+import { curvePolyline } from "../../sketch/geom";
+import { gridLayout, gridSegments } from "../../view/grid";
 import { conflictHeld } from "../sketch/annotate";
 import { planeCorners } from "./pick";
 import { pixelSize, view } from "./view";
@@ -28,6 +29,22 @@ function trackShaded(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
   m.uniforms["viewDir"]!.value = new THREE.Vector3(...back(camera.get()));
   return m;
 }
+/** Runs `draw` with the body lighting aimed from `dir` (the agent's camera), then aims it back at the view's camera. */
+export function withViewDir<T>(dir: readonly [number, number, number], draw: () => T): T {
+  for (const m of shaded) (m.uniforms["viewDir"]!.value as THREE.Vector3).set(dir[0], dir[1], dir[2]);
+  try {
+    return draw();
+  } finally {
+    const b = new THREE.Vector3(...back(camera.get()));
+    for (const m of shaded) (m.uniforms["viewDir"]!.value as THREE.Vector3).copy(b);
+  }
+}
+
+/** What the agent's canvas finds in the scene (agentCanvas.ts): the grid and the origin, to leave out on request, and
+ *  each body's group, its name and face geometry for the labels' pass. */
+export const AGENT_VIEW_GRID = "grid";
+export const AGENT_VIEW_AXES = "axes";
+
 function untrack(m: THREE.Material): void {
   shaded.delete(m as THREE.ShaderMaterial);
   m.dispose();
@@ -63,31 +80,12 @@ export function Grid({ frame }: { frame: Frame | null }) {
     () => () => {
       const g = group.current;
       if (!g) return;
-      const c = camera.get();
-      const hh = halfHeight(c);
-      const { minor, major } = gridStep(hh);
-      const f = frame ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
-      // Centre: the camera target's foot on the plane, snapped to the major step (view.rs:364-367).
-      const rel = new THREE.Vector3(...c.target).sub(new THREE.Vector3(...f.origin));
-      const u0 = Math.round(rel.dot(new THREE.Vector3(...f.xDir)) / major) * major;
-      const v0 = Math.round(rel.dot(new THREE.Vector3(...f.yDir)) / major) * major;
-      const slant = Math.abs(new THREE.Vector3(...back(c)).dot(new THREE.Vector3(...f.normal)));
-      const ext = Math.min(300 * minor, (Math.ceil((3 * hh) / major) * major) / Math.max(slant, 0.25));
-      const n = Math.ceil(ext / minor);
-      const key = `${minor}|${u0}|${v0}|${n}|${frame ? "s" : "w"}|${t.grid}`;
+      // The layout and lines are the view core's, which a picture without a browser draws them from too.
+      const layout = gridLayout(camera.get(), frame);
+      const key = `${layout.minor}|${layout.u0}|${layout.v0}|${layout.n}|${frame ? "s" : "w"}|${t.grid}`;
       if (key === keyRef.current) return;
       keyRef.current = key;
-      const minorPos: number[] = [], majorPos: number[] = [];
-      const P = (u: number, v: number) => {
-        const o = f.origin, x = f.xDir, y = f.yDir;
-        return [o[0] + u * x[0] + v * y[0], o[1] + u * x[1] + v * y[1], o[2] + u * x[2] + v * y[2]];
-      };
-      for (let i = -n; i <= n; i++) {
-        const u = u0 + i * minor, v = v0 + i * minor;
-        const isMajor = (k: number) => Math.abs(Math.round(k / major) * major - k) < minor * 1e-3;
-        (isMajor(u) ? majorPos : minorPos).push(...P(u, v0 - n * minor), ...P(u, v0 + n * minor));
-        (isMajor(v) ? majorPos : minorPos).push(...P(u0 - n * minor, v), ...P(u0 + n * minor, v));
-      }
+      const { minor: minorPos, major: majorPos } = gridSegments(layout);
       for (const child of [...g.children]) {
         g.remove(child);
         (child as THREE.LineSegments).geometry.dispose();
@@ -125,7 +123,7 @@ export function Grid({ frame }: { frame: Frame | null }) {
     };
   }, []);
   useCameraTick(rebuild);
-  return <group ref={group} />;
+  return <group ref={group} userData={{ agentView: AGENT_VIEW_GRID }} />;
 }
 
 // ---- origin (viewport.rs:960-2014, selection.rs:117-129) ---------------------------------------------------------------
@@ -209,12 +207,12 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
     return new THREE.CanvasTexture(cv);
   }, []);
   return (
-    <>
+    <group userData={{ agentView: AGENT_VIEW_AXES }}>
       <primitive ref={group} object={built.g} />
       <sprite ref={dot} renderOrder={7}>
         <spriteMaterial map={dotTexture} depthTest={false} />
       </sprite>
-    </>
+    </group>
   );
 }
 
@@ -228,7 +226,7 @@ function bodyGeometry(mesh: DisplayTessellation): THREE.BufferGeometry {
   return g;
 }
 
-function edgePositions(mesh: DisplayTessellation, only?: number): Float32Array {
+export function edgePositions(mesh: DisplayTessellation, only?: number): Float32Array {
   if (only === undefined) return mesh.lines;
   const e = mesh.edges[only];
   return e ? mesh.lines.slice(3 * e.start, 3 * (e.start + e.count)) : new Float32Array();
@@ -293,7 +291,7 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
   const edgeSel = selection.filter((s) => s.kind === "edge" && s.body === view.name).map((s) => (s as { index: number }).index);
   const edgeHover = hover?.kind === "edge" && hover.body === view.name ? hover.index : -1;
   return (
-    <group>
+    <group userData={{ body: view.name, geometry }}>
       {(draws.faces || bodySelected || bodyHover) && <mesh geometry={geometry} material={material} />}
       {/* With hidden edges: after every body's faces (opaque objects draw in render order), whose depth the hidden pass
           tests against, and the visible edges after it, covering what roundoff lets through at their joints. */}
@@ -370,7 +368,7 @@ function Silhouettes({ mesh, color }: { mesh: DisplayTessellation; color: string
 }
 
 /** Faces of a body drawn over it in one colour, shaded (a preview's added material). */
-function FacesTint({ mesh, faces, color }: { mesh: DisplayTessellation; faces: readonly number[]; color: string }) {
+export function FacesTint({ mesh, faces, color }: { mesh: DisplayTessellation; faces: readonly number[]; color: string }) {
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));

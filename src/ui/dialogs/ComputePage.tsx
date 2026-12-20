@@ -1,9 +1,11 @@
 // Preferences › Compute (src/ui/compute.ts): the provider Unlimited-SVG runs on and its fields, pairing with the local
-// bridge, and Test connection. Tokens are typed into password fields and kept in this browser's storage only.
+// bridge, Test connection, and Agent access (src/ui/agent/agent.ts: a local agent working in this tab through the
+// bridge). Tokens are typed into password fields and kept in this browser's storage only.
 
 import { useState } from "react";
 import { DEFAULT_BRIDGE_URL } from "../../compute/bridgeProtocol";
 import { DEFAULT_SPACE } from "../../compute/hfSpace";
+import { agentLinkText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
 import { forgetToken, pairWithBridge, setComputeSettings, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
 
 const CHOICES: readonly { value: ProviderChoice; label: string; sub?: string }[] = [
@@ -42,8 +44,7 @@ function Answer({ c }: { c: Check }) {
 }
 
 export function ComputePage() {
-  const { settings: s, check, pairing } = useCompute();
-  const [code, setCode] = useState("");
+  const { settings: s, check } = useCompute();
   const set = setComputeSettings;
   return (
     <div className="compute-page">
@@ -72,31 +73,7 @@ export function ComputePage() {
           <div className="prow pnote">The Space is a free public demo: calls queue, a long drawing takes several GPU windows, and its API may change.</div>
         </>
       )}
-      {s.provider === "bridge" && (
-        <>
-          <Field label="Bridge address" value={s.bridgeUrl} placeholder={DEFAULT_BRIDGE_URL} help="Where nuocad-bridge listens (127.0.0.1 only)." set={(v) => set({ bridgeUrl: v })} />
-          <div className="prow">
-            <span className="plabel">Pairing</span>
-            {s.bridgeToken ? (
-              <>
-                <span className="psample">Paired</span>
-                <button className="btn" title="Forget the bridge's token: pair again to use it" onClick={() => forgetToken("bridgeToken")}>
-                  Forget
-                </button>
-              </>
-            ) : (
-              <>
-                <input className="pcode" type="text" aria-label="Pairing code" placeholder="ABCD-EFGH" spellCheck={false} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-                <button className="btn" disabled={pairing.state === "busy"} onClick={() => void pairWithBridge(code).then((ok) => ok && setCode(""))}>
-                  Pair
-                </button>
-              </>
-            )}
-          </div>
-          <Answer c={pairing} />
-          <div className="prow pnote">Install the packed NuoCAD tarball, then start the bridge with <code>npx --no-install nuocad-bridge</code>; it prints a pairing code valid for a few minutes. Its config file says what it runs (docs/compute-bridge.md).</div>
-        </>
-      )}
+      {s.provider === "bridge" && <BridgeRows />}
       {s.provider !== "none" && (
         <>
           <div className="prow" title="0 follows the drawing most exactly (the model card: 0 to 0.3 for CAD and diagrams).">
@@ -117,7 +94,102 @@ export function ComputePage() {
           <Answer c={check} />
         </>
       )}
+      <AgentAccess />
       <div className="prow pnote">Tokens stay in this browser's storage: never in a design file, the log, a recorded session or a session track.</div>
     </div>
+  );
+}
+
+/** The bridge's address and the pairing with it: under the bridge provider, or under Agent access when another provider
+ *  (or none) is chosen. */
+function BridgeRows() {
+  const { settings: s, pairing } = useCompute();
+  const [code, setCode] = useState("");
+  return (
+    <>
+      <Field label="Bridge address" value={s.bridgeUrl} placeholder={DEFAULT_BRIDGE_URL} help="Where nuocad-bridge listens (127.0.0.1 only)." set={(v) => setComputeSettings({ bridgeUrl: v })} />
+      <div className="prow">
+        <span className="plabel">Pairing</span>
+        {s.bridgeToken ? (
+          <>
+            <span className="psample">Paired</span>
+            <button className="btn" title="Forget the bridge's token: pair again to use it" onClick={() => forgetToken("bridgeToken")}>
+              Forget
+            </button>
+          </>
+        ) : (
+          <>
+            <input className="pcode" type="text" aria-label="Pairing code" placeholder="ABCD-EFGH" spellCheck={false} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+            <button className="btn" disabled={pairing.state === "busy"} onClick={() => void pairWithBridge(code).then((ok) => ok && setCode(""))}>
+              Pair
+            </button>
+          </>
+        )}
+      </div>
+      <Answer c={pairing} />
+      {/* One span: the row is a flex box, which would set each <code> apart as a column of its own. */}
+      <div className="prow pnote">
+        <span>
+          Install the packed NuoCAD tarball, then start the bridge with <code>npx --no-install nuocad-bridge</code>; it prints a pairing code valid for a few minutes. Its config file says what it runs (docs/compute-bridge.md).
+        </span>
+      </div>
+    </>
+  );
+}
+
+function AgentAccess() {
+  const { settings: s } = useCompute();
+  const link = useAgent((a) => a.link);
+  const debugProblem = useAgent((a) => a.debugProblem);
+  const said = agentLinkText(link);
+  return (
+    <section className="prefs-section">
+      <h3>Agent access</h3>
+      <div className="prow" title="An agent on this computer (Claude Code, Codex) reads and changes the design open in this tab, through nuocad-bridge. Its changes land in the history like yours, and Undo undoes them.">
+        <label className="pcheck">
+          <input type="checkbox" checked={s.agentAccess} onChange={(e) => setComputeSettings({ agentAccess: e.target.checked })} />
+          <span>Let a local agent work in this tab</span>
+        </label>
+      </div>
+      <div className="prow pnote">
+        <span>
+          An agent on this computer (Claude Code, Codex) works in this tab through <code>nuocad-bridge</code>, which must be running. Chrome asks once whether this
+          site may reach devices on your local network: allow it, since the bridge listens on this computer only. <code>nuocad-bridge --mcp-setup</code> prints the
+          commands that add the bridge to Claude Code and Codex.
+        </span>
+      </div>
+      {s.agentAccess && (
+        <div className="prow" title="An agent looks through a camera of its own and never moves your view to look. To show you its work (a new body outside your view, a feature on the back) it may move your view, animated, and the Agent chip says why; never while you are moving it.">
+          <label className="pcheck">
+            <input type="checkbox" checked={s.agentMovesView} onChange={(e) => setComputeSettings({ agentMovesView: e.target.checked })} />
+            <span>Let the agent move my view to show its work</span>
+          </label>
+        </div>
+      )}
+      {s.agentAccess && s.provider !== "bridge" && <BridgeRows />}
+      {s.agentAccess && (
+        <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
+          {said.text}
+          {link.state === "taken" && (
+            <button className="btn" onClick={() => takeOverAgentLink()}>
+              Take Over
+            </button>
+          )}
+        </div>
+      )}
+      {s.agentAccess && s.bridgeToken && (
+        <div className="prow" title="A page of the bridge's own, in a new tab: every call agents made through the bridge, with its arguments and reply, and what an agent sees now. It keeps working while this tab reloads.">
+          <span className="plabel">Debugging</span>
+          <button className="btn" onClick={() => void openDebugWindow()}>
+            Open MCP Debug Window
+          </button>
+        </div>
+      )}
+      {debugProblem && (
+        <div className="prow pnote bad" role="alert">
+          {debugProblem}
+        </div>
+      )}
+    </section>
   );
 }

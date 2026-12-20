@@ -14,7 +14,7 @@
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
 import { ORIGIN } from "../../sketch/model";
-import { curveAt, pointAt, type P2, type Projector } from "./geom";
+import { curveAt, pointAt, type P2, type Projector } from "../../sketch/geom";
 import { lineMidpoint } from "./midpoints";
 
 export type TrackRef = { readonly kind: "curve" | "point"; readonly id: string };

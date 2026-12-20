@@ -424,7 +424,7 @@ knowledge/
 
 local agent      Claude Code / local Codex / Claude Desktop
   └─ MCP over Streamable HTTP on 127.0.0.1 (or stdio)
-       ├─ normal browser: small local bridge → outbound browser WebSocket
+       ├─ normal browser: small local bridge ← the tab's outbound link (fetch stream down, POST up)
        └─ Electron app: built-in MCP listener → narrow main/preload/renderer IPC
             ↓
        shared UI runtime: transport-agnostic op registry, active document,
@@ -487,7 +487,9 @@ code.
 
 ### Local MCP in browser and Electron
 
-*(Decided 2026-10-15.)* The shared UI runtime is the CAD executor when a local agent edits
+*(Decided 2026-10-15; the browser's link amended 2026-12-19 after GATE-LOCAL-BRIDGE, from a WebSocket to a fetch
+stream down and POST up: `scripts/gates/local-bridge/README.md`, `docs/plans/2026-12-18-agent-views.md` decision 2.)*
+The shared UI runtime is the CAD executor when a local agent edits
 an open document. Both editions use the same op registry, document log, replay, readback,
 and sync protocol. The MCP front end knows protocol and connection routing, but no CAD
 operation semantics.
@@ -495,10 +497,12 @@ operation semantics.
 **Normal browser edition:**
 
 1. The user opens the hosted NuoCAD app over HTTPS and chooses a document. The app connects
-   outward to `ws://127.0.0.1:8765` after the user enables local MCP for that document.
+   outward to `http://127.0.0.1:8765` after the user enables local MCP for that document: it
+   holds one `text/event-stream` request open (read with `fetch`, its token in `Authorization`)
+   down which the bridge sends requests, and posts each answer back.
 2. A local Claude Code, Codex, or compatible desktop MCP client connects to
    `http://127.0.0.1:8765/mcp` using Streamable HTTP.
-3. The bridge forwards tool discovery/calls and responses over the paired WebSocket. The
+3. The bridge forwards tool discovery/calls and responses over the paired link. The
    browser validates tool arguments and `expected_revision`, runs the shared op registry,
    replay and assertions, and renders/reads measurements there.
 4. For a mutation, the browser proposes the resolved log entry to the NuoCAD server with
@@ -510,7 +514,7 @@ operation semantics.
 
 **Electron edition:** package the same UI as an Electron renderer. Electron's main process
 uses the shared MCP listener module itself, so no separate bridge installation or browser
-WebSocket is needed. Main forwards correlated MCP requests to the active renderer
+link is needed. Main forwards correlated MCP requests to the active renderer
 through a narrow preload/IPC API, and returns its responses to the client. The renderer
 executes the same handlers and syncs document entries to NuoCAD. Keep Node integration off,
 context isolation and sandboxing on, validate IPC senders and payloads, and load only the
@@ -533,22 +537,24 @@ port and offer a different one rather than silently targeting the other edition.
 
 **Bridge security and browser gate.** Bind both editions' MCP listeners only to
 `127.0.0.1`. For the browser edition, allow only the configured NuoCAD web origin on the
-WebSocket upgrade, validate `Host` and `Origin`, and require an explicit short-lived pairing
+link's requests, validate `Host` and `Origin`, and require an explicit short-lived pairing
 code for the browser session. Both editions require a client credential for HTTP MCP and
 never accept arbitrary JavaScript for execution. The browser authenticates document sync
 with its existing NuoCAD session; the bridge never receives that credential. The hosted app
 needs a visible local-connection state and a useful error when browser permission is denied,
 the bridge is absent, or the tab closes. Chrome's Local Network Access permission now covers
-public-site-to-loopback requests; WebSocket enforcement has a separate rollout, so verify
-the exact `https` → `ws://127.0.0.1` behavior on supported Chrome versions before freezing
-this transport. [Chrome's Local Network Access guidance](https://developer.chrome.com/blog/local-network-access)
+public-site-to-loopback requests. GATE-LOCAL-BRIDGE (2026-12-19, Chrome 159) found it the only
+browser gate: mixed content did not block `https` → `http://127.0.0.1` or `ws://127.0.0.1`,
+one Allow covered fetch and WebSocket alike, and the prompt held the first request until it
+was answered. A denied permission and an absent bridge look the same to the page, so the app
+explains the prompt before it triggers it and names both causes when the link fails. [Chrome's Local Network Access guidance](https://developer.chrome.com/blog/local-network-access)
 and the [MCP transport security rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 are the implementation references.
 
 **Client setup.** The examples below work with either edition's loopback listener, using
 the port shown in its local MCP settings. Setup must also provision the listener's client
 credential; the commands demonstrate transport selection, and the setup utility must add
-the credential. Claude Code supports Streamable HTTP and local stdio MCP servers:
+the credential (`nuocad-bridge --mcp-setup` prints both clients' commands with it, 2026-12-19). Claude Code supports Streamable HTTP and local stdio MCP servers:
 `claude mcp add --transport http nuocad http://127.0.0.1:8765/mcp`.
 Codex supports both too: `codex mcp add nuocad --url http://127.0.0.1:8765/mcp --bearer-token-env-var NUOCAD_MCP_TOKEN`,
 or `[mcp_servers.nuocad]` with
@@ -562,7 +568,7 @@ packaged and tested separately. Sources: [Claude Code MCP](https://code.claude.c
 
 **Stdio alternative for the browser edition.** `claude mcp add --transport stdio nuocad -- /path/to/nuocad-mcp-bridge`
 or `codex mcp add nuocad -- /path/to/nuocad-mcp-bridge` can let the agent launch the bridge.
-The executable still has to listen on loopback for the browser's outbound WebSocket; stdio
+The executable still has to listen on loopback for the browser's outbound link; stdio
 alone cannot connect to an ordinary browser tab. Its lifecycle is tied to that client, and
 two clients cannot both bind port 8765, so it is an optional single-client packaging mode,
 not the primary multi-client path. A normal Chrome page cannot itself expose a local MCP
@@ -1885,9 +1891,9 @@ a writing task with a review pass, not a coding task.
   Pi chat is later.
 - **Electron app:** package the same UI with a main-process MCP listener and narrow IPC
   adapter. The renderer owns CAD execution and normal document sync. No standalone bridge
-  or loopback WebSocket is needed for this edition.
+  or loopback link is needed for this edition.
 - **Browser bridge:** a small separately installed executable or package that listens on
-  `127.0.0.1` for MCP Streamable HTTP and for the browser's outbound WebSocket. Ship one
+  `127.0.0.1` for MCP Streamable HTTP and for the browser's outbound link. Ship one
   bridge with client-specific setup instructions, including a Claude Desktop extension path.
   Stdio launch is optional. No NuoCAD server MCP endpoint is needed for this local mode.
 - **CI:** GitHub Actions running `tsc`, `vitest`, and — the interesting one — the knowledge
@@ -1924,7 +1930,9 @@ current Chrome, while Claude Code and Codex each initialize and call a stub Stre
 MCP tool through it. Check the local-network permission path, mixed-content behavior, origin
 rejection, disconnects, timeouts, and whether two client connections can coexist. If the
 browser transport fails, evaluate a browser extension or a locally served companion page
-before changing the MCP contract.
+before changing the MCP contract. **Passed 2026-12-19** with both a WebSocket and a fetch
+stream down plus POST up (`scripts/gates/local-bridge/README.md`); the bridge takes the
+latter.
 
 **GATE-TOLERANCE** — one day, replacing the string-selector sweep that open question 7 was
 parking. That sweep tested the *abandoned* predicate-addressing design and no longer applies.
@@ -2005,7 +2013,8 @@ Then, in order:
   it**, and it is the criterion protecting the general-purpose-first constraint. Without this
   the constraint is unfalsifiable and the aircraft example quietly becomes the scope.
 - **MCP-READBACK** — renders plus exact measurements, per premise 6.
-- **LOCAL-BRIDGE** — build the loopback HTTP/WebSocket bridge with request correlation,
+- **LOCAL-BRIDGE** — build the loopback HTTP bridge (the tab's link a fetch stream down and
+  POST up) with request correlation,
   bounded payloads, pairing, single-tab document routing, health/status, and structured
   unavailable errors. Package the persistent listener first; offer the stdio executable
   only after the same browser protocol works.

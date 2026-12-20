@@ -1,0 +1,109 @@
+// The tab's view endpoint (docs/plans/2026-12-18-agent-views.md, steps V2 and V3): what `screenshot` and `view` answer
+// through (src/mcp/view.ts). Each MCP session has a camera of its own, at first where the user's was; turning it never
+// moves the user's view. Pictures come from the viewport's renderer (viewport/agentCanvas.ts); picks, labels and refs
+// from the view core (src/view/), which the headless endpoint shares.
+
+import { VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type MoveRequest, type RenderAnswer, type RenderRequest, type ViewEndpoint } from "../../mcp/view.js";
+import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "../viewport/agentCanvas.js";
+import { camera } from "../viewport/camera.js";
+import { userGesture, view } from "../viewport/view.js";
+import { useCompute } from "../compute.js";
+import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../../view/cameras.js";
+import { labelAnswer, lightRefs, noPicture, pickPixels, pickRays } from "../../view/answers.js";
+import { screenFor } from "../../view/project.js";
+import { setAgentMarks } from "./marks.js";
+import { watchChange } from "./userView.js";
+import { useStore } from "../store.js";
+import { selectionNow } from "./selection.js";
+
+/** The view endpoint of this tab. */
+export interface TabViewOptions {
+  readonly cameras?: AgentCameras;
+  /** The agent moves the user's view: the app says why (agent.ts's chip). */
+  readonly onShow?: (why: string) => void;
+}
+
+export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
+  const cameras = o.cameras ?? new AgentCameras(() => camera.get());
+  return {
+    async move(r: MoveRequest): Promise<MoveAnswer> {
+      if (r.target === "agent") {
+        const { camera: c, framed } = destination(cameras.get(r.session), r.to, cameras.aspect(r.session), useStore.getState(), view.bounds);
+        cameras.set(r.session, c);
+        return { target: "agent", camera: viewCamera(c), ...(framed ? { framed } : {}) };
+      }
+      if (!useCompute.getState().settings.agentMovesView) throw new ViewRefused("Disabled", "the user does not let the agent move their view (Preferences › Compute › Agent access)", "move your own camera (target \"agent\") and take a screenshot, or tell the user where to look");
+      if (userGesture()) throw new ViewRefused("Busy", "the user is moving the view right now", "call again in a moment");
+      const { camera: c, framed } = destination(camera.goal(), r.to, view.width / Math.max(1, view.height), useStore.getState(), view.bounds);
+      camera.animateTo(c);
+      o.onShow?.(r.why ?? "showing its work");
+      return { target: "user", camera: viewCamera(camera.goal()), ...(framed ? { framed } : {}) };
+    },
+
+    async render(r: RenderRequest): Promise<RenderAnswer> {
+      if (!agentCanvasReady()) throw new Error("the viewport is not mounted");
+      if (r.source === "viewport") {
+        const canvas = await drawViewport(Math.max(r.width, r.height));
+        return { png: await pngOf(canvas), width: canvas.width, height: canvas.height, source: "viewport", camera: viewCamera(camera.get()), renderer: "webgl", labelled: [], unlabelled: [], hidden: [] };
+      }
+      let c = cameras.get(r.session);
+      if (r.camera) c = orbitCamera(r.camera);
+      else if (r.view) c = turned(c, r.view, r.width / r.height, view.bounds);
+      cameras.set(r.session, c);
+      cameras.sized(r.session, r.width, r.height);
+      cameras.shoot(r.session, c, r.width, r.height);
+      const s = useStore.getState();
+      const meshOf = (body: string) => {
+        const b = s.snapshot?.bodies.find((x) => x.name === body);
+        return b ? s.meshes.get(b.meshId) : undefined;
+      };
+      const ids = r.labels === "none" || r.labels === "sketch" ? null : r.labels;
+      const { canvas, pixels } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, ids, meshOf });
+      const ctx = canvas.getContext("2d")!;
+      const taken: { x: number; y: number; w: number; h: number }[] = [];
+      const { labelled, unlabelled, more, hidden } = labelAnswer(r.labels, s, pixels, screenFor(c, r.width, r.height), (tag, at) => writeLabel(ctx, tag, at, taken));
+      const warning = s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : undefined;
+      return { png: await pngOf(canvas), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "webgl", labelled, unlabelled, ...(more ? { more } : {}), hidden, ...(warning ? { warning } : {}) };
+    },
+
+    async pick(r: PickRequest): Promise<PickAnswer> {
+      const s = useStore.getState();
+      if ("rays" in r) return { frame: "rays", hits: pickRays(r.rays, s, view.bounds) };
+      // The user's view as it is drawn now, or the session's last picture.
+      const shot = r.frame === "viewport" ? { camera: camera.get(), width: view.width, height: view.height } : cameras.shot(r.session);
+      if (!shot) throw noPicture();
+      const hits = pickPixels(r.pixels, screenFor(shot.camera, shot.width, shot.height), s, view.bounds);
+      return { frame: r.frame, hits, width: shot.width, height: shot.height, camera: viewCamera(shot.camera) };
+    },
+
+    async highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer> {
+      if (refs === null) {
+        setAgentMarks(null);
+        return { lit: 0, missing: [] };
+      }
+      const { kept, lit, missing } = lightRefs(refs, useStore.getState());
+      setAgentMarks({ refs: kept, note });
+      return { lit, missing };
+    },
+
+    async selection() {
+      return selectionNow();
+    },
+
+    watch: watchChange,
+
+    async state(session: string | null): Promise<Record<string, unknown>> {
+      const s = useStore.getState();
+      return {
+        agent: { camera: viewCamera(cameras.get(session)), own: cameras.has(session) },
+        user: { camera: viewCamera(camera.get()), viewport: { width: view.width, height: view.height, devicePixelRatio: globalThis.devicePixelRatio ?? 1 } },
+        views: VIEW_NAMES,
+        selection: selectionNow(s),
+        openSketch: s.snapshot?.state.activeSketch ?? null,
+        dialog: s.dialog?.kind ?? null,
+        hiddenBodies: [...s.hiddenBodies],
+        bodies: (s.snapshot?.state.bodies ?? []).map((b) => b.name),
+      };
+    },
+  };
+}

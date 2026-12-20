@@ -9,6 +9,11 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 const materials = new Set<LineMaterial>();
 const resolution = new THREE.Vector2(1, 1);
 
+/** The resolution the line materials measure widths in now. */
+export function lineResolution(): { readonly w: number; readonly h: number } {
+  return { w: resolution.x, h: resolution.y };
+}
+
 /** Device pixels (CSS size × devicePixelRatio), as the line shader measures widths. */
 export function setLineResolution(w: number, h: number): void {
   resolution.set(w, h);

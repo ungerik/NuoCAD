@@ -7,7 +7,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import { curveEnds } from "../../sketch/model";
-import { profileAt, type P2 } from "./geom";
+import { profileAt, type P2 } from "../../sketch/geom";
 
 /** The ends of a curve that join it to others (a line's, an arc's or an open spline's; a closed curve has none). */
 function ends(c: SketchView["curves"][number]): string[] {

@@ -4,6 +4,101 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the package's type declarations check again (2026-12-20)
+
+- **`nuocad/ui`'s declarations no longer import the theme tokens' JSON**, which the package does not ship: `ThemeName`
+  moved to `src/ui/themeName.ts`, so a host type-checking against the package no longer fails on
+  `./generated/theme-tokens.json`. The package check's host now takes `volume_mm3` as `number | null`, which is `null`
+  for a surface body (since #44). `scripts/package-check.sh` passes again.
+
+## Unreleased: views without a browser (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V4 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`nuocad-mcp` answers `screenshot` and `view`** without a browser: pictures drawn in software from the agent's own
+  camera, parallel or in perspective, with the grid and origin, labels and their table, `view.pick`, `view.apply`,
+  `view.fit` and `view.home` as the open tab answers them. What needs someone looking (the user's view, highlights) is
+  refused with what to do instead. `--tools` names `screenshot` and `view` too, and `nuocad/mcp/server` exports the
+  endpoint (`headlessViewEndpoint`) for hosts that assemble their own server.
+- **Calls files take view reads:** `{"read": "view.render", "params": {"view": "top", "labels": "edges"}, "expect":
+  {"labelled": [...]}}` checks which entities a view shows, like any read; `expect` names steps by `$<n>` as params
+  do. `tests/sessions/agent-views` is the first.
+- **The MCP debug window exports a calls file:** an agent's session as calls and reads for `tests/sessions/`, its step
+  ids as references, each picture with the camera it was taken from and its label table as `expect`, a pick with
+  what each pixel met, ready for `bun scripts/project.ts record`.
+
+## Unreleased: the agent points at the design (2026-12-20)
+
+Ports `view.apply`, `view.fit`, `view.home`, `view.pick` and `selection.get` from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (the pin, unchanged; the ledger rows say how each differs). Step V3 of
+`docs/plans/2026-12-18-agent-views.md`, without the named views and upstream's `agent_cursor`, which wait for ports
+of their own.
+
+- **The user's selection reaches the agent:** every reply carries what the user has selected, each item with the
+  reference a command takes; `selection.get` gives it as JSON, and the `nuocad://selection` resource tells a
+  subscribed agent when it changes.
+- **`view.apply`, `view.fit` and `view.home`** turn the agent's own camera, or with `target: "user"` the user's view,
+  to show the user the work: the view glides there and the Agent chip says why; while the user is dragging the view,
+  such a move is refused with the new error code `Busy` (call again in a moment). Preferences › Compute › "Let the
+  agent move my view to show its work" turns that off (refused as `Disabled`).
+- **`view.pick`** says what pixels of the agent's last picture, of the user's view, or rays in space meet: the body,
+  face, edge or corner with its reference, the point and the normal.
+- **`view.highlight`** lights faces, edges, bodies or sketches in the agent's purple with a short note beside them,
+  until the agent clears them or the user clicks; the selection stays as it is.
+- **`screenshot`'s `labels`** takes `"faces"` (F1, F2…), `"edges"` (E1, E2…) and `"sketch"` (the entities' ids),
+  with a table that gives each tag's reference. The MCP debug window's Look picks the kind.
+- **Every change's reply says whether the user can see what it made** (`userView`: in sight, outside the view,
+  behind other bodies), and suggests how to show it.
+
+## Unreleased: the agent looks at the design (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V2 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`screenshot`**, upstream's tool: a PNG of the design as an MCP image block, with a text and a JSON summary. With
+  no arguments it draws the agent's own canvas from the agent's own camera, which starts where the user's is and never
+  moves the user's view; `view` turns it to a standard view fitted to the design (iso, front, top…) or fits it,
+  `camera` sets it (degrees and mm), `labels: "bodies"` writes each visible body's name on the picture and lists the
+  bodies not seen. `source: "viewport"` is what the user sees, sketch overlays and the compass included.
+- **`view`** takes `view.state` (both cameras, the canvas size, the selection, the open sketch and dialog, the hidden
+  bodies) and `view.render` (a picture, as `screenshot`).
+- Each MCP session keeps a camera of its own: the bridge now tells the tab which session a call comes from.
+- **The MCP debug window's third pane** shows each session's latest picture with its camera, and takes a look of its
+  own (Look) without moving anyone's view.
+
+## Unreleased: the MCP debug window (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V1 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`nuocad-bridge` serves an MCP debug window** at `/debug`, opened in a new browser tab from Preferences › Compute ›
+  Agent access › Open MCP Debug Window or from the link the bridge prints at start. It lists every call agents make
+  through the bridge as it happens, with the command, the intent, the revision before and after, the time and any
+  refusal, and opens each to its arguments and the reply as the agent got it (text block, `structuredContent`,
+  pictures). A second pane shows what an agent sees now: the instructions, the tools with their sizes in bytes, and
+  `get_state`, `get_history` and `list_commands`. Export downloads a session's calls as a JSON transcript.
+- **Access by one-time link:** the link's code is traded for a debug token that only reads; the bridge's own origin
+  alone may call `/debug`, and the page runs no inline script.
+- The bridge keeps the last 500 calls in memory (pictures within 64 MB), nothing on disk.
+
+## Unreleased: a local agent works in the open tab (2026-12-19)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V0 of `docs/plans/2026-12-18-agent-views.md`, after
+GATE-LOCAL-BRIDGE (`scripts/gates/local-bridge/README.md`) chose the link between the bridge and the tab.
+
+- **Agent access** (Preferences › Compute): with it on and the tab paired with `nuocad-bridge`, a local agent (Claude
+  Code, Codex) reads and changes the design open in the tab over MCP. Its changes land in the history like the user's
+  and show at once; a chip in the app bar says whether the link holds and what the agent is doing. One tab holds the
+  link; another offers Take Over.
+- **`nuocad-bridge` relays MCP:** `/mcp` (Streamable HTTP, with a client credential kept in the state directory) and
+  the tab's link (`/v1/tab/requests`, `/v1/tab/answers`, `/v1/tab/events`). `nuocad-bridge --mcp-setup` prints the
+  commands that add it to Claude Code and Codex. Without a tab the tools are still listed and every call answers
+  `Unavailable`; a request the tab leaves unanswered for 60 s answers `Unavailable` with its side effects unknown,
+  and a tool list the tab is slow to send answers from the kept list after 5 s, before the agent's client gives up.
+  `nuocad-bridge --unpair` ends a linked tab's link at the next request. Without the optional MCP SDK the bridge runs
+  compute only.
+- **`src/mcp/dispatch.ts`:** MCP's tool and resource requests answered from tools and resources as values, without the
+  SDK; `nuocad/mcp/server` answers through it too.
+- **Preferences › Compute's notes** with inline code flow as text again instead of breaking into columns.
+
 ## Unreleased: reference shots and live demos of upstream's app (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0), built and driven, not ported.

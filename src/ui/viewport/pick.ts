@@ -19,7 +19,7 @@ const VERTEX_PX = 8;
  *  are never drawn, so they hold no GPU memory and go with their mesh. */
 const pickMeshes = new WeakMap<DisplayTessellation, THREE.Mesh>();
 
-function meshFor(mesh: DisplayTessellation): THREE.Mesh {
+export function meshFor(mesh: DisplayTessellation): THREE.Mesh {
   let m = pickMeshes.get(mesh);
   if (!m) {
     const g = new THREE.BufferGeometry();

@@ -1,0 +1,99 @@
+// The entities an agent names, found in the design (docs/plans/2026-12-18-agent-views.md, step V3): view.fit
+// frames them and view.highlight lights them. An agent names an entity as the commands and the label tables do: a body
+// by its name, a face, edge or corner by its stable reference ({step, role}, or {step, index}), alone or under the key
+// of its kind ({face: {step, role}}), a sketch by {sketch: step id}.
+
+import type { Vec3 } from "../kernel/types.js";
+import type { BodyView, PickRef } from "../runtime/protocol.js";
+import type { ViewScene } from "./scene.js";
+
+/** An entity found: as the viewport selects it (the store's `Sel` of these kinds). */
+export type Found =
+  | { readonly kind: "body"; readonly body: string }
+  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number }
+  | { readonly kind: "sketch"; readonly step: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Whether `p` is the reference `r` names: the same step, and the same role (or, without one, the same index). */
+function names(p: PickRef | undefined, r: Record<string, unknown>): boolean {
+  if (!p?.ref || p.ref.step !== r["step"]) return false;
+  return r["role"] !== undefined ? p.ref.role === r["role"] : r["index"] !== undefined && p.ref.index === r["index"];
+}
+
+/** What `ref` names in the design now: none, one, or more (a role two bodies share). */
+export function resolveRef(ref: unknown, s: ViewScene): Found[] {
+  const snap = s.snapshot;
+  if (!snap) return [];
+  if (typeof ref === "string") {
+    if (snap.bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
+    return snap.sketches.some((k) => k.stepId === ref) ? [{ kind: "sketch", step: ref }] : [];
+  }
+  if (!isObj(ref)) return [];
+  if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveRef(ref["body"], s).filter((f) => f.kind === "body");
+  if (typeof ref["sketch"] === "string") return snap.sketches.some((k) => k.stepId === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
+  for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveRef(ref[kind], s).filter((f) => f.kind === kind);
+  if (typeof ref["step"] !== "string") return [];
+  const out: Found[] = [];
+  const scan = (b: BodyView, kind: "face" | "edge" | "vertex", list: readonly PickRef[] | undefined) =>
+    list?.forEach((p, index) => names(p, ref) && out.push({ kind, body: b.name, index }));
+  for (const b of snap.bodies) {
+    scan(b, "face", b.faces);
+    scan(b, "edge", b.edges);
+    scan(b, "vertex", b.vertices);
+  }
+  return out;
+}
+
+/** Points that bound `f` in world space (mm). */
+export function pointsOf(f: Found, s: ViewScene): Vec3[] {
+  const snap = s.snapshot;
+  if (!snap) return [];
+  if (f.kind === "sketch") {
+    const k = snap.sketches.find((x) => x.stepId === f.step);
+    if (!k) return [];
+    const { origin: o, xDir: x, yDir: y } = k.frame;
+    return k.points.map((p) => [o[0] + p.pos[0] * x[0] + p.pos[1] * y[0], o[1] + p.pos[0] * x[1] + p.pos[1] * y[1], o[2] + p.pos[0] * x[2] + p.pos[1] * y[2]] as Vec3);
+  }
+  if (f.kind === "body") {
+    const m = snap.state.bodies.find((b) => b.name === f.body)?.measures;
+    if (!m) return [];
+    return [m.bbox.min, m.bbox.max];
+  }
+  const b = snap.bodies.find((x) => x.name === f.body);
+  if (!b) return [];
+  if (f.kind === "vertex") {
+    const v = b.vertices?.[f.index];
+    return v ? [v.point] : [];
+  }
+  const mesh = s.meshes.get(b.meshId);
+  if (!mesh) return [];
+  const at = (i: number): Vec3 => [mesh.positions[3 * i]!, mesh.positions[3 * i + 1]!, mesh.positions[3 * i + 2]!];
+  if (f.kind === "face") {
+    const r = mesh.faces[f.index];
+    return r ? Array.from(mesh.indices.subarray(r.start, r.start + r.count), at) : [];
+  }
+  const e = mesh.edges[f.index];
+  if (!e) return [];
+  const out: Vec3[] = [];
+  for (let i = e.start; i < e.start + e.count; i++) out.push([mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!]);
+  return out;
+}
+
+/** The box around what `refs` names, with how many it found and the refs it found nothing for. */
+export function refsBounds(refs: readonly unknown[], s: ViewScene): { box: { min: Vec3; max: Vec3 } | null; found: number; missing: unknown[] } {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  let found = 0;
+  const missing: unknown[] = [];
+  for (const r of refs) {
+    const fs = resolveRef(r, s);
+    const pts = fs.flatMap((f) => pointsOf(f, s));
+    if (!pts.length) {
+      missing.push(r);
+      continue;
+    }
+    found++;
+    for (const p of pts) for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i]!, p[i]!)), (max[i] = Math.max(max[i]!, p[i]!));
+  }
+  return { box: found ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null, found, missing };
+}

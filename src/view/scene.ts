@@ -1,0 +1,50 @@
+// What the agent views look at (docs/plans/2026-12-18-agent-views.md): the design as a client draws it, with no DOM and
+// no three.js, so the tab (from its store) and a headless runtime (from a snapshot, step V4) answer view requests with
+// the same code. The app's store has this shape, so the tab passes its state as it is.
+
+import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import type { Snapshot } from "../runtime/protocol.js";
+
+export interface ViewScene {
+  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies"> | null;
+  /** The display meshes by id. */
+  readonly meshes: ReadonlyMap<string, DisplayTessellation>;
+  /** Bodies the user hid: not drawn, not picked. */
+  readonly hiddenBodies: ReadonlySet<string>;
+}
+
+export interface Bounds {
+  readonly min: Vec3;
+  readonly max: Vec3;
+}
+
+/** A scene of a snapshot that carries every mesh (a runtime's `snapshot` answer), nothing hidden. */
+export function sceneOfSnapshot(snapshot: Snapshot, hiddenBodies: ReadonlySet<string> = new Set()): ViewScene {
+  return { snapshot, meshes: new Map(Object.entries(snapshot.meshes)), hiddenBodies };
+}
+
+/** The box of what is drawn: the shown bodies (or only those of `only`), and the points of every sketch unless `only`
+ *  is given; null for an empty design. The viewport frames and clips with it. */
+export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>): Bounds | null {
+  const snap = s.snapshot;
+  if (!snap) return null;
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const add = (p: readonly number[]) => {
+    for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i]!, p[i]!)), (max[i] = Math.max(max[i]!, p[i]!));
+  };
+  for (const b of snap.state.bodies) {
+    if (s.hiddenBodies.has(b.name) || (only && !only.has(b.name))) continue;
+    add(b.measures.bbox.min);
+    add(b.measures.bbox.max);
+  }
+  for (const k of only ? [] : snap.sketches) {
+    const f = k.frame;
+    for (const p of k.points) add([f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]]);
+  }
+  return min[0]! <= max[0]! ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
+}
+
+/** Half the diagonal of `b`, at least 10 (50 for an empty design): the model's size alone, for picking's depth slack. */
+export function boundsRadius(b: Bounds | null): number {
+  return b ? Math.max(Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) / 2, 10) : 50;
+}

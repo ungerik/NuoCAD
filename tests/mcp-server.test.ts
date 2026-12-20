@@ -298,6 +298,8 @@ describe("nuocad-mcp", () => {
     expect(parseArgs(["plate.nuocad", "--commands", "sketch.*,inspect.*", "--tools", "read,get_state"])).toEqual({ ok: true, args: { file: "plate.nuocad", commands: ["sketch.*", "inspect.*"], tools: ["read", "get_state"] } });
     expect(parseArgs([])).toEqual({ ok: true, args: { file: null, commands: null, tools: null } });
     expect(parseArgs(["--tools", "read,nope"])).toMatchObject({ ok: false, error: expect.stringContaining("no tool nope") });
+    // The view tools (agent views V4) are served by name too.
+    expect(parseArgs(["--tools", "read,screenshot,view"])).toEqual({ ok: true, args: { file: null, commands: null, tools: ["read", "screenshot", "view"] } });
     expect(parseArgs(["--commands"])).toMatchObject({ ok: false, error: "--commands needs a comma-separated list" });
     expect(parseArgs(["a", "b"])).toMatchObject({ ok: false });
     expect(parseArgs(["--help"])).toMatchObject({ ok: false, help: true });

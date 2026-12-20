@@ -1,12 +1,15 @@
-// `nuocad-bridge`: the local helper of docs/compute-bridge.md, on 127.0.0.1.
+// `nuocad-bridge`: the local helper of docs/compute-bridge.md, on 127.0.0.1: compute jobs, and the MCP relay through
+// which a local agent works in the NuoCAD tab that turned on Agent access (relay.ts).
 //
-//   nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]
+//   nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup]
 //
 //   --config <file>     the config (default ~/.config/nuocad/bridge.json; none: one openai-chat adapter to
 //                       http://127.0.0.1:10000/v1, the README's `vllm serve`)
 //   --port <n>          the port (default the config's, else 8765)
 //   --unpair            forgets every paired app (a running bridge too, at its next request), then exits
 //   --example-config    prints an example config, then exits
+//   --mcp-setup         prints the commands that add the bridge's MCP endpoint to Claude Code and Codex (with its
+//                       client credential, kept in the state directory), then exits
 //
 // It prints a pairing code; NuoCAD's Preferences › Compute takes it once and keeps the token it gets. Ctrl+C stops the
 // bridge: running jobs are cancelled and the programs it started are killed.
@@ -15,21 +18,23 @@
 import fs from "node:fs";
 import { version } from "../../package.json";
 import { defaultConfigPath, defaultSettings, EXAMPLE_CONFIG, parseSettings, type BridgeSettings } from "./config.js";
+import { mcpClientToken, mcpSetupText, mcpTokenFile } from "./mcpToken.js";
 import { createBridge } from "./server.js";
 import { Pairing } from "./pairing.js";
 import { errorText } from "../util/error.js";
 
-export const USAGE = "usage: nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]";
+export const USAGE = "usage: nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup]";
 
 export interface CliArgs {
   readonly config: string | null;
   readonly port: number | null;
   readonly unpair: boolean;
   readonly example: boolean;
+  readonly mcpSetup: boolean;
 }
 
 export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } | { ok: false; error: string; help?: true } {
-  let config: string | null = null, port: number | null = null, unpair = false, example = false;
+  let config: string | null = null, port: number | null = null, unpair = false, example = false, mcpSetup = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--help" || a === "-h") return { ok: false, error: USAGE, help: true };
@@ -43,9 +48,10 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } 
       port = v;
     } else if (a === "--unpair") unpair = true;
     else if (a === "--example-config") example = true;
+    else if (a === "--mcp-setup") mcpSetup = true;
     else return { ok: false, error: `unknown argument ${a}` };
   }
-  return { ok: true, args: { config, port, unpair, example } };
+  return { ok: true, args: { config, port, unpair, example, mcpSetup } };
 }
 
 /** The settings from the file named (which must exist) or the default file (which may not). */
@@ -75,7 +81,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     process.stderr.write(`${parsed.help ? "" : `${parsed.error}\n`}${USAGE}\n`);
     return parsed.help ? 0 : 2;
   }
-  const { config, port, unpair, example } = parsed.args;
+  const { config, port, unpair, example, mcpSetup } = parsed.args;
   if (example) {
     process.stdout.write(`${JSON.stringify(EXAMPLE_CONFIG, null, 2)}\n`);
     return 0;
@@ -86,6 +92,18 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     return 1;
   }
   const settings = loaded.settings;
+  if (mcpSetup) {
+    let token: string;
+    try {
+      token = mcpClientToken(mcpTokenFile(settings.stateFile));
+    } catch (e) {
+      process.stderr.write(`nuocad-bridge: cannot keep the MCP client credential in ${mcpTokenFile(settings.stateFile)}: ${errorText(e)}\n`);
+      return 1;
+    }
+    if (settings.stateFile === null) process.stderr.write("nuocad-bridge: the config has no stateFile, so this credential is new each start: give the config a stateFile to keep it\n");
+    process.stdout.write(mcpSetupText(port ?? settings.port, token));
+    return 0;
+  }
   if (unpair) {
     if (settings.stateFile === null) {
       process.stderr.write("nuocad-bridge: the config has no stateFile, so pairings live only in a running bridge: stop it to forget them\n");
@@ -112,6 +130,12 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   process.stderr.write(`nuocad-bridge ${version} on http://127.0.0.1:${bound} (config: ${loaded.from ?? "built-in defaults"})\n`);
   for (const [name, a] of Object.entries(settings.adapters)) process.stderr.write(`  adapter ${name}: ${a.type} for ${a.kinds.join(", ")}${a.type === "openai-chat" ? ` → ${a.baseUrl}` : ` → ${a.command.join(" ")}`}\n`);
   process.stderr.write(`  web origins allowed: ${settings.allowedOrigins.join(", ")}\n`);
+  process.stderr.write(
+    bridge.relayProblem
+      ? `  MCP for local agents: off (${bridge.relayProblem})\n`
+      : `  MCP for local agents: http://127.0.0.1:${bound}/mcp, into the NuoCAD tab that turns on Agent access (nuocad-bridge --mcp-setup${port !== null ? ` --port ${port}` : ""} prints the client commands)\n`,
+  );
+  process.stderr.write(`  MCP debug window (opens once; NuoCAD's Preferences › Compute opens it too): ${bridge.debugLink()}\n`);
   bridge.pairing.code();
   let stopping = false;
   const stop = (signal: string) => {

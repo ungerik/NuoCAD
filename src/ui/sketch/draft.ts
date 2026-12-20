@@ -4,7 +4,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import { layoutDimensions, type DimView } from "./annotate";
-import type { Projector } from "./geom";
+import type { Projector } from "../../sketch/geom";
 import { shownDraft, type LiveDimension } from "./tools";
 
 /** `solved`: the sketch as the typed value's preview leaves it, to lay the draft out on (else the sketch it was

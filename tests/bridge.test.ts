@@ -209,7 +209,9 @@ describe("who may call", () => {
     expect(pre.status).toBe(204);
     expect(pre.headers["access-control-allow-headers"]).toMatch(/Authorization/);
     expect(pre.headers["access-control-allow-private-network"]).toBe("true");
-    expect((await call(port, "/mcp", { method: "POST" })).status).toBe(501);
+    // /mcp is for local agents with the client credential (tests/bridge-mcp.test.ts has the relay): a web page is refused.
+    expect((await call(port, "/mcp", { method: "POST" })).status).toBe(401);
+    expect((await call(port, "/mcp", { method: "POST", headers: { Origin: "http://localhost:5173", Authorization: `Bearer ${bridge.mcpToken}` } })).status).toBe(403);
     expect(bridge.port).toBe(port);
   });
 
@@ -599,7 +601,8 @@ describe("config and command line", () => {
   });
 
   it("parses its arguments", () => {
-    expect(parseArgs(["--config", "b.json", "--port", "0", "--unpair"])).toEqual({ ok: true, args: { config: "b.json", port: 0, unpair: true, example: false } });
+    expect(parseArgs(["--config", "b.json", "--port", "0", "--unpair"])).toEqual({ ok: true, args: { config: "b.json", port: 0, unpair: true, example: false, mcpSetup: false } });
+    expect(parseArgs(["--mcp-setup"])).toMatchObject({ ok: true, args: { mcpSetup: true } });
     expect(parseArgs(["--port", "70000"])).toMatchObject({ ok: false, error: expect.stringContaining("port number") });
     expect(parseArgs(["--config"])).toMatchObject({ ok: false });
     expect(parseArgs(["--bogus"])).toMatchObject({ ok: false, error: "unknown argument --bogus" });

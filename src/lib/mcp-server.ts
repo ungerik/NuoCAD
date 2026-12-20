@@ -4,3 +4,5 @@
 
 export { createServer, serveStdio, streamableHttpHandler, type HttpHandler, type HttpOptions, type ServerOptions } from "../mcp/server.js";
 export { nodeFileHandlers, nodeImageReader, type FileHandlersOptions } from "../mcp/files.js";
+// A view endpoint over a runtime with no tab, its pictures drawn in software (docs/plans/2026-12-18-agent-views.md V4).
+export { headlessViewEndpoint } from "../view/headless.js";

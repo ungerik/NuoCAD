@@ -6,9 +6,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Transport } from "../runtime/client.js";
 import { App } from "./App.js";
+import { attachAgentAccess } from "./agent/agent.js";
 import { configurePrefsStorage, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
-import { cssVariables, THEMES, type ThemeName } from "./theme.js";
+import { cssVariables, THEMES } from "./theme.js";
+import type { ThemeName } from "./themeName.js";
 import { recorder } from "./track.js";
 
 export interface MountOptions {
@@ -62,6 +64,8 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   // Through the store, so the viewport, icons and overlays (which read the store's theme) match the stylesheet; the
   // Theme preference and, for System, the operating system's light or dark setting keep it current.
   const stopTheme = followThemePreference();
+  // Agent access (Preferences › Compute): a local agent works in this tab through nuocad-bridge, on a session of its own.
+  const stopAgent = attachAgentAccess(options.runtime);
   // The session track records from the first snapshot on (src/ui/track.ts), unless the app was removed meanwhile.
   const ready = useStore
     .getState()
@@ -80,6 +84,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       if (unmounted) return;
       unmounted = true;
       recorder.dispose(); // its store and camera subscriptions would outlive the app
+      stopAgent();
       stopTheme();
       stopPrefs(); // the storage watcher (a host's subscribe, or the window's storage event) goes with the app
       root.unmount();

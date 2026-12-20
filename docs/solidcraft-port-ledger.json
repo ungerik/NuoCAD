@@ -2731,11 +2731,11 @@
       "id": "selection.get",
       "kind": "command",
       "source": "crates/engine/src/cmd/selection.rs:19",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/mcp/view.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: Agent views V3: the user's selection as upstream's items (64 at most), also as the nuocad://selection resource with change events, and the Selected in NuoCAD right now block on replies (upstream's reply_block, selection_context.rs). Read-only: an agent cannot set the selection."
     },
     {
       "id": "sketch.arc.center_point",
@@ -5381,11 +5381,11 @@
       "id": "view.apply",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:162",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/mcp/view.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: Agent views V3 (docs/plans/2026-12-18-agent-views.md): a command of the view tool, run by the tab (src/ui/agent/view.ts) or headless (src/view/headless.ts). Differs: angles in degrees (upstream's camera takes radians, the adapter converts); in a bridged session it turns the agent's own camera unless target: \"user\" (upstream's moves the user's viewport), Busy during a user gesture, Disabled by the preference; why shown on the chip."
     },
     {
       "id": "view.back",
@@ -5431,11 +5431,11 @@
       "id": "view.fit",
       "kind": "command",
       "source": "crates/engine/src/cmd/view_navigation.rs:88",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/mcp/view.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: Agent views V3: a command of the view tool. Differs as view.apply: the agent's own camera unless target: \"user\"; frames the refs named (bodies by name, faces, edges and corners by step and role, sketches) or the whole design; refs that resolve to nothing answer UnresolvedReference."
     },
     {
       "id": "view.frame",
@@ -5501,11 +5501,11 @@
       "id": "view.home",
       "kind": "command",
       "source": "crates/engine/src/cmd/view_navigation.rs:93",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/mcp/view.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: Agent views V3: a command of the view tool. Differs as view.apply: the agent's own camera unless target: \"user\"."
     },
     {
       "id": "view.isolate_others",
@@ -5651,11 +5651,11 @@
       "id": "view.pick",
       "kind": "command",
       "source": "crates/engine/src/cmd/view_pick.rs:21",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/mcp/view.ts",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: Agent views V3: upstream's fields per pixel or ray. Differs: hits the display meshes, not exact geometry (indices are the display mesh's); adds the edge or corner passed through and a ref (step id and role) that survives renames; before any picture it is refused Disabled. NuoCAD adds view.highlight and face, edge and sketch labels (60 a picture) beside it."
     },
     {
       "id": "view.plane_size",

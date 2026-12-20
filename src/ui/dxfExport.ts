@@ -5,7 +5,7 @@
 
 import { exportGateError } from "../ops/dxfops";
 import { sketchDxf } from "../sketch/dxf";
-import { asModel } from "./sketch/geom";
+import { asModel } from "../sketch/geom";
 import { useStore } from "./store";
 import { confirmUnmet, recordExport, saveExport } from "./file";
 import { isUnmet } from "../ops/requirements";

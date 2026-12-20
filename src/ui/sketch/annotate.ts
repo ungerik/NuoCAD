@@ -6,7 +6,7 @@
 
 import type { SketchView } from "../../ops/cadops";
 import { arcAngles, constraintName, constraintRefs, curvePoints, isDimension, measureDimension, radiusOf, type DimensionKind, type SketchConstraint } from "../../sketch/model";
-import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom";
+import { asModel, curvePolyline, pointAt, type P2, type Projector } from "../../sketch/geom";
 import { patternGlyphs } from "./patterns";
 import { angleText, lengthNumber, prefs, type Prefs } from "../prefs";
 import { offsetDimensionPoints } from "../../sketch/offset";

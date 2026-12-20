@@ -1,0 +1,615 @@
+# Plan: agent views in the open app, the MCP debug window, and views as test oracles
+
+Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day, V1 (the debug window) and
+V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointing: moving a camera, the selection,
+`view.pick`, `view.highlight`, labels for faces, edges and sketches, the `userView` counts) on 2026-12-20, V3 without
+the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
+renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day. V5 (the
+sketch-plane picture and the renderer parity test) is next.
+This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
+drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
+requests of 2026-12-18:
+
+- The agent works in the browser tab or Electron window the user has open, which the user sees and works in too. A
+  headless agent comes later.
+- An **MCP debug window**: a separate browser window that shows the renderings and the data available to an MCP
+  client.
+- The views and data serve debugging and tests as well as agents.
+
+## Summary
+
+- Today an agent can change a design and read it as JSON, but cannot see it. No MCP tool returns a picture, moves a
+  camera, or knows what the user has selected (`src/mcp/tools.ts`). When the plan was written the relay that lets an
+  agent work in the open tab was not built (`nuocad-bridge` answered `/mcp` with 501); V0 built it.
+- The camera, the canvas, the selection and the sketch overlays live in the tab's UI thread (`src/ui/viewport/camera.ts`,
+  `src/ui/store.ts`), not in the CAD worker the MCP tools talk to. So the plan adds a second endpoint beside the runtime
+  protocol: **the view protocol**, answered by the UI.
+- Upstream's names are kept: a `screenshot` tool, and the `view.*` commands (`view.apply`, `view.save`, `view.fit`,
+  `view.pick`, `view.list`, `view.home`), all `not_started` in the ledger today.
+- The tools run in the tab (design.md, "Local MCP in browser and Electron", decided 2026-10-15): the MCP endpoint
+  only forwards. Electron's main process is that endpoint for the desktop edition; for the web edition it is the local
+  `nuocad-bridge` (owner, 2026-12-19). The forwarder stays free of anything bridge-specific, so the NuoCAD server can
+  host it later.
+- **The agent looks through its own canvas** (owner, 2026-12-19): an offscreen renderer in the tab with a camera of
+  its own, so the agent takes any view it wants without moving the user's. It moves the user's view only to show its
+  work, for instance when what it builds leaves the user's frame; every mutation's reply says whether the changed
+  entities are in the user's view.
+- The debug window is a page served by the bridge, opened in a new browser tab. It shows every call that passed through
+  MCP and its reply, the pictures included, and what an agent sees now: tools, state, log, the agent canvas.
+- For tests, a picture is backed by a **label table**: every entity drawn, with its stable reference, its pixel
+  position and whether it is visible. That table is text, so it can be a golden value. A headless software renderer
+  (the one `src/runtime/thumbnail.ts` already has) answers the same view requests in vitest. An agent session
+  captured in the debug window exports as a calls file (`tests/sessions/`), so a bug seen there becomes a regression
+  test.
+- Eleven steps, V0 to V10. V0 (the relay) and V1 (the debug window) come first: with them the agent works in the
+  open tab and the owner can watch it. V7 to V10 (added 2026-12-20) take four things from upstream's control channel:
+  cancel and pending for long calls, UI input for tests, a port discovery file, and the switch from a headless
+  session to the live tab.
+
+## What exists
+
+| Piece | Where | State |
+|---|---|---|
+| MCP tools as values, server over stdio and Streamable HTTP | `src/mcp/` (`nuocadTools`, `createServer`, `streamableHttpHandler`) | built (#41) |
+| A tool answers `{structured, text}` only | `src/mcp/tool.ts:23` (`ToolResult`), `src/mcp/server.ts:66` | no image content |
+| Tools reach the runtime only through the protocol | `src/mcp/context.ts` (`RuntimeEndpoint`) | built |
+| Further runtime clients over a `MessagePort` | `src/runtime/serve.ts` (`connect`) | built; only tests use it |
+| Another client's change pushed to the UI | `Pushed.revision`, `src/runtime/protocol.ts:257` | built: the tab redraws what an agent changed |
+| `nuocad-bridge` on `127.0.0.1:8765` with pairing, Host and Origin checks, a streamed event reply | `src/bridge/server.ts`, `pairing.ts`; the app pairs in Preferences › Compute | compute role built; `/mcp` answers 501 |
+| Orbit camera, JSON, animated | `src/ui/viewport/camera.ts` (`OrbitCamera`, `camera.animateTo`) | built; the session track records it |
+| Standard views, Home, Fit | `src/ui/viewport/gestures.ts:36` (`STANDARD_VIEWS`), `camera.ts:309` (`fit`) | built, UI only |
+| Canvas capture after a render | `src/ui/video.ts` (`addAfterEffect`, no `preserveDrawingBuffer`) | built for Export Video |
+| Sketch glyphs, dimensions, points | HTML and SVG over the canvas (`src/ui/sketch/SketchOverlay.tsx`) | a canvas grab misses them |
+| World point to screen pixel | `src/ui/viewport/view.ts:102` (`project`, `toScreen`) | built, live camera only |
+| Stable entity references on screen | `BodyView.faces[i].ref` = `{step, index?, role?}` (`protocol.ts:47`) | built |
+| Selection and hover | `useStore().selection`, `hover` (`store.ts:270`) | built |
+| Software renderer in Node | `src/runtime/thumbnail.ts` (`renderMeshes`): orthographic, Home view, shaded faces and edges, PNG | built for demo thumbnails |
+| Electron | none | not started |
+
+## What upstream has
+
+Read at `b01cd951` (the pin). NuoCAD takes upstream's names and reply fields where upstream has them (porting guide
+§4, rules 4 and 5).
+
+| Upstream | What it does | NuoCAD |
+|---|---|---|
+| `screenshot` tool (`crates/mcp/src/tools.rs:406`) | `view` or `camera` (radians; both is an error), `width`, `height` (default 960 × 600, clamped 16 to 4096), `source: "window" \| "model"`, `grid`, `axes`, `labels: "bodies"`, `path`. Answers an MCP image block and a JSON text block (`source`, `width`, `height`, `bytes`, `renderer`, `fallback`, `warning`) | ported in V2 and V3, with more label kinds and degrees |
+| Body labels (`crates/engine/src/capture/body_labels.rs`) | callouts drawn on the pixels; the reply gains `labelled: [{label, body, pixel}]`, `unlabelled`, `hidden`; bodies under 12 visible pixels skipped; labels force a model render | the same fields, plus `ref` and `kind` for faces, edges and sketch entities |
+| Bridged mode (`solidcraft-cli mcp --connect`, `docs/control-protocol.md`) | newline-delimited JSON over TCP to the running app. The agent's `view` and `camera` move the user's viewport: nothing renders offscreen | a relay through the bridge; the agent's view commands move its own canvas's camera, and the user's only when asked (decision 5) |
+| `view.apply`, `view.save`, `view.list`, `view.fit`, `view.rename`, `view.delete`, `view.set_home`, `view.reset_home` (`crates/engine/src/cmd/browser.rs:119`) | named views and the camera; not undo steps | ported in V3 |
+| `view.pick` (`crates/engine/src/cmd/view_pick.rs`) | `rays` (headless too) or `pixels` with `frame: "window" \| "model"`; hits with `body`, `face`, `edge`, `point`, `normal`, `depth` | ported in V3; the hits also carry `ref` |
+| Selection (`crates/mcp/src/server.rs:697`) | every tool reply gets a text block "Selected in SolidCraft right now: N item(s)" (at most 64); `selection.get`; a `solidcraft://selection` resource; `select.set {items, add?}` sets it | `selection.get`, the resource and the reply line ported in V3; `select.set` left out (below) |
+| `agent_cursor {show, speed, follow_camera}` (`crates/ui-egui/src/agent_cursor.rs`) | off by default; a second, labelled pointer glides to the command's toolbar button and to each pick before the command runs | V3, after `view.highlight` |
+| Operations panel | names the running command, shows batch progress, a red X cancels it | the status chip (V0); cancel later |
+| `compare_picture` (`tools.rs:441`) | the model's outline over a reference picture: `overlap` and the edges' gaps in mm at nine stations | V5 |
+| `--step-log FILE` (`crates/mcp/src/step_log.rs`) | one JSON line per step with its delta or error | covered by the debug window's tap and Export |
+| `control.pending`, `control.cancel {id?}`, `control.running`; the MCP tools `pending`, `cancel`, `running` (`docs/control-protocol.md` "Limits" and "Cancelling a request"; `docs/mcp.md`'s tool table) | a request not answered in 60 s (3600 s for `engine.batch`) answers `running: true` and keeps running; `pending` gives its reply when it lands; `cancel` answers `removed` (it never ran), `stopped` (nothing applied) or `cancellable: false` | V7 |
+| `ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent` (`docs/control-protocol.md` "UI"); the scenario harness (`crates/ui-egui/src/scenario.rs`, used by tests such as `sketch_typed_intent_tests.rs`) | real input events, one pointer event per frame; points on screen, in the world (`{"world": [x, y, z]}`) or on the open sketch (`{"sketch": [x, y]}`) | V8 |
+| `control/current.port` (`docs/control-protocol.md` "Finding the port"; `docs/mcp.md` "The app listens when turned on") | the port the app took (27878, or the next free one), beside the token files, never the token; `solidcraft-cli mcp` with no arguments reads it; `--control PORT` takes exactly that port | V9 |
+| Auto mode (`docs/mcp.md` "Choosing a mode", the modes table) | `solidcraft-cli mcp` bridges to the running app when it listens, else starts headless and moves to the app on a later call, as long as no design work has happened yet | V10 |
+
+Upstream has no window or page that shows an agent's calls, replies and pictures; its in-app Assistant's tool cards
+cover its own chat only. The debug window below is NuoCAD's own. Neither `ROADMAP.md` nor `docs/roadmap-detail.md`
+plans more labels, shared pointing or MCP debugging.
+
+## What earlier research decided
+
+This plan builds on decisions taken before it; where it departs from one, the decisions at the end say so.
+
+| Source | What it settled | Here |
+|---|---|---|
+| design.md, "Local MCP in browser and Electron" (decided 2026-10-15) | The open UI runs the CAD and the MCP handlers; the MCP front end knows routing, not CAD. Web: a local bridge on `127.0.0.1:8765` serves Streamable HTTP to the agent and relays to the tab over an outbound WebSocket, with pairing, Host and Origin checks, a client credential. Electron: the main process hosts the MCP listener and forwards to the renderer over narrow preload IPC; no bridge. One executor per document by lease; no tab, an explicit error; never a queued mutation. "MCP calls and render payloads stay local" | followed: the tools run in the tab, the endpoint forwards, the local bridge serves the web edition (decision 1). The WebSocket became a fetch stream down and POST up after the gate (decision 2); design.md is amended |
+| design.md, "Next Steps": GATE-LOCAL-BRIDGE | Before building: prove a hosted HTTPS page pairs to a loopback WebSocket in current Chrome while Claude Code and Codex call a stub tool through it; on failure try an extension or a locally served companion page before changing the MCP contract | not run yet. The compute bridge proved `fetch` to loopback from the dev origins only (`docs/compute-bridge.md`, `allowedOrigins` holds a placeholder hosted origin). V0 starts with this gate |
+| design.md, "Next Steps": LOCAL-BRIDGE, ELECTRON-MCP | request correlation, bounded payloads, pairing, single-tab routing, health and status, structured unavailable errors; the stdio packaging only after the browser protocol works | V0 is LOCAL-BRIDGE; V6 is ELECTRON-MCP |
+| design.md, premise 6, and MCP-READBACK; `docs/cad-landscape.md`, "Verification" | renders alone cannot resolve dimensional error: ModelRift found renders "caught nothing that mattered" while numeric assertions caught far more. MCP readback returns renders *and* exact measurements | every picture comes with its label table and the measurements of what it shows; pictures are for pointing and spotting, numbers for checking |
+| design.md, "Harness" | Pi, the embedded chat later, runs beside the browser or Electron renderer and ships without MCP | tools in the tab can serve an embedded chat with no relay at all |
+| `2026-11-21-remote-runtime-findings.md` | a runtime on a server makes MCP a server endpoint; a WebSocket `Transport` with binary frames is planned for it | the NuoCAD-server relay, later (decision 1) |
+| `2026-10-18-solidcraft-port-plan.md`, row 13 | headless render parity was rejected there because MCP-READBACK owns it | owned here, V4 |
+| `docs/compute-bridge.md` | the bridge's pairing, checks and `/mcp` reserved on port 8765; in Electron, the main process holds the tokens and the renderer reaches it over preload IPC | reused |
+
+## Architecture
+
+### Where things run
+
+```
+ MCP client (Claude Code, Codex)                         Debug window (browser)
+        │ Streamable HTTP, client credential                   │ GET /debug, /debug/events
+        ▼                                                      ▼
+ ┌──── the MCP endpoint: nuocad-bridge on 127.0.0.1 (web), Electron main (desktop) ─────┐
+ │      (the NuoCAD server can host the same forwarder later)                           │
+ │  createServer from nuocad/mcp/server: initialize, sessions, the client credential    │
+ │  forwards tools/list, tools/call, resources/* to the executor tab                    │
+ │  tap: every request and reply, kept in a ring buffer, streamed to /debug             │
+ └──────────────────────────────┬───────────────────────────────────────────────────────┘
+       web: a fetch stream down and POST up (decision 2); Electron: IPC
+                                ▼
+ ┌────────────────────────── the open tab or Electron renderer ────────────────────────┐
+ │  agent link (src/ui/agent/): listTools / callTool of nuocad/mcp (no SDK, no DOM)     │
+ │    ToolContext ── runtime endpoint ──► the worker, over its own connect port         │
+ │               └── view endpoint ─────► the UI thread: the agent canvas (offscreen,   │
+ │                                        a camera per session), the user's camera,     │
+ │                                        canvas, selection, overlays                   │
+ │  status chip: "Agent connected · <intent of the last call>"                          │
+ └──────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **The tools run in the tab**, as design.md decided: `nuocadTools` and the new view tools, called with `listTools`
+  and `callTool` (`src/mcp/tool.ts`). That layer has no MCP SDK, no DOM and no transport (the MCP library plan's
+  principle 2), so it loads in the browser as it is. An embedded chat later calls the same tools with no endpoint in
+  between. The file tool answers with the app's own Save and Open there, not `nodeFileHandlers`.
+- **The endpoint only forwards.** It runs the SDK server (Node), answers `initialize`, holds sessions and checks the
+  client credential, and forwards each `tools/*` and `resources/*` request to the executor tab with a correlation id.
+  It knows no CAD, so the same forwarder serves the local bridge, Electron's main process and the NuoCAD server.
+- **The tab's agent link** gives the agent its own runtime session: it posts `connect` with a fresh `MessagePort` to
+  the worker (`serve.ts`), so the agent's mutations reach the user's view as a pushed revision, exactly as a second
+  client's do in the tests today. View requests (below) are answered on the UI thread.
+- **Electron** (V6): a local MCP server in the main process, the link over preload IPC, no bridge. Nothing in V0 to
+  V5 assumes the browser beyond the link's transport.
+
+### The relay's transport
+
+For the web edition only. The tab cannot listen, so the endpoint sends requests down a connection the tab holds open.
+design.md first decided an outbound WebSocket; after GATE-LOCAL-BRIDGE passed with both, the link is a stream down and
+POST up (decision 2): `GET /v1/tab/requests` (a `text/event-stream` read with `fetch`, the bearer token in
+`Authorization`, as the compute job events are read today, `src/compute/net.ts:131`) and `POST /v1/tab/answers`.
+
+What a page can use to reach the bridge on loopback. A page cannot open a plain socket, so upstream's transport (one
+JSON message per line over TCP, from its native app) is not open to the tab:
+
+| Transport | From an ordinary hosted page | Cost |
+|---|---|---|
+| Plain TCP or Unix socket | no: Chrome's Direct Sockets API is for installed Isolated Web Apps only | — |
+| A stream down, POST up (`fetch`) | yes | nothing new: the compute jobs read their events this way, the bridge keeps to Node's own modules, the token travels in `Authorization`; one request more per answer, under a millisecond on loopback |
+| WebSocket | yes | Node opens WebSocket connections but cannot accept them: the bridge needs the `ws` package or its own framing (handshake, masking, fragments, ping, close). The browser's `WebSocket` sets no `Authorization` header, so the token goes in the first message or the URL |
+| WebTransport (HTTP/3) | only with a certificate whose hash the page knows, valid for at most 14 days | too much setup for loopback |
+| WebRTC data channel | yes, after a signalling step | out of proportion |
+
+Both workable transports carry pictures as bytes: requests down are small JSON; answers up, the PNGs included, travel
+as a POST body or as binary WebSocket messages. Both notice at once when the tab goes. What neither has shown yet is
+what the gate is for: whether Chrome lets a page served from an `https://` site reach `http://127.0.0.1` through its
+mixed-content rules and its Local Network Access prompt, and whether it treats `fetch` and WebSocket alike there
+(Safari and Firefox may answer differently). The compute bridge was reached from the local dev origins only.
+
+**GATE-LOCAL-BRIDGE passed on 2026-12-19 with both transports** (`scripts/gates/local-bridge/README.md`). A page on
+a public HTTPS origin, in the owner's Chrome 159, paired with the stand-in bridge on loopback and held the link over
+the fetch stream and over a WebSocket; Claude Code 2.1.352 and Codex 0.177.4 called stub tools through it and read a
+picture the tab drew (up to 3.6 MB). Mixed content did not block `http://127.0.0.1` or `ws://127.0.0.1`; the only
+browser gate is Chrome's Local Network Access prompt, which held the first request until the owner allowed it and
+then covered both transports. The WebSocket framing on Node's own modules came to about 140 lines
+(`scripts/gates/local-bridge/websocket.ts`). Without the permission, fetch fails as a CORS error and the WebSocket
+with close 1006: the page cannot tell a denied permission from a bridge that is not running, so the app explains the
+prompt before it triggers it and names both causes when the link fails.
+
+Plain sockets fit where no page is involved: Electron's main process is Node and can listen on TCP, a Unix socket or
+stdio, and reaches the window over IPC; an MCP client that speaks only stdio can reach the bridge through a small
+`nuocad-mcp --connect` that relays over a Unix socket, as upstream's does over TCP (Claude Code and Codex speak HTTP
+to the bridge directly, so this is optional).
+
+- **One executor tab.** The first tab to open the stream after pairing holds the link; another tab asks the user to
+  take over (design.md's lease, here kept in the bridge's memory, since there is no sync server yet).
+- **No tab, no call, but always the tool list.** With no tab linked, every call answers `Unavailable` ("no NuoCAD tab
+  is linked to this bridge: open the app and turn on Agent access"), and a mutation is never queued for a tab that
+  comes back. `tools/list` still answers NuoCAD's real tools: the list the last tab sent, kept in the bridge's state
+  directory, or the package's own list before any tab linked. The gate showed why: an error from `tools/list` makes
+  Claude Code drop the server's tools for the session and Codex fail its startup, and Codex does not follow
+  `tools/list_changed`, so a list that is right only once a tab links never reaches a Codex session started before.
+- **Sessions are capped.** Claude Code never ends its MCP session (no `DELETE /mcp`), so the relay keeps at most 64 and
+  drops the idle ones first, as `streamableHttpHandler` does.
+- **Timeouts.** A request unanswered in 60 s answers `Unavailable` with `sideEffects: "unknown"` for a mutation, so
+  the agent calls `get_operation` before resending (the porting guide's outcome (d)).
+
+### The view protocol
+
+Requests the tab's UI answers. Ids follow upstream where upstream has the command.
+
+| Request | Answers | Changes what the user sees |
+|---|---|---|
+| `view.state` | both cameras (`OrbitCamera`): the agent canvas's and the user's; canvas sizes, named views, the selection and hover as stable references, the open sketch, the open dialog and its picks, hidden bodies | no |
+| `view.render` | a PNG and its label table (below). `source: "model"` (the default) renders the agent canvas: offscreen, from its camera, or from a `view` or `camera` given, which the agent camera then keeps. `source: "viewport"` is what the user sees, overlays included | no |
+| `view.apply` | moves a camera to a `view` or `camera`. `target: "agent"` (the default) moves the agent canvas's; `target: "user"` moves the user's, animated, to show the user the work | only with `target: "user"` |
+| `view.save`, `view.list`, `view.fit`, `view.home` | upstream's named views and fits; `fit` and `home` take `target` as `view.apply` does, `fit` also `refs` (frame these entities) | only with `target: "user"` |
+| `view.pick` | the entities under pixels of the last render, or along world rays | no |
+| `view.highlight` | lights entities in the agent colour with an optional short note beside them, until cleared, replaced, or the user clicks | yes, without touching the selection |
+
+**The user's selection** is ported as upstream has it: `selection.get` (a read), a `nuocad://selection` resource, and a
+line on every tool reply while something is selected ("Selected in NuoCAD right now: 2 edges: E3 `{step: s4, role:
+side:l1}`, …", at most 64 items), so the agent knows what "this edge" means without asking.
+
+Upstream's `select.set` (the agent setting the user's selection, so a dialog opens with the agent's picks) is left out
+of this plan: it changes the user's state and needs its own rules for a selection the user is building.
+`view.highlight` points without touching it. While a pick dialog is open, the selection it took is held for Cancel to
+restore (`openDialog(d, takeSelection)` and `cancelDialog`, ported from upstream in #52), so
+`selection.get` answers the dialog's picks then, and no view request writes the selection.
+
+**The label table.** Upstream's three lists, widened from bodies to every kind of entity. `labelled` has one row per
+label drawn: `{label, kind, body, ref, pixel: [x, y]}`, where `label` is the short tag in the picture (`B1`, `F3`,
+`E12`, `p4`), `kind` is body, face, edge or a sketch entity's kind, and `ref` is the stable reference a command takes
+(`{step, role}` for a face or edge, a sketch entity's id). `unlabelled` lists what was drawn but got no room for a
+label, and `hidden` what the view does not show (behind another body, or under 12 visible pixels, upstream's
+threshold). The agent reads the picture, names `E12`, and the table turns `E12` into its `ref`. `labels` takes
+`"bodies"` (upstream's only kind), `"faces"`, `"edges"`, `"sketch"` or `"none"`, capped at 60 labels per picture,
+largest visible area first.
+
+**Overlays in a viewport picture.** Sketch glyphs and dimensions are HTML and SVG over the WebGL canvas, so a canvas
+grab misses them. `view.render` composes the picture on a 2D canvas: the WebGL frame (grabbed in `addAfterEffect`,
+as `video.ts` does), then the overlay's SVG serialized and drawn as an image, then the labels. Whether every overlay
+element survives serialization is checked in V2's first commit; what does not is drawn from the sketch geometry
+directly.
+
+**The agent canvas.** The agent looks through a canvas of its own, so it can take any view without moving the
+user's (owner, 2026-12-19). It is the tab's three.js scene rendered a second time, into a render target, with a camera
+per MCP session (and one for the debug window), kept in the tab while the session lives and starting as a copy of
+the user's camera. The shaded material's `viewDir`, the fat lines' `resolution` and the `view` module's globals follow
+the user's camera today (`scene.tsx:28`, `lines.ts:10`, `view.ts`), so the agent pass sets them and restores them in
+the same frame. It draws the selection, hover and agent highlights as the user's view does; sketch glyphs and
+dimensions, which are HTML over the user's canvas, are drawn from the sketch geometry. It renders only on request,
+not every frame.
+
+**Showing the user the work.** The agent may still move the user's view (`target: "user"`), so the user can see what
+it builds; construction can move out of the frame, a new body beside the old one or a feature on the back face. To
+know when, every mutation's reply carries `userView: {visible, outside, hidden}`: how many of the entities the change
+created or changed lie in the user's frame, outside it, or behind other bodies. With some `outside`, the agent calls
+`view.fit {target: "user", refs}`. The user's camera moves animated, never during a gesture the user is making (the
+move is then dropped and answered `Busy`), and the chip names why it moved.
+
+### The MCP surface
+
+- **`screenshot`** (upstream's name, a tool of its own, so an agent asked for a picture finds it): upstream's `view`,
+  `camera` (degrees here), `source` (`model`, the agent canvas, by default; `viewport` for what the user sees),
+  `labels`, `grid`, `axes`, `width`, `height` (upstream's default 960 × 600, at most
+  2048 on the long side, since a larger picture costs the agent tokens without showing more). `path` is left out: the
+  picture travels in the reply. It answers MCP image content (`{type: "image", mimeType: "image/png", data}`), upstream's
+  reply fields and the label table as `structuredContent`, and a text block: the camera, the size, the label table as
+  a compact table.
+- **`view`**: one tool for the view commands, `{id, params}`, as `read` and `execute` take theirs (stage 4's one tool
+  per effect class). Its effect class is new: `view`, neither read-only (it may move the user's camera) nor
+  destructive. `list_commands` lists the view commands with `effects: "view"`; `describe_command` answers their
+  schemas.
+- **`ToolResult` gains `images`**: `readonly images?: readonly {mimeType, data: Uint8Array}[]`, which `createServer`
+  turns into image content before the text block. A host tool can return pictures the same way.
+- **Server instructions** gain three lines: look before you claim (take a `screenshot` after a change you describe to
+  the user); point instead of describing (`view.highlight` the entity you talk about); look through your own canvas,
+  and move the user's view only to show the user your work (when a reply's `userView` has entities `outside`).
+- **Without a tab** (`nuocad-mcp` over a headless runtime), the view tools answer from the software renderer from V4
+  on; until then they are not listed.
+
+### What the user sees in the app
+
+- An **Agent access** switch (Preferences, and a status-bar chip). Off by default; on, the tab pairs with the bridge
+  (the existing pairing) and opens the stream.
+- The chip shows the link state and, while a call runs, its `intent` ("Agent: fillet the top edges, 2 mm").
+- Agent highlights in their own colour, with the note, cleared by Esc or a click.
+- The agent's own looking never moves the user's view. When the agent moves it to show its work (`target: "user"`),
+  the move animates as the user's own do, waits out a gesture in progress, and the chip says why ("Agent: showing the
+  new boss"). A preference, Agent may move my view (on by default), turns it off; those calls then answer `Disabled`.
+- A mutation the agent lands shows in the timeline as any step does. Undo is the user's as always.
+
+### The debug window
+
+A page the bridge serves on its own origin, `http://127.0.0.1:8765/debug`, opened in a new browser tab from the app
+(Agent › Open MCP debug window, `window.open` with no window features) or from the link the bridge prints at start. It works while the tab reloads or is
+closed, and it shows what MCP clients got, not what the tab meant to send: the bridge is the one place every call
+passes.
+
+Access: the bridge prints the debug link with a one-time code in its fragment; the page trades it for a debug token,
+as the app's pairing does (`pairing.ts`). The debug token reads the tap and calls read-only and view tools only.
+
+Panes:
+
+1. **Calls**: every tool call of every session, newest first, with the client's name, the tool, the arguments, the
+   reply's text block, its `structuredContent` (folded JSON), its pictures inline, the revision before and after,
+   the time taken, and refusals marked. Filters by session, tool and command id.
+2. **What an agent sees now**: the server instructions; the tool list with each tool's schema and its size in bytes;
+   `get_state`; the log (`get_history`); the commands (`list_commands`). Refreshed when a revision is pushed.
+3. **Agent canvas**: each session's agent camera and its latest picture, with the label table beside it; hovering a
+   row rings its label in the picture. A **Look** button renders from the debug window's own camera on the agent
+   canvas (Home, the standard views, a typed camera, or a session's camera copied), so the owner can see what the
+   agent would see without asking it and without moving its camera.
+4. **Export**: the calls of a session as a calls file for `tests/sessions/` (below), or as a JSON transcript with the
+   pictures, for a bug report.
+
+The tap keeps the last 500 calls in memory and nothing on disk. Pictures in it count against a 64 MB cap; the oldest
+go first.
+
+## Views for debugging and tests
+
+The same views serve three readers besides the agent: the owner in the debug window, a developer's agent checking its
+own change in the running app, and the test suite.
+
+**Label tables as test oracles.** A picture cannot be a golden value: GPU, driver and antialiasing differ between
+machines. Its label table can: which entities a view shows, where (rounded to whole pixels), and which are hidden.
+"From the top, the four hole edges are visible and the bottom face is not" is a stable assertion that catches a wrong
+face role, a missing hole, a flipped normal or a camera that frames the wrong thing.
+
+**A headless renderer for vitest** (V4). `thumbnail.ts` already rasterizes the runtime's display meshes in Node,
+without a browser. It grows the offscreen half of `view.render`: any `OrbitCamera` (perspective too), labels and the
+label table, sketches drawn as lines. Then `view.render`, `view.pick` and `screenshot` answer headless as well, and
+vitest runs them. Its pictures are deterministic on one machine, so a perceptual comparison (a small per-pixel
+tolerance) is usable for a few hand-picked cases; label tables carry the rest.
+
+**Recorded sessions take view reads.** A calls file already holds reads with `expect` (`tests/sessions/README.md`).
+`{"read": "view.render", "params": {"view": "top", "labels": "edges"}, "expect": {"labels": [...]}}` is then a check
+like any other; the session test replays it headless.
+
+**From the debug window to a regression test.** Export (pane 4) writes a session's mutations as a calls file, its
+reads and renders as reads with `expect` taken from the replies the agent got. A misbehaviour seen in the debug window
+becomes `bun scripts/project.ts record tests/sessions/<name>.calls.json` and stays a test, as the sessions README asks
+for bugs shown by a sequence of steps.
+
+**A developer's agent checks its change in the real app.** A coding agent working on NuoCAD can connect to the
+running dev app's bridge and use `execute`, `screenshot` and `view.state` to check that a change shows as meant,
+with the entities labelled. Clicking through the UI with browser tools stays the check of the UI itself (dialogs,
+clicks), but whether the model came out right is then one call with a labelled picture and a table.
+
+**Parity between the two renderers.** A test in the browser lane (V5) renders the same design from the same camera in
+the tab and headless and compares the label tables: same entities, same visibility, positions within 2 px. That keeps
+the headless renderer an honest stand-in for the app.
+
+**A debug read of the UI.** `view.state` with `detail: "debug"` adds what a bug report wants and an agent rarely
+needs: the active tool, the open dialog's inputs, the store's flags (sketch mode, replay, preview). Available to the
+debug token always, to an agent only when the app runs in development mode.
+
+## From upstream's control channel (added 2026-12-20)
+
+The owner compared upstream's `--control PORT` channel with this plan's relay (the side chat of 2026-12-20, at the pin
+`b01cd951`) and took four of its features. Upstream's channel is an automation API of its own under MCP; NuoCAD keeps
+MCP the whole way down, so each feature arrives here as MCP tools or relay behaviour, answered by
+`src/mcp/dispatch.ts` in the tab as everything else is, never as a second protocol.
+
+**V7: long calls, `pending` and `cancel`.** Builds on `docs/control-protocol.md` "Limits" (the 60 s and 3600 s waits,
+`running: true`, `control.pending`) and "Cancelling a request" (`control.cancel {id?}` and its outcomes), and on
+`docs/mcp.md`'s `pending`, `cancel` and `running` tools. Today the relay gives up at a flat 60 s and answers
+`Unavailable` with `sideEffects: "unknown"`; the agent cannot learn what the call did except by reading the state.
+Planned:
+- The relay waits 60 s, or 3600 s for `batch`, as upstream does. Past that the call answers a refusal `Running`
+  (`isError`, `sideEffects: "unknown"` until it lands) that names the request, and the relay keeps waiting for the
+  tab's answer instead of dropping it.
+- `pending` (read-only) is answered by the relay itself: `{pending: <id>, tool, done: false, running_s}` while the
+  call runs, `{done: true, reply}` once (the reply the agent would have got), `{pending: null}` with nothing
+  outstanding. It belongs to the MCP session, as upstream's belongs to the connection.
+- `cancel` is forwarded to the tab with the request id the tab already holds (`/v1/tab/requests` carries it). The tab
+  answers one of upstream's three outcomes: `removed` (the call waited its turn and never ran), `stopped` (the runtime
+  dropped the computation and applied nothing; needs the worker to take a cancel, which it cannot today), or
+  `cancellable: false` (it will finish; `pending` gets its result). MCP's own `notifications/cancelled` from a client
+  takes the same path.
+- While a session's call is pending, that session's further mutations are refused `Busy` and not run, so nothing
+  lands unseen behind it (upstream's `busy: true`); reads still answer.
+- `running` lists every outstanding call of every session, without parameters, as `control.running` does; the debug
+  window's Calls pane marks them.
+- A tab that goes away mid-call still answers `Unavailable` with side effects unknown, and `get_operation` with the
+  operationId stays the check before a resend.
+- `Running` and `Busy` join the refusal codes (`ErrorCode` in `src/ops/errors.ts`; `Busy` is also V3's answer to a
+  view move during a user gesture).
+
+**V8: UI input for tests and debugging.** Builds on `docs/control-protocol.md` "UI" (`ui.click`, `ui.drag`, `ui.key`,
+`ui.text`, `ui.intent`) and upstream's scenario harness (`crates/ui-egui/src/scenario.rs`, which steps the same
+vocabulary in its own tests, `sketch_typed_intent_tests.rs` among them). The tab dispatches DOM `PointerEvent`,
+`KeyboardEvent` and `InputEvent` at the element under the point, one pointer event per animation frame, so the app
+sees them as a person's input. Points are CSS pixels of the window, a world point (`{world: [x, y, z]}`, projected with
+the user's camera) or a point on the open sketch (`{sketch: [x, y]}`), as upstream's harness takes them; `ui.intent`
+maps to the app's own actions (`src/ui/actions.ts`, `src/ui/keys.ts`) rather than a pixel. Recorded sessions
+(`tests/sessions/`) gain input steps, so an interaction bug (a click that picks the wrong face, a typed value lost on
+a stage change) replays as a test, not only a command sequence: dialogs and keys replay under happy-dom, viewport
+picks in the browser lane (V5). The debug window's Export writes input steps beside the calls. Who may send input is decided
+(below).
+
+**V9: a port discovery file.** Builds on `docs/control-protocol.md` "Finding the port" and `docs/mcp.md` "The app
+listens when turned on". Today the bridge takes the config's port (8765) or fails when it is taken. Planned: without
+`--port`, the bridge takes the config's port or the next free one of a short range, and writes the port it took to
+`bridge-current.port` beside the state file (the same folder and permissions as `bridge-tokens.json`), never a token;
+it removes the file at exit when the file still names it. `--port N` takes exactly N with no fallback, as
+`--control PORT` does. The file serves local programs: `nuocad-bridge --mcp-setup`, and the stdio front of V10, which
+spares an MCP client a URL and a credential in its config. A page cannot read the file, so the tab, when its bridge
+address does not answer, probes the same short range for `/v1/health` naming `nuocad-bridge` (one Local Network
+Access permission covers them) and offers the address it found.
+
+**V10: from a headless session to the live tab.** Builds on `docs/mcp.md` "Choosing a mode" (the modes table: auto
+bridges to the running app, else starts headless and moves to the app on the next call while no design work has
+happened). Planned: `nuocad-mcp` with no design file runs in auto mode. It reads V9's port file and, when a bridge
+answers with a linked tab, relays to it (stdio in, the bridge's `/mcp` out, the client credential read from the state
+folder); otherwise it serves a headless runtime of its own, and before each later call looks again and moves to the
+tab, but only while that headless session has done no design work (no mutation landed and no file opened). After design
+work it stays headless for the rest of the session and its replies say so, since moving would leave that work behind,
+upstream's rule. The move sends `tools/list_changed` (Claude Code follows it; Codex does not, and needs none, the tool
+names being the same). `nuocad-mcp --headless` never moves, and a design file on the command line means headless. The
+bridge runs a headless runtime of its own too (owner, 2026-12-20, decision 7): an agent that talks to the bridge
+directly before a tab links gets a headless session instead of `Unavailable`, and moves to the tab when one links,
+under the same rule (only while that session has done no design work). The bridge then carries the CAD runtime
+(OCCT's wasm in Node, as `nuocad-mcp` does), loaded on the first such session, not at start.
+
+**Who may send UI input (V8)** *(Decided 2026-12-20, owner: the recommended option)*. The `ui.*` input tools are off
+unless the app runs in development mode or Preferences › Compute › Agent access › "Let the agent use the mouse and
+keyboard" is on, and the debug token never sends input. Input from an agent moves the user's pointer focus and can
+type into whatever has focus, so it is opt-in. Not taken: any agent always, and input in tests only.
+
+## Steps
+
+| Step | Builds | Needs | Estimate (human / CC) |
+|---|---|---|---|
+| V0 Relay | GATE-LOCAL-BRIDGE first (a hosted HTTPS page, both transports, Claude Code and Codex calling a stub tool); then design.md's LOCAL-BRIDGE: `/mcp` on the bridge forwarding to the tab; the tab's agent link running `nuocadTools` (`connect` port to the worker); Agent access switch and status chip; one executor tab; `Unavailable` without a tab | — | ~1.5 weeks / ~1.5 days |
+| V1 Debug window | the tap; `/debug` page and its token; panes 1 and 2; Export as a JSON transcript | V0 | ~4 days / ~0.5 day |
+| V2 Pictures | the view endpoint; the agent canvas (offscreen, a camera per session); `view.state`, `view.render` (both sources, the viewport's overlays composed); `screenshot` with image content; `ToolResult.images`; pane 3 | V0 | ~1.5 weeks / ~1.5 days |
+| V3 Pointing | `view.apply`, `view.save`, `view.list`, `view.fit`, `view.home` with `target`; the `userView` counts on mutation replies; `view.pick`, `view.highlight`; `selection.get`, its resource and the reply line; labels for faces, edges and sketches; then upstream's `agent_cursor` | V2 | ~1.5 weeks / ~1.5 days |
+| V4 Headless views | `thumbnail.ts` grown into the offscreen renderer; view tools in `nuocad-mcp`; view reads in calls files; Export as a calls file | V3 | ~1 week / ~1 day |
+| V5 Sketch-plane picture and checks | `TODOS.md`'s picture of one sketch plane (orthographic, mm per pixel, layers, a region in mm); upstream's `compare_picture`; the renderer parity test | V4 | ~1.5 weeks / ~1.5 days |
+| V6 Electron | design.md's ELECTRON-MCP: a local MCP server in the main process (the same forwarder, `/mcp` and `/debug` on loopback), the link over preload IPC | an Electron edition | not estimated |
+| V7 Long calls | the 60 s and 3600 s waits, the `Running` refusal, `pending`, `cancel` (forwarded with the request id; `removed`, `stopped`, `cancellable: false`), `running`, `Busy` for a session with a call outstanding; MCP's `notifications/cancelled` | V0 | ~4 days / ~0.5 day |
+| V8 UI input | `ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent` in the tab, one pointer event per frame; world and sketch points; input steps in calls files and in Export; the input switch | V1 (V3 for world and sketch points) | ~1.5 weeks / ~1.5 days |
+| V9 Port discovery | the port fallback, `bridge-current.port`, `--port` exact; `--mcp-setup` reading it; the tab's probe of the range | V0 | ~2 days / ~0.5 day |
+| V10 Headless to tab | `nuocad-mcp` auto mode: the stdio relay to the bridge, the headless fallback, the move while no design work happened, `--headless` | V9 | ~4 days / ~0.5 day |
+
+**V6 and the control channel.** Electron's main process could listen on a plain socket as upstream's `--control`
+does, since it is native code. It still serves MCP (Streamable HTTP on loopback) and links to the renderer over IPC
+with MCP's requests, not a control API of its own: the tab and Electron keep one tool implementation
+(`src/mcp/dispatch.ts`), and the debug window and V7 to V10 work in both without a second protocol.
+
+**V0 built 2026-12-19:** the relay in `nuocad-bridge` (`src/bridge/relay.ts`, the client credential and
+`--mcp-setup` in `mcpToken.ts`), the tab's link and Agent access (`src/ui/agent/`, Preferences › Compute, the app
+bar's chip), MCP requests answered from values without the SDK in one place for the tab and `nuocad/mcp/server`
+(`src/mcp/dispatch.ts`), tested end to end in `tests/bridge-mcp.test.ts` and checked by hand: Claude Code built a box
+in the dev app's tab and Codex read it back, and the tab relinked after the bridge restarted. Beyond the plan: the
+tab tells the bridge when the design or the command list changed (`POST /v1/tab/events`), so resource subscriptions
+work through the relay.
+
+**V1 built 2026-12-20:** the tap (`src/bridge/tap.ts`), the `/debug` routes and their access (`src/bridge/debug.ts`:
+one-time codes in the link's fragment traded for a read-only debug token; a printed link, and Preferences › Compute ›
+Agent access › Open MCP Debug Window, which asks `POST /v1/debug/link`), the page (`src/bridge/debugPage.ts`) with
+panes 1 and 2 and Export as a JSON transcript; tested in `tests/bridge-debug.test.ts` and, the page under happy-dom,
+`tests/bridge-debug-page.test.ts`, and checked by hand: Claude Code built a plate in the dev app's tab while the
+window listed each call with its command, intent and revisions. Choices of the build: the tab reports the revision
+before and after each tool call beside its answer (the agent does not get it); the window's own reads are not
+tapped; the page's script is a type-checked function served as its own source, under a policy with no inline script.
+
+**V2 built 2026-12-20:** `screenshot` and `view` (`view.state`, `view.render`) in `src/mcp/view.ts`, listed by the
+bridge before a tab links (they answer Unavailable then); `ToolResult.images`, written as MCP image blocks before the
+text; the MCP session id carried from the relay to the tab, so each session keeps a camera of its own
+(`src/ui/agent/view.ts`, at first where the user's is, at most 32 kept); the agent canvas (`src/ui/viewport/
+agentCanvas.ts`) with body labels from an id pass (a body under 12 visible pixels is "covered"); the viewport source
+with the SVG overlays and the compass composed; pane 3 of the debug window (each session's latest picture and its
+camera, and Look, from a camera of the window's own through `POST /debug/look`, not tapped). Tested in
+`tests/mcp-view.test.ts`, `tests/agent-view.test.ts` and the page test, and checked by hand in Chrome: iso with
+labels, top, a perspective camera, the viewport with an open sketch, and Look, the user's camera unmoved throughout.
+Choices of the build, departing from the text above: the agent's frame is drawn into the viewport's own canvas, its
+drawing buffer resized to the picture, copied onto a 2D canvas, and the user's size and frame put back in the same
+task, instead of a render target, because three.js leaves its output colour conversion out of render targets, which
+the line materials apply and the body shader does not, so a render target would shift the line colours; a viewport
+picture draws the user's frame again and copies it at once instead of hooking `addAfterEffect`. Known limits, for V3
+and V4: the grid and the wireframe silhouettes are built for the user's camera, and the grid and the origin show as
+the user's switches show them; the origin's size follows the user's zoom; sketch glyphs (dimensions, constraints) are
+HTML and so only in viewport pictures, which say so in a warning on model pictures while a sketch is open; HTML
+overlays (value boxes, dialogs, chips) are not in viewport pictures. Not built yet in pane 3 (recorded at the ship of
+V0–V4, in `TODOS.md`): the label table beside the picture, the ring on a label while its row is hovered, and Look from
+a typed camera or a session's camera copied.
+
+**V3 built 2026-12-20:** in `src/mcp/view.ts`, the tab's side in `src/ui/agent/` (`view.ts`, `selection.ts`,
+`userView.ts`, `marks.ts`; its `refs.ts`, `pick.ts` and `labels.ts` moved to `src/view/` in V4) and
+`src/ui/viewport/AgentMarks.tsx`:
+- **The selection:** `selection.get` (a `view` command, and `read` takes it), the `nuocad://selection` resource with
+  its change events through the bridge, and the block every reply carries while something is selected.
+- **Moving a camera:** `view.apply`, `view.fit` (refs or the whole design) and `view.home`, with `target` and `why`.
+  The user's view moves animated and the chip says why; a move is refused `Busy` during the user's gesture and
+  `Disabled` when Preferences › Compute turns it off.
+- **`view.pick`:** pixels of the session's last picture or of the user's viewport, or world rays.
+- **`view.highlight`:** marks in the agent's purple and a note, until the agent replaces or clears them, or the user
+  clicks or presses Esc.
+- **Labels:** `labels` `"faces"`, `"edges"` and `"sketch"`, at most 60 a picture, with the table of refs.
+- **`userView` on every change's reply,** with a note while something is out of sight.
+
+Checked by hand in Chrome:
+- Face and edge labels from iso (an edge behind the pin not counted) and sketch labels from top.
+- Picks at each face label's pixel naming the same faces, in the viewport and along rays.
+- The highlight and its note in the user's tab, cleared by a click.
+- A body built 300 mm off counted outside and brought into view by `view.fit {target: "user"}`; a body inside the
+  plate counted hidden.
+- A face clicked by the user reaching `get_state`'s reply and `selection.get`.
+
+Choices of the build, departing from the text above:
+- **Display meshes:** `view.pick` meets the display meshes (edges within 4 px, corners within 8 px, or the pick slack
+  for rays); upstream meets the exact geometry.
+- **Indices:** labels, picks and the selection number faces and edges as the display mesh does, which `get_state`'s
+  topology need not share (an edge was 2 in one and 0 in the other). The texts therefore give the ref, and the index
+  only where there is none.
+- **`userView` counts bodies,** those the change created or rebuilt (a new mesh), not faces or edges. It is measured
+  against the frame the user's camera is heading to.
+- **Sketch labels** are projected with no test of what covers them.
+- **Marks are depth-tested,** so a highlight does not show through other bodies.
+- **Named views:** `view.save`, `view.list` and the other named-view commands are design data and undo steps upstream
+  (`crates/engine/src/cmd/browser.rs`), so they wait for a port of their own with the Named Views folder.
+- **`agent_cursor`** (~930 lines upstream) waits for its own round too.
+- **No `view` effect class in the registry:** the view commands are not registry commands (they change no design), so
+  `list_commands` and `describe_command` do not list them; the `view` tool's description names each with its params,
+  and its `id` enum is the list. (Recorded 2026-12-20 at the ship of V0–V4.)
+
+**V4 built 2026-12-20:** the view core in `src/view/` (no DOM, no three.js, nothing of the app), which the tab's
+endpoint answers through too:
+- **The software renderer** (`render.ts`, `font.ts`): any orbit camera, parallel or perspective; shaded faces, dark
+  edges and sketch lines depth-tested against them; the grid and the origin when asked; an id pass whose per-entity
+  pixels go through the same anchor step as the tab's, so labels land alike; labels on a dark pill in a 5 × 7 font
+  drawn twice its size. About 150 ms a 960 × 600 picture.
+- **The headless endpoint** (`headless.ts`): `HeadlessView`, synchronous, and `headlessViewEndpoint` over it. A camera
+  per session from Home fitted to the design; what needs the user (the viewport source, `target: "user"`,
+  `view.highlight`, a pick in the user's view) refused `Unavailable` with what to do instead; no selection.
+  `nuocad-mcp` serves `screenshot` and `view` through it (`--tools` names them too), with view instructions of its
+  own (`HEADLESS_VIEW_INSTRUCTIONS`); `nuocad/mcp/server` exports it.
+- **View reads in calls files:** `view.render`, `view.pick`, `view.apply`, `view.fit`, `view.home` and `view.state`
+  between the calls, answered as the `view` tool answers an agent from the recording's own camera, with `expect` and
+  `refused` as any read; `expect` names steps by `$<n>` as params do. `tests/sessions/agent-views` holds them.
+- **Export as a calls file** (`src/bridge/callsExport.ts`, `GET /debug/calls-file`, a second Export button): the
+  changes as calls, the reads and pictures as reads with `expect` from the replies, step ids as `$<n>` references.
+
+Checked: the face labels of the V3 live check's design (F1 to F5) and its 11 edges come out as the tab drew them;
+picks at each label's pixel name its face; an exported agent session records again; the built `nuocad-mcp` answers a
+labelled screenshot (`scripts/package-check.sh`).
+
+Choices of the build, departing from the text above:
+- **A new renderer beside `thumbnail.ts`,** not grown from it: the thumbnails are written into project files, and
+  moving their renderer would change those bytes.
+- **The calls file's field is `labelled`,** the reply's own, not `labels` as the example above has it; an `expect`
+  gives roles, not step ids (unless as `$<n>`), and no pixels unless the position is the point.
+- **The headless grid is laid out for the picture's camera,** the tab's for the user's (its known limit above).
+- **No silhouettes:** curved faces show the display mesh's edges only, where the tab draws silhouette lines too.
+- **Labels may differ where they crowd:** the font's pills are not the tab's, so a label that collides in one may not
+  in the other; the parity test (V5) measures it.
+- **Out of `src/ui/`:** the orbit camera's maths moved to `src/view/orbit.ts` (`ui/viewport/camera.ts` keeps the
+  user's camera controller and re-exports them), the sketch geometry to `src/sketch/geom.ts`, the refs, picks and
+  labels to `src/view/refs.ts`, `pick.ts` and `labels.ts`, and the per-session cameras to `src/view/cameras.ts`; the picture's
+  colours are copied into `src/view/palette.ts`, held equal to the theme by a test. So `nuocad-mcp` and
+  `nuocad/mcp/server` load nothing of the app; `nuocad/mcp` stays the tools layer alone, without the endpoint.
+- **Export leaves out** what reads the app rather than the design (`get_state`, `get_history`, the command list, the
+  selection, the user's view), file and external commands, calls with no reply, and a batch whose steps name each
+  other (`"$0"` in a calls file is its own call 0); the description lists them. A picture taken from the session's
+  starting camera (the user's, in the tab) is given the camera its reply names.
+
+Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
+the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and
+checked by hand in the browser, V4 with label-table goldens.
+
+## Ledger and upstream
+
+- The `view.*` rows (`view.apply`, `view.save`, `view.fit`, `view.pick`, `view.list`, `view.home`) move from
+  `not_started` to ported in V3, with NuoCAD's additions noted in the row: `view.highlight`, the label kinds beyond
+  bodies, `ref` on labels and picks, the agent canvas: in a bridged session the view commands move the agent's own
+  camera unless `target: "user"` (upstream's move the user's viewport).
+- The MCP-only tools (`screenshot`, `compare_picture`, `agent_cursor`) and `selection.get` are not catalogue rows today;
+  each gets a line in `docs/cad-api.md` §6, with the upstream commit it follows, in the step that builds it.
+- Angles: NuoCAD's camera takes degrees, as every NuoCAD parameter does (porting plan, decision on units); upstream's
+  `camera` takes radians. The adapter converts; the ledger row says so.
+
+## Out of scope
+
+- A headless agent that renders without the tab before V4.
+- `view.select` (the agent setting the user's selection).
+- Video or streamed frames to the agent; pictures are taken on request.
+- A sync server and its lease (design.md); the bridge keeps the executor tab in memory.
+- Images the agent sends into the design beyond what `canvas.insert` does today.
+
+## Decisions
+
+All taken by the owner on 2026-12-19:
+
+1. **The web edition's MCP endpoint is the local `nuocad-bridge`**, as design.md decided: calls and pictures stay on
+   the machine. The forwarder stays free of anything bridge-specific, so the NuoCAD server can host it later for cloud
+   agents, once the sign-in server runs.
+2. **The tab links to the bridge with a fetch stream down and POST up** (after GATE-LOCAL-BRIDGE passed with both it and a
+   WebSocket): no new dependency for the bridge, the token in `Authorization`, the bridge's
+   checks as the compute jobs have them. This amends design.md's WebSocket (its "Local MCP in browser and Electron"
+   section says so); the WebSocket stays the fallback, its framing in `scripts/gates/local-bridge/websocket.ts`.
+3. **The debug window is a page the bridge serves (`/debug` beside `/mcp`), opened in a new browser tab.** It sees every
+   call and reply as the MCP client got it, and lives on while the app tab reloads. Electron's main process serves the
+   same page.
+4. **`screenshot` renders the agent canvas by default** (`source: "model"`, upstream's headless default), from the
+   agent's camera or the `view` or `camera` given; `source: "viewport"` shows what the user sees. This follows from
+   decision 5.
+5. **The agent looks through its own canvas, and may move the user's view to show its work.** Its view commands move
+   the agent canvas's camera; `target: "user"` moves the user's, animated, for instance when construction leaves the
+   user's frame (the `userView` counts say when). A preference turns that off. This departs from upstream's bridged
+   mode, where every agent view moves the user's viewport.
+
+Taken by the owner on 2026-12-20, after comparing upstream's `--control PORT` channel:
+
+6. **Four features of upstream's control channel join the plan as V7 to V10** (above): `pending` and `cancel` for long
+   calls, UI input for tests and debugging, a port discovery file, and the move from a headless session to the live
+   tab while no design work happened. MCP stays the whole way down, in Electron too: no separate control API.
+7. **The bridge runs a headless runtime while no tab is linked** (V10), against the plan's recommendation to keep it a
+   forwarder: an agent connected to the bridge before the app is open works headless, and moves to the tab when one
+   links, as long as it has done no design work.

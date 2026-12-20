@@ -397,4 +397,39 @@ describe("recording from a calls file", () => {
     expect(record(save({}))).toMatchObject({ ok: false, what: expect.stringMatching(/^read 0 \("save it"\) was refused: Disabled: /) });
     expect(record(save({ refused: "Disabled" }), ...block)).toMatchObject({ ok: true });
   });
+
+  // Value: protects=a view read in a calls file (agent views V4) is answered from a picture drawn without the app and
+  // checked like any read: its label table against `expect`, its refusal against `refused`, and the camera it moves kept
+  // for the next view read; fails_when=recordCalls sends view.* to the runtime (which knows no such read), checks
+  // nothing, or starts each view read from a fresh camera; why_new=view reads are new; seam=recordCalls → viewRead;
+  // no_claim=agent-views.calls.json's own values (the re-record test runs those).
+  it("answers a view read from a picture drawn without the app, and checks it like any read", () => {
+    const record = (...calls: CallsFile["calls"]) => recordCalls(kernel, solver, { description: "x", calls });
+    const block: CallsFile["calls"] = [
+      { intent: "a sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "the outline", call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } } as never },
+      { intent: "done", call: { op: "sketch.finish", params: {} } },
+      { intent: "the block", call: { op: "solid.extrude", params: { distance: 20, name: "Block" } } },
+    ];
+    const look = (rest: Omit<Extract<CallsFile["calls"][number], { read: string }>, "intent">) => ({ intent: "look", ...rest });
+    expect(record(...block, look({ read: "view.render", params: { view: "top", labels: "faces" }, expect: { renderer: "software", labelled: [{ label: "F1", body: "Block", ref: { role: "top" } }] } }))).toMatchObject({ ok: true });
+    // expect names a step as params do: "$3" is the block's extrude.
+    expect(record(...block, look({ read: "view.render", params: { view: "top", labels: "faces" }, expect: { labelled: [{ ref: { step: "$3", role: "top" } }] } }))).toMatchObject({ ok: true });
+    expect(record(...block, look({ read: "view.render", params: { view: "top", labels: "faces" }, expect: { labelled: [{ ref: { step: "$2" } }] } }))).toMatchObject({ ok: false, what: expect.stringContaining("at /labelled/0/ref/step: expected ") });
+    expect(record(...block, look({ read: "view.render", params: { view: "top", labels: "faces" }, expect: { labelled: [{ ref: { role: "bottom" } }] } }))).toMatchObject({ ok: false, what: expect.stringContaining('read 4 ("look") answered otherwise than the file expects at /labelled/0/ref/role: expected "bottom", got "top"') });
+    expect(record(...block, look({ read: "view.render", params: { source: "viewport" }, refused: "BadParams" }))).toMatchObject({ ok: false, what: expect.stringMatching(/^read 4 \("look"\) was refused with Unavailable, not BadParams: /) });
+    expect(record(...block, look({ read: "view.highlight", params: { refs: ["Block"] } }))).toMatchObject({ ok: false, what: expect.stringMatching(/^read 4 \("look"\) was refused: UnknownCommand: /) });
+    // view.apply turns the recording's one camera; the next picture is taken from it.
+    expect(record(...block, look({ read: "view.apply", params: { view: "front" } }), look({ read: "view.render", params: {}, expect: { camera: { yaw: 0, pitch: 0 } } }))).toMatchObject({ ok: true });
+    // Value: protects=a view read's `refused` passes when the refusal matches and fails when the read answers, a pick
+    // before any picture is refused Disabled, view.state answers with no user, and an expect naming no earlier call
+    // fails naming the read; fails_when=the view branch skips the refused checks, or expect's substitution error
+    // escapes as a throw; why_new=the assertions above cover a mismatched refusal only; seam=none;
+    // no_claim=none beyond protects.
+    expect(record(...block, look({ read: "view.render", params: { source: "viewport" }, refused: "Unavailable" }))).toMatchObject({ ok: true });
+    expect(record(...block, look({ read: "view.render", params: { view: "top" }, refused: "Unavailable" }))).toEqual({ ok: false, what: 'read 4 ("look") answered; the file says it is refused with Unavailable' });
+    expect(record(...block, look({ read: "view.pick", params: { pixels: [[10, 10]] }, refused: "Disabled" }))).toMatchObject({ ok: true });
+    expect(record(...block, look({ read: "view.state", params: {}, expect: { user: null, bodies: ["Block"], selection: { count: 0 } } }))).toMatchObject({ ok: true });
+    expect(record(...block, look({ read: "view.render", params: {}, expect: { labelled: [{ ref: { step: "$9" } }] } }))).toEqual({ ok: false, what: 'read 4 ("look"): $9 names call 9, which is not an earlier call that landed' });
+  });
 });

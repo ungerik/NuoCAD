@@ -1,6 +1,8 @@
 // The application bar, 34 px and dark in both themes (ui-egui toolbar.rs:285-440, documents.rs:368-516): the brand
 // mark, the File menu, undo and redo, the Home and design tabs, and on the right Help, Preferences and the version. The
-// gear opens Preferences (toolbar.rs Settings, prefs::open_at page 0), as File › Preferences… and Ctrl+, do.
+// gear opens Preferences (toolbar.rs Settings, prefs::open_at page 0), as File › Preferences… and Ctrl+, do. NuoCAD's
+// own: while Agent access is on, a chip says whether the agent link holds and what the agent is doing (upstream's
+// Operations panel names the running command; docs/plans/2026-12-18-agent-views.md).
 
 import { useRef, useState } from "react";
 import { version } from "../../../package.json";
@@ -15,6 +17,8 @@ import { FIXED } from "../theme";
 import { Menu, NOT_YET, type MenuItem } from "./Menu";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
+import { agentLinkText, useAgent } from "../agent/agent";
+import { useCompute } from "../compute";
 import { openDemos, useDemos } from "../demos";
 
 /** The SolidCraft-style brand mark drawn in code (assets/icons/ui/source/glyphs.rs:105-112): an isometric cube. */
@@ -38,6 +42,22 @@ export function historyTip(base: string, next: HistoryStepView | null | undefine
   const id = next?.kind === "op" ? next.command : next?.kind === "amend" ? "timeline.edit" : next?.kind === "retract" ? "timeline.delete" : null;
   const name = id ? BY_ID.get(id)?.label?.trim() : undefined;
   return name ? `${base}\n${name}` : base;
+}
+
+/** Agent access's chip: the link's state, and the call the agent is making (its intent when it gave one). */
+function AgentChip() {
+  const on = useCompute((c) => c.settings.agentAccess);
+  const { link, call, showing } = useAgent();
+  if (!on) return null;
+  const said = agentLinkText(link);
+  // While the agent moves the user's view, the chip says why (V3).
+  const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
+  return (
+    <button className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`} title={`${said.text} (Preferences › Compute › Agent access)`} onClick={() => openPreferences("Compute")}>
+      <span className="dot" />
+      <span className="what">{label}</span>
+    </button>
+  );
 }
 
 export function AppBar() {
@@ -111,6 +131,7 @@ export function AppBar() {
         </div>
       </div>
       <div className="right">
+        <AgentChip />
         <MicButton />
         <button ref={help} className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, helpItems)}>
           <Icon id="help" size={16} dark />

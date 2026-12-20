@@ -1,0 +1,626 @@
+// The view tools (docs/plans/2026-12-18-agent-views.md, step V2): `screenshot`, upstream's tool (crates/mcp/src/tools.rs
+// at b01cd951), and `view`, the view commands as `read` and `execute` take theirs. They answer through a view endpoint,
+// which the open tab gives (src/ui/agent/view.ts), or a runtime with no tab (src/view/headless.ts, its pictures drawn
+// in software): the agent looks through a canvas of its own, a camera kept per MCP session, and its looking never moves
+// the user's view. Without an endpoint (the bridge's relay while no tab is linked) the tools answer Unavailable. No DOM
+// and no SDK here: the host builds the endpoint, this file checks the arguments and writes the reply.
+//
+// Departures from upstream, each in the plan: angles in degrees (every NuoCAD parameter is); `source` is "model" (the
+// agent canvas, the default) or "viewport" (what the user sees, upstream's "window"); no `path` (the picture travels in
+// the reply); at most 2048 pixels on the long side.
+
+import type { ErrorBase, ErrorCode } from "../ops/errors.js";
+import type { ToolContext } from "./context.js";
+import { renderCompact } from "./render.js";
+import { defineResource, type Resource } from "./resources.js";
+import { defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
+import { isRecord } from "../util/json.js";
+import { errorText } from "../util/error.js";
+
+/** A camera as the view tools take and give it: where it looks, from which direction (degrees), how far (mm), and the
+ *  perspective's vertical field of view (degrees; 0 or absent: parallel). Yaw 0 looks along +Y (the Front view). */
+export interface ViewCamera {
+  readonly target: readonly [number, number, number];
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly roll?: number;
+  readonly distance: number;
+  readonly fov?: number;
+}
+
+/** The standard views and fit, as upstream names them. */
+export const VIEW_NAMES = ["iso", "home", "front", "back", "top", "bottom", "left", "right", "fit"] as const;
+export type ViewName = (typeof VIEW_NAMES)[number];
+
+export interface RenderRequest {
+  /** Whose camera: the MCP session (null: the one camera of a caller without a session). */
+  readonly session: string | null;
+  readonly source: "model" | "viewport";
+  readonly view?: ViewName;
+  readonly camera?: ViewCamera;
+  readonly width: number;
+  readonly height: number;
+  readonly labels: LabelKind | "none";
+  readonly grid: boolean;
+  readonly axes: boolean;
+}
+
+/** What a picture's labels name: the bodies (by name), their faces (F1, F2…), their edges (E1, E2…), or the points and
+ *  curves of the open sketch, or with none open of the sketches drawn (by their ids). */
+export type LabelKind = "bodies" | "faces" | "edges" | "sketch";
+export const LABEL_KINDS: readonly LabelKind[] = ["bodies", "faces", "edges", "sketch"];
+/** Labels written on one picture at most: the largest seen first. */
+export const MAX_LABELS = 60;
+
+/** A sketch entity: the sketch's step and the point's or curve's id in it. */
+export interface SketchEntityRef {
+  readonly sketch: string;
+  readonly id: string;
+}
+
+/** What a label names: a body, a face or edge of one (its index, and its stable ref when the step names one), or a
+ *  sketch point or curve. */
+export interface PictureEntity {
+  readonly kind: "body" | "face" | "edge" | "sketch_point" | "sketch_curve";
+  readonly body?: string;
+  /** The face's or edge's index in the body's display mesh, as view.pick and selection.get number them; get_state's
+   *  topology may number edges otherwise, so a command takes the ref. */
+  readonly index?: number;
+  readonly ref?: Ref | SketchEntityRef;
+}
+
+/** A label drawn on the picture: its tag, what it names and where (pixels of the picture, from its top left). */
+export interface PictureLabel extends PictureEntity {
+  readonly label: string;
+  readonly pixel: readonly [number, number];
+}
+
+export interface RenderAnswer {
+  readonly png: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly source: "model" | "viewport";
+  /** The camera the picture was taken from (the agent's, which keeps it, for "model"; the user's for "viewport"). */
+  readonly camera: ViewCamera;
+  /** What drew it: "webgl" (the tab's renderer) or "software" (a runtime with no tab, src/view/render.ts). */
+  readonly renderer: string;
+  readonly labelled: readonly PictureLabel[];
+  /** Seen, but with no room for a label. */
+  readonly unlabelled: readonly PictureEntity[];
+  /** Seen, but past the cap of labels (MAX_LABELS). */
+  readonly more?: number;
+  /** Not seen in this picture: behind other bodies or under 12 visible pixels ("covered"), or hidden by the user. */
+  readonly hidden: readonly { readonly body: string; readonly why: "covered" | "hidden by the user" }[];
+  readonly warning?: string;
+}
+
+/** What the user has selected, one item each, as the commands that take it name it. */
+export interface SelectionItem {
+  /** body, face, edge, vertex, feature, sketch, sketch_point, sketch_curve, sketch_constraint, sketch_midpoint, plane,
+   *  axis, origin, canvas or component. */
+  readonly kind: string;
+  /** How the app names it ("Plate · face 3"). */
+  readonly label: string;
+  /** The stable reference a command takes, for a face, edge or corner: `{step, role}` (a role survives edits; an index
+   *  is as it was then). */
+  readonly ref?: { readonly step: string; readonly role?: string; readonly index?: number } | null;
+  readonly [field: string]: unknown;
+}
+
+export interface SelectionAnswer {
+  /** Everything selected; `items` lists the first MAX_SELECTION_ITEMS. */
+  readonly count: number;
+  readonly items: readonly SelectionItem[];
+  /** The open dialog, or null: a pick dialog's picks are the selection while it is open (the selection it took is
+   *  held for its Cancel). */
+  readonly dialog: string | null;
+}
+
+/** At most this many selected items in a reply's block and in selection.get (upstream's 64). */
+export const MAX_SELECTION_ITEMS = 64;
+
+/** Where a camera moves to: a standard view (fitted), a camera given outright, a fit (of the entities `refs` names, or
+ *  of everything), or Home. */
+export type MoveTo = { readonly view: ViewName } | { readonly camera: ViewCamera } | { readonly fit: readonly unknown[] | null };
+
+export interface MoveRequest {
+  readonly session: string | null;
+  /** Whose camera: the agent's own (the session's), or the user's, which moves animated, to show the user the work. */
+  readonly target: "agent" | "user";
+  readonly to: MoveTo;
+  /** Why, for the user: the app's chip says it while the user's view moves ("showing the new boss"). */
+  readonly why: string | null;
+}
+
+export interface MoveAnswer {
+  readonly target: "agent" | "user";
+  /** Where the camera is going (an animated user move ends there). */
+  readonly camera: ViewCamera;
+  /** A fit of `refs`: those it framed, and those it found nothing for. */
+  readonly framed?: { readonly found: number; readonly missing: readonly unknown[] };
+}
+
+/** A view request the endpoint refuses, with the refusal's code: `Busy` (the user is moving the view), `Disabled` (the
+ *  user does not let the agent move it), `UnresolvedReference` (a fit found none of its refs). */
+export class ViewRefused extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    what: string,
+    readonly recovery: string,
+  ) {
+    super(what);
+  }
+}
+
+/** What view.pick asks: pixels of a picture (`frame` "model": the session's last picture; "viewport": the user's view,
+ *  in CSS pixels), or rays in the world (mm). */
+export type PickRequest =
+  | { readonly session: string | null; readonly pixels: readonly (readonly [number, number])[]; readonly frame: "model" | "viewport" }
+  | { readonly session: string | null; readonly rays: readonly { readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number] }[] };
+
+type Ref = { readonly step: string; readonly role?: string; readonly index?: number } | null;
+
+/** What a pixel or ray meets first: a body's face (upstream's fields), and the edge or corner it passes through. */
+export interface PickHit {
+  readonly body: string;
+  /** The face's index in the body, null where the ray only grazes an edge or corner. */
+  readonly face: number | null;
+  readonly face_ref?: Ref;
+  readonly edge?: number;
+  readonly edge_ref?: Ref;
+  readonly vertex?: number;
+  readonly vertex_ref?: Ref;
+  readonly point: readonly [number, number, number];
+  /** The face's normal there, toward the ray's origin; absent without a face. */
+  readonly normal?: readonly [number, number, number];
+  /** Along the ray from its origin (mm). */
+  readonly depth: number;
+}
+
+export interface PickAnswer {
+  readonly frame: "model" | "viewport" | "rays";
+  /** One per pixel or ray, null where it meets nothing. */
+  readonly hits: readonly (PickHit | null)[];
+  /** The picture the pixels are of. */
+  readonly width?: number;
+  readonly height?: number;
+  readonly camera?: ViewCamera;
+}
+
+export interface HighlightAnswer {
+  /** How many entities are lit now (0 after a clear). */
+  readonly lit: number;
+  readonly missing: readonly unknown[];
+}
+
+/** Where the bodies a change created or rebuilt lie for the user: in their frame, outside it, behind other bodies. */
+export interface UserView {
+  readonly visible: number;
+  readonly outside: number;
+  readonly hidden: number;
+}
+
+/** A change watched from before it is made: where its bodies lie for the user once the tab shows `revision` (null when
+ *  it does not in time). */
+export interface ChangeWatch {
+  userView(revision: number): Promise<UserView | null>;
+}
+
+export interface ViewEndpoint {
+  render(r: RenderRequest): Promise<RenderAnswer>;
+  /** Both cameras, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies. */
+  state(session: string | null): Promise<Record<string, unknown>>;
+  /** The user's selection now. */
+  selection(): Promise<SelectionAnswer>;
+  /** Moves a camera: the session's own, or the user's (refused with ViewRefused when it may not move now). */
+  move(r: MoveRequest): Promise<MoveAnswer>;
+  /** What pixels or rays meet (refused with ViewRefused when there is no picture yet to pick in). */
+  pick(r: PickRequest): Promise<PickAnswer>;
+  /** Lights entities for the user in the agent's colour, with a note beside them (null `refs`: clears them). */
+  highlight(refs: readonly unknown[] | null, note: string | null): Promise<HighlightAnswer>;
+  /** Watches a change about to be made, for the userView its reply carries (absent: replies carry none). */
+  watch?(): ChangeWatch;
+}
+
+export const DEFAULT_WIDTH = 960;
+export const DEFAULT_HEIGHT = 600;
+export const MAX_SIDE = 2048;
+export const MIN_SIDE = 16;
+
+/** A refusal for wrong arguments. */
+const bad = (what: string, pointer: string, got: unknown): ToolResult =>
+  refusal({ code: "BadParams", what, recovery: "fix the argument and call again", sideEffects: "none", context: { pointer, got } });
+
+const unavailable = (what: string, recovery: string, sideEffects: ErrorBase["sideEffects"] = "none"): ToolResult => refusal({ code: "Unavailable", what, recovery, sideEffects, context: {} });
+
+/** The render request the arguments ask for, or the refusal that says what is wrong. */
+export function renderRequest(args: Record<string, unknown>, session: string | null): RenderRequest | ToolResult {
+  const source = args["source"] ?? "model";
+  if (source !== "model" && source !== "viewport") return bad(`source must be "model" (the agent's own canvas) or "viewport" (what the user sees)`, "/source", source);
+  const view = args["view"];
+  if (view !== undefined && !(VIEW_NAMES as readonly unknown[]).includes(view)) return bad(`view must be one of ${VIEW_NAMES.join(", ")}`, "/view", view);
+  if (view !== undefined && args["camera"] !== undefined) return bad("give view or camera, not both", "/camera", args["camera"]);
+  let camera: ViewCamera | undefined;
+  if (args["camera"] !== undefined) {
+    const c = args["camera"];
+    const num = (k: string) => (isRecord(c) && typeof c[k] === "number" && Number.isFinite(c[k]) ? (c[k] as number) : undefined);
+    const t = isRecord(c) ? c["target"] : undefined;
+    const target = Array.isArray(t) && t.length === 3 && t.every((x) => typeof x === "number" && Number.isFinite(x)) ? (t as [number, number, number]) : null;
+    const yaw = num("yaw"), pitch = num("pitch"), distance = num("distance"), roll = num("roll"), fov = num("fov");
+    if (!target || yaw === undefined || pitch === undefined || distance === undefined || !(distance > 0)) return bad("camera is {target: [x, y, z], yaw, pitch, distance, roll?, fov?}: mm and degrees, distance above 0", "/camera", c);
+    if (fov !== undefined && !(fov >= 0 && fov < 170)) return bad("camera.fov is the perspective's vertical angle in degrees, 0 (parallel) to 170", "/camera/fov", fov);
+    camera = { target, yaw, pitch, distance, ...(roll !== undefined ? { roll } : {}), ...(fov !== undefined ? { fov } : {}) };
+  }
+  const side = (k: "width" | "height", d: number): number | ToolResult => {
+    const v = args[k] ?? d;
+    return Number.isInteger(v) && (v as number) >= MIN_SIDE && (v as number) <= MAX_SIDE ? (v as number) : bad(`${k} is a whole number of pixels, ${MIN_SIDE} to ${MAX_SIDE}`, `/${k}`, v);
+  };
+  const width = side("width", DEFAULT_WIDTH), height = side("height", DEFAULT_HEIGHT);
+  if (typeof width !== "number") return width;
+  if (typeof height !== "number") return height;
+  const labels = args["labels"] ?? "none";
+  if (labels !== "none" && !LABEL_KINDS.includes(labels as LabelKind)) return bad(`labels is "bodies", "faces", "edges" or "sketch" (tags on what is seen, with a table of what each names), or "none"`, "/labels", labels);
+  for (const k of ["grid", "axes"] as const) if (args[k] !== undefined && typeof args[k] !== "boolean") return bad(`${k} is true or false`, `/${k}`, args[k]);
+  if (source === "viewport" && (view !== undefined || camera !== undefined || labels !== "none" || args["grid"] !== undefined || args["axes"] !== undefined)) {
+    return bad("a viewport picture is what the user sees: view, camera, labels, grid and axes are for the agent's own canvas (source \"model\")", "/source", source);
+  }
+  return { session, source, ...(view !== undefined ? { view: view as ViewName } : {}), ...(camera ? { camera } : {}), width, height, labels: labels as LabelKind | "none", grid: args["grid"] !== false, axes: args["axes"] !== false };
+}
+
+const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
+const cameraText = (c: ViewCamera) =>
+  `target [${c.target.map((v) => round(v)).join(", ")}] mm, yaw ${round(c.yaw, 1)}°, pitch ${round(c.pitch, 1)}°${c.roll ? `, roll ${round(c.roll, 1)}°` : ""}, distance ${round(c.distance, 1)} mm, ${c.fov ? `perspective ${round(c.fov, 1)}°` : "parallel"}`;
+
+/** A render's reply: the picture, upstream's fields and the label table as JSON, and a text block for the model. */
+export function renderResult(a: RenderAnswer): ToolResult {
+  const structured = {
+    source: a.source,
+    width: a.width,
+    height: a.height,
+    bytes: a.png.length,
+    renderer: a.renderer,
+    camera: a.camera,
+    labelled: a.labelled,
+    unlabelled: a.unlabelled,
+    ...(a.more ? { more: a.more } : {}),
+    hidden: a.hidden,
+    ...(a.warning ? { warning: a.warning } : {}),
+  };
+  const lines = [`${a.source === "model" ? "The agent's canvas" : "The user's viewport"}: ${a.width} × ${a.height} px PNG (${a.png.length} bytes), from ${cameraText(a.camera)}.`];
+  if (a.labelled.length) lines.push(renderCompact({ labelled: a.labelled.map((l) => ({ label: l.label, ...(l.kind === "body" ? { body: l.body } : { names: entityText(l) }), x: l.pixel[0], y: l.pixel[1] })) }));
+  if (a.unlabelled.length) lines.push(`unlabelled (no room): ${a.unlabelled.map(entityText).join(", ")}`);
+  if (a.more) lines.push(`${a.more} more seen, past the ${MAX_LABELS} labels a picture takes: narrow the view, or use view.pick`);
+  if (a.hidden.length) lines.push(`not seen: ${a.hidden.map((h) => `${h.body} (${h.why})`).join(", ")}`);
+  if (a.warning) lines.push(`warning: ${a.warning}`);
+  return { structured, text: lines.join("\n"), images: [{ mimeType: "image/png", data: a.png }] };
+}
+
+const SCREENSHOT_PROPERTIES = {
+  view: { type: "string", enum: [...VIEW_NAMES], description: "Turn your camera to a standard view (fitted to the design), or fit it keeping its direction" },
+  camera: {
+    type: "object",
+    description: "Look from this camera instead: {target: [x, y, z] (mm), yaw, pitch, roll? (degrees; yaw 0 looks along +Y), distance (mm), fov? (degrees, 0 parallel)}; view.state gives the cameras",
+    properties: { target: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, yaw: { type: "number" }, pitch: { type: "number" }, roll: { type: "number" }, distance: { type: "number", exclusiveMinimum: 0 }, fov: { type: "number", minimum: 0 } },
+    required: ["target", "yaw", "pitch", "distance"],
+  },
+  source: { type: "string", enum: ["model", "viewport"], description: "model (default): your own canvas, from your own camera; viewport: exactly what the user sees now, overlays included" },
+  width: { type: "integer", minimum: MIN_SIDE, maximum: MAX_SIDE, description: `Picture width in pixels (default ${DEFAULT_WIDTH})` },
+  height: { type: "integer", minimum: MIN_SIDE, maximum: MAX_SIDE, description: `Picture height in pixels (default ${DEFAULT_HEIGHT})` },
+  labels: { type: "string", enum: [...LABEL_KINDS, "none"], description: `Write tags on what is seen, at most ${MAX_LABELS}, largest first, and answer a table of what each tag names (its ref for commands): bodies (their names; also which bodies are not seen), faces (F1, F2…), edges (E1, E2…), sketch (the ids of the open sketch's points and curves, or of the sketches drawn)` },
+  grid: { type: "boolean", description: "false: leave the ground grid out (default true)" },
+  axes: { type: "boolean", description: "false: leave the origin's axes out (default true)" },
+} as const;
+
+/** Instructions that come with the view tools (the relay adds them to the server instructions). */
+export const VIEW_INSTRUCTIONS = [
+  "Look before you claim: after a change you describe to the user, take a screenshot and check it shows what you say. screenshot draws your own canvas, from your own camera (view or camera turn it; it keeps where you left it), and never moves the user's view; source \"viewport\" shows exactly what the user sees.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows.",
+  "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
+].join("\n");
+
+/** The view instructions where no one is looking (src/view/headless.ts): the agent's own canvas only. */
+export const HEADLESS_VIEW_INSTRUCTIONS = [
+  "Look before you claim: after a change, take a screenshot and check it shows what you meant. screenshot draws your own canvas from your own camera (view or camera turn it; it keeps where you left it). No one is looking at this server's design: there is no user's view, selection or highlight.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit and the commands take. view.pick says what a pixel of your last picture shows.",
+].join("\n");
+
+const KIND_HEADINGS: Readonly<Record<string, string>> = {
+  body: "Bodies",
+  face: "Faces",
+  edge: "Edges",
+  vertex: "Corners",
+  feature: "Features",
+  sketch: "Sketches",
+  sketch_point: "Sketch points",
+  sketch_curve: "Sketch curves",
+  sketch_midpoint: "Sketch midpoints",
+  sketch_constraint: "Sketch constraints",
+  plane: "Planes",
+  axis: "Axes",
+  origin: "Origin",
+  canvas: "Canvases",
+  component: "Components",
+};
+
+/** What a label names, in a few words: "Plate", "Plate face 3 {step: s4, role: top}", "sketch s9 curve l1". */
+function entityText(e: PictureEntity): string {
+  if (e.kind === "body") return e.body ?? "";
+  if (e.ref && "sketch" in e.ref) return `sketch ${e.ref.sketch} ${e.kind === "sketch_point" ? "point" : "curve"} ${e.ref.id}`;
+  // The ref, not the index, when there is one: the index is the display's numbering, which get_state's need not share.
+  return `${e.body} ${e.kind} ${e.ref ? refText(e.ref) : e.index}`;
+}
+
+const refText = (r: NonNullable<SelectionItem["ref"]>) => `{step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}`;
+
+/** The block a reply carries while something is selected (upstream's reply_block, selection_context.rs), or null. */
+export function selectionBlock(a: SelectionAnswer): string | null {
+  if (a.count === 0) return null;
+  const lines = [
+    `[Selected in NuoCAD right now: ${a.count} item(s)${a.dialog ? `, while the ${a.dialog} dialog is open` : ""}. A face's or edge's ref stays the same when the model is edited; indices are as they were then (selection.get, through view, gives the items as JSON).]`,
+  ];
+  const kinds = [...new Set(a.items.map((i) => i.kind))].sort((x, y) => Object.keys(KIND_HEADINGS).indexOf(x) - Object.keys(KIND_HEADINGS).indexOf(y));
+  for (const k of kinds) {
+    lines.push(`${KIND_HEADINGS[k] ?? k}:`);
+    for (const i of a.items.filter((x) => x.kind === k)) lines.push(`- ${i.label}${i.ref ? ` ${refText(i.ref)}` : ""}`);
+  }
+  if (a.count > a.items.length) lines.push(`(and ${a.count - a.items.length} more, not listed)`);
+  return lines.join("\n");
+}
+
+/** A call that asks for the selection itself, whose reply needs no block. */
+const asksSelection = (call: { tool: Tool; args: Record<string, unknown> }) => (call.tool.name === "view" || call.tool.name === "read") && call.args["id"] === "selection.get";
+
+/** Around every tool of a surface with a view: `read` answers `selection.get` from the view (the runtime does not hold
+ *  the user's selection), and a reply that is no refusal carries the selection block while something is selected
+ *  (upstream server.rs selection). */
+export function withSelection(endpoint: ViewEndpoint): Wrapper {
+  return async (call, next) => {
+    if (call.tool.name === "read" && call.args["id"] === "selection.get") return selectionResult(endpoint);
+    const r = await next(call);
+    if (r.isError || asksSelection(call)) return r;
+    try {
+      const block = selectionBlock(await endpoint.selection());
+      return block ? { ...r, notes: [...(r.notes ?? []), block] } : r;
+    } catch {
+      return r;
+    }
+  };
+}
+
+/** A wrapper that adds `userView` to the reply of every change to the design (a tool that is not read-only, not
+ *  destructive, not open-world), and a note when something it made is not in sight. */
+export function withUserView(endpoint: ViewEndpoint): Wrapper {
+  return async (call, next) => {
+    const a = call.tool.annotations;
+    const watch = a.readOnlyHint === false && !a.destructiveHint && !a.openWorldHint ? endpoint.watch?.() : undefined;
+    const r = await next(call);
+    if (!watch || r.isError || !isRecord(r.structured) || typeof r.structured["revision"] !== "number") return r;
+    let u: UserView | null;
+    try {
+      u = await watch.userView(r.structured["revision"]);
+    } catch {
+      return r;
+    }
+    if (!u || u.visible + u.outside + u.hidden === 0) return r;
+    const note = userViewNote(u);
+    return { ...r, structured: { ...r.structured, userView: u }, ...(note ? { notes: [...(r.notes ?? []), note] } : {}) };
+  };
+}
+
+/** The note a reply carries when the user cannot see all a change made, or null when they can. */
+export function userViewNote(u: UserView): string | null {
+  if (!u.outside && !u.hidden) return null;
+  const n = u.visible + u.outside + u.hidden;
+  const parts = [u.outside ? `${u.outside} outside it` : "", u.hidden ? `${u.hidden} behind other bodies or hidden` : ""].filter(Boolean);
+  const how = [u.outside ? `view.fit with target "user", the refs and a short why brings what is outside into the user's view` : "", u.hidden ? `what is behind other bodies may show from another side (view.apply with target "user"), or say where it is` : ""].filter(Boolean);
+  return `[The user's view: of the ${n} ${n === 1 ? "body" : "bodies"} this change made or changed, ${parts.join(" and ")}${u.visible ? `, ${u.visible} in sight` : ""}. To show the user the work: ${how.join("; ")}.]`;
+}
+
+async function selectionResult(endpoint: ViewEndpoint): Promise<ToolResult> {
+  try {
+    const a = await endpoint.selection();
+    return { structured: a, text: selectionBlock(a) ?? "Nothing is selected." };
+  } catch (e) {
+    return unavailable(`the selection could not be read: ${errorText(e)}`, "try again");
+  }
+}
+
+/** `nuocad://selection`: the user's selection, as selection.get gives it; subscribers hear when it changes. */
+export function viewResources(endpoint: ViewEndpoint | null): Resource[] {
+  return [
+    defineResource({
+      uri: "nuocad://selection",
+      name: "selection",
+      title: "The user's selection",
+      description: "What the user has selected in the open NuoCAD tab, each item with the reference a command takes; subscribe to hear when it changes",
+      mimeType: "application/json",
+      changesWith: ["selection"],
+      read: async () => {
+        if (!endpoint) throw new Error("the selection needs the open NuoCAD tab: no tab is linked");
+        return { json: await endpoint.selection() };
+      },
+    }),
+  ];
+}
+
+/** The pick view.pick asks for, or the refusal that says what is wrong. */
+export function pickRequest(p: Record<string, unknown>, session: string | null): PickRequest | ToolResult {
+  const extra = Object.keys(p).find((k) => !["pixels", "frame", "rays"].includes(k));
+  if (extra !== undefined) return bad("view.pick takes pixels and frame, or rays", `/params/${extra}`, p[extra]);
+  const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  const vec = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num);
+  if ((p["pixels"] === undefined) === (p["rays"] === undefined)) return bad("give pixels or rays, one of them", "/params", p);
+  if (p["pixels"] !== undefined) {
+    const px = p["pixels"];
+    if (!(Array.isArray(px) && px.length > 0 && px.length <= 1024 && px.every((x) => vec(x, 2)))) return bad("pixels is a list of 1 to 1024 [x, y], from the picture's top left", "/params/pixels", px);
+    const frame = p["frame"] ?? "model";
+    if (frame !== "model" && frame !== "viewport") return bad(`frame is "model" (your last picture, the default) or "viewport" (the user's view, CSS pixels)`, "/params/frame", frame);
+    return { session, pixels: px as [number, number][], frame };
+  }
+  if (p["frame"] !== undefined) return bad("frame goes with pixels: rays are in the world", "/params/frame", p["frame"]);
+  const rays = p["rays"];
+  const ok = Array.isArray(rays) && rays.length > 0 && rays.length <= 1024 && rays.every((r) => isRecord(r) && Object.keys(r).every((k) => k === "origin" || k === "dir") && vec(r["origin"], 3) && vec(r["dir"], 3) && (r["dir"] as number[]).some((v) => v !== 0));
+  if (!ok) return bad("rays is a list of 1 to 1024 {origin: [x, y, z], dir: [x, y, z]} (mm; dir not zero)", "/params/rays", rays);
+  return { session, rays: rays as { origin: [number, number, number]; dir: [number, number, number] }[] };
+}
+
+/** The move a view.apply, view.fit or view.home asks for, or the refusal that says what is wrong. */
+export function moveRequest(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, session: string | null): MoveRequest | ToolResult {
+  const target = p["target"] ?? "agent";
+  if (target !== "agent" && target !== "user") return bad(`target is "agent" (your own camera, the default) or "user" (the user's view, to show the work)`, "/params/target", target);
+  const why = p["why"] ?? null;
+  if (why !== null && !(typeof why === "string" && why.length <= 200)) return bad("why is a short phrase for the user (at most 200 characters)", "/params/why", why);
+  const known = { "view.apply": ["view", "camera"], "view.fit": ["refs"], "view.home": [] }[id];
+  const extra = Object.keys(p).find((k) => !["target", "why", ...known].includes(k));
+  if (extra !== undefined) return bad(`${id} takes ${[...known, "target", "why"].join(", ")}`, `/params/${extra}`, p[extra]);
+  let to: MoveTo;
+  if (id === "view.home") to = { view: "home" };
+  else if (id === "view.fit") {
+    const refs = p["refs"];
+    if (refs !== undefined && !(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities: a body's name, {step, role} (or {step, index}) of a face, edge or corner, or {sketch: step id}", "/params/refs", refs);
+    to = { fit: (refs as unknown[] | undefined) ?? null };
+  } else {
+    if ((p["view"] === undefined) === (p["camera"] === undefined)) return bad("give view or camera, one of them", "/params", p);
+    const r = renderRequest({ ...(p["view"] !== undefined ? { view: p["view"] } : { camera: p["camera"] }) }, session);
+    if ("structured" in r) return r;
+    to = r.view ? { view: r.view } : { camera: r.camera! };
+  }
+  return { session, target, to, why: why as string | null };
+}
+
+/** A move's reply. */
+function moveResult(a: MoveAnswer): ToolResult {
+  const lines = [`${a.target === "user" ? "The user's view moves" : "Your camera is"} at ${cameraText(a.camera)}.`];
+  if (a.framed?.missing.length) lines.push(`not found, so not framed: ${a.framed.missing.map((m) => JSON.stringify(m)).join(", ")}`);
+  return { structured: a, text: lines.join("\n") };
+}
+
+/** A view command: its id, what it does and what it takes (for the tool's description), and how it runs. */
+interface ViewCommand {
+  readonly id: string;
+  readonly does: string;
+  readonly run: (params: Record<string, unknown>, ctx: ToolContext, endpoint: ViewEndpoint) => Promise<ToolResult>;
+}
+
+/** `screenshot` and `view`, answered through `endpoint` (null: the tools are listed, and answer Unavailable). */
+export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
+  const session = (ctx: ToolContext) => ctx.session ?? null;
+  const noTab = () => unavailable("pictures need the open NuoCAD tab: no view is reachable here", "ask the user to open NuoCAD and turn on Agent access, or work from get_state");
+  const render = async (args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> => {
+    if (!endpoint) return noTab();
+    const r = renderRequest(args, session(ctx));
+    if ("structured" in r) return r;
+    try {
+      return renderResult(await endpoint.render(r));
+    } catch (e) {
+      if (e instanceof ViewRefused) return refusal({ code: e.code, what: `screenshot: ${e.message}`, recovery: e.recovery, sideEffects: "none", context: {} });
+      return unavailable(`the picture could not be drawn: ${errorText(e)}`, "try again; in the app the viewport may be hidden or still starting: ask the user to show NuoCAD's window");
+    }
+  };
+  const commands: readonly ViewCommand[] = [
+    {
+      id: "view.state",
+      does: "your camera and the user's, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies",
+      run: async (_p, ctx, e) => {
+        try {
+          const state = await e.state(session(ctx));
+          return { structured: state, text: renderCompact(state) };
+        } catch (err) {
+          return unavailable(`the view could not be read: ${errorText(err)}`, "try again");
+        }
+      },
+    },
+    { id: "view.render", does: "a picture, with the params screenshot takes", run: (p, ctx) => render(p, ctx) },
+    { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera: {view | camera, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
+    { id: "view.fit", does: "frames entities, or the whole design: {refs?: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}], target?, why?}", run: (p, ctx, e) => move("view.fit", p, ctx, e) },
+    { id: "view.home", does: "Home: the iso view, fitted: {target?, why?}", run: (p, ctx, e) => move("view.home", p, ctx, e) },
+    {
+      id: "view.pick",
+      does: "what pixels of your last picture meet ({pixels: [[x, y]], frame?: \"model\" (default) | \"viewport\" for the user's view}) or world rays meet ({rays: [{origin, dir}]}): per pixel the body, face, edge or corner with its ref, the point, normal and depth, or null",
+      run: async (p, ctx, e) => {
+        const r = pickRequest(p, session(ctx));
+        if ("structured" in r) return r;
+        return guarded("view.pick", async () => {
+          const a = await e.pick(r);
+          // The ref, not the index, when there is one (entityText says why).
+          const named = (index: number, ref: Ref | undefined) => (ref ? refText(ref) : String(index));
+          const lines = a.hits.map((h, i) => `${i}: ${h ? `${h.body}${h.face !== null ? ` face ${named(h.face, h.face_ref)}` : ""}${h.edge !== undefined ? `, edge ${named(h.edge, h.edge_ref)}` : ""}${h.vertex !== undefined ? `, corner ${named(h.vertex, h.vertex_ref)}` : ""} at [${h.point.map((v) => round(v)).join(", ")}]` : "nothing"}`);
+          return { structured: a, text: lines.join("\n") };
+        });
+      },
+    },
+    {
+      id: "view.highlight",
+      does: "lights entities for the user in the agent's colour, with a short note beside them, until replaced, cleared or the user clicks: {refs: [as view.fit takes them], note?} or {clear: true}; the user's selection stays as it is",
+      run: async (p, _ctx, e) => {
+        const extra = Object.keys(p).find((k) => !["refs", "note", "clear"].includes(k));
+        if (extra !== undefined) return bad("view.highlight takes refs and note, or clear", `/params/${extra}`, p[extra]);
+        if (p["clear"] !== undefined) {
+          if (p["clear"] !== true || p["refs"] !== undefined || p["note"] !== undefined) return bad("clear is {clear: true} alone: it takes the marks away", "/params/clear", p["clear"]);
+          return guarded("view.highlight", async () => ({ structured: await e.highlight(null, null), text: "Cleared." }));
+        }
+        const refs = p["refs"], note = p["note"] ?? null;
+        if (!(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities (as view.fit takes them), or give {clear: true} alone", "/params/refs", refs);
+        if (note !== null && !(typeof note === "string" && note.length <= 200)) return bad("note is a short text shown beside the entities (at most 200 characters)", "/params/note", note);
+        return guarded("view.highlight", async () => {
+          const a = await e.highlight(refs, note as string | null);
+          return { structured: a, text: `Lit ${a.lit} for the user${a.missing.length ? `; not found: ${a.missing.map((m) => JSON.stringify(m)).join(", ")}` : ""}.` };
+        });
+      },
+    },
+    { id: "selection.get", does: "what the user has selected, each item with the reference a command takes (read takes it too)", run: (_p, _ctx, e) => selectionResult(e) },
+  ];
+  const ids = commands.map((c) => c.id);
+  /** Runs `f`, turning a ViewRefused into its refusal and any other throw into Unavailable. */
+  async function guarded(id: string, f: () => Promise<ToolResult>): Promise<ToolResult> {
+    try {
+      return await f();
+    } catch (err) {
+      if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
+      return unavailable(`${id}: no answer: ${errorText(err)}`, "try again");
+    }
+  }
+  async function move(id: "view.apply" | "view.fit" | "view.home", p: Record<string, unknown>, ctx: ToolContext, e: ViewEndpoint): Promise<ToolResult> {
+    const r = moveRequest(id, p, session(ctx));
+    if ("structured" in r) return r;
+    try {
+      return moveResult(await e.move(r));
+    } catch (err) {
+      if (err instanceof ViewRefused) return refusal({ code: err.code, what: `${id}: ${err.message}`, recovery: err.recovery, sideEffects: "none", context: {} });
+      return unavailable(`the view could not be moved: ${errorText(err)}`, "try again");
+    }
+  }
+  return [
+    defineTool({
+      name: "screenshot",
+      title: "Look at the design",
+      description:
+        "A picture of the design, returned as an image to look at or show the user. With no arguments: your own canvas from your own camera (at first the user's), 960 × 600. view turns your camera to a standard view fitted to the design (iso, front, top…) or fits it; camera sets it outright (degrees, mm). Your camera never moves the user's view. source \"viewport\" is exactly what the user sees now, sketch overlays included. labels: \"bodies\" writes each visible body's name on it and lists the bodies labelled and not seen.",
+      inputSchema: { type: "object", properties: SCREENSHOT_PROPERTIES, additionalProperties: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      handler: render,
+    }),
+    defineTool({
+      name: "view",
+      title: "The view",
+      description: `View commands, by id with their params: ${commands.map((c) => `${c.id} (${c.does})`).join("; ")}. target "agent" (the default) moves your own camera, which screenshot draws from; target "user" moves the user's view, animated, to show the user your work (why: a short phrase the app shows while it moves); never move it only to look.`,
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", enum: ids, description: "The view command" }, params: { type: "object", description: "Its params (view.render: as screenshot takes them)" } },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      // Not read-only: view.apply, view.fit and view.home move the user's camera when asked to (target: "user").
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      handler: async (args, ctx) => {
+        const params = args["params"] ?? {};
+        if (!isRecord(params)) return bad("params is an object", "/params", params);
+        const c = commands.find((x) => x.id === args["id"]);
+        if (!c) return bad(`id is one of ${ids.join(", ")}`, "/id", args["id"]);
+        if (c.id === "view.render") return c.run(params, ctx, endpoint as ViewEndpoint);
+        if (!endpoint) return noTab();
+        return c.run(params, ctx, endpoint);
+      },
+    }),
+  ];
+}

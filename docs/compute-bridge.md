@@ -3,7 +3,9 @@
 NuoCAD calls software too heavy for the browser through one interface, `ComputeHost` (`src/compute/`). The first
 task is `svg.vectorize`: a canvas's picture drawn as an SVG by the `baidu/Unlimited-SVG` model, then inserted with
 the Insert SVG dialog, placed on the picture. Wingwright's aerodynamics (`aero.*`, an AeroSandbox runner in Python)
-come later through the same interface. The plan is `docs/plans/2026-12-13-plan-scans.md`, P6.
+come later through the same interface. The plan is `docs/plans/2026-12-13-plan-scans.md`, P6. The same `nuocad-bridge`
+also relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access, and serves an MCP debug window
+("MCP relay" and "MCP debug window" below; `docs/plans/2026-12-18-agent-views.md`).
 
 ```
  app (browser)                                   elsewhere
@@ -140,8 +142,8 @@ The browser cannot start programs, cannot reach a GPU, and cannot reliably call 
 CORS needs the far side's consent, and Chrome's Local Network Access asks the person before a public page may call
 `127.0.0.1` at all. `nuocad-bridge` is a small Node program on `127.0.0.1` that does those things for the app, after
 the app has paired with it. It is the helper design.md plans for local MCP ("Local MCP in browser and Electron"), in
-its compute role: the MCP relay joins the same process later, on the same port (8765), behind the same checks
-(`/mcp` answers 501 until then).
+two roles on one port (8765) behind the same checks: compute jobs, and the MCP relay through which a local agent works
+in the NuoCAD tab that turned on Agent access (below, "MCP relay").
 
 The package is `nuocad`, private and installed from its packed tarball (docs/library.md), not from a registry:
 install it first, then run the command in that project with `npx --no-install`, so npx never fetches a public package
@@ -149,12 +151,12 @@ of the same name:
 
 ```
 npm install <path-to>/nuocad-<version>.tgz
-npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]
+npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup]
 ```
 
 (`./node_modules/.bin/nuocad-bridge` is the same command.)
 
-It prints its adapters, the web origins it allows and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
+It prints its adapters, the web origins it allows, its MCP endpoint, a link to the MCP debug window and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
 running, stops the programs it started (only those), and exits.
 
 ### Security model
@@ -206,6 +208,90 @@ All JSON; errors are `{"error": {"code", "message"}}` with the codes listed unde
 `svg.vectorize`'s input is `{image_base64, temperature?, max_tokens?}` (the padded PNG) and its result `{svg, meta:
 {model, tokens, takes}}`. The app reads events over `fetch` (an `EventSource` cannot send the token) and deletes its
 job when the person cancels or the app gives up. A reader that disconnects leaves the job running.
+
+### MCP relay
+
+A local agent (Claude Code, Codex) works in the open NuoCAD tab through the bridge
+(`docs/plans/2026-12-18-agent-views.md`, step V0; `src/bridge/relay.ts`). The tab runs NuoCAD's MCP tools on a runtime
+session of its own; the bridge only forwards. Its transport is the one GATE-LOCAL-BRIDGE chose
+(`scripts/gates/local-bridge/README.md`): the tab holds an event stream open and posts its answers.
+
+- **Turning it on.** Preferences › Compute › Agent access, with the tab paired (the same pairing as compute). The tab
+  then links; Chrome asks once whether the site may reach devices on the local network. A status chip in the app bar
+  says whether the link holds and names the call the agent is making. One tab holds the link; another tab says so
+  and offers Take Over.
+- **The agent's side.** `/mcp` speaks MCP over Streamable HTTP and needs the client credential: a random token made
+  on the first start and kept beside the state file (`bridge-mcp-token`, mode 0600). `nuocad-bridge --mcp-setup`
+  prints the commands that add the endpoint to Claude Code (`claude mcp add --transport http … --header
+  "Authorization: Bearer …"`) and Codex (`codex mcp add … --bearer-token-env-var NUOCAD_MCP_TOKEN`). A request with
+  an `Origin` is refused: `/mcp` is for local programs, not web pages.
+- **No tab, no call, but always the tools.** Without a linked tab, `tools/list` answers the list the last tab sent
+  (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked, and every call answers
+  `Unavailable`. Codex does not follow `tools/list_changed`, and an error from `tools/list` loses the server for a
+  client's session, so the list never fails. A mutation is never queued for a tab that comes back.
+- **Timeouts.** A request the tab does not answer in 60 s, or a tab that goes mid-request, answers `Unavailable` with
+  `sideEffects: "unknown"`: the agent reads the state before calling again. A list (`tools/list`, `resources/list`,
+  `resources/templates/list`) waits 5 s for the tab, then answers the kept list: a client's own timeout must not pass
+  first.
+- **Unpairing** (`nuocad-bridge --unpair`) reaches a tab already linked at the next request: the relay ends its link
+  instead of sending the request, the agent gets `Unavailable` with `sideEffects: "none"`, and the tab, connecting
+  again, is told to pair. A call the tab was running at that moment cannot post its answer (the token is refused) and
+  answers `Unavailable` with its side effects unknown when its 60 s pass, or at the next request.
+- **Sessions.** At most 64 agent sessions; the least recently used is closed past that (Claude Code never ends its
+  own).
+- **The MCP SDK** is an optional peer: a bridge without it runs compute jobs and says at start that MCP is off.
+
+| Request (the tab's link, with the pairing token) | Answer |
+|---|---|
+| `GET /v1/tab/requests[?takeover=1]` | server-sent events: `hello` `{tabId}`, then `request` `{id, method, params, session?}` (`session`: the agent's MCP session, so each keeps a camera of its own) for each forwarded MCP request (`tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`); `refused` or `unlinked` `{reason}` when another tab holds or takes the link |
+| `POST /v1/tab/answers` `{tabId, id, result, revision?: {before, after}}` or `{tabId, id, error: {code?, message}}` | `{ok: true}`; 409 when no such request waits for this tab; 413 past `maxRequestBytes` |
+| `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands" \| "selection"}` | `{ok: true}`; 409 when this tab does not hold the link: an agent that subscribed to a resource is told it changed (the user's selection: `nuocad://selection`); a new command list tells every agent the tools changed |
+
+`GET /v1/health` gains `mcp: {available, linked, sessions}` for a paired caller.
+
+### MCP debug window
+
+A page of the bridge's own at `/debug`, opened in a new browser tab (`docs/plans/2026-12-18-agent-views.md`, step V1;
+`src/bridge/debug.ts`, the page `src/bridge/debugPage.ts`, the tap `src/bridge/tap.ts`). It shows what agents got,
+not what the tab meant to send, and keeps working while the tab reloads or is closed:
+
+- **Calls**: every tool call and resource read of every agent session, newest first, as it happens: the client, the
+  tool and the command it ran, the intent, the revision before and after (the tab reports it beside its answer; the
+  agent does not get it), the reply's size and time, refusals marked. A call opens to its arguments, the reply's text
+  block, its `structuredContent` as a folded tree, its pictures, and the reply as the agent got it. Filters by
+  session, tool, and command id or intent.
+- **Agent canvases** (step V2): each agent session's latest picture with the camera it was taken from, and Look,
+  which takes a picture from a camera of the window's own (a standard view or the user's viewport, with labels of the
+  bodies, faces, edges or sketch entities if asked),
+  moving neither the user's view nor an agent's camera. Looks are not in the call list or the transcript.
+- **What an agent sees now**: the server instructions, the tool list with each tool's size in bytes and where the
+  list comes from (the linked tab, the kept list, the package's own), and `get_state`, `get_history` and
+  `list_commands` as an agent would get them. It refreshes when the design or the link changes.
+- **Export**: the calls of one session, or all, as a JSON transcript with the pictures, for a bug report, or as a
+  calls file for `tests/sessions/` (its changes as calls, its reads and pictures as reads with `expect` from the
+  replies, step ids as `$<n>`), which `bun scripts/project.ts record` turns into a regression test.
+
+The tap keeps the last 500 calls in memory, their pictures within 64 MB (the oldest go first), and nothing on disk.
+
+**Access.** A debug link carries a one-time code in its fragment (never sent in a request or a Referer); the page
+trades it for a debug token, which reads the tap and the agent view and takes looks, and does nothing else. The bridge prints a link
+at start and a fresh one each time the printed one is used; Preferences › Compute › Agent access › Open MCP Debug
+Window asks the bridge for one (good for a minute) and opens it. Debug tokens live as long as the bridge: after a
+restart the page says to open it again. Only the bridge's own origin may call `/debug/*` (403 otherwise); the page
+runs under `Content-Security-Policy: default-src 'none'; script-src 'self'; …` and writes agent data as text only.
+
+| Request | Answer |
+|---|---|
+| `GET /debug`, `/debug/page.js`, `/debug/page.css` | the page |
+| `POST /debug/session` `{code}` | `{token}`, the debug token; 401 for a code used already or expired |
+| `POST /v1/debug/link` (the pairing token) | `{url}`: `http://127.0.0.1:<port>/debug#code=…`, good once within a minute |
+| `GET /debug/events` (the debug token, as every row below) | server-sent events: `hello` `{version, relay: {available, linked, sessions, problem?}, sessions, calls}` (the calls kept, as summaries), then `call` (a summary, when a call starts and when it ends), `session` (opened, named by its client, closed), `status` `{linked, sessions}`, `changed` `{what}` |
+| `GET /debug/calls/<seq>` | the call: arguments, reply (pictures by index), error, revision, time |
+| `GET /debug/calls/<seq>/pictures/<i>` | a picture's bytes, under its image type; 404 once dropped past the 64 MB cap |
+| `POST /debug/look` `{view?, camera?, source?, width?, height?, labels?, grid?, axes?}` | `{at, result}`: `screenshot`'s reply from the window's own camera; other keys are dropped; 503 without the relay |
+| `GET /debug/agent-view` | `{available: true, at, linked, instructions, tools: {from, list}, reads: {get_state, get_history, list_commands}}`, each read `{result}` or `{unavailable}`; `{available: false, problem}` without the relay |
+| `GET /debug/transcript[?session=<id>]` | the JSON transcript, as a download |
+| `GET /debug/calls-file[?session=<id>]` | the calls as a calls file for `tests/sessions/`, as a download |
 
 ### Config
 

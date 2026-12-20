@@ -4,7 +4,7 @@
 // back the last point. The preview is the spline through the points and the cursor (a control spline's with its
 // control polygon).
 
-import type { P2 } from "./geom";
+import type { P2 } from "../../sketch/geom";
 import { ellipseMinorFromPoint, ellipsePolyline, splinePolyline } from "../../sketch/curves";
 import { SPLINE_DEGREE } from "../../sketch/spline";
 
