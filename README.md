@@ -135,6 +135,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
   user's selection; `nuocad-mcp` draws the same pictures in software without a browser; the bridge's MCP debug window
   shows every call, reply and picture and exports a session as a calls file for `tests/sessions/`.
+- **Plugin for Claude Code, Codex and Antigravity** ([plugins/nuocad/](plugins/nuocad/README.md),
+  [docs/plans/2026-12-20-agent-plugin.md](docs/plans/2026-12-20-agent-plugin.md)): `nuocad-mcp` as the plugin's
+  server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, and recorded
   `.nuocad` sessions checked against golden files on every run.
@@ -176,6 +179,11 @@ scripts/test.sh                 # run all checks: tsc, vitest, app build, doc ch
 
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
 (e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md).
+
+To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
+`/plugin install nuocad --marketplace ungerik/NuoCAD`, in Codex `codex plugin marketplace add ungerik/NuoCAD` and then
+`codex plugin add nuocad@nuocad`. Until the first release, the plugin needs `NUOCAD_MCP` pointing at a checkout
+([plugins/nuocad/README.md](plugins/nuocad/README.md)).
 
 ### Tool Versions
 

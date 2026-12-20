@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "nuocad": {
+      "command": "node",
+      "args": ["./bin/nuocad-mcp.mjs"],
+      "cwd": ".",
+      "env_vars": ["NUOCAD_MCP", "NUOCAD_WORKSPACE"],
+      "tool_timeout_sec": 600
+    }
+  }
+}

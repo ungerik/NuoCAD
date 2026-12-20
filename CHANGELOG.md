@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: NuoCAD as a plugin for Claude Code, Codex and Antigravity (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans/2026-12-20-agent-plugin.md`.
+
+- **`plugins/nuocad/`** is a plugin for all three harnesses: a manifest each (`.claude-plugin/`, `.codex-plugin/`,
+  `.antigravity-plugin/`), an MCP configuration each, and the repository as its marketplace for Claude Code and Codex
+  (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`). `claude plugin validate` and
+  `agy plugin validate` pass.
+- **Its server is `nuocad-mcp`**, started by a launcher (`bin/nuocad-mcp.mjs`): `NUOCAD_MCP` when set (a checkout's
+  `src/lib/nuocad-mcp.ts` runs under bun), else the release of the plugin's version through npx, with the MCP SDK
+  beside it. Files are opened and saved in `NUOCAD_WORKSPACE`, else the folder the harness started in, never in the
+  plugin's own folder. No version is tagged yet, so until the first release the plugin needs `NUOCAD_MCP`.
+- **Two skills, `design-part` and `verify-design`**, each with a worked example that `tests/agent-plugin.test.ts`
+  runs call by call through the launcher: a filleted plate whose holes sit on a sketch on its top face and follow it
+  when the plate is made thicker, and a clearance requirement that fails after a change and stops the mesh export.
+  Writing them showed two things an agent must know: a batch moves the revision by one per step, and a hole placed at
+  a world `position` breaks (`steps_broke`) when its face moves, where one on a face sketch follows.
+
 ## Unreleased: nuocad.com, the app as a static site (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.

@@ -1,0 +1,260 @@
+// The NuoCAD plugin for Claude Code and Codex (docs/plans/2026-12-20-agent-plugin.md, step G1): its manifests and
+// marketplace files agree with the package, its launcher finds the server and the working folder, and every worked
+// example in its skills runs, call by call, against a real nuocad-mcp started through the launcher, as a harness
+// starts it. A skill that names a command or tool the server does not have, or an example whose revision, refs or
+// params are wrong, fails here.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const PLUGIN = path.join(ROOT, "plugins/nuocad");
+const LAUNCHER = path.join(PLUGIN, "bin/nuocad-mcp.mjs");
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
+  version: string;
+  license: string;
+  devDependencies: Record<string, string>;
+};
+const json = (rel: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8")) as Record<string, unknown>;
+
+interface Launcher {
+  NUOCAD_VERSION: string;
+  MCP_SDK: string;
+  releaseTarball(version: string): string;
+  resolveWorkspace(o: { env: Record<string, string | undefined>; cwd: string; pluginRoot: string; home: string }):
+    | { ok: true; dir: string; from: string; note?: string }
+    | { ok: false; error: string };
+  resolveServer(o: { env: Record<string, string | undefined>; args: string[]; platform: string; nodePath: string }):
+    | { ok: true; command: string; args: string[]; from: string; shell?: boolean }
+    | { ok: false; error: string };
+}
+const launcher = (await import(LAUNCHER)) as Launcher;
+
+/** The skills: each folder of plugins/nuocad/skills with its SKILL.md split into frontmatter and body. */
+function skills(): { dir: string; name: string; description: string; body: string }[] {
+  const base = path.join(PLUGIN, "skills");
+  return fs.readdirSync(base).map((dir) => {
+    const text = fs.readFileSync(path.join(base, dir, "SKILL.md"), "utf8");
+    const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
+    if (!m) throw new Error(`${dir}/SKILL.md has no frontmatter`);
+    const field = (k: string): string => new RegExp(`^${k}: (.+)$`, "m").exec(m[1]!)?.[1] ?? "";
+    return { dir, name: field("name"), description: field("description"), body: m[2]! };
+  });
+}
+
+/** A skill's worked example: its ```json blocks in order, each a tool call, `refused=<code>` when it is meant to fail. */
+function examples(body: string): { tool: string; arguments: Record<string, unknown>; refused: string | null }[] {
+  return [...body.matchAll(/```json([^\n]*)\n([\s\S]*?)```/g)].map((m) => {
+    const call = JSON.parse(m[2]!) as { tool: string; arguments: Record<string, unknown> };
+    return { ...call, refused: /refused=(\w+)/.exec(m[1]!)?.[1] ?? null };
+  });
+}
+
+describe("the plugin's manifests", () => {
+  // Value: protects=what a harness reads to install the plugin: three manifests, two marketplace files and three MCP
+  // configurations name the same plugin, version and licence as package.json, point at files that exist, and pin the
+  // launcher to the package's version and the exact MCP SDK it is tested with; fails_when=a release bumps package.json but not the plugin
+  // (npx would fetch an older or missing tarball), a path in a manifest is renamed, or the licence changes in one
+  // place only; why_new=the plugin is new; seam=the JSON files; no_claim=that Claude Code or Codex accept the files
+  // (`claude plugin validate` and `agy plugin validate`, run by hand, plan "Testing").
+  it("agree with package.json and with each other", () => {
+    const claude = json("plugins/nuocad/.claude-plugin/plugin.json");
+    const codex = json("plugins/nuocad/.codex-plugin/plugin.json");
+    const antigravity = json("plugins/nuocad/.antigravity-plugin/plugin.json");
+    for (const m of [claude, codex, antigravity]) expect(m).toMatchObject({ name: "nuocad", version: pkg.version, license: pkg.license, description: claude["description"] });
+    for (const icon of [claude["icon"], (codex["interface"] as Record<string, string>)["logo"], antigravity["logo"]]) {
+      expect(fs.existsSync(path.join(PLUGIN, icon as string)), String(icon)).toBe(true);
+    }
+    expect(launcher.NUOCAD_VERSION).toBe(pkg.version);
+    expect(launcher.MCP_SDK).toBe(`@modelcontextprotocol/sdk@${pkg.devDependencies["@modelcontextprotocol/sdk"]}`);
+    expect(launcher.MCP_SDK).toMatch(/@\d+\.\d+\.\d+$/); // exact: Anthropic's directory refuses a range
+    expect(launcher.releaseTarball("1.2.3")).toBe("https://github.com/ungerik/NuoCAD/releases/download/v1.2.3/nuocad-1.2.3.tgz");
+
+    const claudeMarket = json(".claude-plugin/marketplace.json") as { name: string; plugins: { name: string; version: string; source: string }[] };
+    expect(claudeMarket.plugins).toEqual([expect.objectContaining({ name: "nuocad", version: pkg.version, source: "./plugins/nuocad" })]);
+    const codexMarket = json(".agents/plugins/marketplace.json") as { plugins: { name: string; source: { source: string; path: string } }[] };
+    expect(codexMarket.plugins).toEqual([expect.objectContaining({ name: "nuocad", source: { source: "local", path: "./plugins/nuocad" } })]);
+
+    // Claude Code reads .mcp.json at the plugin's root; Codex the file its manifest names, run from the plugin's folder;
+    // Antigravity mcp_config.json, its args relative to the plugin's folder.
+    expect(json("plugins/nuocad/.mcp.json")).toEqual({ mcpServers: { nuocad: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/bin/nuocad-mcp.mjs"] } } });
+    expect(codex["mcpServers"]).toBe("./codex.mcp.json");
+    expect(json("plugins/nuocad/codex.mcp.json")).toMatchObject({ mcpServers: { nuocad: { command: "node", args: ["./bin/nuocad-mcp.mjs"], cwd: "." } } });
+    expect(json("plugins/nuocad/mcp_config.json")).toEqual({ mcpServers: { nuocad: { command: "node", args: ["bin/nuocad-mcp.mjs"] } } });
+    expect(codex["skills"]).toBe("./skills/");
+    expect(fs.readFileSync(path.join(PLUGIN, "LICENSE"), "utf8")).toBe(fs.readFileSync(path.join(ROOT, "LICENSE"), "utf8"));
+  });
+
+  // Value: protects=the Agent Skills rules a harness enforces: a name of lowercase letters, digits and hyphens equal
+  // to its folder, a description a harness can match a request against; fails_when=a skill is renamed in one place or
+  // its description grows past the spec's 1024 characters; why_new=the plugin is new; seam=SKILL.md frontmatter.
+  it("has skills a harness can load", () => {
+    const all = skills();
+    expect(all.map((s) => s.dir).sort()).toEqual(["design-part", "verify-design"]);
+    for (const s of all) {
+      expect(s.name, s.dir).toBe(s.dir);
+      expect(s.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+      expect(s.description.length, s.dir).toBeGreaterThan(80);
+      expect(s.description.length, s.dir).toBeLessThanOrEqual(1024);
+      expect(s.description, s.dir).not.toMatch(/[<>]/);
+    }
+  });
+});
+
+describe("the launcher", () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-plugin-")));
+  const plugin = path.join(tmp, "plugin");
+  const project = path.join(tmp, "project");
+  const home = path.join(tmp, "home");
+  for (const d of [plugin, path.join(plugin, "bin"), project, home]) fs.mkdirSync(d, { recursive: true });
+  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  // Value: protects=where the design's files are read and written: Claude Code starts the server in the project,
+  // Codex in the plugin's folder with the project in PWD, NUOCAD_WORKSPACE overrides both, and the plugin's own folder
+  // (a cache the harness may replace) is never used; fails_when=the launcher saves into the plugin cache, ignores the
+  // override, or takes a folder that does not exist; why_new=the launcher is new; seam=resolveWorkspace.
+  it("works in the project folder, wherever the harness started it", () => {
+    const ws = (env: Record<string, string | undefined>, cwd: string) => launcher.resolveWorkspace({ env, cwd, pluginRoot: plugin, home });
+    expect(ws({}, project)).toEqual({ ok: true, dir: project, from: "the working directory" });
+    expect(ws({ PWD: project }, plugin)).toEqual({ ok: true, dir: project, from: "PWD" });
+    expect(ws({ PWD: path.join(plugin, "bin") }, plugin)).toMatchObject({ ok: true, dir: home, from: "the home directory", note: expect.stringContaining("NUOCAD_WORKSPACE") });
+    expect(ws({ NUOCAD_WORKSPACE: home, PWD: project }, project)).toEqual({ ok: true, dir: home, from: "NUOCAD_WORKSPACE" });
+    expect(ws({ NUOCAD_WORKSPACE: path.join(tmp, "missing") }, project)).toMatchObject({ ok: false, error: expect.stringContaining("is not a folder") });
+  });
+
+  // Value: protects=which server runs: NUOCAD_MCP for a checkout or an installed package (JavaScript under this Node,
+  // TypeScript under bun, anything else run directly), else the pinned release through npx with the MCP SDK beside
+  // it; fails_when=npx is called without the SDK (the server exits asking for it), without --yes (npx waits for a
+  // prompt no one answers on stdio), or a missing NUOCAD_MCP is run anyway; why_new=the launcher is new;
+  // seam=resolveServer.
+  it("runs NUOCAD_MCP, else the pinned release through npx", () => {
+    const js = path.join(tmp, "nuocad-mcp.js");
+    const ts = path.join(tmp, "nuocad-mcp.ts");
+    const bin = path.join(tmp, "nuocad-mcp");
+    for (const f of [js, ts, bin]) fs.writeFileSync(f, "");
+    const server = (env: Record<string, string | undefined>, platform = "darwin") => launcher.resolveServer({ env, args: ["--tools", "read"], platform, nodePath: "/usr/bin/node" });
+    expect(server({ NUOCAD_MCP: js })).toMatchObject({ ok: true, command: "/usr/bin/node", args: [js, "--tools", "read"] });
+    expect(server({ NUOCAD_MCP: ts })).toMatchObject({ ok: true, command: "bun", args: [ts, "--tools", "read"] });
+    expect(server({ NUOCAD_MCP: bin })).toMatchObject({ ok: true, command: bin, args: ["--tools", "read"] });
+    expect(server({ NUOCAD_MCP: path.join(tmp, "nope.js") })).toMatchObject({ ok: false, error: expect.stringContaining("no such file") });
+    expect(server({})).toEqual({
+      ok: true,
+      command: "npx",
+      args: ["--yes", `--package=${launcher.MCP_SDK}`, `--package=${launcher.releaseTarball(pkg.version)}`, "--", "nuocad-mcp", "--tools", "read"],
+      from: `NuoCAD ${pkg.version}'s release`,
+      shell: false,
+    });
+    expect(server({}, "win32")).toMatchObject({ command: "npx.cmd", shell: true });
+  });
+});
+
+describe("the skills' worked examples", () => {
+  const workspace = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-plugin-ws-")));
+  const clients: Client[] = [];
+  afterAll(async () => {
+    for (const c of clients) await c.close();
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  /**
+   * A server as Codex starts it: the launcher in the plugin's folder, the project named by NUOCAD_WORKSPACE, the server
+   * from this checkout's source (NUOCAD_MCP) since no release is tagged yet. Each example gets its own, so each starts
+   * from an empty design.
+   */
+  async function connect(): Promise<Client> {
+    const client = new Client({ name: "agent-plugin-test", version: "0" });
+    const env = { ...(process.env as Record<string, string>), NUOCAD_MCP: path.join(ROOT, "src/lib/nuocad-mcp.ts"), NUOCAD_WORKSPACE: workspace };
+    await client.connect(new StdioClientTransport({ command: "node", args: [LAUNCHER], cwd: PLUGIN, env, stderr: "ignore" }));
+    clients.push(client);
+    return client;
+  }
+
+  /** Runs one skill's example on a new server; answers the server and each call's structured reply. */
+  async function run(skill: string): Promise<{ client: Client; replies: Record<string, unknown>[] }> {
+    const client = await connect();
+    const toolNames = new Set((await client.listTools()).tools.map((t) => t.name));
+    const s = skills().find((x) => x.dir === skill)!;
+    const replies: Record<string, unknown>[] = [];
+    for (const [i, call] of examples(s.body).entries()) {
+      let args = JSON.stringify(call.arguments);
+      // "<stepId of step N in get_state>": the agent reads it from get_state, and so does the test.
+      for (const m of args.matchAll(/<stepId of step (\d+) in get_state>/g)) {
+        const state = (await client.callTool({ name: "get_state", arguments: {} })).structuredContent as { steps: { stepId: string }[] };
+        args = args.replace(m[0], state.steps[Number(m[1])]!.stepId);
+      }
+      expect(toolNames, `${skill} call ${i}: tool ${call.tool}`).toContain(call.tool);
+      const reply = await client.callTool({ name: call.tool, arguments: JSON.parse(args) as Record<string, unknown> });
+      const structured = (reply.structuredContent ?? {}) as Record<string, unknown>;
+      if (call.refused) {
+        expect(reply.isError, `${skill} call ${i} should be refused`).toBe(true);
+        expect(structured, `${skill} call ${i}`).toMatchObject({ error: { code: call.refused } });
+      } else {
+        expect(reply.isError, `${skill} call ${i} (${call.tool}): ${JSON.stringify(reply.content).slice(0, 800)}`).toBeFalsy();
+      }
+      replies.push({ ...structured, images: (reply.content as { type: string }[]).filter((c) => c.type === "image").length });
+    }
+    return { client, replies };
+  }
+
+  // Value: protects=that the skills name only what the server has: every `namespace.command` in backticks is a
+  // command list_commands answers (or a view command), and `sketch.constraint.*` matches at least one; fails_when=a
+  // command is renamed or removed and the skill still teaches it; why_new=the skills are new; seam=list_commands.
+  it("name only commands the server has", async () => {
+    const client = await connect();
+    const listed = (await client.callTool({ name: "list_commands", arguments: {} })).structuredContent as { commands: { id: string }[] };
+    const commandIds = new Set(listed.commands.map((c) => c.id));
+    const namespaces = new Set([...commandIds].map((id) => id.split(".")[0]!));
+    const viewCommands = ["view.state", "view.render", "view.apply", "view.fit", "view.home", "view.pick"];
+    let checked = 0;
+    for (const s of skills()) {
+      for (const m of s.body.matchAll(/`([a-z_]+(?:\.[a-z_*]+)+)`/g)) {
+        const id = m[1]!;
+        if (!namespaces.has(id.split(".")[0]!) && id.split(".")[0] !== "view") continue; // a file name such as plate.nuocad
+        if (id.endsWith(".*")) expect([...commandIds].some((c) => c.startsWith(id.slice(0, -1))), `${s.dir}: ${id}`).toBe(true);
+        else expect(commandIds.has(id) || viewCommands.includes(id), `${s.dir}: ${id}`).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  }, 120_000);
+
+  // Value: protects=design-part's example as an agent sends it: one batch builds the plate (the fillet naming the
+  // extrude's edges by "$3"), the screenshot answers a picture, the volume is the plate's (60 × 40 × 5 less four
+  // 3 mm corner fillets and four ISO 273 M3 normal clearance holes of 3.4 mm), the file lands in the project folder,
+  // and the amend at the revision the skill names rebuilds the plate 8 mm thick with its holes; fails_when=a param
+  // shape, a role, a revision or the claimed volume drifts from what the server does; why_new=the skill is new;
+  // seam=the launcher and nuocad-mcp over stdio.
+  it("design-part builds, shows, measures, saves and amends the plate", async () => {
+    const { client, replies } = await run("design-part");
+    expect(replies[0]).toMatchObject({ revision: 12 });
+    expect(replies[1]!["images"]).toBe(1);
+    const corner = 9 - (Math.PI * 9) / 4;
+    const hole = Math.PI * 1.7 ** 2;
+    const volume = (h: number): number => 60 * 40 * h - 4 * corner * h - 4 * hole * h;
+    type Measured = { value: { bodies: { measures: { volume_mm3: number } }[] } };
+    const measured = replies[2] as unknown as Measured;
+    expect(measured.value.bodies).toHaveLength(1);
+    expect(measured.value.bodies[0]!.measures.volume_mm3).toBeCloseTo(volume(5), 1);
+    expect(Math.round(volume(5) / 100) * 100).toBe(11_800);
+    expect(fs.existsSync(path.join(workspace, "plate.nuocad"))).toBe(true);
+    expect(replies[4]).toMatchObject({ revision: 13 });
+    expect(JSON.stringify(replies[4])).not.toContain("steps_broke");
+    const thick = (await client.callTool({ name: "read", arguments: { id: "inspect.measure", params: { body: "Plate" } } })).structuredContent as Measured;
+    expect(thick.value.bodies[0]!.measures.volume_mm3).toBeCloseTo(volume(8), 1);
+  }, 120_000);
+
+  // Value: protects=verify-design's example: the clearance read sees the 1 mm gap, the requirement passes at it, the
+  // amend that moves B to 0.2 mm makes it fail, and the mesh export is refused while it fails; fails_when=a requirement
+  // param, a revision or the refusal code drifts; why_new=the skill is new; seam=the launcher and nuocad-mcp over stdio.
+  it("verify-design records a clearance that fails after a change and stops the export", async () => {
+    const { replies } = await run("verify-design");
+    expect(replies[0]).toMatchObject({ revision: 8 });
+    expect(replies[3]).toMatchObject({ value: { counts: { pass: 1, fail: 0 } } });
+    expect(replies[4]).toMatchObject({ revision: 10 });
+    expect(replies[5]).toMatchObject({ value: { counts: { pass: 0, fail: 1 } } });
+  }, 120_000);
+});
