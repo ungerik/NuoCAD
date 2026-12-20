@@ -15,9 +15,9 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
   versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
   legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
   build), checks that `index.html`, `licences.txt`, `favicon.ico` and the legal pages are there, that `licences.txt`
-  links the source archives' release, that every file `index.html` loads is in the build, below `/assets/` (or
-  `licences.txt`), that the tar holds only plain files and directories and stays under the host's 100 MB, and writes
-  the tar. It is kept as the workflow artifact `release`.
+  links the source archives' release and carries the written offer of source (below), that every file `index.html`
+  loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files and directories and
+  stays under the host's 100 MB, and writes the tar. It is kept as the workflow artifact `release`.
 - **sources**, only while the source archives' release (below) is not public with every file as pinned (a missing
   release, a draft, an upload that broke off, or a file with other bytes, by the SHA-256 GitHub reports for it):
   publishes it, or completes and publishes the one an earlier run left unfinished, uploading only the files it lacks.
@@ -100,6 +100,12 @@ link to the licence and the source on GitHub. Only nuocad.com's release holds th
 (`src/ui/about.ts`) only then. Any other build (`bun run build:distribution`, the dev server) and an embedding app
 have their own operator and show none; whoever hosts such a build links legal pages of their own.
 
+The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
+designs stay on the visitor's computer, preferences are in the browser's localStorage, voice notes are saved in the
+design, nuocad-bridge on `127.0.0.1` is reached only when the visitor turns it on, and a Vectorize service gets the
+picture only when the visitor chooses one. A change to any of that (a feature that sends data off the computer, a
+third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
+
 ## Visitor wording
 
 The app marks controls whose upstream feature NuoCAD has not ported yet. By default it says so in developer words,
@@ -110,12 +116,6 @@ history". Both tables are in `src/ui/unported.ts` (the developer wording, the de
 as the legal links, so every other build tree-shakes it out. A new "not ported" text in `src/ui` gets a key in both
 tables, read through `unported()` when shown. The refusals agents get (MCP and command errors in `src/ops/`) stay
 precise everywhere.
-
-The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
-designs stay on the visitor's computer, preferences are in the browser's localStorage, voice notes are saved in the
-design, nuocad-bridge on `127.0.0.1` is reached only when the visitor turns it on, and a Vectorize service gets the
-picture only when the visitor chooses one. A change to any of that (a feature that sends data off the computer, a
-third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
 
 ## Rollback
 

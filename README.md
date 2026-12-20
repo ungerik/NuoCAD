@@ -299,7 +299,7 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
 is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
-that its `licences.txt` links, together with a written offer of the same source, valid for three years
+that its `licences.txt` links, together with a written offer of the same source, valid for at least three years
 ([docs/deploy.md](docs/deploy.md)). Hosts that bundle the library's peers must
 provide notices and sources for the versions they ship.
 
