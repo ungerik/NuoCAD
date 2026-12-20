@@ -1,4 +1,4 @@
-// The flat faces of a closed mesh (decision 41 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): neighbouring
+// The flat faces of a closed mesh (decision 44 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): neighbouring
 // triangles that lie in one plane, within a tolerance, joined into one face, each face with its boundary loops. The
 // kernel builds a faceted solid of them (mesh.convert, file.stl_to_step), as upstream's standard conversion does for a
 // mesh it cannot fit cylinders to ("the source mesh's planar facets, with adjacent coplanar triangles joined",

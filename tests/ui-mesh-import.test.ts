@@ -144,7 +144,7 @@ describe("Insert Mesh in the app", () => {
 });
 
 describe("Insert Mesh of a file that states its unit", () => {
-  // Value: protects=decision 42 in the dialog: a 3MF's stated unit is the default, and choosing another overrides it
+  // Value: protects=decision 45 in the dialog: a 3MF's stated unit is the default, and choosing another overrides it
   // for a file whose writer got it wrong (the command allows it); the file read for the preview goes when the dialog
   // closes; fails_when=the dialog drops the chosen unit for a 3MF, or keeps the decoded file after a cancel;
   // why_new=Codex's review of the branch; seam=insertMeshParams, insertMeshPreview, forgetMeshFile; no_claim=the

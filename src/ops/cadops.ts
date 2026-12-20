@@ -1386,7 +1386,7 @@ export class PilotCadOps implements CadOps {
 
   /** Mesh bodies (step M2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md). */
   readonly mesh = {
-    /** Upstream mesh.convert (decision 41, the faceted solid): a closed mesh body rebuilt as a solid of flat faces under
+    /** Upstream mesh.convert (decision 44, the faceted solid): a closed mesh body rebuilt as a solid of flat faces under
      *  its name, sewn within `tolerance` mm (default 0.05). The step records the step that built the body. */
     convert: (params: Record<string, unknown>, meta: Meta): Result<OpResult> =>
       this.mutate("mesh.convert", params, meta, () => {

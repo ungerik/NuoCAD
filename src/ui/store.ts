@@ -413,7 +413,7 @@ export interface AppState {
   /** Opens (fresh, as upstream's) or closes the Design Properties window; `applied`, what OK applied, when its OK landed a
    *  step. */
   openProperties(d: DesignPropertiesState | null, applied?: Readonly<Record<string, string>>): void;
-  patchProperties(patch: Pick<DesignPropertiesState, "fields">): void;
+  patchProperties(patch: Partial<Pick<DesignPropertiesState, "fields" | "also">>): void;
   setPropertiesError(e: string | null): void;
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;

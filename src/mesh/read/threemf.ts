@@ -5,7 +5,7 @@
 // object, else Mesh<k>. The model's `unit` is the unit the file states.
 //
 // Where NuoCAD differs: the unit is not applied here but reported, and the import scales by it unless the call names
-// another (decision 42); colours and the slicer's object names (Metadata/Slic3r_PE_model.config) are not read.
+// another (decision 45); colours and the slicer's object names (Metadata/Slic3r_PE_model.config) are not read.
 
 import { unzipSync } from "fflate";
 import { MAX_FILE_PLACEMENTS, MAX_FILE_POINTS, MAX_FILE_TRIANGLES, MeshReadError, type FileMesh, type MeshUnit } from "./types.js";

@@ -1,6 +1,6 @@
 // glTF 2.0, as a .glb or as a .gltf whose buffers are embedded (data: URIs). Upstream (crates/io/src/gltf_in.rs, at
 // b01cd9515700, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md) reads its metres as millimetres and
-// its Y up, and keeps the node tree as nested components; NuoCAD brings it in flat (decision 40): one mesh per node
+// its Y up, and keeps the node tree as nested components; NuoCAD brings it in flat (decision 43): one mesh per node
 // that places a mesh, with the node's transform and its parents' applied, the node named after itself, else its mesh,
 // else Mesh<k>. Triangles, strips and fans are read; points and lines are left out with a warning.
 //

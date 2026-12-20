@@ -10,7 +10,7 @@ import { disabledReason, start } from "../actions";
 import { BY_ID } from "../commands";
 import type { HistoryStepView } from "../../ops/cadops";
 import { Icon } from "../icons/Icon";
-import { newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
+import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
@@ -79,6 +79,7 @@ export function AppBar() {
     { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
     { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },
     { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },
+    { label: "Choose Folder for Also Save As…", tip: "The folder Save writes the design's Also save as exports in (Design Properties ticks STL, 3MF or STEP): the folder the design file is in, granted once while this page is open", run: () => void chooseAlsoSaveFolder() },
     "sep",
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },

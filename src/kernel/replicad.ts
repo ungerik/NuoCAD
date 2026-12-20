@@ -939,7 +939,7 @@ export class ReplicadKernel implements GeometryKernel {
     return mesh as TessellationFor<P>;
   }
 
-  /** A closed mesh body rebuilt as a faceted solid (decision 41 of the extensions plan; upstream mesh.convert's standard
+  /** A closed mesh body rebuilt as a faceted solid (decision 44 of the extensions plan; upstream mesh.convert's standard
    *  method without its recognised cylinders): neighbouring triangles within `tolerance` mm of one plane joined into one
    *  flat face (src/mesh/facets.ts), the faces sewn within `tolerance` and closed into a solid. Refused for a mesh
    *  surface, for more than MAX_CONVERT_TRIANGLES triangles, and when the faces do not close. */

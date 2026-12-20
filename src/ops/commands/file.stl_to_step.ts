@@ -1,6 +1,6 @@
 // file.stl_to_step (upstream crates/engine/src/cmd/file.rs stl_to_step, at b01cd9515700, MIT OR Apache-2.0, taken under
 // MIT; see NOTICE and ATTRIBUTION.md): an STL file as a STEP file, each of its closed meshes rebuilt as a solid of flat
-// faces (step M5 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 41: mesh.convert's faceted solid, the
+// faces (step M5 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 44: mesh.convert's faceted solid, the
 // one conversion ported). Upstream converts in a temporary design and leaves the open one unchanged; so does this: the
 // meshes are imported, converted and written here, and nothing lands in the log.
 //
@@ -9,7 +9,7 @@
 //   design (the MCP server puts a file path's bytes in for the call and lets them go again), `output` is refused and the
 //   file comes back as `data`. With no output path to name it, `name` gives the product's name and the header's file
 //   name (upstream: the output's file stem).
-// - `units` is required (decision 42: an STL does not say its unit; upstream takes millimetres).
+// - `units` is required (decision 45: an STL does not say its unit; upstream takes millimetres).
 // - `tolerance` is a number of millimetres (upstream: a length expression, "0.05 mm").
 // - The meshes are welded where their points are equal (upstream's rule, file.insert_mesh's gap 0).
 // - No app command yet (TODOS.md): upstream's File › Convert STL to STEP opens two file pickers.

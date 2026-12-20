@@ -8,9 +8,11 @@ import path from "node:path";
 import { DEFAULT_BRIDGE_PORT } from "../compute/bridgeProtocol.js";
 import { isRecord } from "../util/json.js";
 
-/** The app's origins a browser may call the bridge from by default: Vite's dev server and its preview. The hosted app's
- *  origin is added in the config file. */
-export const DEFAULT_ORIGINS: readonly string[] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"];
+/** The app's origins a browser may call the bridge from by default: nuocad.com (docs/deploy.md), Vite's dev server and
+ *  its preview. Another host of the app is added in the config file, whose list replaces this one. An allowed origin
+ *  only lets that site's pages ask: the Host check, the pairing code and the bearer token still hold for every request
+ *  (server.ts). www.nuocad.com is left out: it redirects to nuocad.com. */
+export const DEFAULT_ORIGINS: readonly string[] = ["https://nuocad.com", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"];
 
 export interface OpenAiChatAdapterConfig {
   readonly type: "openai-chat";
@@ -163,7 +165,7 @@ export function takesKind(kinds: readonly string[], kind: string): boolean {
   return kinds.some((k) => k === "*" || k === kind || (k.endsWith(".*") && kind.startsWith(k.slice(0, -1))));
 }
 
-/** An example config, printed by `nuocad-bridge --example-config`. */
+/** An example config, printed by `nuocad-bridge --example-config`: the default origins and another host of the app. */
 export const EXAMPLE_CONFIG = {
   port: DEFAULT_BRIDGE_PORT,
   allowedOrigins: [...DEFAULT_ORIGINS, "https://nuocad.example"],

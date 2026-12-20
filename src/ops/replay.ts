@@ -414,7 +414,7 @@ export class Replayer {
   }
 
   /** The meshes of the mesh asset `name` as imported with `options` (src/mesh/import.ts: scaled to mm, stood up, welded,
-   *  oriented and checked), done once per file and options (decision 39: the welded mesh is not stored, the file is); why
+   *  oriented and checked), done once per file and options (decision 42: the welded mesh is not stored, the file is); why
    *  not, when the design holds no such asset or the file cannot be read or imported so. */
   meshFile(name: string, options: MeshImportOptions): MeshImport | { readonly error: string } {
     const key = `${name}\u0000${options.units ?? ""}\u0000${options.gap}\u0000${options.up ?? ""}`;
@@ -1323,7 +1323,7 @@ export class Replayer {
       }
       case "file.import_mesh": {
         // One mesh of a mesh file (a design asset, fixed by its hash), imported as file.insert_mesh imported it: scaled
-        // by `units`, stood up by `up`, welded within `gap` (decision 39: read again on every replay, not stored). A
+        // by `units`, stood up by `up`, welded within `gap` (decision 42: read again on every replay, not stored). A
         // closed mesh is a MeshBody, an open one a MeshSurface. Made by file.insert_mesh, one step per mesh.
         const path = p["path"];
         const k = p["mesh"];
@@ -1352,7 +1352,7 @@ export class Replayer {
         });
       }
       case "mesh.convert": {
-        // Upstream MeshConvert (decision 41, the faceted solid only): a closed mesh body rebuilt as a solid of flat faces,
+        // Upstream MeshConvert (decision 44, the faceted solid only): a closed mesh body rebuilt as a solid of flat faces,
         // which takes the mesh's place under its name. The body is the one the step it recorded built, whatever it is
         // called now (a rename keeps the conversion).
         const tolerance = p["tolerance"] ?? DEFAULT_CONVERT_TOLERANCE;

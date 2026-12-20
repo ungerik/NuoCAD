@@ -1,6 +1,6 @@
 // Insert Mesh (step M3 of docs/plans/2026-11-18-extensions-mesh-assemblies.md; upstream's SOLID › INSERT › Insert Mesh,
 // which opens a file picker at once): a mesh file picked, then a dialog for what the file does not say or the import
-// needs to be told (the unit of an STL, OBJ or PLY, decision 42; the gap, decision 14; which way up a glTF is), with a
+// needs to be told (the unit of an STL, OBJ or PLY, decision 45; the gap, decision 14; which way up a glTF is), with a
 // preview of each mesh as it would come in: its size in mm, its triangles, and whether it closes. OK puts the file's bytes
 // in the design's assets (asset.add) and lands file.insert_mesh, as an agent's call does: the preview runs the same
 // import (src/mesh/import.ts) the step runs.
@@ -32,7 +32,7 @@ export interface InsertMeshState {
    *  or PLY. */
   readonly statedUnit?: MeshUnit;
   /** The unit chosen: required for a file that states none, "" until one is chosen; for a 3MF or glTF, "" takes the
-   *  unit the file states and another overrides it (decision 42), for a file whose writer got it wrong. */
+   *  unit the file states and another overrides it (decision 45), for a file whose writer got it wrong. */
   readonly units: MeshUnit | "";
   /** The gap as typed, in mm. */
   readonly gap: string;

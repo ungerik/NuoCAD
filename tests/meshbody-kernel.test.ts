@@ -1,6 +1,6 @@
 // Mesh bodies in the kernel (step M2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Mesh primitives"):
 // display, placement, picking and export take both kinds; volume and print output take a closed MeshBody; fillet and
-// booleans refuse a mesh (upstream's require_brep words). And mesh.convert's faceted solid (decision 41): coplanar
+// booleans refuse a mesh (upstream's require_brep words). And mesh.convert's faceted solid (decision 44): coplanar
 // triangles joined into flat faces, so a 10 mm cube of 12 triangles is a 6-face solid of 1000 mm³.
 
 import { describe, expect, it } from "vitest";

@@ -2,7 +2,7 @@
 // Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): a mesh file's meshes brought into the design as mesh
 // bodies, in a new component named after the file (step M3 of docs/plans/2026-11-18-extensions-mesh-assemblies.md,
 // "Mesh primitives"). The file is a design asset, `assets/<sha256>.<format>`, kept beside the log and saved in the
-// project file; replay imports it again from those bytes (decision 39), so the design stores no welded mesh.
+// project file; replay imports it again from those bytes (decision 42), so the design stores no welded mesh.
 //
 // It is an owner step, as file.insert_step is (registry `build`, `component: "own"`): its own component, and one
 // file.import_mesh step in it per mesh of the file, each locked; an amend rebuilds them by difference, a retract takes
@@ -14,10 +14,10 @@
 //   and the MCP server do it for a file).
 // - `gap` is required (decision 14): points closer than it on every axis join. 0 joins only equal points, upstream's
 //   rule, which leaves an STL that its writer rounded open.
-// - An STL, OBJ or PLY file without `units` is refused (decision 42): upstream takes it as millimetres. For a 3MF or glTF
-//   file, which states its unit, `units` overrides that unit (decision 42); upstream refuses it there.
+// - An STL, OBJ or PLY file without `units` is refused (decision 45): upstream takes it as millimetres. For a 3MF or glTF
+//   file, which states its unit, `units` overrides that unit (decision 45); upstream refuses it there.
 // - Each mesh is its own body and step (one body per mesh, as file.insert_step makes one per solid); a glTF comes in flat,
-//   one body per placed mesh (decision 40), without its node tree as components.
+//   one body per placed mesh (decision 43), without its node tree as components.
 // - Not ported: OpenUSD files and `geometry`, `origin`, `crease_angle_degrees` (the display splits smooth regions at 30°),
 //   materials' looks, and the reply's per-mesh header (its bodies, units and stand_up are in the steps it generated).
 

@@ -219,7 +219,7 @@ describe("readers", () => {
     const imported = importMeshFile(file, { gap: 0 });
     expect(imported.unit).toBe("in");
     expect(measureMesh(imported.meshes[0]!.mesh).volume_mm3).toBeCloseTo(1000, 3);
-    // The call's unit overrides the stated one (decision 42).
+    // The call's unit overrides the stated one (decision 45).
     expect(measureMesh(importMeshFile(file, { units: "mm", gap: 0 }).meshes[0]!.mesh).volume_mm3).toBeCloseTo(1000 / 25.4 ** 3, 6);
   });
 

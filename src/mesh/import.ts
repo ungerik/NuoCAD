@@ -1,8 +1,8 @@
 // Mesh import (step M3 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Mesh primitives"): a file's meshes
-// scaled to mm by the unit given (or the one the file states, decision 42), stood up when the file has Y up, welded
+// scaled to mm by the unit given (or the one the file states, decision 45), stood up when the file has Y up, welded
 // within the gap given (decision 14), triangles that collapsed dropped, each sheet's orientation made consistent, and
 // checked: a `MeshBody` when closed, else a `MeshSurface` with its defects. Nothing is repaired silently: what changed
-// is counted in the result. Replay runs the same steps on the same bytes (decision 39), so the result is a function of
+// is counted in the result. Replay runs the same steps on the same bytes (decision 42), so the result is a function of
 // the file, the unit, the gap and the up axis.
 
 import { isAsciiStl, isBinaryStl, isBinaryStlWithoutCount, readStl } from "./read/stl.js";
