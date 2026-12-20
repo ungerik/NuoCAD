@@ -219,7 +219,7 @@ printf 'pub struct Nothing;\n' > "$TMP/noenum.rs"
 expect "parse_feature_kinds: file without the enum → E_ENUM_NOT_FOUND" 1 "E_ENUM_NOT_FOUND" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/noenum.rs"
 jq '.steps[0].command = "sketch.nothing"' "$ROOT/spec/examples/plate.batch.json" > "$TMP/unknown.json"
 expect "validate-batch: command outside the scope rejected" 1 "not in the catalogue scope" -- bun "$S/lib/validate-batch.ts" "$TMP/unknown.json"
-jq '.steps[3].params.distance = "thick"' "$ROOT/spec/examples/plate.batch.json" > "$TMP/schema.json"
+jq '.steps[3].params.distance = true' "$ROOT/spec/examples/plate.batch.json" > "$TMP/schema.json"
 expect "validate-batch: authored paramsSchema violation rejected" 1 "params/distance: must be number" -- bun "$S/lib/validate-batch.ts" "$TMP/schema.json"
 # upstream rewords sketch.create's params doc without changing its keys: wording-only, not a type-level change
 sed -i.bak 's/plane: XY|XZ|YZ; name?/plane: XY|XZ|YZ (named); name?/' "$FAKE/bin/solidcraft-cli" && rm -f "$FAKE/bin/solidcraft-cli.bak"
@@ -381,7 +381,7 @@ expect "check-port-docs: an exclusion without a reason → E_UNCLASSIFIED" 1 "ex
 # no_claim=draft fidelity beyond these rules (the drafts give a token floor, not the contract).
 cat > "$TMP/ctt.jq" <<'EOF'
 (.toolCount == (.tools | length)) and (.toolCount > 100)
-and ([.tools[] | select(.name == "expr_evaluate") | .input_schema | (.properties.kind.enum == ["length", "angle", "mass", "volume", "area", "unitless"]) and (.properties | has("intent") | not)] == [true])
+and ([.tools[] | select(.name == "inspect_silhouette") | .input_schema | (.properties.view.enum == ["front", "back", "left", "right", "top", "bottom", "iso"]) and (.properties | has("intent") | not)] == [true])
 and ([.tools[] | select(.name == "sketch_constraint_horizontal_vertical") | .input_schema | (.properties | has("line") and has("points") and .mode.enum == ["horizontal", "vertical"]) and (.required | contains(["intent", "expected_revision", "operationId"]))] == [true])
 EOF
 expect "count-tool-tokens: --dry-run JSON survives a pipe, with enum, alternative-key and meta drafts" 0 "" -- sh -c "bun '$S/count-tool-tokens.ts' --dry-run | jq -e -f '$TMP/ctt.jq' >/dev/null"

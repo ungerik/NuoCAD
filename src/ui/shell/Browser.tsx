@@ -25,7 +25,7 @@ import { parseFilletEdges } from "../../ops/edgeRefs";
 import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
-import { extrudeDirection, extrudeExtentFields, holeDialogFromParams } from "../dialogs/calls";
+import { extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -665,6 +665,47 @@ export async function editFeature(step: string): Promise<void> {
     });
     return;
   }
+  if (params.command === "solid.pipe" || params.command === "solid.sweep") {
+    // The path as later cuts left it (foldedSteps), each entry by its sketch; curves its sketch no longer has are left
+    // out, to be picked again (upstream dialogs.rs:14845-14849).
+    const p = params.params;
+    const home = String(p["path_sketch"]);
+    const entries: unknown[] = Array.isArray(p["path"]) ? p["path"] : typeof p["path"] === "string" ? [p["path"]] : [];
+    const has = (sketch: string, curve: string) => {
+      const k = s.snapshot?.sketches.find((x) => x.stepId === sketch);
+      return Boolean(k && (k.curves.some((c) => c.id === curve) || (k.wires ?? []).some((w) => w.id === curve)));
+    };
+    const path = entries.flatMap((e) => {
+      const pick = typeof e === "string" ? { sketch: home, curve: e } : typeof e === "object" && e !== null ? { sketch: String((e as Record<string, unknown>)["sketch"]), curve: String((e as Record<string, unknown>)["curve"]) } : null;
+      return pick && has(pick.sketch, pick.curve) ? [pick] : [];
+    });
+    const op = p["operation"];
+    const operation: { operation?: "join" | "cut" | "intersect" } = op === "join" || op === "cut" || op === "intersect" ? { operation: op } : {};
+    // Target bodies by the names they hold now, as Edit Extrude lists them, so a renamed target is still lit and listed.
+    const targets = Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? p["targets"].map(String))] } : {};
+    if (params.command === "solid.pipe") {
+      const num = (v: unknown) => (typeof v === "number" ? `${v} mm` : "");
+      s.openDialog({ kind: "pipe", path, diameter: num(p["diameter"]), hollow: typeof p["wall"] === "number", wall: num(p["wall"]), ...operation, ...targets, editing: step });
+      return;
+    }
+    const { profiles, defaults } = stepProfiles(params);
+    const o = p["orientation"];
+    const direction = Array.isArray(o) && o.length === 3 && o.every((v) => typeof v === "number") ? (o as [number, number, number]) : undefined;
+    s.openDialog({
+      kind: "sweep",
+      sketch: String(p["sketch"]),
+      profiles,
+      ...(defaults ? { defaults } : {}),
+      ...(p["profiles"] === "all" ? { all: true as const } : {}),
+      path,
+      orientation: direction ? "direction" : o === "parallel" ? "parallel" : "perpendicular",
+      ...(direction ? { direction } : {}),
+      ...operation,
+      ...targets,
+      editing: step,
+    });
+    return;
+  }
   if (params.command === "solid.hole") {
     s.openDialog(holeDialogFromParams(step, params.params));
     return;
@@ -698,7 +739,8 @@ export async function editFeature(step: string): Promise<void> {
       kind: "extrude",
       sketch: String(p["sketch"]),
       profiles,
-      distance: p["distance"] === undefined ? "10 mm" : `${Number(p["distance"])} mm`,
+      // A stored expression shows as typed (fieldText), a number with its unit.
+      distance: fieldText(p["distance"], "mm", "10 mm"),
       direction: extrudeDirection(p),
       reverse: p["direction"] === "negative",
       ...extrudeExtentFields(p),
@@ -723,7 +765,7 @@ export async function editFeature(step: string): Promise<void> {
     // {all} back as it is (a rebind answering it stays keyed to it). Clear makes the selection explicit.
     const parsed = parseFilletEdges(p["edges"]);
     if (parsed?.all) {
-      s.openDialog({ kind: "fillet", edges: [], radius: `${Number(p["radius"])} mm`, editing: step, all: parsed.refs[0]!.step });
+      s.openDialog({ kind: "fillet", edges: [], radius: fieldText(p["radius"], "mm"), editing: step, all: parsed.refs[0]!.step });
       return;
     }
     const edges = Array.isArray(p["edges"])
@@ -733,7 +775,7 @@ export async function editFeature(step: string): Promise<void> {
           return { body: "", index: -1, ref, label: match?.role ?? ref.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
         })
       : [];
-    s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step });
+    s.openDialog({ kind: "fillet", edges, radius: fieldText(p["radius"], "mm"), editing: step });
     return;
   }
   if (params.command === "solid.combine") {

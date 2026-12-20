@@ -535,9 +535,10 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
-    // The in-scope ids of the vendored registry at b01cd951, canvas.* (canvas.decal since 2026-12-14) included, and
-    // NuoCAD's own (src/ops/own-commands.ts).
-    expect(COMMANDS.length).toBe(551 + OWN_COMMANDS.length);
+    // The in-scope ids of the vendored registry at b01cd951, canvas.* (canvas.decal since 2026-12-14), the three
+    // assembly.intended_contact.* ids (2026-12-18) and appearance.* (2026-12-20) included, and NuoCAD's own
+    // (src/ops/own-commands.ts).
+    expect(COMMANDS.length).toBe(564 + OWN_COMMANDS.length);
   });
 
   // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
@@ -714,7 +715,7 @@ describe("dialog calls", () => {
   const profiles = [{ curves: ["l1", "l2", "l3", "l4"] }];
   // Value: protects=the op each dialog state produces (upstream's apply_commands): symmetric and reversed extents, a
   // negative distance flips the side, the picked profiles go as {curves} picks, an edit amends and clears dropped keys
-  // with null, unparsable text or no profile is a reason not a call; fails_when=a field maps to the wrong param;
+  // with null, an empty box or no profile is a reason not a call (other text goes as an expression); fails_when=a field maps to the wrong param;
   // why_new=dialogs are new; seam=none; no_claim=preview.
   it("builds extrude and fillet calls", () => {
     expect(extrudeCall(extrude)).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, profiles } });
@@ -722,7 +723,9 @@ describe("dialog calls", () => {
     expect(extrudeCall({ ...extrude, reverse: true })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, direction: "negative", profiles } });
     expect(extrudeCall({ ...extrude, distance: "-4" })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 4, direction: "negative", profiles } });
     expect(extrudeCall({ ...extrude, distance: "0" })).toBe("extrude distance is zero");
-    expect(typeof extrudeCall({ ...extrude, distance: "d1*2" })).toBe("string");
+    // Text that is not a plain length goes as an expression, as typed (decision 50); an empty box is a reason.
+    expect(extrudeCall({ ...extrude, distance: " d1*2 " })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: "d1*2", profiles } });
+    expect(typeof extrudeCall({ ...extrude, distance: "  " })).toBe("string");
     expect(typeof extrudeCall({ ...extrude, sketch: null, profiles: [] })).toBe("string");
     expect(extrudeCall({ ...extrude, profiles: [] })).toContain("select a profile");
     expect(extrudeCall({ ...extrude, editing: "E1" })).toEqual({ op: "amend", stepId: "E1", params: { distance: 10, extent: null, direction: null, profiles } });
@@ -1382,7 +1385,7 @@ describe("app state and sketch tools", () => {
     let failing = false;
     const defect = { code: "Internal" as const, what: "runtime defect", recovery: "", sideEffects: "unknown" as const, context: {} };
     rt.handle = (req) => {
-      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance!);
+      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance as number);
       if (req.kind === "preview" && failing) return { kind: "failed", error: defect };
       return handle(req);
     };
@@ -3481,10 +3484,11 @@ describe("sketch tool states", () => {
     }],
     // The /ship coverage audit's row: without commitDimension's first guard, unreadable text commits the measured value
     // silently; without the second, the core's refusal replaces the tool's wording (each passed the whole suite).
+    // Text that is not a plain length goes to the core as an expression (decision 50): only an empty box is unreadable here.
     ["dimension: typed text it cannot read, or a length not above zero, is refused in the status line and nothing is sent", async () => {
       const rt = await sketchWith("sketch.dimension");
       await clickMid("l1");
-      for (const [text, says] of [["2*3", "type a length"], ["0", "greater than zero"], ["-4 mm", "greater than zero"]] as const) {
+      for (const [text, says] of [["  ", "type a length"], ["0", "greater than zero"], ["-4 mm", "greater than zero"]] as const) {
         setDimensionText(text);
         await commitDimension();
         expect(useStore.getState().status, text).toMatchObject({ error: true });
@@ -5102,8 +5106,9 @@ describe("replay edge cases found in review", () => {
   });
 
   // Value: protects=a recorded Move/Copy dialog survives a save and reopen in the states a person leaves it in (as Move
-  // opens it, a Center point picked with Create Copy, the anchor placed and typed, From and To picked), shows its fields
-  // on the replay card, and a malformed one is skipped; fails_when=dialogShapeOk's sketchMove case refuses a state the
+  // opens it, a Center point picked with Create Copy, the anchor placed and typed, From and To picked, Z Distance in a
+  // 3D sketch, the 3D Manipulator with its anchor typed), shows its fields on the replay card, and a malformed one is
+  // skipped; fails_when=dialogShapeOk's sketchMove case refuses a state the
   // dialog really has (parseTrack then drops every Move/Copy event of a recording) or lets a malformed one through to
   // the dialog, or dialogFields names the wrong Center; why_new=the Move/Copy dialog is new on this branch and no test read
   // its recorded events back; seam=parseTrack; no_claim=the dialog's drawing and its handles.
@@ -5114,14 +5119,21 @@ describe("replay edge cases found in review", () => {
     const copied = { ...opened, center: { point: "p3" }, x: "5 mm", angle: "30 deg", copy: true, field: 2 as const };
     const anchored = { ...opened, center: { at: [1.5, -2] as const }, x: "3.25 mm", y: "-1 mm", anchor: true, anchorText: ["1.5", "-2 mm"] as const };
     const fromTo = { ...opened, from: "p1", to: "p4", input: 3 as const, x: "10 mm", y: "4 mm" };
-    const good = [opened, copied, anchored, fromTo].map((dialog) => ({ rev: 1, t: 0, kind: "dialog", dialog }));
+    // In a 3D sketch with Z Distance, and with the 3D Manipulator (step W2 of the 3D sketches plan).
+    const lifted = { ...opened, threeD: true, z: "4 mm", field: 3 as const };
+    const spatial = { ...opened, spatial: true, move3: ["1 mm", "0 mm", "2 mm"] as const, turn3: ["90 deg", "0 deg", "0 deg"] as const, pivot3: [5, 10, 0] as const, anchor: true, anchorText3: ["5", "10", "x"] as const, field3: 3 as const };
+    const good = [opened, copied, anchored, fromTo, lifted, spatial].map((dialog) => ({ rev: 1, t: 0, kind: "dialog", dialog }));
     const bad = [
       { ...opened, input: 4 },
       { ...opened, center: { point: "p3", at: [0, 0] } },
       { ...opened, center: { at: [1, 2, 3] } },
       { ...opened, anchorText: ["1"] },
-      { ...opened, field: 3 },
+      { ...opened, field: 4 },
       { ...opened, entities: ["l1", 7] },
+      { ...opened, field3: 6 },
+      { ...opened, move3: ["1 mm"] },
+      { ...opened, pivot3: [1, 2] },
+      { ...opened, spatial: "yes" },
     ].map((dialog) => ({ rev: 1, t: 0, kind: "dialog", dialog }));
     const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-12-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [...good, ...bad] as never);
     const r = parseTrack(text, { first: "op-a", revision: 1 });
@@ -5129,6 +5141,8 @@ describe("replay edge cases found in review", () => {
     expect(dialogFields(opened)).toEqual([["X Distance", "0 mm"], ["Y Distance", "0 mm"], ["Angle", "0 deg"], ["Entities", "2"]]);
     expect(dialogFields(copied)).toEqual([["X Distance", "5 mm"], ["Y Distance", "0 mm"], ["Angle", "30 deg"], ["Center", "p3"], ["Create Copy", "yes"], ["Entities", "2"]]);
     expect(dialogFields(anchored)).toEqual([["X Distance", "3.25 mm"], ["Y Distance", "-1 mm"], ["Angle", "0 deg"], ["Center", "(1.5, -2)"], ["Entities", "2"]]);
+    expect(dialogFields(lifted)).toEqual([["X Distance", "0 mm"], ["Y Distance", "0 mm"], ["Z Distance", "4 mm"], ["Angle", "0 deg"], ["Entities", "2"]]);
+    expect(dialogFields(spatial)).toEqual([["3D Manipulator", "yes"], ["X Distance", "1 mm"], ["Y Distance", "0 mm"], ["Z Distance", "2 mm"], ["X Rotation", "90 deg"], ["Y Rotation", "0 deg"], ["Z Rotation", "0 deg"], ["Entities", "2"]]);
   });
 
   // Value: protects=a recorded Combine dialog and an Extrude dialog with Operation/Target Bodies survive track replay and

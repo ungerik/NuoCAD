@@ -2707,6 +2707,30 @@
       "icon": "measure"
     },
     {
+      "id": "assembly.intended_contact.add",
+      "label": "Mark Contact Intended",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "interference"
+    },
+    {
+      "id": "assembly.intended_contact.remove",
+      "label": "Remove Intended Contact",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "delete"
+    },
+    {
+      "id": "assembly.intended_contact.list",
+      "label": "List Intended Contacts",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "list"
+    },
+    {
       "id": "inspect.sweep_clearance",
       "label": "Sweep Clearance",
       "tab": "",
@@ -3883,6 +3907,70 @@
       "icon": "material"
     },
     {
+      "id": "appearance.assign",
+      "label": "Appearance",
+      "tab": "SOLID",
+      "panel": "MODIFY",
+      "shortcut": "A",
+      "icon": "appearance"
+    },
+    {
+      "id": "appearance.copy",
+      "label": "Copy Look",
+      "tab": "",
+      "panel": "",
+      "shortcut": "Ctrl+Alt+C",
+      "icon": "copy"
+    },
+    {
+      "id": "appearance.paste",
+      "label": "Paste Look",
+      "tab": "",
+      "panel": "",
+      "shortcut": "Ctrl+Alt+V",
+      "icon": "paste"
+    },
+    {
+      "id": "appearance.favorite",
+      "label": "Favorite Look",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "favorite_look"
+    },
+    {
+      "id": "appearance.chain",
+      "label": "Appearance Chain",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "inspect"
+    },
+    {
+      "id": "appearance.replace",
+      "label": "Replace Appearance",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "appearance"
+    },
+    {
+      "id": "appearance.library",
+      "label": "Appearance Library",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "library"
+    },
+    {
+      "id": "appearance.list",
+      "label": "List Appearances",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "list"
+    },
+    {
       "id": "material.list",
       "label": "List Materials",
       "tab": "",
@@ -4409,6 +4497,22 @@
       "panel": "",
       "shortcut": null,
       "icon": "shield"
+    },
+    {
+      "id": "appearance.paint",
+      "label": "Paint Appearance",
+      "tab": "",
+      "panel": "",
+      "shortcut": "B",
+      "icon": "appearance"
+    },
+    {
+      "id": "appearance.pick_up",
+      "label": "Pick Up Appearance",
+      "tab": "",
+      "panel": "",
+      "shortcut": "I",
+      "icon": "select"
     }
   ]
 }

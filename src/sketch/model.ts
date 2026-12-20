@@ -10,6 +10,7 @@ import { validatePatternConstraint, type SketchPattern } from "./pattern.js";
 import { checkSpline, nearestOnSpline, smoothRefusal, splineRefusal } from "./spline.js";
 import { ellipseRefusal, nearestOnEllipse } from "./ellipse.js";
 import type { OffsetChain } from "./offset.js";
+import type { SketchWire, WireConstraint } from "./wire.js";
 
 /** Lengths and coordinates beyond this (1 km) are refused: OCCT's precision model assumes a modelling range. */
 export const MODEL_RANGE_MM = 1e6;
@@ -262,6 +263,24 @@ export interface SketchModel {
   /** Each Break or Trim that cut a curve into pieces, in the order they ran (modify.ts recordSplit): a feature that lists
    *  the curve lists every piece (upstream follow_split_curve, 53fceb367d). Absent when no cut made a piece. */
   splits?: CurveSplit[];
+  /** The sketch's 3D curves (wire.ts, upstream wires); absent when it has none. */
+  wires?: SketchWire[];
+  /** The 3D constraints on them (upstream wire_constraints); absent when there are none. */
+  wireConstraints?: WireConstraint[];
+  /** The sketch's options (upstream SketchView, set by sketch.options); absent while every one is at its default. */
+  view?: SketchOptions;
+}
+
+/** A sketch's own options, under upstream's SketchView names: `three_d` lets drawing leave the sketch plane (3D Sketch),
+ *  `hide_grid` hides its grid while it is open. Each is absent at its default (false). */
+export interface SketchOptions {
+  readonly three_d?: true;
+  readonly hide_grid?: true;
+}
+
+/** Whether the sketch has 3D on: its drawing may leave its plane (upstream view.three_d). */
+export function isThreeD(m: SketchModel): boolean {
+  return m.view?.three_d === true;
 }
 
 /** A curve a Break or Trim cut into `pieces` (in order along it: the curve itself when it is still there, then the new
@@ -278,6 +297,8 @@ export interface Created {
   curves: string[];
   constraints: string[];
   dimensions: string[];
+  /** The 3D curves the step made (upstream created.wires); absent when none. Their joints are among `constraints`. */
+  wires?: string[];
 }
 
 export const ORIGIN = "origin";
@@ -369,8 +390,8 @@ export function curveEnds(c: SketchCurve): [string, string] | null {
 }
 
 /** Whether any point, curve, constraint or pattern of the sketch has id `id` (upstream id_taken). */
-function idTaken(m: SketchModel, id: string): boolean {
-  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id) || m.patterns?.some((p) => p.id === id) === true;
+export function idTaken(m: SketchModel, id: string): boolean {
+  return id === ORIGIN || m.points.some((p) => p.id === id) || m.curves.some((c) => c.id === id) || m.constraints.some((c) => c.id === id) || m.patterns?.some((p) => p.id === id) === true || m.wires?.some((w) => w.id === id) === true || m.wireConstraints?.some((c) => c.id === id) === true;
 }
 
 /** A new unused id with the given prefix (`l` → `l3`). Throws past the safe integers, where `n++` stops counting. */
@@ -885,16 +906,32 @@ export function rectangleTwoPoint(m: SketchModel, p0: Vec2, p1: Vec2, connect = 
 }
 
 /** What a step added to a sketch: the ids `after` has and `before` did not, in creation order. */
-export function createdBetween(before: { points: readonly { id: string }[]; curves: readonly { id: string }[]; constraints: readonly { id: string }[] }, after: SketchModel): Created {
-  const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
+export function createdBetween(before: SketchIds, after: SketchModel): Created {
+  const old = new Set([...before.points, ...before.curves, ...before.constraints, ...(before.wires ?? []), ...(before.wireConstraints ?? [])].map((x) => x.id));
   const fresh = <T extends { id: string }>(xs: readonly T[]) => xs.filter((x) => !old.has(x.id));
   const cons = fresh(after.constraints);
+  const wires = fresh(after.wires ?? []).map((w) => w.id);
   return {
     points: fresh(after.points).map((p) => p.id),
     curves: fresh(after.curves).map((c) => c.id),
-    constraints: cons.filter((c) => !isDimension(c.kind)).map((c) => c.id),
+    constraints: [...cons.filter((c) => !isDimension(c.kind)).map((c) => c.id), ...fresh(after.wireConstraints ?? []).map((c) => c.id)],
     dimensions: cons.filter((c) => isDimension(c.kind)).map((c) => c.id),
+    ...(wires.length ? { wires } : {}),
   };
+}
+
+/** What a sketch held before an edit, for createdBetween. */
+export interface SketchIds {
+  readonly points: readonly { id: string }[];
+  readonly curves: readonly { id: string }[];
+  readonly constraints: readonly { id: string }[];
+  readonly wires?: readonly { id: string }[];
+  readonly wireConstraints?: readonly { id: string }[];
+}
+
+/** The ids a sketch holds now, for createdBetween after an edit. */
+export function sketchIds(m: SketchModel): SketchIds {
+  return { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints], wires: [...(m.wires ?? [])], wireConstraints: [...(m.wireConstraints ?? [])] };
 }
 
 /** Circle through three points (upstream circumcircle); null when they are collinear, or its centre or radius is not

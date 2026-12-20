@@ -34,12 +34,21 @@ function withOwn(commands: readonly Command[]): Command[] {
   return out;
 }
 
-export const COMMANDS: readonly Command[] = withOwn(registry.commands.map((c) => (OLD_PLACES[c.id] ? { ...c, ...OLD_PLACES[c.id] } : c)));
+/** Commands the registry leaves placeless that NuoCAD's toolbar shows until the ribbon is built from upstream's
+ *  `SECTIONS`: 3D Sketch sits by Create Sketch, as in upstream's MODEL › SKETCH section (workspace.rs at b01cd951). */
+const NUOCAD_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = {
+  "sketch.create3d": { tab: "SOLID", panel: "CREATE" },
+};
+
+const PLACES = { ...OLD_PLACES, ...NUOCAD_PLACES };
+export const COMMANDS: readonly Command[] = withOwn(registry.commands.map((c) => (PLACES[c.id] ? { ...c, ...PLACES[c.id] } : c)));
 export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
 export const IMPLEMENTED: ReadonlySet<string> = new Set([
+  "appearance.assign",
   "sketch.create",
+  "sketch.create3d",
   "sketch.line",
   "sketch.rectangle.two_point",
   "sketch.circle.center",
@@ -102,6 +111,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.combine",
   "solid.emboss",
   "solid.engrave",
+  "solid.pipe",
+  "solid.sweep",
   "solid.hole",
   "inspect.measure",
   "inspect.interference",
@@ -117,6 +128,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "mesh.convert",
   "document.metadata",
   "document.metadata.set",
+  "parameters.change",
   "sketch.insert_svg",
   "sketch.insert_dxf",
   "canvas.insert",
@@ -166,6 +178,8 @@ const PROMOTED_COUNT: Record<string, number> = {
   "SKETCH/PATTERN": 3,
 };
 const PROMOTED_IDS: Record<string, readonly string[]> = {
+  // The registry's first four: 3D Sketch (placed here by NUOCAD_PLACES) stays in the panel's menu.
+  "SOLID/CREATE": ["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"],
   "SKETCH/CREATE": ["sketch.line", "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point", "sketch.slot.center_to_center", "sketch.polygon.inscribed", "sketch.spline.fit_point", "sketch.point"],
   // Upstream promotes Bill of Materials here too, outside the port scope.
   "SOLID/INSPECT": ["inspect.measure", "inspect.interference", "inspect.section"],
@@ -230,6 +244,8 @@ export function matchScore(text: string, query: string): number {
  *  shown under the tool's name. */
 export const COMMAND_HELP: Readonly<Record<string, string>> = {
   // Six more (upstream f11ad0ce, #4592); the tools are not ported yet, so they show with the disabled reason.
+  // en.json help.parameters.change (upstream #2758).
+  "parameters.change": "Opens the table of named values and expressions that drive the dimensions of the design. Use it to change a size in one place and let every feature that uses it follow.",
   "solid.combine": "Joins bodies, cuts them out of a target body, or keeps only the volume they share, and can keep the tool bodies. Use it to merge parts, to cut one shape with another or to find where two bodies overlap.",
   "solid.loft": "Blends a smooth solid between two or more sketch profiles, or from a profile to a point. Use it for transitions, funnels, handles and any shape that changes section along its length.",
   "solid.mirror": "Makes a mirrored copy of the selected bodies or features across a plane, and can merge it with the original. Use it for symmetric parts, so that you model one half and get both.",

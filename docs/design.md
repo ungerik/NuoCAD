@@ -1327,6 +1327,17 @@ bind like any reference: a **body** operand by its maker step is orphan-only, be
 a clearance measures, not a binding fault; a **face** operand `{step, role}` follows the per-entity-kind
 table above, so a face that moved within its own step beyond tolerance is *suspect*.
 
+*(Decided 2026-12-20, extensions plan decision 55.)* An imported body's faces are named `f1`, `f2`… in its STEP
+file's order, and a reference to one records the file it was picked on, so the import reading another file makes it a
+conflict (`src/ops/sources.ts`). When the import's file changes (a linked file updated or relinked, or the import
+amended to another file), its faces are matched by geometry, one to one, and each reference to a face found again is
+rebound by a `resolution` written in the same unit, so replay never decides it again. A clearance requirement's face
+operands, which take no resolutions, record their file too and are amended to the matched faces in that unit (an
+amend the weakening guard lets through only from the matching). A face
+not found again, or matched ambiguously, leaves the reference a conflict, answered by a pick. A face found again but
+moved was matched within tolerance, so it rebinds as the table above's silent row (not *suspect*, a move beyond
+tolerance and a conflict); the update's report lists every reference rebound to it.
+
 ### Replay
 
 Fold amendments and retractions over ops in log order along the ancestor path root→`head`
@@ -2261,6 +2272,11 @@ appearances). They are the first
 log entries that name a project asset (`assets/<sha256>.<ext>`), and the base of plan-scan conversion
 (`docs/plans/2026-12-13-plan-scans.md`), whose compute bridge gives the local MCP bridge of *Local MCP in browser and
 Electron* a second role: host for software too heavy for the browser (a vision model, aerodynamic solvers).
+
+Appearances came in on 2026-12-20 (564 ids at `b01cd951`; extensions plan decisions 58 to 60, steps AP1 to AP3): the
+ten `appearance.*` ids, plain looks (a colour and an opacity) on bodies, faces and components, kept apart from the
+timeline as upstream keeps them, carried by the 3MF and STEP exports and read from STEP files. The `library.*`
+namespace (the local look and material libraries) and the PBR finishes stay out of scope.
 
 ## Revision note 2026-12-20 (Business Source License 1.1)
 

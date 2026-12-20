@@ -23,6 +23,7 @@ import type { SnapCurve } from "./snap";
 import { activeSketch, hidesLinked, snapCurves, toSketch, type Mods } from "./tools";
 import { pointAt, type P2 } from "../../sketch/geom";
 import { heldMidpoint } from "./midpoints";
+import { isWireId } from "./wires";
 import { reloadOnHotUpdate } from "../hot";
 
 /** The snap of the drag in progress, for the overlay (DragSnapOverlay): null when there is none. */
@@ -60,7 +61,8 @@ export function dragPress(x: number, y: number): boolean {
   const sk = activeSketch();
   if (!sk) return false;
   const hit = sketchSelAt(sk, x, y);
-  if (!hit || (hit.kind !== "skpoint" && hit.kind !== "skcurve" && hit.kind !== "skmid") || hit.id === ORIGIN) return false;
+  // A 3D curve or point is not dragged on the plane: moving one is sketch.move3d (step W3 of the 3D sketches plan).
+  if (!hit || (hit.kind !== "skpoint" && hit.kind !== "skcurve" && hit.kind !== "skmid") || hit.id === ORIGIN || isWireId(sk, hit.id)) return false;
   const from = toSketch(sk, x, y);
   if (!from) return false;
   // A line's midpoint moves the point a MidPoint holds there, else the line (viewport.rs point_at_midpoint, #10510).

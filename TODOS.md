@@ -99,7 +99,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies), M3 (mesh import) and M5 (tessellated STEP, `file.stl_to_step`) are done (2026-12-20, below); M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. A2 (references across components) was designed 2026-12-20 with the owner's decisions 61 to 63; its part that needs no placements (reads and named writes across components, `component.delete` keeping the steps other components use) was built 2026-12-20, with the STEP case (a part in another component built on an import's faces; `tests/step-cross-component.test.ts`). The frame mapping, the occurrence path and the resolved transforms were built after A1, 2026-12-20 (the plan's "Frames, as upstream at `b01cd951`"). Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies), M3 (mesh import) and M5 (tessellated STEP, `file.stl_to_step`) are done (2026-12-20, below); M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. A2 (references across components) was designed 2026-12-20 with the owner's decisions 61 to 63; its part that needs no placements (reads and named writes across components, `component.delete` keeping the steps other components use) was built 2026-12-20, with the STEP case (a part in another component built on an import's faces; `tests/step-cross-component.test.ts`). The frame mapping, the occurrence path and the resolved transforms were built after A1, 2026-12-20 (the plan's "Frames, as upstream at `b01cd951`"). Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built. A3 (linked files) is planned (2026-12-20, decisions 54 to 57, section "Linked files (A3)"): A3a, linked STEP files with Update Links, faces matched by geometry when a file changes and the copy kept when the file is gone, is built after A1 and P1 merge; A3b, linked designs with parameter values, waits for A1, P1, A2 and A3a.
 - **Holes: what K4 left (2026-12-18):** `solid.hole` refuses `modeled: true` and `ease_out` (waiting on `solid.thread`), `far` (far-side counterbore/countersink seats), `bridge` (3D-print counterbore bridge layers), `references` (edge/vertex offset placement) and `measure_from` (`position` vs `entry_face`). Expression strings for hole dimensions wait on parameters (P1).
 - **Occurrences: what A1 left (2026-12-20):** a 3D point picked on a placement away from the design's origin reaches a command in world coordinates, where the command reads it in the active component's frame: a sketch on a face and every pick by reference are right, a typed or picked 3D point in a placed component (a canvas's corners, an emboss handle's drag) is offset by the placement (convert world to the active placement in the UI before such a call). `component.move_bodies` and `.move_features` refuse to move geometry between components that stand in different places, or out of one placed more than once (moving the geometry with its placement is not ported, nor are `move_bodies`' `component_path`/`from_path` params). `component.paste_new` refuses a component holding a `component.move_bodies` or `.move_features` step (the copy waits for A2's references across components), and `component.mirror` refuses `follow: false` (every mirror follows its source). The Move dialog takes typed values; upstream drags a gizmo. Every placement action in the browser runs a registry command, so none waits for agent parity. The overlap, clearance and gap checks and the requirements see every placement (a further one by its world name, "Block (Bracket:2)", its whole occurrence path for a nested part); a side of `exclude_pairs` or of an intended contact names a body, not an occurrence, and a requirement names a body and holds over all its placements (one placement cannot be named). STEP assemblies (built 2026-12-20, the plan's "STEP assemblies (after A1)") leave: colours, the occurrences' names from the file (NuoCAD numbers them), MAPPED_ITEM placements (such a file comes in flat, with a warning), upstream's rigid group around an import, and a product with both bodies and components, which the export writes as a part of its own name inside it (XCAF). Not started: `occurrence.align`, `.drag`, `.enable`, `.bom_type`, `component.copy_bodies`, Capture Position (`capture: false`), `until_contact`, joints.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
@@ -138,14 +138,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — STEP: what the 2026-12-20 port left
 
 - **What:** STEP export and import landed (steps X1 and X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
-  `CHANGELOG.md`), and with A1 STEP assemblies both ways and `structure: products` on export. Left: colours and materials both ways (NuoCAD's
-  bodies have none yet); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
+  `CHANGELOG.md`), and with A1 STEP assemblies both ways and `structure: products` on export. Left: materials both
+  ways (colours landed with AP3); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
   OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`); a demo. The product data (part
   number, project, description, revision) and the header's time stamp came 2026-12-20; one product per component waits
   for A1.
 - **Why:** Parts from suppliers and other CAD come as STEP assemblies with colours; a flat import loses which solids
   are one part.
-- **Depends on:** A1 for occurrences; body appearances for colours.
+- **Depends on:** A1 for occurrences.
 
 ## P2 — Mesh bodies: what the 2026-12-20 port left
 
@@ -176,9 +176,67 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   conflict (`src/ops/sources.ts`: each reference records, per import its role reaches, the file's sha256 and solid; an
   amend that sends the same reference again keeps the old file, so a conflict is answered by a rebind). A face that is
   still there in the new file (same plane or surface, same place) could be matched by geometry and rebound without
-  asking, as the sketch-on-face rebinding does.
+  asking, as the sketch-on-face rebinding does. Planned 2026-12-20 as part of step A3a (linked STEP files) of
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 55, "Matching bodies and faces when the file
+  changes"): faces matched one to one in three tiers by a core matching phase (`component.apply_link_update`), each
+  stale reference rebound by a `resolution` and each clearance requirement amended, all in one unit.
 - **Why:** a revised supplier part with one hole moved asks again for every pocket and fillet on it.
 - **Effort:** CC M.
+
+## P2 — Parameters: what the 2026-12-20 port (step P1) left
+
+- **What:** step P1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` landed (CHANGELOG "parameters and
+  expressions"). Left, each small unless said:
+  - Values that take no expression yet (decision 49 chose the registry's numbers and the tools' main fields): sketch
+    coordinates, pattern counts and spacings, emboss and engrave offsets, canvas values, `sketch.offset`'s `param` and
+    `param2` (still refused "parameters are not ported yet"), and the extrude dialog's other boxes; each is one
+    `HAND_FIELDS` line in `src/ops/exprFields.ts` plus its overlay schema and ledger note, S each.
+  - `part_number_expression` (`document.metadata.set` and `component.metadata.set`), a `bom_quantity` that names a
+    parameter (`src/ops/partprops.ts` `amount` evaluates without them), and `sketch.inspect`'s parameter fields, now
+    portable (the bill of materials, step L5, landed beside P1 and still refuses them), S each.
+  - Upstream's `sketch.toggle_driven` `name` (name a dimension as it is switched), S.
+  - A dimension whose expression comes to a negative value keeps the side its step recorded: a value edit typed negative
+    flips, an expression changing sign later does not (replay.ts `dimensionValued`), S-M.
+  - `ops.parameters.preview` runs no extension builder, so extension steps keep what they generated in a preview, S-M.
+  - A read that looks up another step's values in `doc.folded` gets an extension or registry step's expression as its
+    text (`evaluatedView` in `src/ops/cadops.ts` evaluates only the hand-written tools' fields, `HAND_FIELDS`), so a
+    read multiplying them, like `docs/library.md`'s `my.parts/area`, comes to NaN. Giving reads numbers there must keep
+    the texts the parameters' own reads (`parameters.users`) find their readers by, S-M.
+  - The Parameters window's missing parts (upstream `params_dialog.rs`): the Named / Dimensions / Key parameters
+    views, groups shown and edited (`parameters.group.*` are calls only), sorting and filtering, held changes with Apply
+    and Cancel, sliders, the dependency graph, and completion under the expression boxes (`parameters.complete` is
+    ported), M.
+  - The parameters commands are not in a demo yet (`tests/sessions.test.ts` DEMO_UNCOVERED), S.
+  - `a = 30` typed in an angle dimension's box is refused ("expected an angle, got a length"): the definition's
+    parameter takes mm, as a bare number does, before the dimension's kind is known. Its unit could come from the
+    dimension it is typed in, as a hand-written tool's angle field gives its own (`a = 30 deg` works today), S.
+  - Automatic `d1`, `d2`, … names stay out (decision 51, owner 2026-12-20); revisit only if the owner asks.
+- **Context:** owner decisions 48 to 53 (2026-12-20) in the plan's "Parameters" section.
+
+## P2 — Appearances: what AP1 to AP3 left (2026-12-20)
+
+- **What:** Steps AP1 (appearances core, viewport, Appearance dialog), AP2 (3MF colours) and AP3 (STEP colours both
+  ways) of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` are built. Left: (1) a STEP file whose faces the
+  kernel's reader heals into another face count comes in without its face colours (faces are matched by their place in
+  the solid's shells; matching them by geometry would keep them); (2) the paint and pick-up tools in the viewport (`appearance.paint` and `.pick_up` answer as reads; the
+  Appearance dialog applies looks now), copy and paste of a look from the browser's context menu, and the browser's
+  swatch beside a body with a look; (3) favourites kept between sessions (`appearance.favorite` answers but nothing
+  stores it); (4) the gallery thumbnail (`src/runtime/thumbnail.ts`) and the demo picture in the theme colour, not the
+  looks; (5) the `library.*` namespace and PBR finishes, out of scope by decisions 58 and 60. Found in the 2026-12-20
+  ship review and left open: (6) the viewport makes fresh position and normal buffers for each colour group of a body
+  (`src/ui/viewport/scene.tsx`), so a body of many face colours (an imported STEP file can bring hundreds) uploads its
+  mesh once per colour; one geometry with groups would share it; (7) the file's face colours are matched to faces by
+  their place in the shells and the face count alone, so a reader that keeps the count but reorders faces would put
+  them on the wrong faces (a check by each face's centre would catch it); (8) `MAX_OVERRIDES` is checked when a command
+  runs, not when a file opens, and a face look costs kernel reads per face on every replay, so a hand-made file with a
+  very large number of look steps would replay slowly; (9) the headless renderer (agent pictures) draws see-through
+  faces in mesh order, not back to front as the viewport does; (10) OCCT's reader takes no body whose name holds two quotes
+  in a row (written `''''` in the file; one quote, parentheses and commas read fine), so a STEP export of one cannot be
+  brought back in (measured 2026-12-20; a limit of the STEP port on main, not of the colours).
+- **Why:** A person can colour bodies and faces now and send them to a slicer and to other CAD in colour; the quicker
+  tools are next.
+- **Context:** `CHANGELOG.md` "Appearances"; the plan's "Appearances (AP1 to AP3)".
+- **Effort:** the tools S each; face matching by geometry CC M. **Priority:** P2.
 
 ## P2 — Design properties: what the 2026-12-17 port left
 
@@ -250,6 +308,49 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `distance`; the MCP tools are `src/mcp/tools.ts`. Requirements use the same calculations on every replay.
 - **Effort:** CC S for the tools themselves, once the exposure question is settled. **Priority:** P2. **Depends on:**
   the owner's choice between promoted tools and the generic `read`.
+
+## P2 — 3D sketches (the plan)
+
+- **What:** `docs/plans/2026-12-18-3d-sketches.md`. 3D sketch curves (upstream's wires: 3D points, lines, arcs and
+  splines on the ordinary sketch, with a 3D Sketch flag) and the 3D half of sketch Move/Copy: the Z arrow, the X/Y/Z
+  rings and `sketch.move` `spatial` and `z` (owner, 2026-12-18). Steps W1 (wires exist) and W2 (the 3D moves) answer
+  the request; W3 to W9 add 3D drawing by hand, the 3D solver, 3D constraints with planes and model edges, modify
+  tools, Include 3D Geometry, 3D DXF import and sweeps and pipes along 3D curves; step P ports Pierce.
+- **Why:** The b01cd951 port left the 3D manipulator out because NuoCAD sketches are planar; upstream's sweeps, pipes
+  and lofts take 3D sketch curves as paths and rails.
+- **Cons:** A second solver (upstream's wire LM, ported) runs after planegcs in every sketch with 3D curves.
+- **Effort:** W1, W2 CC M each; W3, W4, W6 CC L; W5, W7, W8 CC M; P CC S–M. **Priority:** P2. **Depends on:** nothing;
+  the owner answered the plan's questions on 2026-12-20 (as upstream: sweep and pipe right after W2, 3D curves stay put
+  when the plane moves, Pierce ported).
+- **Done 2026-12-20:** W1, W2, and `solid.pipe` and `solid.sweep` along planar and 3D curves (W9's first part: the
+  kernel's `SpacePath` and `sweepPath`, upstream's `path_points` resolver).
+- **Open from the pipe and the sweep:** the dialogs (done 2026-12-20, with the `pipes-and-sweeps` demo) leave out what the
+  commands leave out, and the Sweep's Direction pick (Follow Direction shows only as an edited step holds it; an agent
+  sends any direction), upstream's automatic switching between New Body and Join while the dialog is open, Tangent
+  Chain, and double-clicking a curve to pick its whole chain. A path of model edges
+  (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
+  (`face`), `twist`, `scale`, guide rails and `whole_curves`. A section drawn slanted to its
+  path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
+  assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
+  only for a path that runs partly along the direction.
+- **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
+  a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
+  non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
+  integrate face by face, each by its own rule. No test sweeps or pipes in a placed (non-root) component yet: a
+  component's frame is the identity until step A1, so such a test could not tell it from the root.
+- **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
+  the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
+  way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is
+  converted into the component's coordinates on every replay (`sketchops.ts` `inComponent`), so moving the component
+  afterwards changes where the move lands: record the motion in component coordinates, or confirm upstream's
+  `inverse_owner_frame` reads it the same way. The closed-path split (`fromProfileOnClosedPath`) is skipped when every
+  path entry is `{sketch, curve}` of one other sketch, because `path_sketch` still counts as a used sketch. A Move/Copy
+  dialog event recorded by v0.1.0 lacks the 3D fields and `parseTrack` skips it (a fix with its test is drafted:
+  default the 3D fields when they are absent).
+- **Agent parity, pictures:** the view tools' sketch labels (`sketchCandidates` in `src/view/labels.ts`) tag planar
+  curves and points only, so a picture puts no `w`/`q` tag on a 3D wire or point; an agent reads their ids through
+  `sketch.inspect` (`wires`) and reaches every 3D command through `execute`. Labels for wires need `SketchView` to
+  carry them and the highlight and selection refs to name them.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 
@@ -646,12 +747,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Circle-line fillet leftovers:** a line whose part past the circle is held (or whose length is held) is
     refused until the T-junction work (#28556) is ported; `end` (which of two crossings) is not ported; the UI
     Fillet tool does not send its click as `at`.
-  - **Sketch Move/Copy leftovers:** the 3D manipulator (the Z arrow and X/Y rings, needing `sketch.move` `spatial`
-    and `rotation` and 3D sketch curves), `sketch_move_classic`, expressions in the fields, Tab between fields,
-    arrows giving way head-on, the anchor snapping to points and non-line curves.
+  - **Sketch Move/Copy leftovers:** `sketch_move_classic`, expressions in the fields, Tab between fields, arrows giving
+    way head-on in the flat plane form, the anchor snapping to points and non-line curves, the nearer of two rings
+    seen on top of each other taking a press (the 3D Manipulator itself landed with step W2 of
+    `docs/plans/2026-12-18-3d-sketches.md`).
   - **UI leftovers:** V on a feature row or canvas is caught by the voice-note listener's default V key (owner
     question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
-    sketch's grid choice lasts for the session only (upstream saves it with `sketch.options`, which NuoCAD lacks);
+    sketch's grid choice is saved with `sketch.options` `grid` since step W1 of the 3D sketches plan (done 2026-12-20);
     upstream's red tint for cut faces in previews; the construction-window half of e82b91ef5b.
   - **Scroll wheel in the browser (0efc31d7, #16464, ported 2026-12-20):** no agent reaches the setting, because no
     preference has an MCP route yet (upstream's `ui.prefs` control); it only decides how a person's wheel moves the

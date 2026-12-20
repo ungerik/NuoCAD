@@ -5,8 +5,22 @@ import type { Vec2 } from "../kernel/types.js";
 import { ROOT_COMPONENT } from "../log/document.js";
 import { defaultMaterial, loopPolyline, namingPicks, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchModel } from "../sketch/model.js";
-import type { SketchView } from "./cadops.js";
+import type { SketchView, WireView } from "./cadops.js";
+import type { Frame } from "../geom/types.js";
+import type { SketchWire } from "../sketch/wire.js";
 import type { Replayer, ReplayState } from "./replay.js";
+import { frameDir, framePoint } from "../geom/frame.js";
+import type { WireExact } from "../sketch/wireGeom.js";
+import type { Vec3 } from "../geom/types.js";
+import { componentFrame } from "./components.js";
+
+/** The feature commands whose sketch is consumed (hidden from the view and not offered as a default profile). */
+export const CONSUMING_SKETCH_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss", "solid.engrave", "solid.sweep"]);
+
+/** The sketch step ids consumed by any active feature step. */
+export function consumedSketches(steps: readonly { readonly command: string; readonly retracted?: boolean; readonly params: Readonly<Record<string, unknown>> }[]): Set<string> {
+  return new Set(steps.filter((s) => CONSUMING_SKETCH_COMMANDS.has(s.command) && !s.retracted).map((s) => String(s.params["sketch"])));
+}
 
 /** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
 /** What a sketch view shows of its profiles beside their curves (polylines, the picks naming each, the default rule's
@@ -38,6 +52,10 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
       constraints: structuredClone(s.model.constraints),
       ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),
       ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
+      // The 3D curves in world coordinates: their own are the sketch's component's.
+      ...(s.model.wires?.length ? { wires: s.model.wires.map((w) => worldWire(w, s.component === ROOT_COMPONENT ? null : componentFrame(state.components, s.component))) } : {}),
+      ...(s.model.wireConstraints?.length ? { wireConstraints: structuredClone(s.model.wireConstraints) } : {}),
+      ...(s.model.view ? { options: { ...s.model.view } } : {}),
       closed: s.closed,
       finished: s.finished,
       report: structuredClone(s.report),
@@ -46,4 +64,12 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
       ...(found.error ? { profileError: found.error } : {}),
     };
   });
+}
+
+/** A wire as a view draws it: its polyline and fit points in world coordinates (`frame` its component's placement). */
+function worldWire(w: SketchWire, frame: Frame | null): WireView {
+  const at = (q: Vec3): Vec3 => (frame ? framePoint(frame, q) : [q[0], q[1], q[2]]);
+  const turn = (v: Vec3): Vec3 => (frame ? frameDir(frame, v) : [v[0], v[1], v[2]]);
+  const exact = w.exact?.map((e): WireExact => (e.type === "circle" ? { ...e, origin: at(e.origin), x: turn(e.x), y: turn(e.y), interval: [e.interval[0], e.interval[1]] } : { ...e, points: e.points.map(at), ...(e.weights ? { weights: [...e.weights] } : {}) }));
+  return { id: w.id, pts: w.pts.map(at), fit: w.fit.map(at), ...(w.arc ? { arc: true } : {}), ...(w.control ? { control: w.control.degree } : {}), ...(exact ? { exact } : {}) };
 }

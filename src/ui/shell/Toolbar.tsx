@@ -29,6 +29,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   combine: "solid.combine",
   emboss: "solid.emboss",
   engrave: "solid.engrave",
+  pipe: "solid.pipe",
+  sweep: "solid.sweep",
   hole: "solid.hole",
   measure: "inspect.measure",
   sketchPattern: "sketch.pattern.rectangular",
@@ -46,6 +48,7 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   insertMesh: "file.insert_mesh",
   interference: "inspect.interference",
   moveOccurrence: "occurrence.move",
+  appearance: "appearance.assign",
 };
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
@@ -75,6 +78,11 @@ export function endRunningCommand(id: string, by: "button" | "key"): boolean {
   // design properties' `close`).
   if (id === "document.metadata" && s.properties) {
     if (!s.busy) s.openProperties(null); // an applied change in flight keeps its window, as a dialog's does
+    return true;
+  }
+  // So does the Parameters window (toolbar.rs OpenWindow for parameters.change: params_dialog::close).
+  if (id === "parameters.change" && s.parameters) {
+    if (!s.busy) s.openParameters(null);
     return true;
   }
   if (activeCommand() !== id) return false;

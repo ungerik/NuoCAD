@@ -37,6 +37,19 @@ describe("the command definitions", () => {
       "component.metadata",
       "assembly.bom",
       "occurrence.properties",
+      "parameters.list",
+      "parameters.users",
+      "parameters.graph",
+      "parameters.export",
+      "parameters.complete",
+      "expr.evaluate",
+      "appearance.library",
+      "appearance.list",
+      "appearance.chain",
+      "appearance.copy",
+      "appearance.pick_up",
+      "appearance.paint",
+      "appearance.favorite",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

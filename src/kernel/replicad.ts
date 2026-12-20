@@ -39,6 +39,7 @@ import {
 } from "replicad";
 import { IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
+import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
 import { displayMesh } from "../mesh/display.js";
@@ -65,6 +66,8 @@ import {
   type Frame,
   type GeometryKernel,
   type Measures,
+  type StepBody,
+  type StepLook,
   type StepRead,
   type StepFrame,
   type StepProduct,
@@ -76,6 +79,10 @@ import {
   type PlanarAxis,
   type PlanarPath,
   type SegmentChain,
+  type SpacePath,
+  type SpacePiece,
+  type SweepOrientation,
+  type SweepSection,
   type Tessellation,
   type TessellationFor,
   type TessellationPurpose,
@@ -323,17 +330,20 @@ interface OcSpline {
 /** Relative error OCCT's adaptive integration is run to on a body with a free-form face. */
 const MEASURE_EPS = 1e-9;
 
-/** Whether a body has a face that is not a plane, cylinder, cone, sphere or torus (a spline's wall). */
-function freeForm(shape: Shape3D): boolean {
-  return shape.faces.some((f) => !["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"].includes(f.geomType));
-}
-
 /** Volume and centre of mass. OCCT's fixed-order Gauss integration is off by about 1e-5 of the volume over a spline's
  *  wall; a body with a free-form face is integrated by Gauss–Kronrod span by span instead (VolumePropertiesGK, exact to
  *  rounding on a spline's extrusion, measured 2026-11-18). Its surface area keeps the fixed-order integration: OCCT's
- *  adaptive SurfaceProperties wanders by 1e-3 over the same wall, and it has no Gauss–Kronrod surface variant. */
+ *  adaptive SurfaceProperties wanders by 1e-3 over the same wall, and it has no Gauss–Kronrod surface variant.
+ *  The wall a sweep leaves along a curve (BRepOffsetAPI_MakePipeShell) is a rational B-spline of degree 6 to 11 with
+ *  its natural bounds: Gauss–Kronrod takes about 10 s a face to integrate it, and fixed order matches it to 1e-7 of the
+ *  volume (measured 2026-12-20), so a body with a rational B-spline face is integrated by fixed order. A wrapped
+ *  emboss's faces are non-rational B-splines trimmed by their outline, where fixed order is off by 1e-2 of the face's
+ *  share: they keep Gauss–Kronrod. */
 function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
-  if (!freeForm(shape)) {
+  const faces = shape.faces;
+  const fixed = faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType)) || faces.some(rationalSpline);
+  free(...faces);
+  if (fixed) {
     const props = measureShapeVolumeProperties(shape);
     return { volume: props.volume, centerOfMass: [...props.centerOfMass] as unknown as Vec3 };
   }
@@ -352,11 +362,32 @@ function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 
   }
 }
 
+/** The surfaces OCCT's fixed-order integration measures exactly. */
+const ANALYTIC_SURFACES: readonly string[] = ["PLANE", "CYLINDRE", "CONE", "SPHERE", "TORUS"];
+
+/** Whether a face lies on a rational B-spline surface (a sweep's wall along a curve). */
+function rationalSpline(f: ReplicadFace): boolean {
+  if (f.geomType !== "BSPLINE_SURFACE") return false;
+  const o = getOC() as unknown as OcRational;
+  const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
+  try {
+    return adaptor.IsURational() || adaptor.IsVRational();
+  } finally {
+    adaptor.delete();
+  }
+}
+
+/** The OCCT surface adaptor rationalSpline reads (replicad wraps only the surface type). */
+interface OcRational {
+  BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => { IsURational(): boolean; IsVRational(): boolean; delete(): void };
+}
+
 /** The OCCT property classes volumeProperties uses (replicad wraps only the fixed-order ones). */
 interface OcProps {
-  GProp_GProps: new () => { Mass(): number; CentreOfMass(): { X(): number; Y(): number; Z(): number; delete(): void }; delete(): void };
+  GProp_GProps: new () => { Mass(): number; CentreOfMass(): { X(): number; Y(): number; Z(): number; delete(): void }; Add(other: unknown, density: number): void; delete(): void };
   BRepGProp: {
     VolumePropertiesGK(s: unknown, p: unknown, eps: number, onlyClosed: boolean, isUseSpan: boolean, cgFlag: boolean, iFlag: boolean, skipShared: boolean): number;
+    VolumeProperties(s: unknown, p: unknown, onlyClosed: boolean, skipShared: boolean, useTriangulation: boolean): void;
   };
 }
 
@@ -1326,6 +1357,160 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation): { body: Body; topology: Topology } {
+    refuseIfTrapped("sweep");
+    const pieces = path.pieces, frame = section.frame;
+    const loops = [section.outer, ...section.holes];
+    const summary = `a ${section.outer.segments.length}-piece section${section.holes.length ? ` with ${section.holes.length} hole(s)` : ""} along a ${pieces.length}-piece path`;
+    if (!pieces.length || pieces.length > MAX_PATH_PIECES) throw new KernelFailure("sweep", `the path needs 1…${MAX_PATH_PIECES} segments`, summary);
+    if (loops.some((l) => !l.segments.length)) throw new KernelFailure("sweep", "every loop of the section needs at least one piece", summary);
+    const direction = typeof orientation === "object" ? orientation.direction : null;
+    const numbers = [...frame.origin, ...frame.xDir, ...frame.yDir, ...frame.normal, ...pieces.flatMap(pieceNumbers), ...loops.flatMap((l) => l.segments.flatMap(segmentCoords)), ...(direction ?? [])];
+    if (!numbers.every(Number.isFinite) || numbers.some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("sweep", `the path and the section must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+    if (direction && !(Math.hypot(...direction) > 1e-9)) throw new KernelFailure("sweep", "the sweep orientation direction must be a finite, non-zero vector", JSON.stringify(direction));
+    if (pieces.some((p) => !(pieceLength(p) >= MIN_LENGTH_MM))) throw new KernelFailure("sweep", "a path segment has no direction", summary);
+    const tiny = loops.flatMap((l) => l.segments).find((s) => (s.kind === "circle" ? s.r : segmentLength(s)) < MIN_LENGTH_MM);
+    if (tiny) throw new KernelFailure("sweep", `piece ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm`, summary);
+    const n = unit(frame.normal);
+    const tangents = pieces.flatMap((p) => (p.kind === "line" ? [pieceTangent(p, 0)] : Array.from({ length: 17 }, (_, i) => pieceTangent(p, i / 16))));
+    // Upstream's path checks (sweep_path.rs at b01cd951): what a mode cannot follow is refused in its own words.
+    if (orientation === "parallel" && tangents.some((t) => Math.abs(dot(t, n)) < Math.sin((5 * Math.PI) / 180))) {
+      throw new KernelFailure("sweep", "kept parallel, the profile would lie along the sweep path: the path must keep crossing the profile's plane (by 5 deg or more)", summary);
+    }
+    if (direction) {
+      const d = unit(direction);
+      if (tangents.some((t) => Math.hypot(...add(t, d, -dot(t, d))) < 1e-3)) throw new KernelFailure("sweep", "the sweep path runs along the orientation direction", summary);
+    }
+    const start = pieceStart(pieces[0]!);
+    if (orientation !== "parallel" && Math.abs(dot(pieceTangent(pieces[0]!, 0), n)) < 1e-6 && Math.abs(dot(sub(start, frame.origin), n)) < 1e-6 * Math.max(1, ...frame.origin.map(Math.abs))) {
+      throw new KernelFailure("sweep", "the profile lies along the path where the sweep starts (its plane holds the path's direction there), so carried along the path it would sweep no volume: draw the profile across the path", summary);
+    }
+    const closed = dist(pieceEnd(pieces[pieces.length - 1]!), start) < EPS;
+    const world = (p: Vec2): [number, number, number] => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
+    const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
+    const swept: RoledBody[] = [];
+    try {
+      for (const loop of loops) swept.push(this.sweepLoop(loop, world, n, pieces, closed, orientation, frame, wallRole, summary));
+      let made: RoledBody = swept[0]!;
+      if (swept.length > 1) {
+        const cut = this.boolean("cut", swept[0]!, swept.slice(1));
+        if (!cut.body || cut.pieces !== 1) {
+          freeAfterFailure(cut.body ? (cut.body as ReplicadBody).shape : null);
+          throw new KernelFailure("sweep", "the section's holes do not leave one solid: a hole reaches the outline", summary);
+        }
+        made = { body: cut.body, faceRoles: cut.topology.faces.map((f) => f.role) };
+        free(...swept.map((s) => (s.body as ReplicadBody).shape));
+        swept.length = 0;
+        return { body: made.body, topology: cut.topology };
+      }
+      const shape = (made.body as ReplicadBody).shape;
+      swept.length = 0;
+      try {
+        return { body: made.body, topology: namedTopology(shape, shape.faces.map((f, index) => {
+          try {
+            return { index, role: made.faceRoles[index] ?? `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) };
+          } finally {
+            f.delete();
+          }
+        })) };
+      } catch (e) {
+        throw explain("sweep", e, `topology of ${summary}`);
+      }
+    } catch (e) {
+      freeAfterFailure(...swept.map((s) => (s.body as ReplicadBody).shape));
+      if (e instanceof KernelFailure) throw e;
+      throw explain("sweep", e, summary);
+    }
+  }
+
+  /** One loop of a section swept along the path into a solid (sweepPath), its faces' roles in face order. */
+  private sweepLoop(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3, pieces: readonly SpacePiece[], closed: boolean, orientation: SweepOrientation, frame: Frame, wallRole: (curveId: string) => string, summary: string): RoledBody {
+    const o = getOC() as unknown as OcSweep;
+    // Made inside the try, so a spine or section that will not build frees what was made before it.
+    let spine: ReturnType<typeof assembleWire> | undefined, profile: ReturnType<typeof loopWire> | undefined, builder: InstanceType<OcSweep["BRepOffsetAPI_MakePipeShell"]> | undefined;
+    const temp: { delete?: () => void }[] = [];
+    try {
+      const edges: ReturnType<typeof spaceEdge>[] = [];
+      try {
+        for (const p of pieces) edges.push(spaceEdge(p));
+        spine = assembleWire(edges);
+      } catch (e) {
+        free(...edges);
+        throw e;
+      }
+      profile = loopWire(loop, world, normal);
+      builder = new o.BRepOffsetAPI_MakePipeShell(spine.wrapped);
+      if (orientation === "perpendicular") builder.SetMode(false);
+      else if (orientation === "parallel") {
+        const pnt = new o.gp_Pnt(...frame.origin), dir = new o.gp_Dir(...normal), x = new o.gp_Dir(...frame.xDir);
+        const ax = new o.gp_Ax2(pnt, dir, x);
+        temp.push(pnt, dir, x, ax);
+        builder.SetMode(ax);
+      } else {
+        const d = unit(orientation.direction);
+        const dir = new o.gp_Dir(d[0], d[1], d[2]);
+        temp.push(dir);
+        builder.SetMode(dir);
+      }
+      // Upstream's corners are mitres: the walls run on to the plane that halves the corner.
+      builder.SetTransitionMode(o.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner);
+      builder.Add(profile.wrapped, false, false);
+      builder.Build();
+      if (!builder.IsDone()) throw new KernelFailure("sweep", "the kernel could not sweep the section along the path", summary);
+      if (!builder.MakeSolid()) throw new KernelFailure("sweep", "the sweep does not close into a solid", summary);
+      const shape = cast(builder.Shape() as never) as unknown as Shape3D;
+      if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) {
+        free(shape);
+        // OCCT's mitres (RightCorner) break down for a section slanted to the path along a path of several corners,
+        // which upstream's own mitre assembly (smlib_sweeps.rs cornered) builds: said apart from a real crossing.
+        const slanted = orientation !== "parallel" && pieces.length > 2 && Math.abs(dot(pieceTangent(pieces[0]!, 0), normal)) < 1 - 1e-9;
+        throw new KernelFailure("sweep", slanted ? "the kernel could not mitre the corners of this path for a section drawn slanted to it (not ported yet: upstream's own mitre assembly); draw the section square to the path where it starts, or the path with fewer corners" : "the sweep crosses itself: the path bends tighter than the section is wide, or runs across itself", summary);
+      }
+      const props = measureShapeVolumeProperties(shape);
+      const volume = props.volume;
+      props.delete();
+      // No volume against the walls' area too: a section carried flat along the path (or one far off it) closes a shell
+      // of real area round nothing. A real solid's volume is far above 1e-9 of its area to the 3/2 (a tube of the
+      // thinnest section along the longest path is still 1e-7 of it).
+      if (!(Math.abs(volume) > Math.max(MIN_LENGTH_MM ** 3, 1e-9 * measureArea(shape) ** 1.5))) {
+        free(shape);
+        throw new KernelFailure("sweep", "the profile lies in the path's own plane, so carried along the path it would stay in that plane and sweep no volume: draw the profile across the path", summary);
+      }
+      // Each wall by the section piece it grew from (the builder's history); the caps by the builder's first and last
+      // shapes, an open path's only.
+      const faces = shape.faces;
+      try {
+        const roles: (string | null)[] = faces.map(() => null);
+        const local = (p: Vec3): Vec2 => [dot(sub(p, frame.origin), frame.xDir), dot(sub(p, frame.origin), frame.yDir)];
+        const edges = profile.edges;
+        try {
+          for (const e of edges) {
+            const piece = nearestSegment(loop.segments, local(tuple(e.pointAt(0.5))));
+            for (const g of listed(builder.Generated(e.wrapped) as unknown as OcShapeList)) {
+              const k = faces.findIndex((f) => g.IsSame(f.wrapped));
+              if (k >= 0 && roles[k] === null) roles[k] = wallRole(piece.curveId);
+              g.delete?.();
+            }
+          }
+        } finally {
+          free(...edges);
+        }
+        if (!closed) {
+          for (const [role, cap] of [["start", builder.FirstShape()], ["end", builder.LastShape()]] as const) {
+            const k = faces.findIndex((f) => (cap as OcShape).IsSame(f.wrapped));
+            if (k >= 0 && roles[k] === null) roles[k] = role;
+            (cap as OcShape).delete?.();
+          }
+        }
+        return { body: { __brand: "Body", shape } as ReplicadBody, faceRoles: roles.map((r, i) => r ?? `face:${i}`) };
+      } finally {
+        free(...faces);
+      }
+    } finally {
+      free(...temp, builder, spine, profile);
+    }
+  }
+
   revolve(section: ProfileLoop, frame: Frame, axis: PlanarAxis, angle: number): { body: Body; topology: Topology } {
     refuseIfTrapped("revolve");
     const summary = `a ${section.segments.length}-piece section turned ${angle}°`;
@@ -1570,7 +1755,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  writeStep(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string {
+  writeStep(product: string, bodies: readonly StepBody[]): string {
     refuseIfTrapped("writeStep");
     const summary = `${bodies.length} bodies as ${JSON.stringify(product)}`;
     if (!bodies.length) throw new KernelFailure("writeStep", "no body to write", summary);
@@ -1614,7 +1799,8 @@ export class ReplicadKernel implements GeometryKernel {
     });
   }
 
-  /** An XCAF document built by `fill` and written as STEP (AP242, mm, names kept, no colours or layers): its text. */
+  /** An XCAF document built by `fill` and written as STEP (AP242, mm, names kept, the bodies' and faces' looks as
+   *  colours, no layers): its text. */
   private writeXcaf(op: string, summary: string, fill: (w: XcafWriter, o: Occ, tool: Occ, keep: <T extends Occ>(x: T) => T) => void): string {
     const o = occ();
     const file = scratchFile("step");
@@ -1630,6 +1816,19 @@ export class ReplicadKernel implements GeometryKernel {
       // Two bodies may hold one shape (a STEP file imported twice shares the bodies the replayer read once): the second a
       // copy, so each is its own sub-shape and keeps its own name.
       const shapes: Occ[] = [];
+      // Looks (extensions plan AP3; upstream step_out.rs export_body): a body's on each of its solids' or shells' labels, a
+      // face's on the face's own label, as surface colours with their opacity. OCCT writes each as a STYLED_ITEM of the
+      // solid or the ADVANCED_FACE (COLOUR_RGB, and SURFACE_STYLE_TRANSPARENT when see-through). The colour tool is made
+      // for the first look, and the writer's colour mode is on only then.
+      let colors: Occ | null = null;
+      const paint = (label: Occ, l: StepLook) => {
+        colors ??= o.XCAFDoc_DocumentTool.ColorTool(doc.Main());
+        // OCCT's colours are linear RGB, and its writer turns them into sRGB for the file (measured 2026-12-20: 0x20/255 given
+        // as is came out 0.389): the look's sRGB is made linear first, so the file holds the look's own values (upstream's).
+        const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        const [r, g, bl] = [1, 3, 5].map((i) => linear(parseInt(l.color.slice(i, i + 2), 16) / 255)) as [number, number, number];
+        colors.SetColor(label, keep(new o.Quantity_ColorRGBA(r, g, bl, Math.min(1, Math.max(0, l.opacity)))), o.XCAFDoc_ColorType.XCAFDoc_ColorSurf);
+      };
       const w: XcafWriter = {
         text,
         part: (name, bodies) => {
@@ -1637,6 +1836,8 @@ export class ReplicadKernel implements GeometryKernel {
           const compound = keep(new o.TopoDS_Compound());
           builder.MakeCompound(compound);
           const mine: Occ[] = [];
+          // Each body's replicad shape (null for a mesh body), whose faces in topology order are the indices a face look names.
+          const exact: (Shape3D | null)[] = [];
           for (const b of bodies) {
             // A mesh body goes in as tessellated geometry (step M5): a shape whose faces hold its triangles, which the
             // writer (write.step.tessellated 2, OCCT's default) writes as TESSELLATED_SOLID or TESSELLATED_SHELL beside
@@ -1647,6 +1848,7 @@ export class ReplicadKernel implements GeometryKernel {
               const t = tessellated.wrapped as unknown as Occ;
               shapes.push(t);
               mine.push(t);
+              exact.push(null);
               continue;
             }
             const shape = (b.body as ReplicadBody).shape;
@@ -1654,6 +1856,7 @@ export class ReplicadKernel implements GeometryKernel {
             if (!shapes.some((x) => x.IsSame(wrapped))) {
               shapes.push(wrapped);
               mine.push(wrapped);
+              exact.push(shape);
               continue;
             }
             // replicad's clone() wraps the same shape again; a transform that copies (translate) makes new topology.
@@ -1661,6 +1864,7 @@ export class ReplicadKernel implements GeometryKernel {
             copies.push(copy);
             shapes.push(copy.wrapped as unknown as Occ);
             mine.push(copy.wrapped as unknown as Occ);
+            exact.push(copy);
           }
           for (const x of mine) builder.Add(compound, x);
           // The compound is the part's shape, each body a named sub-shape, which OCCT writes as the name of its
@@ -1678,7 +1882,25 @@ export class ReplicadKernel implements GeometryKernel {
             if (!single) temp.push(...parts);
             for (const part of parts.length ? parts : [shape]) {
               const label = tool.AddSubShape(top, part);
-              if (!label.IsNull()) o.TDataStd_Name.Set(label, text(b.name));
+              if (!label.IsNull()) {
+                o.TDataStd_Name.Set(label, text(b.name));
+                if (b.look) paint(label, b.look);
+              }
+            }
+            const own = exact[k];
+            if (b.faces?.length && own) {
+              // The body's faces in topology order (the index a look names), each a sub-shape of the part it lies in.
+              const faces = own.faces;
+              try {
+                for (const [index, look] of b.faces) {
+                  const face = faces[index];
+                  if (!face) continue;
+                  const label = tool.AddSubShape(top, face.wrapped as unknown as Occ);
+                  if (!label.IsNull()) paint(label, look);
+                }
+              } finally {
+                free(...faces);
+              }
             }
           });
           return top;
@@ -1695,7 +1917,7 @@ export class ReplicadKernel implements GeometryKernel {
       const session = keep(new o.XSControl_WorkSession());
       const writer = keep(new o.STEPCAFControl_Writer(session, false));
       writer.SetNameMode(true);
-      writer.SetColorMode(false);
+      writer.SetColorMode(colors !== null);
       writer.SetLayerMode(false);
       // Set after the writer is made: making the first one sets the STEP controller's defaults (AP214, no sub-shape names).
       o.Interface_Static.SetIVal("write.step.schema", 5);
@@ -1801,7 +2023,7 @@ function locationOf(shape: Occ): readonly number[] | null {
  *  assembly under an instance name. */
 interface XcafWriter {
   text(t: string): Occ;
-  part(name: string, bodies: readonly { readonly name: string; readonly body: Body }[]): Occ;
+  part(name: string, bodies: readonly StepBody[]): Occ;
   place(assembly: Occ, child: Occ, placement: readonly number[], name: string): void;
 }
 
@@ -2107,6 +2329,52 @@ function segmentEdge(s: Exclude<ProfileSegment, { kind: "circle" }>, world: (p: 
   return s.kind === "arc" ? makeThreePointArc(world(from), world(s.mid), world(to)) : s.kind === "bezier" ? bezierEdge(s, world, from, to) : makeLine(world(from), world(to));
 }
 
+/** Upstream's bound on a path's pieces (build.rs at b01cd951: "the path needs 1…1000 segments"). */
+const MAX_PATH_PIECES = 1000;
+
+/** One OCCT edge for a piece of a path in space: a line, an arc of its exact circle, a Bézier piece as a B-spline of one
+ *  span (rational with weights). */
+function spaceEdge(p: SpacePiece): Edge {
+  if (p.kind === "line") return makeLine([...p.from] as [number, number, number], [...p.to] as [number, number, number]);
+  const o = getOC() as unknown as OcSweep & OcSpline;
+  if (p.kind === "arc") {
+    const normal = cross(p.x, p.y);
+    const pnt = new o.gp_Pnt(...p.center), dir = new o.gp_Dir(...normal), x = new o.gp_Dir(...p.x);
+    const ax = new o.gp_Ax2(pnt, dir, x);
+    const circ = new o.gp_Circ(ax, p.radius);
+    const maker = new o.BRepBuilderAPI_MakeEdge(circ, (p.start * Math.PI) / 180, (p.end * Math.PI) / 180);
+    try {
+      return new Edge(maker.Edge() as never);
+    } finally {
+      free(maker, circ, ax, x, dir, pnt);
+    }
+  }
+  const degree = p.points.length - 1;
+  const pa = new o.NCollection_Array1_gp_Pnt(1, p.points.length);
+  p.points.forEach((q, i) => {
+    const g = new o.gp_Pnt(q[0], q[1], q[2]);
+    pa.SetValue(i + 1, g);
+    g.delete();
+  });
+  const ka = new o.NCollection_Array1_double(1, 2), ma = new o.NCollection_Array1_int(1, 2);
+  ka.SetValue(1, 0), ka.SetValue(2, 1), ma.SetValue(1, degree + 1), ma.SetValue(2, degree + 1);
+  const temp: { delete(): void }[] = [pa, ka, ma];
+  let curve: unknown;
+  if (p.weights) {
+    const wa = new o.NCollection_Array1_double(1, p.weights.length);
+    p.weights.forEach((w, i) => wa.SetValue(i + 1, w));
+    temp.push(wa);
+    curve = new o.Geom_BSplineCurve(pa, wa, ka, ma, degree, false, false);
+  } else curve = new o.Geom_BSplineCurve(pa, ka, ma, degree, false);
+  const maker = new o.BRepBuilderAPI_MakeEdge(curve);
+  temp.push(maker);
+  try {
+    return new Edge(maker.Edge() as never);
+  } finally {
+    for (const t of temp) t.delete();
+  }
+}
+
 /** A closed loop as one wire, each piece one edge (a circle alone about `normal`); the loop closes exactly at its start. */
 function loopWire(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3): ReturnType<typeof assembleWire> {
   const segs = loop.segments;
@@ -2407,7 +2675,9 @@ function validShape(shape: Shape3D): boolean {
 /** The OCCT classes sweep and revolve build with (replicad wraps neither the binormal mode nor the history). */
 interface OcSweep {
   BRepOffsetAPI_MakePipeShell: new (spine: unknown) => {
-    SetMode(binormal: unknown): void;
+    /** A gp_Dir: the binormal mode; a gp_Ax2: a fixed trihedron; a boolean: Frenet (true) or corrected Frenet (false). */
+    SetMode(mode: unknown): void;
+    SetTransitionMode(mode: unknown): void;
     Add(profile: unknown, withContact: boolean, withCorrection: boolean): void;
     Build(): void;
     IsDone(): boolean;
@@ -2422,6 +2692,10 @@ interface OcSweep {
   gp_Pnt: new (x: number, y: number, z: number) => { delete(): void };
   gp_Dir: new (x: number, y: number, z: number) => { delete(): void };
   gp_Ax1: new (p: unknown, d: unknown) => { delete(): void };
+  gp_Ax2: new (p: unknown, n: unknown, x: unknown) => { delete(): void };
+  gp_Circ: new (ax: unknown, r: number) => { delete(): void };
+  BRepBuilderAPI_MakeEdge: new (...args: unknown[]) => { Edge(): unknown; delete(): void };
+  BRepBuilderAPI_TransitionMode: { BRepBuilderAPI_RightCorner: unknown };
 }
 
 /** The face of `shape` that holds `at` (the caller frees it). */
@@ -2748,7 +3022,7 @@ type OccMember =
   | "SolidFromShell" | "TopoDS_Builder" | "TopoDS_Compound" | "MakeCompound" | "TDocStd_Document" | "TCollection_ExtendedString"
   | "XCAFDoc_ShapeTool" | "XCAFDoc_DocumentTool" | "ShapeTool" | "Main" | "SetAutoNaming" | "AddShape" | "AddSubShape" | "TDataStd_Name"
   | "Set" | "Interface_Static" | "SetIVal" | "SetCVal" | "XSControl_WorkSession" | "STEPCAFControl_Writer" | "SetNameMode" | "SetColorMode"
-  | "SetLayerMode" | "writeFile" | "readFile" | "unlink"
+  | "SetLayerMode" | "writeFile" | "readFile" | "unlink" | "ColorTool" | "SetColor" | "Quantity_ColorRGBA" | "XCAFDoc_ColorType" | "XCAFDoc_ColorSurf"
   | "gp_Pln" | "gp_Dir"
   | "Triangulation" | "NbNodes" | "NbTriangles" | "Node" | "Triangle" | "Transformation" | "Transformed"
   | "TopLoc_Location" | "Orientation" | "TopAbs_Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull"

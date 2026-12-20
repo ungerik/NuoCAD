@@ -17,14 +17,15 @@ import { prefs, usePrefs, type Prefs } from "../prefs";
 import { useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
-import { view } from "../viewport/view";
+import { toScreen, view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { LooseEndMarkers } from "./LooseEnds";
+import { controlPolygons, drawnPoints, pickWire } from "./wires";
 import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "../../sketch/geom";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";
-import { parseAngle, parseLength } from "./snap";
+import { parseAngle, parseLength, valueOrExpr } from "./snap";
 import { activeSketch, hidesLinked, projector, useTool } from "./tools";
 import { sketchName } from "../shell/features";
 
@@ -55,7 +56,10 @@ export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoi
   const text = a !== null && dims.some((d) => d.id === a);
   // With Projected Geometries off, hidden linked geometry is not picked (upstream dialogs.rs SnapPoints.takes).
   const skipLinked = hidesLinked(sk);
-  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
+  // A 3D curve or point (wires.ts) is picked as the sketch's own: a 3D point beats a curve, a planar point beats both.
+  const flat = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
+  const spatial = flat?.kind === "point" ? null : pickWire(sk, toScreen, x, y);
+  const hit = spatial && (spatial.kind === "point" || !flat) ? spatial : flat;
   // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
   // ends lie within the midpoint's reach and must stay pickable.
   const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
@@ -164,16 +168,38 @@ function offsetAmend(stepId: string, dims: readonly string[], params: Record<str
  *  change_value). `flips`: a negative distance may flip to the other side, which sketch.dimension's and an offset's
  *  amend do, and toggle_driven (upstream's parameters.change flips it); a sketch.draw.dimensioned amend takes sizes only.
  *  Null when it has no value to change. */
-export function dimensionEditCall(id: string, value: number): { call: OpCall; flips: boolean } | null {
-  const amend = dimensionAmend(id, value);
+export function dimensionEditCall(id: string, value: number | string): { call: OpCall; flips: boolean } | null {
+  // An expression (a string) goes only where the core evaluates one (exprFields.ts HAND_FIELDS): sketch.dimension's and
+  // sketch.toggle_driven's value. An offset's or a typed shape's sizes take numbers (dimensionStep says which step it is).
+  const step = typeof value === "string" ? dimensionStep(id) : null;
+  const amend = typeof value === "number" ? dimensionAmend(id, value) : step && EXPR_STEPS.has(step.command) ? { stepId: step.stepId, params: { value } } : null;
   if (amend) {
     const command = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId)?.command;
     return { call: { op: "amend", stepId: amend.stepId, params: amend.params }, flips: command === "sketch.dimension" || command === "sketch.offset" || command === "sketch.toggle_driven" };
   }
+  if (step) return null;
   const c = activeSketch()?.constraints.find((x) => x.id === id);
   // An offset's own distance always drives its copies: toggle_driven refuses it.
   if (!c || !isDimension(c.kind) || c.driven || c.kind.kind === "offset_distance") return null;
   return { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value } }, flips: true };
+}
+
+/** The steps whose dimension value may be an expression (exprFields.ts HAND_FIELDS). */
+const EXPR_STEPS: ReadonlySet<string> = new Set(["sketch.dimension", "sketch.toggle_driven"]);
+
+/** The step whose params hold dimension `id`'s value (as dimensionAmend finds it), with its command and its recorded
+ *  value, or null when no step holds one. */
+export function dimensionStep(id: string): { stepId: string; command: string; value: unknown } | null {
+  const amend = dimensionAmend(id, 0);
+  if (!amend) return null;
+  const step = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId);
+  return step ? { stepId: step.stepId, command: step.command, value: step.params["value"] } : null;
+}
+
+/** The expression a dimension's value was given as (`width / 2`), shown as typed in its editor; null for a number. */
+export function dimensionExpression(id: string): string | null {
+  const step = dimensionStep(id);
+  return step && EXPR_STEPS.has(step.command) && typeof step.value === "string" ? step.value : null;
 }
 
 /** Bumped by every editor opening, so a freed edit whose dry run comes back after another opening (or Esc) opens nothing. */
@@ -191,7 +217,8 @@ export function startDimensionEdit(id: string): void {
   if (!c || !isDimension(c.kind)) return;
   if (c.driven) return void startFreedEdit(id);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
-  const text = angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`;
+  // A value given as an expression opens as typed (decision 50), so Enter without typing changes nothing.
+  const text = dimensionExpression(id) ?? (angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`);
   useDimEdit.setState({ id, text, opened: text, freed: false });
 }
 
@@ -247,7 +274,9 @@ export async function applyDimensionEdit(): Promise<void> {
   const c = sk?.constraints.find((x) => x.id === id);
   if (!id || !c || !isDimension(c.kind)) return useDimEdit.setState({ id: null });
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
-  const v = angle ? parseAngle(text) : parseLength(text);
+  // A number, or the text as an expression or a definition (`w = 20`) over the design's parameters (decision 50); the core
+  // evaluates it, refuses it with its reason, or makes the parameter in the same step.
+  const v = valueOrExpr(text, angle ? parseAngle : parseLength);
   const s = useStore.getState();
   if (freed && untouched) {
     const r = await s.mutate({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } }, `make ${id} driving`);
@@ -260,11 +289,12 @@ export async function applyDimensionEdit(): Promise<void> {
   // flips it: sketch.dimension's and an offset's amend, and sketch.toggle_driven (a freed dimension's, or one whose step
   // holds no value; upstream's parameters.change). A size must be more than zero.
   const sided = flipsWhenNegative(c.kind) && (edit?.flips ?? true);
-  if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
-  if (!edit) return s.say("Dimension: this dimension has no value to change", true);
+  if (v === null || (typeof v === "number" && !angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"}, or an expression such as width / 2`, true);
+  if (!edit) return s.say(typeof v === "string" ? "Dimension: this dimension's value takes a number, not an expression" : "Dimension: this dimension has no value to change", true);
   const call = edit.call;
-  const r = await s.mutate(call, `set ${id} to ${angle ? `${v}°` : `${v} mm`}`);
+  const r = await s.mutate(call, `set ${id} to ${typeof v === "string" ? v : angle ? `${v}°` : `${v} mm`}`);
   // Close this editor only: another dimension may have been opened while the amend was in flight.
+  // A refusal (an expression that does not evaluate) keeps the editor open with the text; mutate says why.
   if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
 }
 
@@ -451,6 +481,7 @@ export function SketchOverlay() {
             </g>
           );
         })}
+        <WireMarks sk={sk} lit={(id) => lit({ kind: "skpoint", id })} hovered={(id) => hovered({ kind: "skpoint", id })} />
         <LooseEndMarkers sk={sk} project={p} />
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
@@ -529,5 +560,34 @@ export function SketchOverlay() {
         />
       )}
     </>
+  );
+}
+
+/** The open sketch's 3D curves over the view (sketch3d.rs show at b01cd951): each control point spline's control
+ *  polygon dashed 1 px in rubber_band, then every drawn point as a 6 px square in sketch_point_free, a selected 3D point
+ *  in the accent colour with the 6 px ring a planar point's selection wears. */
+function WireMarks({ sk, lit, hovered }: { sk: SketchView; lit: (id: string) => boolean; hovered: (id: string) => boolean }) {
+  const polygons = controlPolygons(sk).flatMap((poly) => {
+    const legs = poly.map((q) => toScreen(q));
+    return legs.every((s) => s !== null) ? [legs.map((s) => `${s!.x},${s!.y}`).join(" ")] : [];
+  });
+  return (
+    <g className="sketch-wires">
+      {polygons.map((pts, i) => (
+        <polyline key={`c${i}`} points={pts} fill="none" stroke="var(--rubber_band)" strokeWidth={1} strokeDasharray="4 3" />
+      ))}
+      {drawnPoints(sk).map(({ wire, index, at }) => {
+        const s = toScreen(at);
+        if (!s) return null;
+        const on = lit(wire);
+        const ring = on ? FIXED.sel_edge : hovered(wire) ? FIXED.hover_profile_edge : null;
+        return (
+          <g key={`${wire}:${index}`} data-wire={wire}>
+            <rect x={s.x - 3} y={s.y - 3} width={6} height={6} fill={on ? "var(--accent)" : "var(--sketch_point_free)"} />
+            {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
+          </g>
+        );
+      })}
+    </g>
   );
 }

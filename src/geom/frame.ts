@@ -48,3 +48,13 @@ export function toLocal(f: Frame, q: Vec3): Vec2 {
 export function heightAbove(f: Frame, q: Vec3): number {
   return (q[0] - f.origin[0]) * f.normal[0] + (q[1] - f.origin[1]) * f.normal[1] + (q[2] - f.origin[2]) * f.normal[2];
 }
+
+/** A world point in a frame's own coordinates (the inverse of framePoint, for an orthonormal frame). */
+export function frameLocal(f: Frame, q: Vec3): Vec3 {
+  const d: Vec3 = [q[0] - f.origin[0], q[1] - f.origin[1], q[2] - f.origin[2]];
+  return [
+    d[0] * f.xDir[0] + d[1] * f.xDir[1] + d[2] * f.xDir[2],
+    d[0] * f.yDir[0] + d[1] * f.yDir[1] + d[2] * f.yDir[2],
+    d[0] * f.normal[0] + d[1] * f.normal[1] + d[2] * f.normal[2],
+  ];
+}

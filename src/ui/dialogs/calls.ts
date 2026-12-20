@@ -2,12 +2,21 @@
 // run yet. Ported from ui-egui dialogs.rs apply_commands (extrude :3852-3956, fillet :3973-4038).
 
 import type { OpCall } from "../../runtime/protocol";
-import { parseAngle, parseLength } from "../sketch/snap";
+import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
+
+/** A recorded value as its field shows it (an Edit dialog's text): a number with its unit, an expression as typed, else
+ *  `fallback`. */
+export function fieldText(v: unknown, unit: string, fallback = ""): string {
+  return typeof v === "number" ? `${v} ${unit}` : typeof v === "string" ? v : fallback;
+}
+
+/** What a field takes, for its refusal: a length or an angle, or an expression. */
+const OR_EXPR = ", or an expression such as width / 2";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
   const extent = d.extent ?? "distance";
@@ -15,18 +24,19 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   const params: Record<string, unknown> = {};
   let reverse = d.reverse;
   if (extent === "distance") {
-    const distance = parseLength(d.distance);
-    if (distance === null) return "Distance must be a length such as 10 or 10 mm (expressions are not ported to NuoCAD yet)";
-    if (distance === 0) return "extrude distance is zero";
-    reverse = d.reverse !== distance < 0;
-    params["distance"] = Math.abs(distance);
+    const distance = valueOrExpr(d.distance, parseLength);
+    if (distance === null) return `Distance must be a length such as 10 or 10 mm${OR_EXPR}`;
+    if (typeof distance === "number") {
+      if (distance === 0) return "extrude distance is zero";
+      reverse = d.reverse !== distance < 0;
+      params["distance"] = Math.abs(distance);
+    } else params["distance"] = distance; // an expression goes as typed: its side is Reverse's alone
   } else if (extent === "all") params["through_all"] = true;
   else {
     // To Object (dialogs.rs apply): the object and, when filled, the offset past it.
     if (!d.to) return "select the To object: click a face parallel to the sketch, or a corner";
     params["to"] = d.to.ref;
-    const offset = d.toOffset?.trim() ? parseLength(d.toOffset) : 0;
-    if (offset === null) return "To Offset must be a length such as 5 or 5 mm";
+    const offset = valueOrExpr(d.toOffset ?? "", parseLength) ?? 0;
     if (offset !== 0) params["to_offset"] = offset;
   }
   // To Object runs toward its object: no direction of its own.
@@ -36,21 +46,16 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   if (d.direction === "two") {
     if ((d.extent2 ?? "distance") === "all") params["through_all2"] = true;
     else {
-      const d2 = parseLength(d.distance2 ?? "");
-      if (d2 === null) return "Distance 2 must be a length such as 10 or 10 mm";
+      const d2 = valueOrExpr(d.distance2 ?? "", parseLength);
+      if (d2 === null) return `Distance 2 must be a length such as 10 or 10 mm${OR_EXPR}`;
       if (d2 === 0) return "Distance 2 must not be zero";
       params["distance2"] = d2;
     }
   }
   // Taper Angle when filled and not zero; Taper Angle 2 with a Distance second side.
-  const taper = d.taper?.trim() ? parseAngle(d.taper) : 0;
-  if (taper === null) return "Taper Angle must be an angle such as 5 or 5 deg";
+  const taper = valueOrExpr(d.taper ?? "", parseAngle) ?? 0;
   if (taper !== 0) params["taper"] = taper;
-  if (d.direction === "two" && params["distance2"] !== undefined && d.taper2?.trim()) {
-    const taper2 = parseAngle(d.taper2);
-    if (taper2 === null) return "Taper Angle 2 must be an angle such as 5 or 5 deg";
-    params["taper2"] = taper2;
-  }
+  if (d.direction === "two" && params["distance2"] !== undefined && d.taper2?.trim()) params["taper2"] = valueOrExpr(d.taper2, parseAngle)!;
   // Operation and the Target Bodies (dialogs.rs:7874, extrude_targets): picked for Join and Cut; an edited Intersect keeps
   // the targets it has without an input for them, as upstream keeps them in the dialog's extra.
   const operation = d.operation ?? "new";
@@ -76,7 +81,8 @@ export function extrudeDirection(p: Readonly<Record<string, unknown>>): "one" | 
  *  the second side and the tapers. A recorded To point (on no body) has no object to show: the dialog asks for one. */
 export function extrudeExtentFields(p: Readonly<Record<string, unknown>>): Partial<Extract<Dialog, { kind: "extrude" }>> {
   const out: { -readonly [K in keyof Extract<Dialog, { kind: "extrude" }>]?: Extract<Dialog, { kind: "extrude" }>[K] } = {};
-  const text = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : undefined);
+  // A number shows with its unit, an expression as typed.
+  const text = (v: unknown, unit: string) => (typeof v === "number" || typeof v === "string" ? fieldText(v, unit) : undefined);
   if (p["through_all"] === true || p["extent"] === "through_all") out.extent = "all";
   if (p["to"] !== undefined) {
     out.extent = "to";
@@ -193,6 +199,50 @@ export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | s
   return { op: "execute", id: "solid.engrave", params: { sketch: d.sketch, ...params } };
 }
 
+/** Operation and Target Bodies as a pipe or a sweep takes them: New Body sends neither; none picked is All (no targets). */
+function operationParams(d: { readonly operation?: "new" | "join" | "cut" | "intersect"; readonly targets?: readonly string[] }): { operation?: string; targets?: string[] } {
+  const operation = d.operation ?? "new";
+  if (operation === "new") return {};
+  return { operation, ...(d.targets?.length ? { targets: [...d.targets] } : {}) };
+}
+
+/** The Pipe dialog's call (upstream dialogs.rs:11250-11262): the path's curves, which must be of one sketch, Diameter,
+ *  and Wall for a hollow pipe. Edit Pipe amends every key, emptied ones as null. */
+export function pipeCall(d: Extract<Dialog, { kind: "pipe" }>): OpCall | string {
+  if (!d.path.length) return "select the path first: click curves of a sketch";
+  const sketch = d.path[0]!.sketch;
+  if (d.path.some((x) => x.sketch !== sketch)) return "the path curves must be in one sketch";
+  const diameter = parseLength(d.diameter);
+  if (diameter === null || diameter <= 0) return "Diameter must be a positive length such as 5 or 5 mm (expressions are not ported to NuoCAD yet)";
+  let wall: number | undefined;
+  if (d.hollow) {
+    if (!d.wall.trim()) return "type a wall thickness for a hollow pipe";
+    const w = parseLength(d.wall);
+    if (w === null || w <= 0 || w >= diameter / 2) return "Wall must be a length above 0 and below half the diameter";
+    wall = w;
+  }
+  const params: Record<string, unknown> = { path_sketch: sketch, path: d.path.map((x) => x.curve), diameter, ...(wall !== undefined ? { wall } : {}), ...operationParams(d) };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { wall: null, operation: null, targets: null, ...params } };
+  return { op: "execute", id: "solid.pipe", params };
+}
+
+/** The Sweep dialog's call (upstream dialogs.rs:10906-10956, dialogs_sweep.rs:338-348): the profiles as Extrude sends
+ *  them, the path's curves (those of the first curve's sketch by id, others as {sketch, curve}), Orientation (Turn with
+ *  Path sends none, Keep as Drawn "parallel", Follow Direction its vector), Operation and Target Bodies. */
+export function sweepCall(d: Extract<Dialog, { kind: "sweep" }>): OpCall | string {
+  if (!d.sketch || (!d.profiles.length && !(d.editing && d.all))) return "select profiles first: click closed regions of a sketch";
+  if (!d.path.length) return "select the path first: click curves of a sketch (Path)";
+  const home = d.path[0]!.sketch;
+  const path = d.path.map((x) => (x.sketch === home ? x.curve : { sketch: x.sketch, curve: x.curve }));
+  if (d.orientation === "direction" && !d.direction) return "Follow Direction needs a direction, which the dialog cannot pick yet (not ported): use Turn with Path or Keep as Drawn";
+  const orientation = d.orientation === "parallel" ? "parallel" : d.orientation === "direction" ? [...d.direction!] : undefined;
+  const params: Record<string, unknown> = { path_sketch: home, path, ...(orientation !== undefined ? { orientation } : {}), ...operationParams(d) };
+  const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
+  const profiles = d.editing && d.all ? "all" : asDefault ? undefined : profilePicks(d.profiles);
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { orientation: null, operation: null, targets: null, sketch: d.sketch, ...params, profiles: profiles ?? null } };
+  return { op: "execute", id: "solid.sweep", params: { sketch: d.sketch, ...params, ...(profiles !== undefined ? { profiles } : {}) } };
+}
+
 export type HoleDialogState = Extract<Dialog, { kind: "hole" }>;
 
 /** Default state for a fresh Hole dialog (upstream dialogs.rs hole_defaults). */
@@ -233,7 +283,8 @@ export function newHoleDialog(overrides: Partial<Omit<HoleDialogState, "kind">> 
 
 /** Populate Edit Hole from a stored `solid.hole` step's params. */
 export function holeDialogFromParams(stepId: string, p: Record<string, unknown>): HoleDialogState {
-  const num = (v: unknown, unit: string, fallback: string) => (typeof v === "number" ? `${v} ${unit}` : fallback);
+  // A recorded number shows with its unit, an expression as typed (fieldText).
+  const num = (v: unknown, unit: string, fallback: string) => fieldText(v, unit, fallback);
   const useSketch = typeof p["sketch"] === "string";
   const posArr = Array.isArray(p["position"]) && p["position"].length === 3 ? (p["position"] as [number, number, number]) : null;
   const rawClearance = typeof p["clearance"] === "string" ? p["clearance"] : "";
@@ -262,7 +313,7 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
         : toPt
           ? { ref: { point: toPt }, label: `(${toPt.map((c) => Number(c.toFixed(2))).join(", ")})` }
           : null;
-  const extent: HoleDialogState["extent"] = to || p["to"] !== undefined ? "to" : typeof p["depth"] === "number" ? "distance" : "all";
+  const extent: HoleDialogState["extent"] = to || p["to"] !== undefined ? "to" : typeof p["depth"] === "number" || typeof p["depth"] === "string" ? "distance" : "all";
   const clearanceSize = rawClearance ? (clearanceSizeName(rawClearance) ?? rawClearance) : "M5";
   const gapVal = typeof p["head_gap"] === "number" && Number.isFinite(p["head_gap"]) && p["head_gap"] >= 0 ? p["head_gap"] : HEAD_GAP_MM;
   const parsedT = rawThread ? parseTappedThread(rawThread) : null;
@@ -275,7 +326,9 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
   const cbAuto = rawHead === "ISO 4762" || rawHead === "ISO 7380-1" ? headCounterbore(rawHead, clearanceSize, gapVal) : null;
   const csAuto = rawHead === "ISO 10642" ? headCountersink(rawHead, clearanceSize, gapVal) : null;
   const tipVal = typeof p["tip_angle"] === "number" ? p["tip_angle"] : undefined;
-  const angled = tipVal !== undefined ? tipVal < 180 : rawType === "drilled";
+  // A tip angle given as an expression is a drill point (a flat bottom records no tip_angle, or 180).
+  const tipExpr = typeof p["tip_angle"] === "string" ? p["tip_angle"] : undefined;
+  const angled = tipExpr !== undefined || (tipVal !== undefined ? tipVal < 180 : rawType === "drilled");
   const dirRaw = p["direction"];
   const direction: readonly [number, number, number] | undefined =
     Array.isArray(dirRaw) && dirRaw.length === 3 && dirRaw.every((x) => typeof x === "number" && Number.isFinite(x))
@@ -303,19 +356,19 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
     diameter: num(p["diameter"], "mm", `${defaultDia} mm`),
     depth: num(p["depth"], "mm", "15 mm"),
     to,
-    tipAngle: num(tipVal !== undefined && tipVal < 180 ? tipVal : undefined, "deg", "118 deg"),
+    tipAngle: num(tipExpr ?? (tipVal !== undefined && tipVal < 180 ? tipVal : undefined), "deg", "118 deg"),
     cbDiameter: num(p["cb_diameter"], "mm", cbAuto ? `${cbAuto[0]} mm` : "16 mm"),
     cbDepth: num(p["cb_depth"], "mm", cbAuto ? `${cbAuto[1]} mm` : "5 mm"),
     csDiameter: num(p["cs_diameter"], "mm", csAuto !== null ? `${csAuto} mm` : "16 mm"),
     csAngle: num(p["cs_angle"], "deg", "90 deg"),
-    headClearance: typeof p["head_clearance"] === "number" && p["head_clearance"] > 0 ? `${p["head_clearance"]} mm` : "",
+    headClearance: typeof p["head_clearance"] === "string" || (typeof p["head_clearance"] === "number" && p["head_clearance"] > 0) ? fieldText(p["head_clearance"], "mm") : "",
     clearanceSize,
     clearanceFit: fit,
     head: rawHead,
     headGap: num(p["head_gap"], "mm", `${HEAD_GAP_MM} mm`),
     thread: rawThread || "M8",
     threadClass: typeof p["thread_class"] === "string" ? p["thread_class"] : "",
-    threadFullDepth: typeof p["thread_depth"] !== "number",
+    threadFullDepth: typeof p["thread_depth"] !== "number" && typeof p["thread_depth"] !== "string",
     threadDepth: num(p["thread_depth"], "mm", "10 mm"),
     hand: p["hand"] === "left" ? "left" : "right",
     ...(fromPosition ? { fromPosition } : {}),
@@ -351,6 +404,14 @@ export function holeCall(
     if (d.direction) params["direction"] = [...d.direction];
   }
 
+  // Each length and angle box takes a number or an expression (valueOrExpr): a number is checked here as before, and
+  // compared with what the size or head would make so a value left at that is not recorded; an expression goes as typed
+  // (the core evaluates and checks it).
+  const len = (t: string) => valueOrExpr(t, parseLength);
+  const ang = (t: string) => valueOrExpr(t, parseAngle);
+  const positive = (v: number | string | null): v is number | string => v !== null && (typeof v === "string" || v > 0);
+  const differs = (v: number | string, auto: number | null | undefined) => typeof v === "string" || auto === null || auto === undefined || Math.abs(v - auto) > 1e-6;
+
   // Sizing: Simple, Clearance (ISO 273 + optional screw head), or Tapped (cosmetic)
   let headMatches = false;
   let headCbAuto: readonly [number, number] | null = null;
@@ -362,9 +423,9 @@ export function holeCall(
     if (tableDia === null) return `Clearance size \`${size}\` is not in ISO 273 (M1.6 to M64)`;
     params["clearance"] = size;
     params["fit"] = d.clearanceFit;
-    const dia = parseLength(d.diameter);
-    if (dia === null || dia <= 0) return "Diameter must be a positive length such as 5.5 or 5.5 mm";
-    if (Math.abs(dia - tableDia) > 1e-6) params["diameter"] = dia;
+    const dia = len(d.diameter);
+    if (!positive(dia)) return `Diameter must be a positive length such as 5.5 or 5.5 mm${OR_EXPR}`;
+    if (differs(dia, tableDia)) params["diameter"] = dia;
 
     if (d.head) {
       const wantType = d.head === "ISO 10642" ? "countersink" : "counterbore";
@@ -373,11 +434,14 @@ export function holeCall(
         if (!dim.ok) return dim.error;
         headMatches = true;
         params["head"] = d.head;
-        const gap = d.headGap.trim() ? parseLength(d.headGap) : HEAD_GAP_MM;
-        if (gap === null || gap < 0) return "Head gap must be a non-negative length such as 0.5 mm";
-        if (Math.abs(gap - HEAD_GAP_MM) > 1e-6) params["head_gap"] = gap;
-        if (wantType === "counterbore") headCbAuto = headCounterbore(d.head, size, gap);
-        else headCsAuto = headCountersink(d.head, size, gap);
+        const gap = len(d.headGap) ?? HEAD_GAP_MM;
+        if (typeof gap === "number" && gap < 0) return `Head gap must be a non-negative length such as 0.5 mm${OR_EXPR}`;
+        if (differs(gap, HEAD_GAP_MM)) params["head_gap"] = gap;
+        // A gap given as an expression has no number here: the recess the head makes is not known, so its boxes are sent.
+        if (typeof gap === "number") {
+          if (wantType === "counterbore") headCbAuto = headCounterbore(d.head, size, gap);
+          else headCsAuto = headCountersink(d.head, size, gap);
+        }
       }
     }
   } else if (d.tapType === "tapped") {
@@ -389,58 +453,56 @@ export function holeCall(
     if (d.threadClass.trim()) params["thread_class"] = d.threadClass.trim();
     if (d.hand === "left") params["hand"] = "left";
     if (!d.threadFullDepth) {
-      const td = parseLength(d.threadDepth);
-      if (td === null || td <= 0) return "Thread depth must be a positive length such as 10 mm";
+      const td = len(d.threadDepth);
+      if (!positive(td)) return `Thread depth must be a positive length such as 10 mm${OR_EXPR}`;
       params["thread_depth"] = td;
     }
-    const dia = parseLength(d.diameter);
-    if (dia === null || dia <= 0) return "Drill diameter must be a positive length";
-    if (Math.abs(dia - parsed.thread.tapDrill) > 1e-6) params["diameter"] = dia;
+    const dia = len(d.diameter);
+    if (!positive(dia)) return `Drill diameter must be a positive length${OR_EXPR}`;
+    if (differs(dia, parsed.thread.tapDrill)) params["diameter"] = dia;
   } else {
-    const dia = parseLength(d.diameter);
-    if (dia === null || dia <= 0) return "Diameter must be a positive length such as 10 or 10 mm";
+    const dia = len(d.diameter);
+    if (!positive(dia)) return `Diameter must be a positive length such as 10 or 10 mm${OR_EXPR}`;
     params["diameter"] = dia;
   }
 
   // Hole Type & Recess
   if (d.holeType === "counterbore") {
     params["type"] = "counterbore";
-    const cbDia = parseLength(d.cbDiameter);
-    const cbDep = parseLength(d.cbDepth);
-    if (cbDia === null || cbDia <= 0) return "Counterbore diameter must be a positive length";
-    if (cbDep === null || cbDep <= 0) return "Counterbore depth must be a positive length";
-    if (!headMatches || !headCbAuto || Math.abs(cbDia - headCbAuto[0]) > 1e-6) params["cb_diameter"] = cbDia;
-    if (!headMatches || !headCbAuto || Math.abs(cbDep - headCbAuto[1]) > 1e-6) params["cb_depth"] = cbDep;
+    const cbDia = len(d.cbDiameter);
+    const cbDep = len(d.cbDepth);
+    if (!positive(cbDia)) return `Counterbore diameter must be a positive length${OR_EXPR}`;
+    if (!positive(cbDep)) return `Counterbore depth must be a positive length${OR_EXPR}`;
+    if (!headMatches || differs(cbDia, headCbAuto?.[0])) params["cb_diameter"] = cbDia;
+    if (!headMatches || differs(cbDep, headCbAuto?.[1])) params["cb_depth"] = cbDep;
   } else if (d.holeType === "countersink") {
     params["type"] = "countersink";
-    const csDia = parseLength(d.csDiameter);
-    const csAng = parseAngle(d.csAngle);
-    if (csDia === null || csDia <= 0) return "Countersink diameter must be a positive length";
-    if (csAng === null || csAng <= MIN_HOLE_ANGLE_DEG || csAng >= 180) return `Countersink angle must be more than ${MIN_HOLE_ANGLE_DEG} and less than 180 deg`;
-    if (!headMatches || headCsAuto === null || Math.abs(csDia - headCsAuto) > 1e-6) params["cs_diameter"] = csDia;
-    if (!headMatches || Math.abs(csAng - 90) > 1e-6) params["cs_angle"] = csAng;
-    if (d.headClearance.trim()) {
-      const hc = parseLength(d.headClearance);
-      if (hc === null || hc < 0) return "Head clearance must be a non-negative length";
-      if (hc > 0) params["head_clearance"] = hc;
-    }
+    const csDia = len(d.csDiameter);
+    const csAng = ang(d.csAngle);
+    if (!positive(csDia)) return `Countersink diameter must be a positive length${OR_EXPR}`;
+    if (csAng === null || (typeof csAng === "number" && (csAng <= MIN_HOLE_ANGLE_DEG || csAng >= 180))) return `Countersink angle must be more than ${MIN_HOLE_ANGLE_DEG} and less than 180 deg${OR_EXPR}`;
+    if (!headMatches || differs(csDia, headCsAuto)) params["cs_diameter"] = csDia;
+    if (!headMatches || differs(csAng, 90)) params["cs_angle"] = csAng;
+    const hc = len(d.headClearance);
+    if (typeof hc === "number" && hc < 0) return `Head clearance must be a non-negative length${OR_EXPR}`;
+    if (hc !== null && hc !== 0) params["head_clearance"] = hc;
   } else {
     params["type"] = "simple";
   }
 
   // Extent & Drill Point
   if (d.extent === "distance") {
-    const dep = parseLength(d.depth);
-    if (dep === null || dep <= 0) return "Depth must be a positive length such as 15 or 15 mm";
+    const dep = len(d.depth);
+    if (!positive(dep)) return `Depth must be a positive length such as 15 or 15 mm${OR_EXPR}`;
     params["depth"] = dep;
   } else if (d.extent === "to") {
     if (!d.to) return "select the To face or corner in the viewport";
     params["to"] = d.to.ref;
   }
   if (d.extent !== "all" && d.angled) {
-    const ang = parseAngle(d.tipAngle);
-    if (ang === null || ang <= MIN_HOLE_ANGLE_DEG || ang > 180) return `Drill tip angle must be more than ${MIN_HOLE_ANGLE_DEG} and at most 180 deg`;
-    params["tip_angle"] = ang;
+    const tip = ang(d.tipAngle);
+    if (tip === null || (typeof tip === "number" && (tip <= MIN_HOLE_ANGLE_DEG || tip > 180))) return `Drill tip angle must be more than ${MIN_HOLE_ANGLE_DEG} and at most 180 deg${OR_EXPR}`;
+    params["tip_angle"] = tip;
   }
 
   if (d.editing) {
@@ -501,13 +563,14 @@ function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]): bool
 }
 
 export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | string {
-  const radius = parseLength(d.radius);
-  if (radius === null || radius <= 0) return "Radius must be a positive length such as 2 or 2 mm";
+  const radius = valueOrExpr(d.radius, parseLength);
+  if (radius === null || (typeof radius === "number" && radius <= 0)) return `Radius must be a positive length such as 2 or 2 mm${OR_EXPR}`;
   // An {all} fillet's edges left alone go back as {all}: it keeps rounding every edge of its body.
   if (d.editing && d.all !== undefined) return { op: "amend", stepId: d.editing, params: { edges: { all: d.all }, radius } };
   if (!d.edges.length) return "select edges first";
   const edges = d.edges.map((e) => e.ref);
   if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, radius } };
+  // The protocol's fillet radius is typed a number; the core takes an expression's text there too (exprFields.ts).
   return { op: "solid.fillet", params: { edges, radius } };
 }
 

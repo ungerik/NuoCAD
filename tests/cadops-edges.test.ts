@@ -164,6 +164,7 @@ describe("execute as the generic entry", () => {
     const listed = commands.map((c) => c.id);
     expect(listed).toEqual([
       "sketch.create",
+      "sketch.create3d",
       "sketch.rectangle.two_point",
       "sketch.line",
       "sketch.circle.center",
@@ -185,6 +186,12 @@ describe("execute as the generic entry", () => {
       "sketch.line.midpoint",
       "sketch.arc.tangent",
       "sketch.point",
+      "sketch.point3d",
+      "sketch.line3d",
+      "sketch.arc3d",
+      "sketch.spline3d",
+      "sketch.spline3d.control_point",
+      "sketch.options",
       "sketch.constraint.horizontal_vertical",
       "sketch.constraint.coincident",
       "sketch.constraint.tangent",
@@ -236,6 +243,8 @@ describe("execute as the generic entry", () => {
       "solid.combine",
       "solid.emboss",
       "solid.hole",
+      "solid.pipe",
+      "solid.sweep",
       "solid.engrave",
       "surface.extrude",
       "surface.thicken",
@@ -257,6 +266,19 @@ describe("execute as the generic entry", () => {
       "selection.delete",
       "document.metadata.set",
       "document.metadata.remove",
+      "parameters.add",
+      "parameters.change",
+      "parameters.rename",
+      "parameters.delete",
+      "parameters.favorite",
+      "parameters.move",
+      "parameters.comment",
+      "parameters.group.create",
+      "parameters.group.rename",
+      "parameters.group.delete",
+      "parameters.group.assign",
+      "parameters.name_driven",
+      "parameters.import",
       "requirement.clearance",
       "requirement.no_overlap",
       "requirement.rationale",
@@ -271,6 +293,9 @@ describe("execute as the generic entry", () => {
       "component.move_features",
       "component.move_bodies",
       "component.metadata.set",
+      "appearance.assign",
+      "appearance.paste",
+      "appearance.replace",
       "occurrence.copy",
       "occurrence.move",
       "occurrence.ground",
@@ -296,13 +321,27 @@ describe("execute as the generic entry", () => {
       "component.metadata",
       "assembly.bom",
       "occurrence.properties",
+      "parameters.list",
+      "parameters.users",
+      "parameters.graph",
+      "parameters.export",
+      "parameters.complete",
+      "expr.evaluate",
+      "appearance.library",
+      "appearance.list",
+      "appearance.chain",
+      "appearance.copy",
+      "appearance.pick_up",
+      "appearance.paint",
+      "appearance.favorite",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
     for (const id of listed) {
-      // empty params on an empty document: each id lands on its own guard (or succeeds for component.create), never on UnknownCommand
+      // empty params on an empty document: each id lands on its own guard (or succeeds for component.create and
+      // sketch.create3d, whose params are all optional), never on UnknownCommand
       const r = new PilotCadOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
-      if (id !== "component.create") expect(r.ok).toBe(false);
+      if (id !== "component.create" && id !== "sketch.create3d") expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).not.toBe("UnknownCommand");
     }
 
@@ -525,14 +564,16 @@ describe("strict params, plane axes and body names", () => {
       { distance: 5, extent: "symetric" },
       { distance: 5, direction: "up" },
       { distance: true },
-      { distance: "5" },
+      // A text is an expression (decision 49 of the extensions plan): one of another kind, or one that does not parse, is refused.
+      { distance: "5 deg" },
+      { distance: "5 +" },
       { distance: 5, extent: "symmetric", direction: "negative" },
       { distance: 5, name: "" },
       { distance: 5, name: "Box" },
     ]) {
       refused(ops.execute("solid.extrude", params, meta(ops, "a malformed extrude")), "BadParams");
     }
-    refused(ops.solid.fillet({ edges: { all: "x" }, radius: "2" as unknown as number }, meta(ops, "a string radius")), "BadParams");
+    refused(ops.solid.fillet({ edges: { all: "x" }, radius: "2 deg" as unknown as number }, meta(ops, "an angle as a radius")), "BadParams");
     refused(ops.inspect.measure({ body: "Box", detail: true } as never), "BadParams");
     expect(ops.getState().revision).toBe(4);
   });

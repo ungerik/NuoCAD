@@ -1,5 +1,5 @@
 // Body picks into a dialog's body inputs (ui-egui dialogs.rs SelInput with BODIES): Combine's Target Body and Tool Bodies,
-// Extrude's Target Bodies. A body clicked in the view or on a browser row goes to the active input; a tool or target
+// Extrude's, Pipe's and Sweep's Target Bodies. A body clicked in the view or on a browser row goes to the active input; a tool or target
 // picked again comes out.
 
 import { useStore, type Dialog, type Sel } from "../store";
@@ -19,7 +19,11 @@ export function pickBody(body: string): boolean {
     s.patchDialog({ bodies: d.bodies.includes(body) ? d.bodies.filter((b) => b !== body) : [...d.bodies, body] });
     return true;
   }
-  if (d?.kind === "extrude" && d.pickTargets) {
+  if (d?.kind === "appearance" && !d.faces) {
+    s.patchDialog({ bodies: d.bodies.includes(body) ? d.bodies.filter((b) => b !== body) : [...d.bodies, body] });
+    return true;
+  }
+  if ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep") && d.pickTargets) {
     const targets = d.targets ?? [];
     s.patchDialog({ targets: targets.includes(body) ? targets.filter((t) => t !== body) : [...targets, body] });
     return true;
@@ -29,13 +33,13 @@ export function pickBody(body: string): boolean {
 
 /** Whether the open dialog takes bodies from a click now. */
 export function takesBodies(d: Dialog | null): boolean {
-  return d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "extrude" && d.pickTargets === true);
+  return d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces) || ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep") && d.pickTargets === true);
 }
 
 /** The bodies the open dialog has picked, lit as a selection. Extrude's Target Bodies only while that input is the one
  *  being picked (dialogs.rs, upstream 0bec5dbbc6): lit the rest of the time, the whole target drew over the sketch being
  *  extruded. */
 export function pickedBodies(d: Dialog | null): Sel[] {
-  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "interference" ? [...d.bodies] : d?.kind === "extrude" && (d.operation === "join" || d.operation === "cut") && d.pickTargets ? (d.targets ?? []) : [];
+  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "interference" ? [...d.bodies] : (d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep") && d.operation !== undefined && d.operation !== "new" && d.pickTargets ? (d.targets ?? []) : [];
   return names.map((body) => ({ kind: "body", body }));
 }

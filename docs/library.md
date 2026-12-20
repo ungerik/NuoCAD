@@ -257,7 +257,11 @@ void serveRuntime({ occt, planegcs });
   one retracted) and reports `changed.values`, JSON Pointers into the values. The steps it owns are locked: amend its
   values instead. Opening a design never runs a builder. A builder's second argument (`BuildContext`) holds the step's
   id and the steps on the path before it (their params, as amended), never its own steps or later ones, so what it
-  generated never feeds back into a rebuild.
+  generated never feeds back into a rebuild. Since step P1 of the extensions plan (2026-12-20) every number in a
+  step's values may also be an expression over the design's parameters (`"t"`, `"w / 2"`; `describe_command` says
+  so): the log keeps the text, `build` gets the numbers it comes to, and a parameter change rebuilds the step when
+  they move (the change's `regenerated`). A read that looks up another step's values in `doc.folded` sees them as
+  written, the text included.
 - **A read** (`read-only`, with `read`) answers through `read`. **An external command** has schemas only: the host's
   handler runs it through the `external` tool, after the runtime checked its params.
 - A command registered after clients connected reaches them: the runtime pushes the new count and an MCP server sends

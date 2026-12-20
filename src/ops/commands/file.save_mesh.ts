@@ -13,6 +13,7 @@
 //   is not written into a 3MF. NuoCAD's own (owner, 2026-12-20): the 3MF's CreationDate and ModificationDate, the UTC
 //   dates of the log's first entry and of the entry the head is on, and each object's `partnumber`, its body's
 //   component's part number (component.metadata.set), else the design's.
+// - A 3MF carries the bodies' and faces' looks (appearance.*, extensions plan AP2) as upstream's does; an STL carries none.
 // - STL and 3MF (src/ops/threemf.ts); not ported: 3MF with face tags (`3mf-tagged`), 3MF objects with parts
 //   (`objects: component`, which waits for components), the slicer hand-off and laying bodies on their print faces.
 // - `units` (NuoCAD's): STL names no unit, so the export says which it writes (docs/design.md, units are explicit on
@@ -38,13 +39,30 @@ import { requirementsGate, unmetRequirements } from "../requirements.js";
 import { badParams, fail, kernelFailed, ok, unresolvedReference, disabled } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
-import { asciiWord, float32Loss, NOTHING_WRITTEN, STL_UNITS, stlAscii, stlBinary, toBase64, type StlMesh, type StlUnit } from "../stl.js";
-import { write3mf } from "../threemf.js";
+import { asciiWord, float32Loss, NOTHING_WRITTEN, STL_UNITS, stlAscii, stlBinary, toBase64, type StlUnit } from "../stl.js";
+import { write3mf, type MeshLook, type MeshObject } from "../threemf.js";
+import type { BodyLooks } from "../appearance.js";
 import { PART_NUMBER, textOf, threemfMetadata } from "../metadata.js";
 import { partText } from "../partprops.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
 const ID = "file.save_mesh";
+
+/** A body as a 3MF object with its looks (extensions plan AP2; upstream io mesh_object): its own or its component's look,
+ *  one entry for each face with a look of its own, in face order, and each triangle's entry by the face it lies on. */
+function meshObject(name: string, mesh: PrintTessellation, looks: BodyLooks | undefined): MeshObject {
+  if (!looks || (!looks.body && !looks.faces.size)) return { name, mesh };
+  const look = (l: { color: string; opacity: number }): MeshLook => ({ color: l.color, opacity: l.opacity });
+  const faceLooks: MeshLook[] = [];
+  const triLooks = new Uint32Array(Math.floor(mesh.indices.length / 3));
+  for (const [face, l] of [...looks.faces].sort((a, b) => a[0] - b[0])) {
+    const range = mesh.faces[face];
+    if (!range) continue;
+    faceLooks.push(look(l));
+    triLooks.fill(faceLooks.length, range.start / 3, (range.start + range.count) / 3);
+  }
+  return { name, mesh, look: looks.body ? look(looks.body) : null, ...(faceLooks.length ? { looks: faceLooks, triLooks } : {}) };
+}
 
 /** How closely the mesh follows curved faces (upstream MeshQuality): a share of each body's size (its box diagonal). */
 export const MESH_QUALITIES = { standard: 2e-4, fine: 5e-5, finest: 1e-5 } as const;
@@ -153,7 +171,7 @@ export const fileSaveMesh = defineCommand({
     const quality: MeshQuality | { chord: number } = p.chord != null ? { chord: p.chord } : ((p.quality?.trim().toLowerCase() ?? "standard") as MeshQuality);
     const units = (p.units?.trim().toLowerCase() ?? "mm") as StlUnit;
     const threeMf = p.format?.trim().toLowerCase() === "3mf";
-    const meshes: StlMesh[] = [];
+    const meshes: PrintTessellation[] = [];
     const objects: string[] = [];
     const bodies: { name: string; placement?: string; triangles: number; chord: number }[] = [];
     // A component's body once per place it stands in the world (step A1), moved there.
@@ -207,8 +225,8 @@ export const fileSaveMesh = defineCommand({
         const c = doc.state.bodies.get(name)!.component;
         return (c === ROOT_COMPONENT ? null : partText(doc.state.components.get(c)?.metadata, PART_NUMBER)) ?? designPn;
       };
-      // An object per placement, each with its body's part number (`bodies` holds the body of each, in step).
-      const items = objects.map((name, k) => ({ name, mesh: meshes[k]!, partnumber: partnumber(bodies[k]!.name) }));
+      // An object per placement, each with its body's look and part number (`bodies` holds the body of each, in step).
+      const items = objects.map((name, k) => ({ ...meshObject(name, meshes[k]!, doc.state.looks.get(bodies[k]!.name)), partnumber: partnumber(bodies[k]!.name) }));
       const { bytes, triangles, warnings } = write3mf(items, units, threemfMetadata(doc.state.metadata, doc.dates));
       const total = triangles.reduce((a, b) => a + b, 0);
       if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));

@@ -11,15 +11,15 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
-filtered by the ledger's `scope` block (555 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (565 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-six (`sketch`,
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-seven (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`, `canvas`, `assembly`; since 2026-12-04 the scope is one rule per namespace, porting
+  `occurrence`, `material`, `mesh`, `canvas`, `assembly`, `appearance`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1, since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone, and since 2026-12-20
-  `assembly.bom` too, with the bill of materials), method name = upstream id
+  `assembly.bom` too, with the bill of materials; `appearance` since 2026-12-20, extensions plan AP1), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
@@ -94,7 +94,10 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties` through `read(id, params)` or
+`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+`parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
+and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
+`appearance.pick_up`, `appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
@@ -258,10 +261,14 @@ Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
-at the `b01cd951` pin (no API key was available in the implementation session): 561 tools (555 catalogue
-+ 6 non-catalogue), 112 params schemas, 443 of 555 fell
-back to a draft from the params doc (742 params were opaque and carry only a description; every draft
-validates as JSON Schema), 647,225 bytes of serialised tool definitions (643,460 on 2026-12-19, before the bill of
+at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
++ 6 non-catalogue), 146 params schemas, 419 of 565 fell
+back to a draft from the params doc (715 params were opaque and carry only a description; every draft
+validates as JSON Schema), 686,869 bytes of serialised tool definitions (665,393 earlier that day, with 128 params
+schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
+schemas (A1); 657,678 earlier that day before the mesh
+import's schemas (`file.insert_mesh`, `file.stl_to_step`); 647,225 earlier that day before the
+`appearance.*` commands came into scope; 643,460 on 2026-12-19, before the bill of
 materials (`assembly.bom`, `component.metadata`, `component.metadata.set`), STEP export and import and the registry
 schemas since; 641,844 on 2026-12-18 before `solid.hole`'s
 authored schema; 637,288 earlier that day, before the clearance, interference and requirement schemas and upstream's
@@ -318,7 +325,7 @@ upstream at `b01cd951`):
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
-  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
+  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
@@ -331,7 +338,9 @@ and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20). Degre
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
   solver }`. Implementation: `PlanegcsSolver` first (gate uc2b), the ported LM solver later.
 - `ExpressionEvaluator`: `evaluate(expr, parameters)` in mm and degrees, `references(expr)` for the
-  memo's input set. Not in the pilot.
+  memo's input set. Implementation: `expressionEvaluator` (`src/ops/exprFields.ts`) over the ported expression language
+  (`src/ops/expr.ts`, step P1 2026-12-20); the design evaluates through its parameter table, and replay's memo keys on
+  the numbers a step's expressions come to.
 
 ## 8. The example sequence on three surfaces
 
@@ -365,7 +374,7 @@ the batch.
 // tools/call inspect_measure        {"body":"Plate"}
 //   → {"bodies":[{"name":"Plate","measures":{"closed":true,"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
 // tools/call parameters_change      {"name":"w","expression":"50","unit":"mm","intent":"make the plate 50 wide","expected_revision":5,"operationId":"op-6"}
-//   → (future: the rectangle's p1 bound to w) {"revision":6,"recomputed":["01M8…","01M9…"]}
+//   → (future: the rectangle's p1 bound to w; `recomputed` counts the steps whose values came to other numbers) {"revision":6,"recomputed":1}
 ```
 
 Note `revision` advancing by one per mutation and `head` following the last entry; `inspect_measure`
@@ -390,10 +399,10 @@ constraints), so replay drags again from the sketch as it then stands, its reply
 (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`) and, given `constraint` (the snap it let go on, upstream
 `sketch.drag_end`'s), what that snap added in the same step or why it was dropped with the drag kept (`dragged.snap`;
 2026-11-16), `sketch.extend` growing one line or arc (`curve`, `at`) or two curves until they meet (`curves`, `at` one
-point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key) until parameters are ported, a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` under 2), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key; a pattern's values stay numbers, decision 49 of the extensions plan, 2026-12-20), a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` under 2), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), `sketch.toggle_driven` with `driven: false` and a `value` (mm, or degrees for
-an angle; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
+an angle, or since 2026-12-20 an expression over the design's parameters; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
 making a reference drive again at that value in one step, and setting the value of a dimension that already drives,
 refused when the step makes it a reference, for a non-number, or for a size not above zero; a negative distance
 (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude,
@@ -504,6 +513,6 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
-rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`. The extrude's `to`, `through_all`, `distance2`,
+rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,
 `through_all2`, `taper` and `taper2` were ported 2026-12-14 (CHANGELOG "Extrude extents"); `to2`, `from`, `to_next`
 and the start offset stay refused.

@@ -263,6 +263,9 @@ export interface StepText {
   readonly named: ReadonlyMap<number, string>;
   /** Each PRODUCT's name, in the file's order. */
   readonly products: readonly string[];
+  /** The instances the file's colours are read from (stepPaint), by entity number, in the file's order: its styles and
+   *  colours, and the solids', shells' and faces' lists that place a face; none when the file styles nothing. */
+  readonly styling?: ReadonlyMap<number, StepInstance>;
   /** The file's top product: its one product, or the one product an assembly places no other in (no
    *  NEXT_ASSEMBLY_USAGE_OCCURRENCE names it as placed); null when there is none or more than one. */
   readonly root: StepProduct | null;
@@ -277,19 +280,26 @@ export interface StepProduct {
   readonly revision: string;
 }
 
-/** The names a STEP file's text holds (StepText). A file that is not ISO 10303-21 text reads as none. Linear in the size. */
-export function readStepText(bytes: Uint8Array): StepText {
-  const text = new TextDecoder().decode(bytes);
-  const solids: [number, string][] = [];
-  const shells: [number, string][] = [];
-  const products: [number, string][] = [];
-  // The product structure: each PRODUCT's strings, each formation's product, each definition's formation, and the
-  // definitions an assembly places (a NEXT_ASSEMBLY_USAGE_OCCURRENCE's related one).
-  const productData = new Map<number, { id: string; name: string; description: string }>();
-  const formations = new Map<number, { id: string; product: number }>();
-  const definitions = new Map<number, number>();
-  const placed = new Set<number>();
-  // Each instance ends at a `;` outside a string; strings are read once, so a `;` or `(` inside one is no structure.
+/** An instance of the file as stepPaint reads it: its type, and its text from its number to its closing parenthesis. */
+export interface StepInstance {
+  readonly type: string;
+  readonly text: string;
+  /** Where its text starts in the file's text. */
+  readonly at: number;
+}
+
+/** Instances a colour is found through (upstream step_in find_colour, find_transparency): the styled items, every style and
+ *  colour entity (its name says so), and the lists that say which faces a solid or surface model has, in its order. */
+const STYLING = /STYLE|COLOUR|FILL_AREA/u;
+const PLACING = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL", "CLOSED_SHELL", "OPEN_SHELL", "ORIENTED_CLOSED_SHELL", "ORIENTED_OPEN_SHELL", "ORIENTED_FACE"]);
+
+/**
+ * Calls `visit` with each instance of a STEP text: where it starts (past the `;` before it and any comment before its
+ * name), where its `;` is, the first 32 strings it holds (their text between the quotes, unread), and the first 32 `#n`
+ * references outside strings and comments, its own number first when it has one. An instance ends at a
+ * `;` outside a string; strings are read once, so a `;` or `(` inside one is no structure. Linear in the size.
+ */
+function eachInstance(text: string, visit: (start: number, end: number, strings: readonly string[], refs: readonly number[]) => void): void {
   let i = 0;
   const n = text.length;
   let start = 0;
@@ -331,27 +341,7 @@ export function readStepText(bytes: Uint8Array): StepText {
       continue;
     }
     if (c === 0x3b) {
-      const head = /^\s*(?:#(\d+)\s*=\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(text.slice(start, Math.min(start + 200, i)));
-      if (head) {
-        const type = head[2]!.toUpperCase();
-        const id = head[1] === undefined ? -1 : Number(head[1]);
-        if (STRUCTURE.has(type) && id >= 0) {
-          const params = head[1] === undefined ? refs : refs.slice(1);
-          const s = (k: number) => (strings[k] === undefined ? "" : readStepString(strings[k]!));
-          if (type === "PRODUCT") productData.set(id, { id: s(0), name: s(1), description: s(2) });
-          else if (type === "PRODUCT_DEFINITION" || type === "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS") {
-            if (params[0] !== undefined) definitions.set(id, params[0]);
-          } else if (type === "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
-            if (params[1] !== undefined) placed.add(params[1]);
-          } else if (params[0] !== undefined) formations.set(id, { id: s(0), product: params[0] });
-        }
-        const first = strings[0];
-        if (first !== undefined) {
-          if (type === "MANIFOLD_SOLID_BREP" || type === "BREP_WITH_VOIDS" || type === "TESSELLATED_SOLID") solids.push([id, readStepString(first)]);
-          else if (type === "SHELL_BASED_SURFACE_MODEL" || type === "TESSELLATED_SHELL") shells.push([id, readStepString(first)]);
-          else if (type === "PRODUCT") products.push([id, readStepString(strings[1] ?? first)]);
-        }
-      }
+      visit(start, i, strings, refs);
       strings = [];
       refs = [];
       start = i + 1;
@@ -359,10 +349,454 @@ export function readStepText(bytes: Uint8Array): StepText {
     } else if (c > 0x20) begun = true;
     i++;
   }
+}
+
+/** An instance's head: its number (absent for a header entity) and its type. */
+const HEAD = /^\s*(?:#(\d+)\s*=\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/u;
+
+/** The names a STEP file's text holds (StepText). A file that is not ISO 10303-21 text reads as none. Linear in the size. */
+export function readStepText(bytes: Uint8Array): StepText {
+  const text = new TextDecoder().decode(bytes);
+  const solids: [number, string][] = [];
+  const shells: [number, string][] = [];
+  const products: [number, string][] = [];
+  // Colours are read only from a file that styles something: the face lists of a large file are not kept for nothing.
+  const styled = text.includes("STYLED_ITEM");
+  const styling = new Map<number, StepInstance>();
+  // The product structure: each PRODUCT's strings, each formation's product, each definition's formation, and the
+  // definitions an assembly places (a NEXT_ASSEMBLY_USAGE_OCCURRENCE's related one).
+  const productData = new Map<number, { id: string; name: string; description: string }>();
+  const formations = new Map<number, { id: string; product: number }>();
+  const definitions = new Map<number, number>();
+  const placed = new Set<number>();
+  eachInstance(text, (start, end, strings, refs) => {
+    const head = HEAD.exec(text.slice(start, Math.min(start + 200, end)));
+    if (!head) return;
+    const type = head[2]!.toUpperCase();
+    const id = head[1] === undefined ? -1 : Number(head[1]);
+    if (styled && id >= 0 && (STYLING.test(type) || PLACING.has(type))) styling.set(id, { type, text: text.slice(start, end), at: start });
+    if (STRUCTURE.has(type) && id >= 0) {
+      const params = head[1] === undefined ? refs : refs.slice(1);
+      const s = (k: number) => (strings[k] === undefined ? "" : readStepString(strings[k]!));
+      if (type === "PRODUCT") productData.set(id, { id: s(0), name: s(1), description: s(2) });
+      else if (type === "PRODUCT_DEFINITION" || type === "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS") {
+        if (params[0] !== undefined) definitions.set(id, params[0]);
+      } else if (type === "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
+        if (params[1] !== undefined) placed.add(params[1]);
+      } else if (params[0] !== undefined) formations.set(id, { id: s(0), product: params[0] });
+    }
+    const first = strings[0];
+    if (first === undefined) return;
+    if (type === "MANIFOLD_SOLID_BREP" || type === "BREP_WITH_VOIDS" || type === "TESSELLATED_SOLID") solids.push([id, readStepString(first)]);
+    else if (type === "SHELL_BASED_SURFACE_MODEL" || type === "TESSELLATED_SHELL") shells.push([id, readStepString(first)]);
+    else if (type === "PRODUCT") products.push([id, readStepString(strings[1] ?? first)]);
+  });
   const byId = (a: [number, string], b: [number, string]) => a[0] - b[0];
   const named = new Map([...solids, ...shells].filter(([id]) => id >= 0));
-  return { solidNames: solids.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), root: rootProduct(productData, formations, definitions, placed) };
+  return { solidNames: solids.sort(byId).map((x) => x[1]), named, products: products.sort(byId).map((x) => x[1]), root: rootProduct(productData, formations, definitions, placed), ...(styling.size ? { styling } : {}) };
 }
+
+/** A parameter of an instance as stepPaint reads it: a reference `#n`, a string (its text between the quotes, unread), a
+ *  number, a list, a typed value `NAME(…)`; an enumeration, `$` and `*` are null. */
+type StepParam = { readonly ref: number } | { readonly str: string } | number | null | readonly StepParam[] | { readonly typed: string; readonly args: readonly StepParam[] };
+
+/** How deep stepParams reads lists in lists: a colour's parameters are two deep, and a file is untrusted (a list nested
+ *  hundreds of thousands deep would overflow the stack). */
+const PARAMS_DEPTH = 32;
+
+/** The parameters of an instance's text (`#n = NAME(…)`); none when it is complex or not one. Comments between them are
+ *  skipped; a list nested deeper than PARAMS_DEPTH reads as empty. */
+function stepParams(text: string): readonly StepParam[] {
+  const open = /^\s*#\d+\s*=\s*[A-Za-z_][A-Za-z0-9_]*\s*\(/u.exec(text);
+  if (!open) return [];
+  let i = open[0].length;
+  let depth = 0;
+  const skipString = (): void => {
+    for (i++; i < text.length; i++) {
+      if (text[i] === "'") {
+        if (text[i + 1] === "'") i++;
+        else break;
+      }
+    }
+    i++;
+  };
+  // Past the list whose `(` is behind i, without reading it: iterative, so its depth costs no stack.
+  const skipList = (): void => {
+    for (let open = 1; i < text.length && open > 0; ) {
+      const c = text[i]!;
+      if (c === "'") skipString();
+      else if (c === "/" && text[i + 1] === "*") i = text.indexOf("*/", i + 2) < 0 ? text.length : text.indexOf("*/", i + 2) + 2;
+      else {
+        if (c === "(") open++;
+        else if (c === ")") open--;
+        i++;
+      }
+    }
+  };
+  const list = (): StepParam[] => {
+    if (depth >= PARAMS_DEPTH) {
+      skipList();
+      return [];
+    }
+    depth++;
+    const out: StepParam[] = [];
+    for (;;) {
+      for (;;) {
+        while (i < text.length && /\s|,/u.test(text[i]!)) i++;
+        if (text[i] !== "/" || text[i + 1] !== "*") break;
+        const end = text.indexOf("*/", i + 2);
+        i = end < 0 ? text.length : end + 2;
+      }
+      if (i >= text.length) break;
+      const c = text[i]!;
+      if (c === ")") {
+        i++;
+        break;
+      }
+      out.push(value());
+    }
+    depth--;
+    return out;
+  };
+  const value = (): StepParam => {
+    const c = text[i]!;
+    if (c === "(") {
+      i++;
+      return list();
+    }
+    if (c === "'") {
+      let j = i + 1;
+      for (; j < text.length; j++) {
+        if (text[j] === "'") {
+          if (text[j + 1] === "'") j++;
+          else break;
+        }
+      }
+      const str = text.slice(i + 1, j);
+      i = j + 1;
+      return { str };
+    }
+    if (c === "#") {
+      const m = /^#(\d+)/u.exec(text.slice(i, i + 24))!;
+      i += m ? m[0].length : 1;
+      return m ? { ref: Number(m[1]) } : null;
+    }
+    const m = /^(?:[A-Za-z_][A-Za-z0-9_]*\s*\(|\.[A-Za-z0-9_]*\.|[-+0-9.Ee]+|.)/u.exec(text.slice(i, i + 64))!;
+    i += m[0].length;
+    if (m[0].endsWith("(")) return { typed: m[0].slice(0, -1).trim().toUpperCase(), args: list() };
+    const x = Number(m[0]);
+    return /^[-+0-9.]/u.test(m[0]) && Number.isFinite(x) ? x : null;
+  };
+  return list();
+}
+
+const refOf = (p: StepParam | undefined): number | null => (p !== null && typeof p === "object" && "ref" in p ? p.ref : null);
+const listOf = (p: StepParam | undefined): readonly StepParam[] => (Array.isArray(p) ? p : []);
+const numberOf = (p: StepParam | undefined): number | null => (typeof p === "number" ? p : null);
+const stringOf = (p: StepParam | undefined): string | null => (p !== null && typeof p === "object" && "str" in p ? p.str : null);
+
+/** The most characters a colour name read from a file keeps (upstream COLOUR_NAME_MAX), as a look's name may have. */
+export const COLOUR_NAME_MAX = 128;
+
+/** A colour name read from a file (the text between its quotes), made safe to show and keep (upstream colour_name): its
+ *  escapes read, control characters dropped, white space around it trimmed, at most COLOUR_NAME_MAX characters; null when
+ *  nothing is left. */
+export function colourName(raw: string): string | null {
+  const name = [...readStepString(raw).replace(/\p{Cc}/gu, "").trim()].slice(0, COLOUR_NAME_MAX).join("").trimEnd();
+  return name || null;
+}
+
+/** A colour a file gives a solid or a face: sRGB as `#rrggbb`, its opacity (1 opaque), and its name in the file. */
+export interface StepColour {
+  readonly color: string;
+  readonly opacity: number;
+  readonly name: string | null;
+}
+
+/** Curve, point and text styles colour edges, points and lettering, and a surface's boundary, silhouette or grid lines are
+ *  curves drawn on it: none of their colours is the surface's (upstream #12291). */
+const NOT_SURFACE = new Set(["CURVE_STYLE", "CURVE_STYLE_RENDERING", "POINT_STYLE", "SYMBOL_STYLE", "TEXT_STYLE", "NULL_STYLE", "SURFACE_STYLE_BOUNDARY", "SURFACE_STYLE_SILHOUETTE", "SURFACE_STYLE_SEGMENTATION_CURVE", "SURFACE_STYLE_CONTROL_GRID", "SURFACE_STYLE_PARAMETER_LINE"]);
+
+/** The pre-defined colours of a STEP file, by name (upstream step_in find_colour); any other is white. */
+const PRE_DEFINED: Readonly<Record<string, readonly [number, number, number]>> = { red: [1, 0, 0], green: [0, 1, 0], blue: [0, 0, 1], yellow: [1, 1, 0], magenta: [1, 0, 1], cyan: [0, 1, 1], black: [0, 0, 0], white: [1, 1, 1] };
+
+/** What the file's styles give each item it styles (a solid, a surface model, a face), read once per StepText. */
+const coloursRead = new WeakMap<StepText, ReadonlyMap<number, StepColour>>();
+const paramsRead = new WeakMap<StepText, Map<number, readonly StepParam[]>>();
+
+function paramsOf(t: StepText, id: number): { readonly type: string; readonly params: readonly StepParam[] } | null {
+  const e = t.styling?.get(id);
+  if (!e) return null;
+  let cache = paramsRead.get(t);
+  if (!cache) paramsRead.set(t, (cache = new Map()));
+  let params = cache.get(id);
+  if (!params) cache.set(id, (params = stepParams(e.text)));
+  return { type: e.type, params };
+}
+
+/** The colours a file's styled items give the items they style (upstream step_in Reader: STYLED_ITEM and
+ *  OVER_RIDING_STYLED_ITEM, the first that gives an item a colour giving it its colour, its name and its opacity). */
+function stepColours(t: StepText): ReadonlyMap<number, StepColour> {
+  const known = coloursRead.get(t);
+  if (known) return known;
+  // A bounded walk from a style list through the entities it refers to (upstream: at most 64 entities, a typed value's
+  // references four lists deep), the last found first.
+  const walk = (styles: StepParam | undefined, found: (type: string, params: readonly StepParam[]) => "stop" | "skip" | "go"): boolean => {
+    const queue: number[] = [];
+    const push = (p: StepParam, depth: number): void => {
+      const r = refOf(p);
+      if (r !== null) queue.push(r);
+      else if (Array.isArray(p) && depth < 4) for (const x of p) push(x, depth + 1);
+      else if (p !== null && typeof p === "object" && "typed" in p && depth < 4) for (const x of p.args) push(x, depth + 1);
+    };
+    for (const x of listOf(styles)) push(x, 0);
+    const seen = new Set<number>();
+    while (queue.length) {
+      const id = queue.pop()!;
+      if (seen.size > 64 || seen.has(id)) continue;
+      seen.add(id);
+      const e = paramsOf(t, id);
+      if (!e) continue;
+      const go = found(e.type, e.params);
+      if (go === "stop") return true;
+      if (go === "skip") continue;
+      for (const p of e.params) push(p, 0);
+    }
+    return false;
+  };
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  const hex = (rgb: readonly number[]) => `#${rgb.map((x) => Math.round(clamp(x) * 255).toString(16).padStart(2, "0")).join("")}`;
+  const colours = new Map<number, { color: string; name: string | null }>();
+  const opacities = new Map<number, number>();
+  for (const [id, e] of t.styling ?? []) {
+    if (e.type !== "STYLED_ITEM" && e.type !== "OVER_RIDING_STYLED_ITEM") continue;
+    const p = paramsOf(t, id)!.params;
+    const item = refOf(p[2]);
+    if (item === null) continue;
+    let colour: { color: string; name: string | null } | null = null;
+    walk(p[1], (type, q) => {
+      if (NOT_SURFACE.has(type)) return "skip";
+      if (type === "COLOUR_RGB") {
+        const rgb = [numberOf(q[1]), numberOf(q[2]), numberOf(q[3])];
+        if (rgb.some((x) => x === null)) return "skip";
+        const raw = stringOf(q[0]);
+        colour = { color: hex(rgb as number[]), name: raw === null ? null : colourName(raw) };
+        return "stop";
+      }
+      if (type === "DRAUGHTING_PRE_DEFINED_COLOUR") {
+        const raw = stringOf(q[0]) ?? "";
+        const named = readStepString(raw);
+        colour = { color: hex(PRE_DEFINED[named] ?? [1, 1, 1]), name: colourName(raw) };
+        return "stop";
+      }
+      return "go";
+    });
+    if (!colour) continue;
+    if (!colours.has(item)) colours.set(item, colour);
+    if (!opacities.has(item)) {
+      let transparency: number | null = null;
+      walk(p[1], (type, q) => {
+        if (type === "SURFACE_STYLE_TRANSPARENT") {
+          const x = numberOf(q[0]);
+          if (x !== null && Number.isFinite(x)) transparency = clamp(x);
+          return "stop";
+        }
+        return type === "COLOUR_RGB" ? "skip" : "go";
+      });
+      if (transparency !== null) opacities.set(item, clamp(1 - transparency));
+    }
+  }
+  const out = new Map<number, StepColour>([...colours].map(([item, c]) => [item, { ...c, opacity: opacities.get(item) ?? 1 }]));
+  coloursRead.set(t, out);
+  return out;
+}
+
+/** The faces of a solid or surface model (`entity`), shell by shell (the outer shell's first, then each void's; a surface
+ *  model's in its list's order), each in its shell's order: the order OCCT's reader builds them in. */
+function stepShells(t: StepText, entity: number): number[][] {
+  // A file is untrusted: an oriented shell that leads back to itself is read once.
+  const seen = new Set<number>();
+  const shellFaces = (id: number | null): number[] => {
+    if (id === null || seen.has(id)) return [];
+    seen.add(id);
+    const e = paramsOf(t, id);
+    if (!e) return [];
+    if (e.type === "ORIENTED_CLOSED_SHELL" || e.type === "ORIENTED_OPEN_SHELL") return shellFaces(refOf(e.params[2]));
+    if (e.type !== "CLOSED_SHELL" && e.type !== "OPEN_SHELL") return [];
+    return listOf(e.params[1]).flatMap((f) => {
+      const id = refOf(f);
+      if (id === null) return [];
+      const oriented = paramsOf(t, id);
+      const face = oriented?.type === "ORIENTED_FACE" ? refOf(oriented.params[2]) : id;
+      return face === null ? [] : [face];
+    });
+  };
+  const e = paramsOf(t, entity);
+  if (!e) return [];
+  if (e.type === "MANIFOLD_SOLID_BREP") return [shellFaces(refOf(e.params[1]))];
+  if (e.type === "BREP_WITH_VOIDS") return [shellFaces(refOf(e.params[1])), ...listOf(e.params[2]).map((v) => shellFaces(refOf(v)))];
+  if (e.type === "SHELL_BASED_SURFACE_MODEL") return listOf(e.params[1]).map((s) => shellFaces(refOf(s)));
+  return [];
+}
+
+/** What the file paints one body with (upstream step_in dress_with): the colour of its solid or surface model, and each
+ *  face's own, by its index among the body's faces. Null when the file paints neither. */
+export interface StepPaint {
+  readonly body: StepColour | null;
+  readonly faces: readonly (readonly [number, StepColour])[];
+}
+
+/** A shape the kernel read from a STEP file: the solid or surface model it came from (its entity number), and its faces. */
+export interface StepShapeFaces {
+  readonly entity: number | null;
+  readonly faceCount: number;
+}
+
+/**
+ * What the file paints each of `shapes` with, in their order (stepPaint). The kernel's reader makes a body of each shell of
+ * a surface model, all with the model's number: the k-th of them takes the model's k-th shell's faces. A face is found by
+ * its place in its solid's shells, the order the kernel's reader keeps: where the file lists another number of faces than
+ * the body has (the reader healed or split some), no face is painted. A file whose styles cannot be read paints nothing.
+ */
+export function stepPaints(t: StepText, shapes: readonly StepShapeFaces[]): (StepPaint | null)[] {
+  try {
+    if (!t.styling?.size) return shapes.map(() => null);
+    const colours = stepColours(t);
+    if (!colours.size) return shapes.map(() => null);
+    const count = new Map<number, number>();
+    for (const s of shapes) if (s.entity !== null) count.set(s.entity, (count.get(s.entity) ?? 0) + 1);
+    const taken = new Map<number, number>();
+    return shapes.map((s): StepPaint | null => {
+      if (s.entity === null) return null;
+      const k = taken.get(s.entity) ?? 0;
+      taken.set(s.entity, k + 1);
+      const shells = stepShells(t, s.entity);
+      const listed = count.get(s.entity)! > 1 ? (shells.length === count.get(s.entity) ? shells[k]! : []) : shells.flat();
+      const body = colours.get(s.entity) ?? null;
+      const faces = listed.length === s.faceCount ? listed.flatMap((f, i) => (colours.has(f) ? [[i, colours.get(f)!] as const] : [])) : [];
+      return body || faces.length ? { body, faces } : null;
+    });
+  } catch {
+    // Colours are a dressing: a file whose styles break the reader still brings its shapes in.
+    return shapes.map(() => null);
+  }
+}
+
+/** What the file paints the one shape of `entity` with, of `faceCount` faces (stepPaints). */
+export function stepPaint(t: StepText, entity: number | null, faceCount: number): StepPaint | null {
+  return stepPaints(t, [{ entity, faceCount }])[0]!;
+}
+
+/** What one body of an export is called and the looks it shows, by name: its own (absent: none) and its faces' by index. */
+export interface StepLookNames {
+  readonly name: string;
+  readonly look?: { readonly name: string } | null;
+  readonly faces?: readonly (readonly [number, { readonly name: string }])[];
+}
+
+/** A colour's name as an export writes it: the look's, none for a plain `Custom` look (upstream file_name). */
+const writtenName = (look: string): string => (look === "Custom" ? "" : (colourName(stepString(look).slice(1, -1)) ?? ""));
+
+/** A STEP real: `1.`, `0.5`, never an exponent without a point. */
+const stepReal = (x: number): string => (Number.isInteger(x) ? `${x}.` : x.toFixed(12).replace(/0+$/u, ""));
+
+/**
+ * STEP text OCCT wrote with each colour named as upstream's writer names it: a COLOUR_RGB called by the look of the item
+ * it styles (upstream writes a look's name with its colour, so an import calls it the same). OCCT writes one colour
+ * entity for every item of that colour: an item whose look has another name gets a colour of its own. OCCT writes a colour
+ * that is one of the eight pre-defined ones as DRAUGHTING_PRE_DEFINED_COLOUR (measured 2026-12-20: #ff0000 came out
+ * `'red'`), which an import would call by that name: it becomes a COLOUR_RGB too. Only the colour instances and the
+ * instances that point at them are rewritten, each from its own head, so a name in a string is never touched.
+ */
+export function withColourNames(text: string, bodies: readonly StepLookNames[]): string {
+  const t = readStepText(new TextEncoder().encode(text));
+  if (!t.styling) return text;
+  const styling = t.styling;
+  // The name each styled item's look goes out with.
+  const want = new Map<number, string>();
+  const byName = new Map(bodies.map((b) => [b.name, b]));
+  for (const [id, name] of t.named) {
+    const b = byName.get(name);
+    if (!b) continue;
+    if (b.look) want.set(id, writtenName(b.look.name));
+    if (!b.faces?.length) continue;
+    const faces = stepShells(t, id).flat();
+    for (const [k, l] of b.faces) if (faces[k] !== undefined) want.set(faces[k], writtenName(l.name));
+  }
+  const isColour = (id: number | null) => id !== null && (styling.get(id)?.type === "COLOUR_RGB" || styling.get(id)?.type === "DRAUGHTING_PRE_DEFINED_COLOUR");
+  // The colour each colour entity is called by: the first item's that uses it.
+  const owner = new Map<number, string>();
+  // A colour entity again under another name, by `old|name`, and the instances that point at it instead (new text).
+  const copies = new Map<string, number>();
+  const edits = new Map<number, string>();
+  let next = Math.max(0, ...[...text.matchAll(/#(\d+)\s*=/gu)].map((m) => Number(m[1]))) + 1;
+  for (const [id, e] of styling) {
+    if (e.type !== "STYLED_ITEM" && e.type !== "OVER_RIDING_STYLED_ITEM") continue;
+    const p = paramsOf(t, id)!.params;
+    const item = refOf(p[2]);
+    if (item === null) continue;
+    const name = want.get(item) ?? "";
+    // The style instances below the item, down to the ones that name a colour.
+    const queue = listOf(p[1]).map(refOf).filter((x): x is number => x !== null);
+    const seen = new Set<number>();
+    while (queue.length && seen.size <= 64) {
+      const s = queue.pop()!;
+      if (seen.has(s) || isColour(s)) continue;
+      seen.add(s);
+      const q = paramsOf(t, s);
+      if (!q) continue;
+      for (const x of q.params.flatMap((v) => (Array.isArray(v) ? v : [v]))) {
+        const r = refOf(x);
+        if (r === null) continue;
+        if (!isColour(r)) {
+          queue.push(r);
+          continue;
+        }
+        if (!owner.has(r)) owner.set(r, name);
+        if (owner.get(r) === name) continue;
+        const key = `${r}|${name}`;
+        let copy = copies.get(key);
+        if (copy === undefined) copies.set(key, (copy = next++));
+        edits.set(s, (edits.get(s) ?? styling.get(s)!.text).replace(new RegExp(`#${r}(?![0-9])`, "gu"), `#${copy}`));
+      }
+    }
+  }
+  /** The colour instance `id` under `name`, numbered `as`: a COLOUR_RGB of its colour. */
+  const colourText = (id: number, name: string, as: number): string | null => {
+    const e = styling.get(id)!;
+    const head = new RegExp(`^(\\s*)#${id}\\s*=\\s*`, "u").exec(e.text);
+    if (!head) return null;
+    if (e.type === "COLOUR_RGB") {
+      const rgb = /^\s*#\d+\s*=\s*COLOUR_RGB\s*\(\s*'(?:[^']|'')*'\s*,([\s\S]*)\)\s*$/u.exec(e.text);
+      return rgb ? `${head[1]}#${as} = COLOUR_RGB(${stepString(name)},${rgb[1]})` : null;
+    }
+    const pre = PRE_DEFINED[readStepString(stringOf(paramsOf(t, id)!.params[0]) ?? "")];
+    return pre ? `${head[1]}#${as} = COLOUR_RGB(${stepString(name)},${pre.map(stepReal).join(",")})` : null;
+  };
+  for (const [id, e] of styling) {
+    if (!isColour(id)) continue;
+    // A colour no item claimed keeps its name, but a pre-defined one is still written as its values.
+    const name = owner.get(id);
+    if (name === undefined && e.type === "COLOUR_RGB") continue;
+    const written = colourText(id, name ?? "", id);
+    if (written !== null) edits.set(id, written);
+  }
+  const added = [...copies].flatMap(([key, as]) => {
+    const [id, ...rest] = key.split("|");
+    const written = colourText(Number(id), rest.join("|"), as);
+    return written === null ? [] : [`${written.trim()};\n`];
+  });
+  // The instances rewritten, in the file's order, then the copies before the data section's end.
+  const order = [...edits].map(([id, to]) => ({ at: styling.get(id)!.at, from: styling.get(id)!.text.length, to })).sort((x, y) => x.at - y.at);
+  let out = "";
+  let i = 0;
+  for (const e of order) (out += text.slice(i, e.at) + e.to), (i = e.at + e.from);
+  out += text.slice(i);
+  if (!added.length) return out;
+  const end = out.lastIndexOf("ENDSEC;");
+  return end < 0 ? out : out.slice(0, end) + added.join("") + out.slice(end);
+}
+
 
 /** The entities whose references readStepText follows to find the top product. */
 const STRUCTURE = new Set(["PRODUCT", "PRODUCT_DEFINITION_FORMATION", "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE", "PRODUCT_DEFINITION", "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS", "NEXT_ASSEMBLY_USAGE_OCCURRENCE"]);

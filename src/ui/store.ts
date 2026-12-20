@@ -25,8 +25,10 @@ import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
+import type { AppearanceState } from "./appearanceDialog";
 import type { InsertMeshState } from "./meshImport";
 import type { DesignPropertiesState } from "./designProperties";
+import type { ParametersState } from "./parameters";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -77,6 +79,12 @@ export function previewKey(call: OpCall, revision: number | undefined): string {
 export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
   const r = pick.match ?? pick.ref;
   return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
+}
+
+/** A Pipe's or a Sweep's path curve: a curve or 3D wire, by its sketch's step id and its id. */
+export interface PathPick {
+  readonly sketch: string;
+  readonly curve: string;
 }
 
 /** What an extrude runs to (solid.extrude `to`): a face or a corner of a body, by its step and role. */
@@ -144,6 +152,44 @@ export type Dialog =
       readonly tip: string;
       readonly diameter: string;
       readonly depth: string;
+      readonly editing?: string;
+    }
+  | {
+      /** Pipe (upstream dialogs.rs:312, tool_definitions.rs:22-25): Path (curves and 3D wires of one sketch, in the order
+       *  clicked; a click toggles one), Diameter, Type (Solid or Hollow, Wall only for Hollow; what Wall holds is kept while
+       *  Solid), Operation and, for Join, Cut and Intersect, Target Bodies (none picked: All). Upstream's body-edge path,
+       *  Tangent Chain, New Component and Keep Removed Material are not ported. */
+      readonly kind: "pipe";
+      readonly path: readonly PathPick[];
+      readonly diameter: string;
+      readonly hollow: boolean;
+      readonly wall: string;
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      readonly targets?: readonly string[];
+      /** Target Bodies is the active input: a click picks a body instead of a path curve. */
+      readonly pickTargets?: boolean;
+      readonly editing?: string;
+    }
+  | {
+      /** Sweep (upstream dialogs.rs:4806, dialogs_sweep.rs): Profile (regions of one sketch, as Extrude's), Path (curves and
+       *  3D wires, several sketches allowed, in the order clicked; the profile's own sketch's curves are not picked),
+       *  Orientation (Turn with Path, Keep as Drawn; Follow Direction only as an edited step holds it), Operation and
+       *  Target Bodies. `pickPath`: Path is the active input, so a click picks a curve, not a region. Upstream's face
+       *  profile, Direction pick, rails, twist, end scale, New Component and Keep Removed Material are not ported. */
+      readonly kind: "sweep";
+      readonly sketch: string | null;
+      readonly profiles: readonly ProfilePick[];
+      readonly defaults?: readonly ProfilePick[];
+      /** Edit Sweep of a step whose profiles are "all": sent back as "all" while the selection is left alone. */
+      readonly all?: true;
+      readonly path: readonly PathPick[];
+      readonly pickPath?: boolean;
+      readonly orientation: "perpendicular" | "parallel" | "direction";
+      /** Follow Direction's vector, as the edited step holds it (the Direction pick is not ported). */
+      readonly direction?: readonly [number, number, number];
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      readonly targets?: readonly string[];
+      readonly pickTargets?: boolean;
       readonly editing?: string;
     }
   | {
@@ -237,6 +283,9 @@ export type Dialog =
    *  none), the clearance as typed, the listed pair chosen (by its "a · b" label), why it is meant as typed, and NuoCAD's
    *  Make requirement fields: the minimum gap as typed and the requirement's prose. */
   | InterferenceState
+  /** Appearance (ui-egui dialogs_appearance.rs, src/ui/appearanceDialog.ts): a library look or a colour and opacity, on
+   *  the bodies or faces picked. */
+  | AppearanceState
   /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
    *  selection filter (Geometry or Bodies) and Projection Link. */
   | { readonly kind: "intersect"; readonly items: readonly { readonly ref: unknown; readonly label: string }[]; readonly bodies: boolean; readonly projectionLink: boolean }
@@ -364,6 +413,13 @@ export interface AppState {
   /** What the window's OK applied when it last closed because that landed a step (each changed property's text, empty
    *  when removed), or null: a session track tells that close from a Cancel and shows what it applied. */
   readonly propertiesApplied: Readonly<Record<string, string>> | null;
+  /** The Parameters window (Change Parameters, src/ui/parameters.ts; upstream params_dialog.rs): a window of its own
+   *  beside the command dialog, as Design Properties is. Each change it makes is a step of its own as it is applied. */
+  readonly parameters: ParametersState | null;
+  /** Bumped each time the Parameters window opens or closes. */
+  readonly parametersGen: number;
+  /** Why the Parameters window's last change was refused, until a field changes. */
+  readonly parametersError: string | null;
   /** Bumped each time a dialog opens or closes: a dialog's own work (its preview, its commit closing it) belongs to one
    *  opening, and opening the same dialog again starts afresh. */
   readonly dialogGen: number;
@@ -418,6 +474,11 @@ export interface AppState {
   openProperties(d: DesignPropertiesState | null, applied?: Readonly<Record<string, string>>): void;
   patchProperties(patch: Partial<Pick<DesignPropertiesState, "fields" | "also">>): void;
   setPropertiesError(e: string | null): void;
+  /** Opens (fresh) or closes the Parameters window. */
+  openParameters(d: ParametersState | null): void;
+  /** Changes what the Parameters window holds; `keepError`: the change is not the user's typing (a list read again). */
+  patchParameters(patch: Partial<Omit<ParametersState, "kind">>, keepError?: boolean): void;
+  setParametersError(e: string | null): void;
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
   toggleProjected(sketch: string): void;
@@ -620,6 +681,9 @@ export const useStore = create<AppState>()((set, get) => {
     propertiesGen: 0,
     propertiesError: null,
     propertiesApplied: null,
+    parameters: null,
+    parametersGen: 0,
+    parametersError: null,
     dialogGen: 0,
     dialogError: null,
     overlay: null,
@@ -804,6 +868,21 @@ export const useStore = create<AppState>()((set, get) => {
       set({ propertiesError: e });
     },
 
+    openParameters(d) {
+      // A replay is view-only: the window changes the design.
+      if (d && get().replay) return get().say(REPLAYING, true);
+      set({ parameters: d, parametersGen: get().parametersGen + 1, parametersError: null });
+    },
+
+    patchParameters(patch, keepError = false) {
+      const d = get().parameters;
+      if (d) set({ parameters: { ...d, ...patch }, ...(keepError ? {} : { parametersError: null }) });
+    },
+
+    setParametersError(e) {
+      set({ parametersError: e });
+    },
+
     say(text, error = false) {
       const status = { text, error, at: Date.now() };
       set((s) => ({ status, messages: [...s.messages.slice(-199), status] }));
@@ -882,6 +961,7 @@ export const useStore = create<AppState>()((set, get) => {
         }
         get().openDialog(null);
         get().openProperties(null);
+        get().openParameters(null);
         set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
@@ -955,6 +1035,7 @@ export const useStore = create<AppState>()((set, get) => {
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
         get().openProperties(null);
+        get().openParameters(null);
         const docRevision = get().snapshot?.state.revision ?? 0;
         set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false, docRevision }, selection: [], hover: null, tool: null });
         const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });

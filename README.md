@@ -100,13 +100,17 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
   trim/break/extend/offset/fillet/chamfer/mirror/move/patterns, reference geometry (project,
   intersect, include 3D, break link, sketch on face), DXF export, and SVG and DXF import with a
-  filter set for text, hatching, dimension clutter, colours and layers.
+  filter set for text, hatching, dimension clutter, colours and layers. 3D sketch curves
+  ([docs/plans/2026-12-18-3d-sketches.md](docs/plans/2026-12-18-3d-sketches.md)): 3D points, lines, arcs and fit and
+  control point splines off the sketch plane (`sketch.create3d`, `sketch.options` `sketch_3d`), and Move/Copy off the
+  plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), fillet, holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, cosmetic tapped
   threads, and sketch-point placement), emboss on flat faces and
-  cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
+  cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
+  along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, with their Pipe and Sweep dialogs),
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
@@ -117,11 +121,25 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
   `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
   both ways; `file.stl_to_step` converts an STL file).
+- **Parameters and expressions** (`src/ops/expr.ts`, `src/ops/parameters.ts`, `src/ops/exprFields.ts`; step P1 of
+  [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
+  design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
+  favourites, import and export as text), each change a log step that replay applies before any other step, so a
+  change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
+  `w = 80`, in the extrude's, fillet's, hole's, thicken's and sketch dimension's values, in extension steps and in the
+  registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
+  Change Parameters, File › Change Parameters…).
 - **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
   `.ground`, `.reparent`), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
   checked for clearance and exported where it stands; the browser's Placements and a Move dialog.
+- **Appearances** (`src/ops/appearance.ts`, `appearance.*`, "Appearances" in
+  [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): plain
+  looks (a colour and an opacity: one of upstream's twenty library looks, or a custom colour) on bodies, faces and
+  components, recorded as log steps without a timeline row; the Appearance dialog (SOLID › MODIFY › Appearance, A);
+  see-through faces in the viewport and in agent pictures; and the looks written into 3MF and STEP exports and read
+  back from STEP files.
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
@@ -161,15 +179,16 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
-- **Assemblies, part libraries, parameters & mesh primitives**: references across components, linked designs,
-  part libraries, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
+- **Assemblies, part libraries & mesh primitives**: references across components,
+  part libraries, linked STEP files and linked designs with parameter values, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: six scripted demos that together show every construction command but the plan-scan ones (SVG and
-  DXF import, canvases, emboss, engrave; their demo is still to come), watched in the app and then
+- **Feature demos**: nine scripted demos that together show every construction command but the plan-scan ones (SVG and
+  DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
+  watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from

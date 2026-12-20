@@ -7,8 +7,9 @@ import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { consumedSketches } from "../ops/views";
 import { applyGridChoice } from "./sketch/grid";
-import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
+import { activeSketch, endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
@@ -26,7 +27,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -58,7 +59,7 @@ export function pendingToolAfterSketch(): string | null {
 /** The sketch an extrude takes by default: the last finished sketch in the active component no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
   const active = snap.state.activeComponent ?? ROOT_COMPONENT;
-  const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"])));
+  const used = consumedSketches(snap.steps);
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? ROOT_COMPONENT) === active);
   return free.at(-1)?.stepId ?? null;
 }
@@ -162,12 +163,20 @@ export function disabledReason(id: string): string | null {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return !s.snapshot?.bodies.length ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
     }
+    case "solid.pipe":
+    case "solid.sweep": {
+      const comp = state.activeComponent ?? ROOT_COMPONENT;
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
+      return hasSk || state.activeSketch ? null : id === "solid.pipe" ? "there is no finished sketch with a path for the pipe" : "there is no finished sketch with a profile and a path to sweep";
+    }
     case "solid.hole":
       return s.snapshot?.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":
       return state.bodies.length >= 2 ? null : "interference needs two bodies";
+    case "appearance.assign":
+      return state.bodies.length ? null : "there is no body to give a look yet";
     case "file.save_mesh":
       return state.bodies.length ? null : "there is no body to save yet";
     case "file.export_step":
@@ -242,7 +251,7 @@ export async function start(id: string): Promise<void> {
   // Construction with no curves selected switches the drawing mode only: the shape being drawn keeps its points.
   const modeOnly = id === "sketch.construction" && !s.selection.some((x) => x.kind === "skcurve" || x.kind === "skmid");
   // The Design Properties window sits beside the tool, as beside the command dialog: a line half drawn keeps its point.
-  const beside = id === "document.metadata" || id === "document.metadata.set";
+  const beside = id === "document.metadata" || id === "document.metadata.set" || id === "parameters.change";
   if (!Object.hasOwn(TOOLS, id) && !chain && !modeOnly && !beside) resetToolPending();
   if (!sketching && startsASketch(id)) {
     toolAfterSketch = id;
@@ -299,6 +308,14 @@ export async function start(id: string): Promise<void> {
       if (sketching) return s.say("Create Sketch: finish the open sketch first (Finish Sketch)", true);
       s.openDialog({ kind: "createSketch" });
       return;
+    case "sketch.create3d": {
+      // 3D Sketch has no plane to pick (lib.rs start at b01cd951, #19426): the sketch opens at once and the view stays.
+      // Upstream starts 3D Line in it; the 3D tools are step W3 of docs/plans/2026-12-18-3d-sketches.md.
+      if (sketching) return s.say("3D Sketch: finish the open sketch first (Finish Sketch)", true);
+      const r = await s.mutate({ op: "execute", id: "sketch.create3d", params: {} }, "a 3D sketch");
+      if (r.ok) applyGridChoice(r.result.feature);
+      return;
+    }
     case "sketch.finish":
       await finishSketch();
       return;
@@ -334,6 +351,22 @@ export async function start(id: string): Promise<void> {
       const active = snap.state.activeComponent ?? ROOT_COMPONENT;
       const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished && (k.component ?? ROOT_COMPONENT) === active).at(-1)?.stepId ?? null;
       s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
+      return;
+    }
+    case "solid.pipe": {
+      // Nothing picked (upstream preselects only what is selected); a 5 mm solid pipe, a new body (tool_definitions.rs:22-25).
+      if (sketching) noteCommandView(), await finishSketch();
+      s.openDialog({ kind: "pipe", path: [], diameter: "5 mm", hollow: false, wall: "" });
+      return;
+    }
+    case "solid.sweep": {
+      // Nothing picked (dialogs.rs:2240: the automatic profile pick is Extrude's and Revolve's); Join while the active
+      // component has a body, else New Body (dialogs.rs:1809, op_auto.rs).
+      if (sketching) noteCommandView(), await finishSketch();
+      const snap = useStore.getState().snapshot!;
+      const comp = snap.state.activeComponent ?? ROOT_COMPONENT;
+      const join = snap.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp);
+      s.openDialog({ kind: "sweep", sketch: null, profiles: [], path: [], orientation: "perpendicular", ...(join ? { operation: "join" as const } : {}) });
       return;
     }
     case "solid.hole": {
@@ -393,6 +426,13 @@ export async function start(id: string): Promise<void> {
       const { insertStep } = await import("./stepFile");
       return insertStep();
     }
+    case "parameters.change": {
+      // Change Parameters (upstream toolbar.rs OpenWindow: SOLID › CONFIGURE's button, and File › Change Parameters…
+      // here): the Parameters window, a window of its own beside the command dialog and the tool, as Design Properties.
+      const { openParameters } = await import("./parameters");
+      await openParameters();
+      return;
+    }
     case "file.insert_mesh": {
       // Insert Mesh: the file picker at once (upstream's), then the dialog for its unit, gap and up axis with a preview.
       const { insertMesh } = await import("./meshImport");
@@ -432,7 +472,8 @@ export async function start(id: string): Promise<void> {
       // Move/Copy Sketch Entities (sketch_modify_ui.rs start): the selection becomes its entities, and as a pick dialog
       // (dialogs.rs wants_picks) it keeps the selection for its Cancel.
       const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
-      s.openDialog(newMoveDialog(entities), true);
+      // In a sketch with 3D on, Z Distance shows (sketch_modify_ui.rs start: three_d, taken when the window opens).
+      s.openDialog(newMoveDialog(entities, activeSketch()?.options?.three_d === true), true);
       return;
     }
     case "sketch.offset": {
@@ -444,6 +485,15 @@ export async function start(id: string): Promise<void> {
     case "inspect.measure": {
       const items = s.selection.slice(-2);
       s.openDialog({ kind: "measure", items }, true);
+      return;
+    }
+    case "appearance.assign": {
+      // Appearance (dialogs_appearance.rs start): faces when only faces are selected, else the bodies selected; a click
+      // in the view adds more. A look lands in no sketch: a sketch being edited is finished first, as Combine does.
+      if (sketching) await finishSketch();
+      const { newAppearanceDialog } = await import("./appearanceDialog");
+      const now = useStore.getState();
+      s.openDialog(newAppearanceDialog(now.selection, now.snapshot?.bodies ?? [], (id) => now.meshes.get(id)), true);
       return;
     }
     case "inspect.interference": {

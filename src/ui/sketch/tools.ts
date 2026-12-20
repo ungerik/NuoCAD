@@ -32,7 +32,7 @@ import { layoutDimensions } from "./annotate";
 import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOverlay";
 import { circlesAxis, edgeDimension, farEdgeFromPoint, pickedFarSideAlong } from "../../sketch/edgeDimension";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "../../sketch/geom";
-import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
+import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, valueOrExpr, type SnapCurve, type Snapped } from "./snap";
 import { referenceClick, referenceMove } from "./reference";
 
 export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" } | { readonly kind: "reference" };
@@ -1433,9 +1433,10 @@ export function setDimensionText(text: string): void {
 
 /** The dimension at its typed value, as the preview draws the sketch with it; null until a value parses. */
 function typedDimensionCall(d: LiveDimension): OpCall | null {
-  const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
+  // A number, or an expression or a definition over the design's parameters, which the preview evaluates (decision 50).
+  const v = valueOrExpr(d.text, d.angle ? parseAngle : parseLength);
   // A distance with sides takes zero and a negative value (the flip), as Enter does.
-  if (v === null || (!d.angle && !d.sided && !(v > 0))) return null;
+  if (v === null || (typeof v === "number" && !d.angle && !d.sided && !(v > 0))) return null;
   return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}), ...choiceParams(d) } };
 }
 
@@ -1457,14 +1458,16 @@ function dropTypedPreview(): void {
 export async function commitDimension(): Promise<void> {
   const d = useTool.getState().dim;
   if (!d || useStore.getState().busy) return;
-  const v = d.typed ? (d.angle ? parseAngle(d.text) : parseLength(d.text)) : null;
-  if (d.typed && v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"} (expressions are not ported yet)`, true);
+  // A number, or an expression or a definition (`w = 20`) over the design's parameters (decision 50): the core evaluates it,
+  // refuses it with its reason, or makes the parameter in the same step.
+  const v = d.typed ? valueOrExpr(d.text, d.angle ? parseAngle : parseLength) : null;
+  if (d.typed && v === null) return useStore.getState().say(`Dimension: type a ${d.angle ? "number of degrees" : "length such as 20 or 20 mm"}, or an expression such as width / 2`, true);
   // A distance with sides takes zero, and a negative value flips it to the other side (upstream dim_view.rs allows_zero,
   // #17503); a size must be more than zero.
-  if (v !== null && !d.angle && !d.sided && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
+  if (typeof v === "number" && !d.angle && !d.sided && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
   const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}), ...choiceParams(d) };
   const mine = session;
-  const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${d.angle ? `${v}°` : `${v} mm`}`}`);
+  const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${typeof v === "string" ? v : d.angle ? `${v}°` : `${v} mm`}`}`);
   if (r && mine === session) {
     dropTypedPreview();
     useTool.setState({ dim: null, picks: [] });

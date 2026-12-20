@@ -543,9 +543,18 @@ describe("SVG fuzzing", () => {
       }
       return best;
     };
+    // A quadratic shape is slow on every measurement; a busy machine (CI's few cores with the other test files running
+    // beside this one, a collection pausing inside one sample) makes one measurement slow now and then. So a shape that
+    // looks slow is measured twice more, and only one slow all three times is reported.
     const slow = shapes.flatMap(([name, make, n, f]) => {
-      const small = timeOf(f, make(n)), large = timeOf(f, make(4 * n));
-      return large > 8 * small + 40 ? [`${name}: ${small.toFixed(1)} ms at ${n}, ${large.toFixed(1)} ms at ${4 * n}`] : [];
+      const smallText = make(n), largeText = make(4 * n);
+      let seen = "";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const small = timeOf(f, smallText), large = timeOf(f, largeText);
+        if (large <= 8 * small + 40) return [];
+        seen = `${name}: ${small.toFixed(1)} ms at ${n}, ${large.toFixed(1)} ms at ${4 * n}`;
+      }
+      return [seen];
     });
     expect(slow).toEqual([]);
   }, TIMEOUT);

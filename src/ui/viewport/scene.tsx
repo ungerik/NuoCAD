@@ -16,6 +16,7 @@ import { candidatesOf, silhouetteSegments } from "./silhouette";
 import { styleDraws, type VisualStyle } from "./viewSettings";
 import type { BodyTint } from "./previewLook";
 import { bodyMaterial, lifted, srgb } from "./materials";
+import { lookGroups, type LookGroup } from "./looks";
 import { curvePolyline } from "../../sketch/geom";
 import { gridLayout, gridSegments } from "../../view/grid";
 import { conflictHeld } from "../sketch/annotate";
@@ -286,13 +287,18 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
   useEffect(() => () => void (edges && disposeLine(edges)), [edges]);
   useEffect(() => () => void (hiddenEdges && disposeLine(hiddenEdges)), [hiddenEdges]);
 
+  // The design's looks (looks.ts): a selected or hovered body is drawn whole in its highlight, and a preview's tint wins,
+  // as upstream's selection and preview override looks.
+  const groups = useMemo(() => (tint === "normal" ? lookGroups(mesh, view.looks, baseCss) : null), [mesh, view.looks, baseCss, tint]);
+  const looked = groups !== null && !bodySelected && !bodyHover;
   const faceSel = selection.filter((s) => s.kind === "face" && s.body === view.name).map((s) => (s as { index: number }).index);
   const faceHover = hover?.kind === "face" && hover.body === view.name ? hover.index : -1;
   const edgeSel = selection.filter((s) => s.kind === "edge" && s.body === view.name).map((s) => (s as { index: number }).index);
   const edgeHover = hover?.kind === "edge" && hover.body === view.name ? hover.index : -1;
   return (
     <group userData={{ body: view.name, geometry }}>
-      {(draws.faces || bodySelected || bodyHover) && <mesh geometry={geometry} material={material} />}
+      {(draws.faces || bodySelected || bodyHover) && !looked && <mesh geometry={geometry} material={material} />}
+      {draws.faces && looked && <LookMeshes mesh={mesh} groups={groups!} />}
       {/* With hidden edges: after every body's faces (opaque objects draw in render order), whose depth the hidden pass
           tests against, and the visible edges after it, covering what roundoff lets through at their joints. */}
       {edges && <primitive object={edges} renderOrder={hiddenEdges ? 2 : 0} />}
@@ -365,6 +371,43 @@ function Silhouettes({ mesh, color }: { mesh: DisplayTessellation; color: string
     drawn.current.line = l;
   });
   return <group ref={group} />;
+}
+
+/** A body's faces in their looks (looks.ts): an opaque group as the body's faces are drawn; a see-through one after every
+ *  opaque face, its far side first, then its near side, neither writing depth (upstream's Glass class, sorted, without
+ *  order-independent transparency). */
+function LookMeshes({ mesh, groups }: { mesh: DisplayTessellation; groups: readonly LookGroup[] }) {
+  const parts = useMemo(
+    () =>
+      groups.map((g) => {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+        geo.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+        geo.setIndex(new THREE.BufferAttribute(g.indices, 1));
+        const sides = g.opacity < 1 ? [THREE.BackSide, THREE.FrontSide] : [THREE.DoubleSide];
+        const materials = sides.map((side) => {
+          const m = trackShaded(bodyMaterial({ base: srgb(g.color), opacity: g.opacity }));
+          m.side = side;
+          return m;
+        });
+        return { geo, materials, glass: g.opacity < 1 };
+      }),
+    [mesh, groups],
+  );
+  useEffect(
+    () => () => {
+      for (const p of parts) {
+        p.geo.dispose();
+        p.materials.forEach(untrack);
+      }
+    },
+    [parts],
+  );
+  return (
+    <>
+      {parts.flatMap((p, i) => p.materials.map((m, j) => <mesh key={`${i}-${j}`} geometry={p.geo} material={m} renderOrder={p.glass ? 3 + j * 0.1 : 0} />))}
+    </>
+  );
 }
 
 /** Faces of a body drawn over it in one colour, shaded (a preview's added material). */
@@ -464,6 +507,14 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       const projected = c.link !== undefined ? (c.construction ? "projected_construction" : "projected") : null;
       const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : failing ?? projected ?? (c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free");
       add(key, poly);
+    }
+    // 3D curves (wires.ts): world points already, drawn as the sketch's own lines (view.rs sketch_lines at b01cd951),
+    // in `sketch` while it is edited and `sketch_fixed` once finished; a 3D point has no line.
+    for (const w of sketch.wires ?? []) {
+      const key = lit?.hover === w.id ? "hover" : lit?.selected.has(w.id) ? "selected" : active ? "free" : "fixed";
+      const segs = style.get(key) ?? [];
+      for (let i = 1; i < w.pts.length; i++) segs.push(...w.pts[i - 1]!, ...w.pts[i]!);
+      style.set(key, segs);
     }
     const minor = gridStep(halfHeight(camera.get())).minor;
     const lines: LineSegments2[] = [];

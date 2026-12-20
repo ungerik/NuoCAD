@@ -4,7 +4,7 @@
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
-import type { BatchStep, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
+import type { BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
@@ -22,7 +22,7 @@ export type OpCall =
   | { readonly op: "sketch.finish"; readonly params: { sketch?: string } }
   | { readonly op: "sketch.cancel"; readonly params: Record<string, never> }
   | { readonly op: "solid.extrude"; readonly params: ExtrudeParams }
-  | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
+  | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number | string } }
   | { readonly op: "solid.combine"; readonly params: { target: string; tools: string[]; operation?: "join" | "cut" | "intersect"; keep_tools?: boolean } }
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
   /** Several mutations as one change (docs/cad-api.md §5): all land, or none. */
@@ -64,6 +64,8 @@ export interface BodyView {
   readonly vertices?: readonly (PickRef & { readonly point: Vec3 })[];
   /** Owning component id; absent for root. */
   readonly component?: string;
+  /** The design's looks on the body (appearance.ts): its whole look and each face's own, by mesh face index. */
+  readonly looks?: BodyLookView;
   /** A further place its component stands in the world (step A1): its index among the component's placements, from 1;
    *  absent for the first. The same body is listed once per place, each with its own mesh, and a pick on any names the
    *  same faces and edges. A list of the design's bodies takes the entries without it. */

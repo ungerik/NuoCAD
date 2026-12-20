@@ -11,6 +11,7 @@ import { DEFINITIONS, REGISTRY } from "../src/ops/commands/index.js";
 import { badParams, ok } from "../src/ops/errors.js";
 import { defineCommand, type AnyCommandDef } from "../src/ops/registry.js";
 import { bodyRef, object, optional, sketchRef, text, toJsonSchema, validate } from "../src/ops/schema.js";
+import { registryTakesExpressions, withExpressionsJson } from "../src/ops/exprFields.js";
 import { bracket, box, kernel, meta, must, refused, solver } from "./support.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -172,8 +173,9 @@ describe("read(id, params)", () => {
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
       // file.save_mesh and file.export_step need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap /
-      // file.stl_to_step, component.metadata (its component, required upstream) and occurrence.properties have required
-      // params: each refuses {} as absent.
+      // file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
+      // parameters.users / expr.evaluate and the appearance reads that take a target or a look have required params:
+      // each refuses {} as absent.
       if (![
         "sketch.drawing_bounds",
         "file.save_mesh",
@@ -183,6 +185,12 @@ describe("read(id, params)", () => {
         "file.stl_to_step",
         "component.metadata",
         "occurrence.properties",
+        "parameters.users",
+        "expr.evaluate",
+        "appearance.chain",
+        "appearance.copy",
+        "appearance.paint",
+        "appearance.favorite",
       ].includes(d.id)) must(empty);
     }
   });
@@ -242,7 +250,8 @@ describe("the catalogue overlay", () => {
         effects: d.effects,
         registry: true,
         authored: false,
-        paramsSchema: toJsonSchema(d.params),
+        // A builder command's and a read's numbers also take an expression (step P1).
+        paramsSchema: registryTakesExpressions(d) ? withExpressionsJson(toJsonSchema(d.params)) : toJsonSchema(d.params),
         resultSchema: toJsonSchema(d.result),
         supportedVariants: [...(d.supported ?? [])],
         rejectedModes: [...(d.rejected ?? [])],

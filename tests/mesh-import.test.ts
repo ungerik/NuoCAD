@@ -587,3 +587,25 @@ describe("the MCP server's mesh files", () => {
     expect([[...MESH_PATH_COMMANDS], [...STL_INPUT_COMMANDS]]).toEqual([["file.insert_mesh"], ["file.stl_to_step"]]);
   });
 });
+
+describe("expressions in the mesh commands", () => {
+  // Value: protects=the mesh commands' numbers take an expression over the design's parameters, as every registry
+  // command's do (decision 49 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the insert keeps the text and a
+  // parameter change rebuilds it, and the conversion's tolerance reads a parameter; fails_when=an expression `gap` is
+  // refused or frozen to the number it came to, or stl_to_step's tolerance takes no expression; why_new=mesh import and
+  // parameters landed side by side; seam=none.
+  it("reads parameters in file.insert_mesh's gap and file.stl_to_step's tolerance", () => {
+    const { ops, asset } = withAsset(cubeStl());
+    must(ops.execute("parameters.add", { name: "weld", expression: "0 mm" }, meta(ops, "the weld gap")));
+    must(ops.execute("file.insert_mesh", { path: asset, units: "mm", gap: "weld" }, meta(ops, "the cube")));
+    const insert = () => ops.foldedSteps().find((s) => s.command === "file.insert_mesh")!;
+    expect(insert().params["gap"]).toBe("weld");
+    const changed = must(ops.execute("parameters.change", { name: "weld", expression: "0.001 mm" }, meta(ops, "a wider gap"))) as unknown as { regenerated?: string[] };
+    expect(changed.regenerated).toEqual([insert().stepId]);
+    expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+    expect(bodies(ops)).toEqual([["Import", 1000]]);
+    const stl = must(ops.addAsset(new TextEncoder().encode(stlAscii([cube(10)], "Box").text))).asset;
+    must(ops.execute("parameters.add", { name: "tol", expression: "0.01" }, meta(ops, "the tolerance")));
+    expect(must(ops.read("file.stl_to_step", { input: stl, units: "mm", name: "Box", tolerance: "tol" }))).toMatchObject({ format: "Step", converted_bodies: ["Box"] });
+  });
+});
