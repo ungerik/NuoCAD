@@ -16,15 +16,15 @@ must ship their notices and corresponding source (`NOTICE`, `licenses/`).
 
 ## Install
 
-No version is tagged until the repository is public (owner, 2026-11-22). From then on each release tag `vX.Y.Z`
-attaches `nuocad-X.Y.Z.tgz` to its GitHub release (`.github/workflows/release.yml`):
+No version has been tagged yet. Each release tag `vX.Y.Z` attaches `nuocad-X.Y.Z.tgz` to its GitHub release
+(`.github/workflows/release.yml`):
 
 ```
 npm install https://github.com/ungerik/NuoCAD/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
 ```
 
-Until then a host installs a tarball packed from a checkout: `npm pack` in the repository (it builds first), then
-`npm install ./nuocad-X.Y.Z.tgz` in the host.
+Until the first tag a host installs a tarball packed from a checkout: `npm pack` in the repository (it builds first),
+then `npm install ./nuocad-X.Y.Z.tgz` in the host.
 
 OCCT, planegcs, React and three are **peer dependencies**: the host installs them, and NuoCAD uses the host's copy, so
 the 23 MB OCCT WebAssembly loads once. The two `.wasm` files come with those peers, and the host's bundler emits them.
