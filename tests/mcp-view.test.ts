@@ -9,7 +9,9 @@ import { answerMcp, callToolResult } from "../src/mcp/dispatch.js";
 import { nuocadResources } from "../src/mcp/resources.js";
 import { callTool } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
-import { renderRequest, viewTools, type RenderAnswer, type RenderRequest, type ViewEndpoint } from "../src/mcp/view.js";
+import { wrapTools } from "../src/mcp/tool.js";
+import { renderRequest, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
+import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { DEBUG_SESSION } from "../src/bridge/relay.js";
 import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
 
@@ -18,11 +20,12 @@ afterEach(cleanUp);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** An endpoint that answers every render with PNG and keeps the requests it got. */
-function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (string | null)[] } {
+function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (string | null)[]; selected: SelectionAnswer } {
   const requests: RenderRequest[] = [], states: (string | null)[] = [];
   return {
     requests,
     states,
+    selected: { count: 0, items: [], dialog: null },
     async render(r) {
       requests.push(r);
       const a: RenderAnswer = {
@@ -41,6 +44,9 @@ function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (st
     async state(session) {
       states.push(session);
       return { agent: { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 100 } }, session };
+    },
+    async selection() {
+      return this.selected;
     },
   };
 }
@@ -112,7 +118,7 @@ describe("the view tools", () => {
   });
 
   it("turn an endpoint's failure into a refusal that says what to do", async () => {
-    const failing: ViewEndpoint = { render: async () => Promise.reject(new Error("the viewport is not mounted")), state: async () => ({}) };
+    const failing: ViewEndpoint = { render: async () => Promise.reject(new Error("the viewport is not mounted")), state: async () => ({}), selection: async () => ({ count: 0, items: [], dialog: null }) };
     const r = callToolResult(await callTool(tools(failing), "screenshot", {}, ctx()));
     expect(r.isError).toBe(true);
     expect((r.structuredContent["error"] as { code: string; what: string }).what).toContain("the viewport is not mounted");
@@ -170,5 +176,81 @@ describe("pictures through the bridge", () => {
     expect((await look({}, token)).status).toBe(401);
     const calls = (await (await fetch(`${url}/debug/transcript`, { headers: { Authorization: `Bearer ${dt}` } })).json()) as { calls: unknown[] };
     expect(calls.calls).toEqual([]);
+  });
+});
+
+const TWO: SelectionAnswer = {
+  count: 2,
+  items: [
+    { kind: "edge", label: "Plate · edge 3", body: "Plate", index: 3, ref: { step: "s4", role: "top|side:l1" } },
+    { kind: "face", label: "Plate · face 0", body: "Plate", index: 0, ref: { step: "s4", role: "top" } },
+  ],
+  dialog: null,
+};
+
+describe("the user's selection", () => {
+  const ctx = () => toolContext({ request: async () => ({}) } as never);
+
+  it("is a block that names each item with its reference, faces before edges, and nothing when nothing is selected", () => {
+    expect(selectionBlock({ count: 0, items: [], dialog: null })).toBeNull();
+    const b = selectionBlock(TWO)!;
+    expect(b).toMatch(/^\[Selected in NuoCAD right now: 2 item\(s\)\./);
+    expect(b.indexOf("Faces:")).toBeLessThan(b.indexOf("Edges:"));
+    expect(b).toContain("- Plate · face 0 {step: s4, role: top}");
+    expect(b).toContain("- Plate · edge 3 {step: s4, role: top|side:l1}");
+    const many = selectionBlock({ ...TWO, count: 70, dialog: "fillet" })!;
+    expect(many).toContain("while the fillet dialog is open");
+    expect(many).toContain("(and 68 more, not listed)");
+  });
+
+  it("rides on every reply that is no refusal, as a text block after the result", async () => {
+    const e = fakeEndpoint();
+    const tools = wrapTools([...nuocadTools(), ...viewTools(e)], withSelection(e));
+    expect(callToolResult(await callTool(tools, "view", { id: "view.state" }, ctx())).content).toHaveLength(1);
+    e.selected = TWO;
+    const r = callToolResult(await callTool(tools, "view", { id: "view.state" }, ctx()));
+    expect(r.content).toHaveLength(2);
+    expect(r.content[1]).toMatchObject({ type: "text", text: expect.stringContaining("Selected in NuoCAD right now") });
+    const refused = callToolResult(await callTool(tools, "view", { id: "view.spin" }, ctx()));
+    expect(refused.content).toHaveLength(1);
+  });
+
+  it("is read with selection.get, through view or read, as JSON with the block as text", async () => {
+    const e = fakeEndpoint();
+    e.selected = TWO;
+    const tools = wrapTools([...nuocadTools(), ...viewTools(e)], withSelection(e));
+    for (const [tool, args] of [["view", { id: "selection.get" }], ["read", { id: "selection.get" }]] as const) {
+      const r = callToolResult(await callTool(tools, tool, args, ctx()));
+      expect(r.structuredContent).toEqual(TWO);
+      expect(r.content).toHaveLength(1);
+      expect(text(r)).toContain("Plate · face 0");
+    }
+  });
+
+  it("is a resource, which says so when no tab is linked", async () => {
+    const e = fakeEndpoint();
+    e.selected = TWO;
+    const [res] = viewResources(e);
+    expect(res!.uri).toBe("nuocad://selection");
+    expect(await res!.read("nuocad://selection", {}, ctx())).toEqual({ json: TWO });
+    await expect(viewResources(null)[0]!.read("nuocad://selection", {}, ctx())).rejects.toThrow(/no tab is linked/);
+  });
+
+  it("tells a subscribed agent when the user's selection changes, through the bridge", async () => {
+    const { url, token } = await bridge();
+    const e = fakeEndpoint();
+    const t = tab(url, token, toolContext(await cad()), { tools: wrapTools([...nuocadTools(), ...viewTools(e)], withSelection(e)), resources: [...nuocadResources(), ...viewResources(e)] });
+    await t.reach("linked");
+    const c = await agent(url);
+    expect((await c.listResources()).resources.map((r) => r.uri)).toContain("nuocad://selection");
+    const updated = new Promise<string>((r) => c.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => r(n.params.uri)));
+    await c.subscribeResource({ uri: "nuocad://selection" });
+    e.selected = TWO;
+    t.link.tell("selection");
+    expect(await updated).toBe("nuocad://selection");
+    const read = await c.readResource({ uri: "nuocad://selection" });
+    expect(JSON.parse((read.contents[0] as { text: string }).text)).toEqual(TWO);
+    const r = await c.callTool({ name: "get_state", arguments: {} });
+    expect((r.content as { text: string }[]).at(-1)!.text).toContain("Plate · edge 3");
   });
 });

@@ -12,7 +12,8 @@
 import type { ErrorBase } from "../ops/errors.js";
 import type { ToolContext } from "./context.js";
 import { renderCompact } from "./render.js";
-import { defineTool, refusal, type Tool, type ToolResult } from "./tool.js";
+import { defineResource, type Resource } from "./resources.js";
+import { defineTool, refusal, type Tool, type ToolResult, type Wrapper } from "./tool.js";
 import { isRecord } from "../util/json.js";
 import { errorText } from "../util/error.js";
 
@@ -69,10 +70,37 @@ export interface RenderAnswer {
   readonly warning?: string;
 }
 
+/** What the user has selected, one item each, as the commands that take it name it. */
+export interface SelectionItem {
+  /** body, face, edge, vertex, feature, sketch, sketch_point, sketch_curve, sketch_constraint, sketch_midpoint, plane,
+   *  axis, origin, canvas or component. */
+  readonly kind: string;
+  /** How the app names it ("Plate · face 3"). */
+  readonly label: string;
+  /** The stable reference a command takes, for a face, edge or corner: `{step, role}` (a role survives edits; an index
+   *  is as it was then). */
+  readonly ref?: { readonly step: string; readonly role?: string; readonly index?: number } | null;
+  readonly [field: string]: unknown;
+}
+
+export interface SelectionAnswer {
+  /** Everything selected; `items` lists the first MAX_SELECTION_ITEMS. */
+  readonly count: number;
+  readonly items: readonly SelectionItem[];
+  /** The open dialog, or null: a pick dialog's picks are the selection while it is open (the selection it took is
+   *  held for its Cancel). */
+  readonly dialog: string | null;
+}
+
+/** At most this many selected items in a reply's block and in selection.get (upstream's 64). */
+export const MAX_SELECTION_ITEMS = 64;
+
 export interface ViewEndpoint {
   render(r: RenderRequest): Promise<RenderAnswer>;
   /** Both cameras, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies. */
   state(session: string | null): Promise<Record<string, unknown>>;
+  /** The user's selection now. */
+  selection(): Promise<SelectionAnswer>;
 }
 
 export const DEFAULT_WIDTH = 960;
@@ -168,6 +196,95 @@ export const VIEW_INSTRUCTIONS = [
   "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there.",
 ].join("\n");
 
+const KIND_HEADINGS: Readonly<Record<string, string>> = {
+  body: "Bodies",
+  face: "Faces",
+  edge: "Edges",
+  vertex: "Corners",
+  feature: "Features",
+  sketch: "Sketches",
+  sketch_point: "Sketch points",
+  sketch_curve: "Sketch curves",
+  sketch_midpoint: "Sketch midpoints",
+  sketch_constraint: "Sketch constraints",
+  plane: "Planes",
+  axis: "Axes",
+  origin: "Origin",
+  canvas: "Canvases",
+  component: "Components",
+};
+
+const refText = (r: NonNullable<SelectionItem["ref"]>) => `{step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}`;
+
+/** The block a reply carries while something is selected (upstream's reply_block, selection_context.rs), or null. */
+export function selectionBlock(a: SelectionAnswer): string | null {
+  if (a.count === 0) return null;
+  const lines = [
+    `[Selected in NuoCAD right now: ${a.count} item(s)${a.dialog ? `, while the ${a.dialog} dialog is open` : ""}. A face's or edge's ref stays the same when the model is edited; indices are as they were then (selection.get, through view, gives the items as JSON).]`,
+  ];
+  const kinds = [...new Set(a.items.map((i) => i.kind))].sort((x, y) => Object.keys(KIND_HEADINGS).indexOf(x) - Object.keys(KIND_HEADINGS).indexOf(y));
+  for (const k of kinds) {
+    lines.push(`${KIND_HEADINGS[k] ?? k}:`);
+    for (const i of a.items.filter((x) => x.kind === k)) lines.push(`- ${i.label}${i.ref ? ` ${refText(i.ref)}` : ""}`);
+  }
+  if (a.count > a.items.length) lines.push(`(and ${a.count - a.items.length} more, not listed)`);
+  return lines.join("\n");
+}
+
+/** A call that asks for the selection itself, whose reply needs no block. */
+const asksSelection = (call: { tool: Tool; args: Record<string, unknown> }) => (call.tool.name === "view" || call.tool.name === "read") && call.args["id"] === "selection.get";
+
+/** Around every tool of a surface with a view: `read` answers `selection.get` from the view (the runtime does not hold
+ *  the user's selection), and a reply that is no refusal carries the selection block while something is selected
+ *  (upstream server.rs selection). */
+export function withSelection(endpoint: ViewEndpoint): Wrapper {
+  return async (call, next) => {
+    if (call.tool.name === "read" && call.args["id"] === "selection.get") return selectionResult(endpoint);
+    const r = await next(call);
+    if (r.isError || asksSelection(call)) return r;
+    try {
+      const block = selectionBlock(await endpoint.selection());
+      return block ? { ...r, notes: [...(r.notes ?? []), block] } : r;
+    } catch {
+      return r;
+    }
+  };
+}
+
+async function selectionResult(endpoint: ViewEndpoint): Promise<ToolResult> {
+  try {
+    const a = await endpoint.selection();
+    return { structured: a, text: selectionBlock(a) ?? "Nothing is selected." };
+  } catch (e) {
+    return unavailable(`the tab could not read the selection: ${errorText(e)}`, "try again");
+  }
+}
+
+/** `nuocad://selection`: the user's selection, as selection.get gives it; subscribers hear when it changes. */
+export function viewResources(endpoint: ViewEndpoint | null): Resource[] {
+  return [
+    defineResource({
+      uri: "nuocad://selection",
+      name: "selection",
+      title: "The user's selection",
+      description: "What the user has selected in the open NuoCAD tab, each item with the reference a command takes; subscribe to hear when it changes",
+      mimeType: "application/json",
+      changesWith: ["selection"],
+      read: async () => {
+        if (!endpoint) throw new Error("the selection needs the open NuoCAD tab: no tab is linked");
+        return { json: await endpoint.selection() };
+      },
+    }),
+  ];
+}
+
+/** A view command: its id, what it does and what it takes (for the tool's description), and how it runs. */
+interface ViewCommand {
+  readonly id: string;
+  readonly does: string;
+  readonly run: (params: Record<string, unknown>, ctx: ToolContext, endpoint: ViewEndpoint) => Promise<ToolResult>;
+}
+
 /** `screenshot` and `view`, answered through `endpoint` (null: the tools are listed, and answer Unavailable). */
 export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
   const session = (ctx: ToolContext) => ctx.session ?? null;
@@ -182,6 +299,23 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       return unavailable(`the tab could not draw the picture: ${errorText(e)}`, "the viewport may be hidden or still starting: try again, or ask the user to show NuoCAD's window");
     }
   };
+  const commands: readonly ViewCommand[] = [
+    {
+      id: "view.state",
+      does: "your camera and the user's, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies",
+      run: async (_p, ctx, e) => {
+        try {
+          const state = await e.state(session(ctx));
+          return { structured: state, text: renderCompact(state) };
+        } catch (err) {
+          return unavailable(`the tab could not read its view: ${errorText(err)}`, "try again");
+        }
+      },
+    },
+    { id: "view.render", does: "a picture, with the params screenshot takes", run: (p, ctx) => render(p, ctx) },
+    { id: "selection.get", does: "what the user has selected, each item with the reference a command takes (read takes it too)", run: (_p, _ctx, e) => selectionResult(e) },
+  ];
+  const ids = commands.map((c) => c.id);
   return [
     defineTool({
       name: "screenshot",
@@ -195,11 +329,10 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     defineTool({
       name: "view",
       title: "The view",
-      description:
-        "View commands, by id with their params: view.state (your camera and the user's, the canvas sizes, the selection, the open sketch and dialog, the hidden bodies); view.render (a picture, with the params screenshot takes). Your camera is your own: it never moves the user's view.",
+      description: `View commands, by id with their params: ${commands.map((c) => `${c.id} (${c.does})`).join("; ")}. Your camera is your own: it never moves the user's view.`,
       inputSchema: {
         type: "object",
-        properties: { id: { type: "string", enum: ["view.state", "view.render"], description: "The view command" }, params: { type: "object", description: "Its params (view.render: as screenshot takes them)" } },
+        properties: { id: { type: "string", enum: ids, description: "The view command" }, params: { type: "object", description: "Its params (view.render: as screenshot takes them)" } },
         required: ["id"],
         additionalProperties: false,
       },
@@ -208,15 +341,11 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
       handler: async (args, ctx) => {
         const params = args["params"] ?? {};
         if (!isRecord(params)) return bad("params is an object", "/params", params);
-        if (args["id"] === "view.render") return render(params, ctx);
-        if (args["id"] !== "view.state") return bad("id is view.state or view.render", "/id", args["id"]);
+        const c = commands.find((x) => x.id === args["id"]);
+        if (!c) return bad(`id is one of ${ids.join(", ")}`, "/id", args["id"]);
+        if (c.id === "view.render") return c.run(params, ctx, endpoint as ViewEndpoint);
         if (!endpoint) return noTab();
-        try {
-          const state = await endpoint.state(session(ctx));
-          return { structured: state, text: renderCompact(state) };
-        } catch (e) {
-          return unavailable(`the tab could not read its view: ${errorText(e)}`, "try again");
-        }
+        return c.run(params, ctx, endpoint);
       },
     }),
   ];

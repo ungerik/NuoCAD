@@ -49,6 +49,9 @@ export interface AgentLinkOptions {
 
 export interface AgentLink {
   stop(): void;
+  /** Tells the bridge something the runtime does not push changed in the tab (the user's selection), so subscribed
+   *  agents are told. */
+  tell(changed: "selection"): void;
 }
 
 export function startAgentLink(o: AgentLinkOptions): AgentLink {
@@ -166,6 +169,9 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
       current?.abort();
       stopPushes();
       o.onState({ state: "off" });
+    },
+    tell(changed) {
+      if (tabId) void post("/v1/tab/events", { tabId, changed }).catch(() => undefined);
     },
   };
 }

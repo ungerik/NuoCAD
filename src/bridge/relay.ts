@@ -44,7 +44,7 @@ import { callToolResult, resourceList, resourceTemplateList } from "../mcp/dispa
 import { matchTemplate, nuocadResources, type Resource } from "../mcp/resources.js";
 import { listTools, refusal } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
-import { VIEW_INSTRUCTIONS, viewTools } from "../mcp/view.js";
+import { VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
 import type { Tap, TapCall } from "./tap.js";
@@ -104,7 +104,7 @@ export interface Relay {
 }
 
 /** What a tab tells the relay changed in its runtime. */
-export type TabEvent = "revision" | "commands";
+export type TabEvent = "revision" | "commands" | "selection";
 
 /** A tab's answer: the result, and the revision around a tool call when the tab says. */
 interface Answer {
@@ -192,7 +192,7 @@ export function createRelay(options: RelayOptions): Relay {
   const timeoutMs = options.timeoutMs ?? 60_000;
   const maxSessions = options.maxSessions ?? 64;
   // The resources' URIs and what changes them are the package's own, the same in every tab: subscriptions are kept here.
-  const resources: readonly Resource[] = nuocadResources();
+  const resources: readonly Resource[] = [...nuocadResources(), ...viewResources(null)];
   const instructions = `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}`;
   let lastTools: unknown[] | null = readToolsFile(options.toolsFile);
   let tab: Tab | null = null;
@@ -457,7 +457,7 @@ export function createRelay(options: RelayOptions): Relay {
         }
         const b = isRecord(body) ? body : {};
         if (!tab || b["tabId"] !== tab.id) return json(res, 409, { error: { code: "malformed", message: "this tab does not hold the agent link" } });
-        if (b["changed"] !== "revision" && b["changed"] !== "commands") return json(res, 400, { error: { code: "malformed", message: 'send {"tabId", "changed": "revision" | "commands"}' } });
+        if (b["changed"] !== "revision" && b["changed"] !== "commands" && b["changed"] !== "selection") return json(res, 400, { error: { code: "malformed", message: 'send {"tabId", "changed": "revision" | "commands" | "selection"}' } });
         changed(b["changed"]);
         return json(res, 200, { ok: true });
       }

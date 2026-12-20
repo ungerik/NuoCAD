@@ -8,6 +8,7 @@ import { camera, fit, fovOf, rollOf, type OrbitCamera } from "../viewport/camera
 import { standardView } from "../viewport/gestures.js";
 import { view } from "../viewport/view.js";
 import { useStore } from "../store.js";
+import { selectionNow } from "./selection.js";
 
 const DEG = 180 / Math.PI;
 const PITCH_LIMIT = Math.PI / 2 - 1e-4;
@@ -107,13 +108,17 @@ export function tabViewEndpoint(cameras = new AgentCameras()): ViewEndpoint {
       return { png: await pngOf(canvas), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "webgl", labelled, unlabelled, hidden, ...(warning ? { warning } : {}) };
     },
 
+    async selection() {
+      return selectionNow();
+    },
+
     async state(session: string | null): Promise<Record<string, unknown>> {
       const s = useStore.getState();
       return {
         agent: { camera: viewCamera(cameras.get(session)), own: cameras.has(session) },
         user: { camera: viewCamera(camera.get()), viewport: { width: view.width, height: view.height, devicePixelRatio: globalThis.devicePixelRatio ?? 1 } },
         views: VIEW_NAMES,
-        selection: s.selection,
+        selection: selectionNow(s),
         openSketch: s.snapshot?.state.activeSketch ?? null,
         dialog: s.dialog?.kind ?? null,
         hiddenBodies: [...s.hiddenBodies],

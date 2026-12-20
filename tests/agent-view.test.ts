@@ -3,6 +3,7 @@
 // drawn, and a camera per MCP session that never moves the user's.
 
 import { afterEach, describe, expect, it } from "vitest";
+import { selectionNow } from "../src/ui/agent/selection.js";
 import { AgentCameras, orbitCamera, turned, viewCamera } from "../src/ui/agent/view.js";
 import { back, camera, DEFAULT_CAMERA, HOME } from "../src/ui/viewport/camera.js";
 import { view } from "../src/ui/viewport/view.js";
@@ -65,5 +66,46 @@ describe("the agent's camera", () => {
     expect(cams.has("s7")).toBe(false);
     expect(cams.has("s8")).toBe(true);
     expect(cams.get("s39").yaw).toBe(39);
+  });
+});
+
+describe("the selection as an agent reads it", () => {
+  // A store with a plate, an open sketch with a line and a point, and a fillet dialog: only the fields read.
+  const store = (selection: unknown[]) =>
+    ({
+      selection,
+      hiddenBodies: new Set(["Pin"]),
+      dialog: { kind: "fillet" },
+      snapshot: {
+        state: { activeSketch: "s9", bodies: [{ name: "Plate", measures: { volume_mm3: 14400, bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] },
+        bodies: [{ name: "Plate", faces: [{ ref: { step: "s4", role: "top" }, label: "Plate · face 0" }], edges: [{ ref: null, label: "Plate · edge 0" }], vertices: [] }],
+        steps: [{ stepId: "s4", command: "solid.extrude" }],
+        sketches: [{ stepId: "s9", curves: [{ id: "l1", type: "line" }], constraints: [], points: [{ id: "p1", pos: [3, 4] }] }],
+      },
+    }) as never;
+
+  it("gives faces and edges their stable reference, null where a step names none", () => {
+    const a = selectionNow(store([{ kind: "face", body: "Plate", index: 0 }, { kind: "edge", body: "Plate", index: 0 }, { kind: "body", body: "Plate" }]));
+    expect(a.count).toBe(3);
+    expect(a.dialog).toBe("fillet");
+    expect(a.items[0]).toEqual({ kind: "face", label: "Plate · face 0", body: "Plate", index: 0, ref: { step: "s4", role: "top" } });
+    expect(a.items[1]).toMatchObject({ kind: "edge", ref: null });
+    expect(a.items[2]).toMatchObject({ kind: "body", visible: true, volume_mm3: 14400 });
+  });
+
+  it("names sketch entities by their kind in the open sketch", () => {
+    const a = selectionNow(store([{ kind: "skcurve", id: "l1" }, { kind: "skpoint", id: "p1" }, { kind: "skmid", id: "l1" }, { kind: "feature", step: "s4" }]));
+    expect(a.items.map((i) => [i.kind, i.label])).toEqual([
+      ["sketch_curve", "line l1"],
+      ["sketch_point", "point p1"],
+      ["sketch_midpoint", "midpoint of line l1"],
+      ["feature", "solid.extrude s4"],
+    ]);
+    expect(a.items[1]).toMatchObject({ sketch: "s9", position: [3, 4] });
+  });
+
+  it("lists at most 64 items and counts the rest", () => {
+    const a = selectionNow(store(Array.from({ length: 70 }, () => ({ kind: "body", body: "Plate" }))));
+    expect([a.count, a.items.length]).toEqual([70, 64]);
   });
 });

@@ -11,7 +11,9 @@ import { errorText } from "../../util/error.js";
 import { toolContext, type ToolContext } from "../../mcp/context.js";
 import { nuocadResources } from "../../mcp/resources.js";
 import { nuocadTools } from "../../mcp/tools.js";
-import { viewTools } from "../../mcp/view.js";
+import { viewResources, viewTools, withSelection } from "../../mcp/view.js";
+import { wrapTools } from "../../mcp/tool.js";
+import { useStore } from "../store.js";
 import { RuntimeClient, type Transport } from "../../runtime/client.js";
 import { PROTOCOL, type Connect } from "../../runtime/protocol.js";
 import { useCompute, type ComputeSettings } from "../compute.js";
@@ -30,7 +32,7 @@ export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call
 
 /** The worker the app runs on: the agent's session is a further client of it. */
 let runtime: Transport | Worker | null = null;
-let running: { readonly link: AgentLink; readonly client: RuntimeClient; readonly ctx: ToolContext; readonly url: string; readonly token: string } | null = null;
+let running: { readonly link: AgentLink; readonly client: RuntimeClient; readonly ctx: ToolContext; readonly url: string; readonly token: string; readonly offSelection: () => void } | null = null;
 
 /** A session of its own on the app's runtime, or null when the runtime is not a worker that takes further clients. */
 function agentSession(): { client: RuntimeClient; ctx: ToolContext } | null {
@@ -53,6 +55,7 @@ function stop(): void {
   if (!running) return;
   const r = running;
   running = null;
+  r.offSelection();
   r.link.stop();
   r.ctx.dispose();
   void r.client.close();
@@ -65,17 +68,25 @@ function start(s: ComputeSettings, takeover: boolean): void {
     useAgent.setState({ link: { state: "failed", detail: "This NuoCAD runs its CAD runtime where a second client cannot reach it, so an agent cannot work in it." } });
     return;
   }
+  const endpoint = tabViewEndpoint();
   const link = startAgentLink({
     bridgeUrl: s.bridgeUrl,
     token: s.bridgeToken,
-    // The view tools look through this tab's viewport, a camera per MCP session (V2).
-    surface: { tools: [...nuocadTools(), ...viewTools(tabViewEndpoint())], resources: nuocadResources(), context: session.ctx },
+    // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
+    // selection while something is selected (V3).
+    surface: { tools: wrapTools([...nuocadTools(), ...viewTools(endpoint)], withSelection(endpoint)), resources: [...nuocadResources(), ...viewResources(endpoint)], context: session.ctx },
     fetch: globalThis.fetch.bind(globalThis),
     takeover,
     onState: (state) => useAgent.setState({ link: state }),
     onCall: (call) => useAgent.setState({ call }),
   });
-  running = { link, ...session, url: s.bridgeUrl, token: s.bridgeToken };
+  // The selection changed: subscribed agents are told, at most every 100 ms.
+  let told: ReturnType<typeof setTimeout> | null = null;
+  const offSelection = useStore.subscribe((n, p) => {
+    if (n.selection === p.selection || told) return;
+    told = setTimeout(() => ((told = null), link.tell("selection")), 100);
+  });
+  running = { link, ...session, url: s.bridgeUrl, token: s.bridgeToken, offSelection: () => (offSelection(), told && clearTimeout(told)) };
 }
 
 /** Links when Agent access is on and the tab is paired, unlinks when either goes; a changed bridge address or token

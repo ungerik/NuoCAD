@@ -5,7 +5,7 @@
 
 export { toolContext, type InProcessRuntime, type ReadAnswer, type RuntimeEndpoint, type ToolContext, type ToolContextOptions, type ToolMeta } from "../mcp/context.js";
 export { answer, callTool, defineTool, listTools, looserAnnotations, refusal, wrapTools, type Description, type Tool, type ToolAnnotations, type ToolCall, type ToolDef, type ToolImage, type ToolResult, type Wrapper } from "../mcp/tool.js";
-export { VIEW_INSTRUCTIONS, VIEW_NAMES, viewTools, type PictureLabel, type RenderAnswer, type RenderRequest, type ViewCamera, type ViewEndpoint, type ViewName } from "../mcp/view.js";
+export { MAX_SELECTION_ITEMS, selectionBlock, VIEW_INSTRUCTIONS, VIEW_NAMES, viewResources, viewTools, withSelection, type PictureLabel, type RenderAnswer, type RenderRequest, type SelectionAnswer, type SelectionItem, type ViewCamera, type ViewEndpoint, type ViewName } from "../mcp/view.js";
 export { DEFAULT_TOOLS, defaultInstructions, nuocadTools, type CommandHandler, type DefaultToolName, type HandlerResult, type ImageReader, type NuocadToolsOptions, type ToolOverride } from "../mcp/tools.js";
 export {
   DEFAULT_RESOURCES,

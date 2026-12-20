@@ -37,7 +37,7 @@ type Content = { type: "text"; text: string } | { type: "image"; mimeType: strin
  *  structuredContent (an object: a value that is none, a list or a number, is carried under `value`). */
 export function callToolResult(r: ToolResult): { content: Content[]; structuredContent: Record<string, unknown>; isError?: true } {
   return {
-    content: [...(r.images ?? []).map((i): Content => ({ type: "image", mimeType: i.mimeType, data: base64(i.data) })), { type: "text", text: r.text }],
+    content: [...(r.images ?? []).map((i): Content => ({ type: "image", mimeType: i.mimeType, data: base64(i.data) })), { type: "text", text: r.text }, ...(r.notes ?? []).map((text): Content => ({ type: "text", text }))],
     structuredContent: isRecord(r.structured) ? r.structured : { value: r.structured },
     ...(r.isError ? { isError: true as const } : {}),
   };
