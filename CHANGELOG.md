@@ -67,6 +67,13 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
 
 Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
 
+- **nuocad-bridge allows nuocad.com by default**: `https://nuocad.com` joins the dev and preview servers in the
+  bridge's default `allowedOrigins` (`DEFAULT_ORIGINS`), so Agent access and Local compute (Preferences › Compute ›
+  Local bridge) work from the live site without a config file. Before, the bridge refused it with a CORS error until
+  the visitor added the origin by hand. The Host check, the pairing code and the bearer token still hold for every
+  request, so the origin only lets nuocad.com's own pages ask. A config file's `allowedOrigins` still replaces the
+  default list. `www.nuocad.com` is not listed: it redirects to nuocad.com.
+
 - **The release of nuocad.com**: `scripts/build-release.sh <sha> <out.tar.gz>` builds the app into `public/` and
   writes the gzipped tar ungerik/website's hosting contract takes for a static project, after checking what a visitor
   needs is there and loads from the site itself. `.github/workflows/deploy.yml` runs the check lane and the build on

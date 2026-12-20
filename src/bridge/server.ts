@@ -4,8 +4,8 @@
 //
 //   - Host must be 127.0.0.1:<port> or localhost:<port> (a page on another name that resolves here, DNS rebinding, is
 //     refused).
-//   - Origin, when a browser sends one, must be an allowed origin (the app's dev and hosted origins, from the config);
-//     a request without Origin comes from a local program, which still needs the token.
+//   - Origin, when a browser sends one, must be an allowed origin (nuocad.com and the app's dev origins by default, or
+//     the config's list); a request without Origin comes from a local program, which still needs the token.
 //   - Pairing: the bridge prints a short-lived code; POST /v1/pair trades it once for a bearer token (pairing.ts). Every
 //     job request and the tab's agent link (/v1/tab/) carry the token.
 //   - /mcp is for local agents, not web pages: a request with an Origin is refused, and every request carries the
