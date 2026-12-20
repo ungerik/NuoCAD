@@ -259,9 +259,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** The b01cd951 port left the 3D manipulator out because NuoCAD sketches are planar; upstream's sweeps, pipes
   and lofts take 3D sketch curves as paths and rails.
 - **Cons:** A second solver (upstream's wire LM, ported) runs after planegcs in every sketch with 3D curves.
-- **Effort:** W1, W2 CC M each; W3, W4, W6 CC L; W5, W7, W8 CC M; P CC S–M. **Priority:** P2. **Depends on:** the
-  plan's owner questions Q1 (when sweep and pipe come), Q2 (whether 3D curves follow a moved sketch plane) and Q3
-  (Pierce in or out).
+- **Effort:** W1, W2 CC M each; W3, W4, W6 CC L; W5, W7, W8 CC M; P CC S–M. **Priority:** P2. **Depends on:** nothing;
+  the owner answered the plan's questions on 2026-12-20 (as upstream: sweep and pipe right after W2, 3D curves stay put
+  when the plane moves, Pierce ported).
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 
