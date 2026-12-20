@@ -3,7 +3,9 @@
 Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day, V1 (the debug window) and
 V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointing: moving a camera, the selection,
 `view.pick`, `view.highlight`, labels for faces, edges and sketches, the `userView` counts) on 2026-12-20, V3 without
-the named views and `agent_cursor`, which are left for ports of their own. V4 (headless views) is next.
+the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
+renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day. V5 (the
+sketch-plane picture and the renderer parity test) is next.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -511,6 +513,45 @@ Choices of the build, departing from the text above:
 - **Named views:** `view.save`, `view.list` and the other named-view commands are design data and undo steps upstream
   (`crates/engine/src/cmd/browser.rs`), so they wait for a port of their own with the Named Views folder.
 - **`agent_cursor`** (~930 lines upstream) waits for its own round too.
+
+**V4 built 2026-12-20:** the view core in `src/view/` (no DOM, no three.js, nothing of the app), which the tab's
+endpoint answers through too:
+- **The software renderer** (`render.ts`, `font.ts`): any orbit camera, parallel or perspective; shaded faces, dark
+  edges and sketch lines depth-tested against them; the grid and the origin when asked; an id pass whose per-entity
+  pixels go through the same anchor step as the tab's, so labels land alike; labels on a dark pill in a 5 × 7 font
+  drawn twice its size. About 150 ms a 960 × 600 picture.
+- **The headless endpoint** (`headless.ts`): `HeadlessView`, synchronous, and `headlessViewEndpoint` over it. A camera
+  per session from Home fitted to the design; what needs the user (the viewport source, `target: "user"`,
+  `view.highlight`, a pick in the user's view) refused `Unavailable` with what to do instead; no selection.
+  `nuocad-mcp` serves `screenshot` and `view` through it (`--tools` names them too), with view instructions of its
+  own (`HEADLESS_VIEW_INSTRUCTIONS`); `nuocad/mcp/server` exports it.
+- **View reads in calls files:** `view.render`, `view.pick`, `view.apply`, `view.fit`, `view.home` and `view.state`
+  between the calls, answered as the `view` tool answers an agent from the recording's own camera, with `expect` and
+  `refused` as any read; `expect` names steps by `$<n>` as params do. `tests/sessions/agent-views` holds them.
+- **Export as a calls file** (`src/bridge/callsExport.ts`, `GET /debug/calls-file`, a second Export button): the
+  changes as calls, the reads and pictures as reads with `expect` from the replies, step ids as `$<n>` references.
+
+Checked: the face labels of the V3 live check's design (F1 to F5) and its 11 edges come out as the tab drew them;
+picks at each label's pixel name its face; an exported agent session records again; the built `nuocad-mcp` answers a
+labelled screenshot (`scripts/package-check.sh`).
+
+Choices of the build, departing from the text above:
+- **A new renderer beside `thumbnail.ts`,** not grown from it: the thumbnails are written into project files, and
+  moving their renderer would change those bytes.
+- **The calls file's field is `labelled`,** the reply's own, not `labels` as the example above has it; an `expect`
+  gives roles, not step ids (unless as `$<n>`), and no pixels unless the position is the point.
+- **The headless grid is laid out for the picture's camera,** the tab's for the user's (its known limit above).
+- **No silhouettes:** curved faces show the display mesh's edges only, where the tab draws silhouette lines too.
+- **Labels may differ where they crowd:** the font's pills are not the tab's, so a label that collides in one may not
+  in the other; the parity test (V5) measures it.
+- **Out of `src/ui/`:** the orbit camera's maths moved to `src/view/orbit.ts` (`ui/viewport/camera.ts` keeps the
+  user's camera controller and re-exports them) and the sketch geometry to `src/sketch/geom.ts`; the picture's
+  colours are copied into `src/view/palette.ts`, held equal to the theme by a test. So `nuocad-mcp` and
+  `nuocad/mcp/server` load nothing of the app; `nuocad/mcp` stays the tools layer alone, without the endpoint.
+- **Export leaves out** what reads the app rather than the design (`get_state`, `get_history`, the command list, the
+  selection, the user's view), file and external commands, calls with no reply, and a batch whose steps name each
+  other (`"$0"` in a calls file is its own call 0); the description lists them. A picture taken from the session's
+  starting camera (the user's, in the tab) is given the camera its reply names.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

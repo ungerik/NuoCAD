@@ -4,6 +4,21 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: views without a browser (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V4 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`nuocad-mcp` answers `screenshot` and `view`** without a browser: pictures drawn in software from the agent's own
+  camera, parallel or in perspective, with the grid and origin, labels and their table, `view.pick`, `view.apply`,
+  `view.fit` and `view.home` as the open tab answers them. What needs someone looking (the user's view, highlights) is
+  refused with what to do instead. `--tools` names `screenshot` and `view` too, and `nuocad/mcp/server` exports the
+  endpoint (`headlessViewEndpoint`) for hosts that assemble their own server.
+- **Calls files take view reads:** `{"read": "view.render", "params": {"view": "top", "labels": "edges"}, "expect":
+  {"labelled": [...]}}` checks which entities a view shows, like any read; `expect` names steps by `$<n>` as params
+  do. `tests/sessions/agent-views` is the first.
+- **The MCP debug window exports a calls file:** an agent's session as calls and reads for `tests/sessions/`, its step
+  ids as references and its pictures' label tables as `expect`, ready for `bun scripts/project.ts record`.
+
 ## Unreleased: the agent points at the design (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V3 of `docs/plans/2026-12-18-agent-views.md`, without
