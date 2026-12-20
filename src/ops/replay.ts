@@ -2567,10 +2567,10 @@ export class Replayer {
   }
 
   /**
-   * solid.sweep and surface.sweep (docs/plans/2026-12-07-surfaces.md, slice T3; upstream features.rs sweep and surface.rs
-   * surface_sweep at b01cd951): a sketch's profiles, or its curves, carried along a chain of another sketch's curves, from
-   * the path's end nearest the profile (upstream path_segments_at). The path is read again on every replay (a Break of a
-   * path curve lists every piece), so the sweep follows it. A solid sweep joins, cuts or intersects as an extrude does.
+   * surface.sweep (docs/plans/2026-12-07-surfaces.md, slice T3; upstream surface.rs surface_sweep at b01cd951): a
+   * sketch's curves, or its profiles' boundaries, carried along a chain of another sketch's curves, from the path's end
+   * nearest the profile (upstream path_segments_at). The path is read again on every replay (a Break of a path curve
+   * lists every piece), so the sweep follows it. solid.sweep is `sweep` (the 3D sketches plan's W9).
    */
   private sweepStep(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
@@ -2580,7 +2580,7 @@ export class Replayer {
     if (!target) return noSketch();
     if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
     if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
-    const bad = sweepParamsError(step.command as "solid.sweep" | "surface.sweep", p);
+    const bad = sweepParamsError("surface.sweep", p);
     if (bad) return fail(`${bad[0].slice(1)} must be ${bad[1]}`);
     const pathSketch = this.otherSketch(step, ctx, ownComp, String(p["path_sketch"]), "path");
     if ("result" in pathSketch) return pathSketch;
@@ -2598,48 +2598,26 @@ export class Replayer {
       return { frame: pathSketch.frame, segments: far && Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 1e-9 ? [...chain].reverse().map(reversedSegment) : chain };
     };
     const reads = [pathIds, options, ctx.stepHash.get(target.stepId) ?? "", ctx.stepHash.get(pathSketch.stepId) ?? ""];
-    if (step.command === "surface.sweep") {
-      // As surface.revolve: a Break or Trim of a listed curve after this step lists every piece.
-      const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
-      const curves = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
-      const failedSheet = (error: string) => followedIn(listed, curves, fail(error));
-      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
-      const holder = ctx.bodies.get(name);
-      if (holder) return failedSheet(`body name ${name} is already used by step ${holder.step}`);
-      const missing = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
-      if (missing !== undefined) return failedSheet(`curve ${missing} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`);
-      const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
-      // Upstream's defaults: each wall faces as Surface Extrude's would, and a sweep whose shells close stays a surface.
-      const sheet = { faced: true, solid: p["stays_surface"] === false };
-      const key = hash([step.stepId, ...reads, sheet, recorded ?? null, curves]);
-      return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
-        const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded));
-        const chains = sheetChains(loops, curveChains(target.model, curves).map(counterClockwise));
-        const along = pathFrom(toWorld(target.frame, chainCentre(chains[0]!)));
-        tooTight(along, chains, target.frame, options.orientation);
-        return this.kernel.sweepSheet(chains, target.frame, along, { ...options, ...sheet });
-      }));
-    }
-    const operation = p["operation"] ?? "new";
-    const recorded = step.decided?.["profiles"] ?? p["profiles"];
-    const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation as BooleanOperation);
-    if (scope && "result" in scope) return scope;
-    const tool = () => {
-      const profiles = selectProfiles(target.model, recorded);
-      const along = pathFrom(toWorld(target.frame, polygonCentroid(loopPolyline(profiles[0]!.outer))));
-      tooTight(along, profiles.map((x) => x.outer.segments), target.frame, options.orientation);
-      return this.kernel.sweepProfiles(profiles, target.frame, along, options);
-    };
-    const shape = [step.stepId, ...reads, recorded === NESTED ? NESTED : (recorded ?? "all")];
-    // A join with nothing to join makes a new body, as a new sweep does.
-    if (!scope || (operation === "join" && !scope.targets.length)) {
-      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
-      const holder = ctx.bodies.get(name);
-      if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
-      return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
-    }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
-    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+    // As surface.revolve: a Break or Trim of a listed curve after this step lists every piece.
+    const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+    const curves = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
+    const failedSheet = (error: string) => followedIn(listed, curves, fail(error));
+    const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+    const holder = ctx.bodies.get(name);
+    if (holder) return failedSheet(`body name ${name} is already used by step ${holder.step}`);
+    const missing = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
+    if (missing !== undefined) return failedSheet(`curve ${missing} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`);
+    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
+    // Upstream's defaults: each wall faces as Surface Extrude's would, and a sweep whose shells close stays a surface.
+    const sheet = { faced: true, solid: p["stays_surface"] === false };
+    const key = hash([step.stepId, ...reads, sheet, recorded ?? null, curves]);
+    return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
+      const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded));
+      const chains = sheetChains(loops, curveChains(target.model, curves).map(counterClockwise));
+      const along = pathFrom(toWorld(target.frame, chainCentre(chains[0]!)));
+      tooTight(along, chains, target.frame, options.orientation);
+      return this.kernel.sweepSheet(chains, target.frame, along, { ...options, ...sheet });
+    }));
   }
 
   /**

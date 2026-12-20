@@ -1990,7 +1990,9 @@ export class ReplicadKernel implements GeometryKernel {
     const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
     const swept: RoledBody[] = [];
     try {
-      for (const loop of loops) swept.push(this.sweepLoop(loop, world, n, pieces, closed, orientation, frame, wallRole, summary));
+      // Mitred, and where OCCT's mitre crosses itself (a corner into an arc, as a drag that broke a tangency leaves)
+      // carried round the corner as transformed, as surface.sweep is (mitredOrTransformed).
+      for (const loop of loops) swept.push(mitredOrTransformed((transition) => this.sweepLoop(loop, world, n, pieces, closed, orientation, frame, wallRole, summary, transition)));
       let made: RoledBody = swept[0]!;
       if (swept.length > 1) {
         const cut = this.boolean("cut", swept[0]!, swept.slice(1));
@@ -2024,7 +2026,7 @@ export class ReplicadKernel implements GeometryKernel {
   }
 
   /** One loop of a section swept along the path into a solid (sweepPath), its faces' roles in face order. */
-  private sweepLoop(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3, pieces: readonly SpacePiece[], closed: boolean, orientation: SweepOrientation, frame: Frame, wallRole: (curveId: string) => string, summary: string): RoledBody {
+  private sweepLoop(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3, pieces: readonly SpacePiece[], closed: boolean, orientation: SweepOrientation, frame: Frame, wallRole: (curveId: string) => string, summary: string, transition: SweepTransition = "BRepBuilderAPI_RightCorner"): RoledBody {
     const o = getOC() as unknown as OcSweep;
     // Made inside the try, so a spine or section that will not build frees what was made before it.
     let spine: ReturnType<typeof assembleWire> | undefined, profile: ReturnType<typeof loopWire> | undefined, builder: InstanceType<OcSweep["BRepOffsetAPI_MakePipeShell"]> | undefined;
@@ -2052,8 +2054,9 @@ export class ReplicadKernel implements GeometryKernel {
         temp.push(dir);
         builder.SetMode(dir);
       }
-      // Upstream's corners are mitres: the walls run on to the plane that halves the corner.
-      builder.SetTransitionMode(o.BRepBuilderAPI_TransitionMode.BRepBuilderAPI_RightCorner);
+      // Upstream's corners are mitres: the walls run on to the plane that halves the corner (transformed only where
+      // OCCT's mitre fails).
+      builder.SetTransitionMode(o.BRepBuilderAPI_TransitionMode[transition]);
       builder.Add(profile.wrapped, false, false);
       builder.Build();
       if (!builder.IsDone()) throw new KernelFailure("sweep", "the kernel could not sweep the section along the path", summary);
@@ -2279,67 +2282,8 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  sweepProfiles(profiles: readonly Profile[], frame: Frame, path: PlanarPath, options: SweepOptions): { body: Body; topology: Topology } {
-    return mitredOrTransformed((transition) => this.sweepProfilesWith(profiles, frame, path, options, transition));
-  }
-
   sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology } {
     return mitredOrTransformed((transition) => this.sweepSheetWith(chains, frame, path, options, transition));
-  }
-
-  private sweepProfilesWith(profiles: readonly Profile[], frame: Frame, path: PlanarPath, options: SweepOptions, transition: SweepTransition): { body: Body; topology: Topology } {
-    refuseIfTrapped("sweepProfiles");
-    const segments = profiles.flatMap((p) => [p.outer, ...p.holes]).flatMap((l) => l.segments);
-    const summary = `${profiles.length} profile(s), ${segments.length} curves, along a ${path.segments.length}-piece path`;
-    if (!profiles.length) throw new KernelFailure("sweep", "no profile to sweep", summary);
-    checkSweepInputs(segments, path, options, summary);
-    const temps: Occ[] = [];
-    let out: Shape3D | null = null;
-    try {
-      const world = (q: Vec2): [number, number, number] => add(add(frame.origin, frame.xDir, q[0]), frame.yDir, q[1]) as [number, number, number];
-      const spine = sweepSpine(path, summary);
-      temps.push(spine as unknown as Occ);
-      // Each loop swept into a solid on its own (MakePipeShell takes wires); the holes cut from their outline after.
-      const named: { face: Occ; role: string }[] = [];
-      const solids: { outer: Occ; holes: Occ[] }[] = [];
-      for (const p of profiles) {
-        const sweepLoop = (loop: ProfileLoop, normal: Vec3, caps: boolean): Occ => {
-          const wire = loopWire(loop, world, normal);
-          temps.push(wire as unknown as Occ);
-          const made = pipeSweep(spine.wrapped as unknown as Occ, wire as unknown as ReplicadWireLike, loop.segments, frame, options, true, summary, temps, transition);
-          named.push(...made.faces.filter((f) => caps || (f.role !== "start" && f.role !== "end")));
-          return made.shape;
-        };
-        solids.push({ outer: sweepLoop(p.outer, frame.normal, true), holes: p.holes.map((h) => sweepLoop(h, scale3(frame.normal, -1), false)) });
-      }
-      let acc: Shape3D | null = null;
-      for (const s of solids) {
-        let piece = cast(s.outer as never) as unknown as Shape3D;
-        for (const h of s.holes) {
-          const next = piece.cut(cast(h as never) as never) as Shape3D;
-          temps.push(next as unknown as Occ);
-          piece = next;
-        }
-        if (!acc) acc = piece;
-        else {
-          const next = acc.fuse(piece as never) as Shape3D;
-          temps.push(next as unknown as Occ);
-          acc = next;
-        }
-      }
-      out = copied(acc!);
-      if (solidCount(out.wrapped) === 0 || !validShape(out)) throw new KernelFailure("sweep", "the sweep crosses itself: the path bends tighter than the profile is wide, or runs across itself", summary);
-      const topology = seamsNamed(out, namedTopology(out, rolesByPoint(out, named)));
-      const result = { body: { __brand: "Body", shape: out } as ReplicadBody as Body, topology };
-      out = null;
-      return result;
-    } catch (e) {
-      freeAfterFailure(out);
-      if (e instanceof KernelFailure) throw e;
-      throw explain("sweep", e, summary);
-    } finally {
-      for (const t of temps.reverse()) t.delete();
-    }
   }
 
   private sweepSheetWith(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }, transition: SweepTransition): { body: Body; topology: Topology } {
@@ -3662,7 +3606,7 @@ interface OcSweep {
   gp_Ax2: new (p: unknown, n: unknown, x: unknown) => { delete(): void };
   gp_Circ: new (ax: unknown, r: number) => { delete(): void };
   BRepBuilderAPI_MakeEdge: new (...args: unknown[]) => { Edge(): unknown; delete(): void };
-  BRepBuilderAPI_TransitionMode: { BRepBuilderAPI_RightCorner: unknown };
+  BRepBuilderAPI_TransitionMode: { BRepBuilderAPI_RightCorner: unknown; BRepBuilderAPI_Transformed: unknown };
 }
 
 /** The face of `shape` that holds `at` (the caller frees it). */

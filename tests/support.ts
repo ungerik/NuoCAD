@@ -100,7 +100,6 @@ export function kernelReads(k: typeof kernel): Pick<
   | "extend"
   | "revolveProfiles"
   | "revolveSheet"
-  | "sweepProfiles"
   | "sweepSheet"
   | "loftProfiles"
   | "loftSheet"
@@ -146,7 +145,6 @@ export function kernelReads(k: typeof kernel): Pick<
     untrim: k.untrim.bind(k),
     revolveProfiles: k.revolveProfiles.bind(k),
     revolveSheet: k.revolveSheet.bind(k),
-    sweepProfiles: k.sweepProfiles.bind(k),
     sweepSheet: k.sweepSheet.bind(k),
     loftProfiles: k.loftProfiles.bind(k),
     loftSheet: k.loftSheet.bind(k),

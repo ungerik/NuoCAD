@@ -79,14 +79,13 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Completes slice **T3** of
 `docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, each with its `solid.*` twin).
 
-- **Four ported commands (`src/ops/sweeploft.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`, `src/kernel/replicad.ts`):**
-  - `solid.sweep` (`sketch`, `profiles`, `path_sketch`, `path`, `orientation`, `scale`, `operation`, `targets`,
-    `touching`, `name`): carries a sketch's profiles along a chain of another sketch's curves, from the path's end
-    nearest the profile. The profile turns with the path (perpendicular), keeps its direction (parallel) or keeps its
-    turn fixed by a direction; `scale` grows or shrinks it linearly to the end. Sharp corners are mitred. A join, cut
-    or intersect works as an extrude's. Several profiles become one body.
-  - `surface.sweep` (`sketch`, `curves`, `profiles`, the path params, `stays_surface`, `name`): the same for sketch
-    curves, into a capless surface body.
+- **Three ported commands (`src/ops/sweeploft.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`, `src/kernel/replicad.ts`):**
+  `solid.sweep` is the one #82 (3D sketches, W9) brought to main while this slice was in review. The rebase kept
+  main's and dropped this slice's, whose `scale` and `touching` are not on it (TODOS).
+  - `surface.sweep` (`sketch`, `curves`, `profiles`, `path_sketch`, `path`, `orientation`, `scale`, `stays_surface`,
+    `name`): carries sketch curves along a chain of another sketch's curves into a capless surface body, from the
+    path's end nearest the profile. The curves turn with the path (perpendicular), keep their direction (parallel) or
+    keep their turn fixed by a direction; `scale` grows or shrinks them linearly to the end. Sharp corners are mitred.
   - `solid.loft` (`sections`, `operation`, `targets`, `touching`, `name`): a solid through one profile per section
     sketch, in order; ruled between two sections, smooth through three or more. The first or last section may be a
     sketch point (an apex). Holes are lofted through their sections and cut.
@@ -96,14 +95,15 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
     face as a profile or section, `tip: tangent`, centerline, connectors, `leave`, continuity, crown, `sampled_ends`,
     `new_component`, `keep_removed`, `whole_curves: false`, `body_name`.
 - **Kernel:** a path whose line meets an arc at a corner is swept with OCCT's transformed transition, because OCCT's
-  mitre fails there. A path that bends tighter than the profile reaches from it is refused.
+  mitre fails there; since the rebase main's `solid.sweep` (`sweepPath`) falls back the same way, which the
+  `tests/sessions/sweep-loft` drag needs. A surface sweep whose path bends tighter than the curves reach is refused.
 - **References:** faces `side:<curve>` (one face per path curve, numbered by position), `start`, `end`; a surface's
   open edges `<face>|start`, `|end`, `|rim`.
 - **Fixed in review:** sweep and loft sheets name their open edges by role (`start`, `end`, `rim`, `rim#2`), not by
   position, so a reference survives an amend. A loft records each section's pick as the curves of its region, so an
   earlier edit that makes another region larger no longer moves the loft to it (`tests/sessions/loft-picks`).
-- **Tests and sessions:** `tests/sweep-loft.test.ts` (closed-form volumes and areas), the recorded session
-  `tests/sessions/sweep-loft`, the demo `demos/sweeping-and-lofting` (Solid modeling).
+- **Tests and sessions:** `tests/sweep-loft.test.ts` (closed-form volumes and areas; its `solid.sweep` cases now
+  check main's sweep), the recorded session `tests/sessions/sweep-loft`, the demo `demos/sweeping-and-lofting` (Solid modeling).
 
 ## Unreleased: surfaces slice T3 (revolve), ported from b01cd951 (2026-12-20)
 

@@ -270,8 +270,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     as not ported (the last needs OCCT's normal projection, missing from NuoCAD's build).
   - A face reference reads a point its step recorded on the face; after a trim cut that point away it names no face
     (pick the face on the trim step instead). Binding a face to the piece a trim left would need face history.
-- **Done (2026-12-20), slice T3:** `solid.revolve`, `surface.revolve`, `solid.sweep`, `surface.sweep`, `solid.loft`,
-  `surface.loft`. **Left:**
+- **Done (2026-12-20), slice T3:** `solid.revolve`, `surface.revolve`, `surface.sweep`, `solid.loft`, `surface.loft`;
+  `solid.sweep` is the 3D sketches plan's (#82), kept over T3's own port on the rebase. **Left:**
+  - On main's `solid.sweep`, what T3's port had: `scale` (an end scale, a linear law; refused by name), `touching`, and
+    the refusal of a path that bends tighter than the profile reaches from it (`tooTight`): main's lands such a sweep,
+    a solid that crosses itself (a disc of radius 1 round a bend of radius 0.5 measures closed, at π²/4).
+  - No dialogs yet for revolve, loft and the surface sweep and loft (main's Sweep dialog is `solid.sweep`'s).
   - Not ported, refused by name: twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
     a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
     connectors, `leave`, continuity above g0 and crown (a fitted loft), `sampled_ends`, angle and scale expressions,
@@ -281,7 +285,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Profiles swept or lofted apart become one body; upstream makes one per region.
   - A sweep along a path of several curves names its faces per profile curve, numbered by position (`side:c1#2`), not
     by the path curve each runs along.
-  - No dialogs yet for the revolve, sweep and loft commands: agents and recorded sessions call them.
   - Slow in OCCT, found building the demos: Thicken of a surface revolved from a 3-point arc takes about 20 s (from a
     line, under 0.1 s), and a sweep scaled along a path of a line, an arc and a line, joined to a lofted body, takes
     about 15 s to rebuild. The demos use a line and an unscaled handle; why the offset and the scale law are slow there

@@ -653,11 +653,8 @@ export interface GeometryKernel {
    *  own normal. `solid`: a turn whose shells close becomes a solid. Faces `side:<curveId>`; an open edge `<face>|start`,
    *  `<face>|end` (the turn's ends) or `<face>|rim` (the circle a chain's end turns). */
   revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
-  /** Profiles on `frame` swept along `path` into a solid (upstream solid.sweep): each as drawn, carried along the path as
-   *  `options` says, sharp corners mitred; holes cut from their outline. Faces `side:<curveId>`, `start`, `end`. */
-  sweepProfiles(profiles: readonly Profile[], frame: Frame, path: PlanarPath, options: SweepOptions): { body: Body; topology: Topology };
-  /** Chains of sketch curves on `frame` swept along `path` into a surface body (upstream surface.sweep), `options` as
-   *  sweepProfiles; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>`; open edges `<face>|start`, `|end`,
+  /** Chains of sketch curves on `frame` swept along `path` into a surface body (upstream surface.sweep), carried along
+   *  the path as `options` says, sharp corners mitred; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>`; open edges `<face>|start`, `|end`,
    *  `|rim`; a closed chain's seams `seam:<face>`. */
   sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
   /** A solid lofted through profiles in order (upstream solid.loft): ruled between two sections, smooth through three
