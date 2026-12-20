@@ -4,6 +4,30 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sweeps along planar and 3D curves (the second part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, step W9 (the consumers of 3D curves), on the pipe's path model below.
+
+- **`solid.sweep`** (`sketch`, `profiles`, `path_sketch`, `path`, `orientation`, `operation`, `targets`, `name`; the
+  `Sweep` feature): a sketch's profiles, picked as an extrude picks them, swept along planar curves and 3D wires of
+  `path_sketch`, or `{sketch, curve}` for a curve of another sketch (upstream #16168). The path runs from the end
+  nearest the first profile's centroid, and the profile is swept where it lies. A closed path of one sketch's planar
+  curves starts where the profile's plane crosses it (upstream from_profile_on_closed_path, #3345). `orientation`:
+  perpendicular (the default), parallel (any case), or a direction as [x, y, z], {x, y, z} or {direction}. New body,
+  join, cut or intersect with targets, as extrude. Faces as an extrude's: `start`, `end`, `side:<curve>`. Sketches are
+  recorded by step id, so renames keep the sweep; a Break or Trim of a path curve is followed.
+- **Refused** as upstream: an unknown orientation, a zero one, one along the path, a parallel sweep along a path that
+  turns into the profile's plane, an unknown path curve, a malformed path entry, a curve listed twice. Not ported yet,
+  each refused by name: a body face as the profile (`face`), a path of body edges, `twist`, `scale`, guide rails,
+  `whole_curves`, `keep_removed`, `new_component`.
+- **A pipe's path as later cuts left it** is now shown under `path` (it showed under `curves`), and an amend that sends
+  that list back changes nothing, as an engrave's does.
+- **Tests:** `tests/sweep.test.ts` (sweep_options_tests.rs and sketch_3d_frame_tests.rs oracles: a circle and a square
+  up a line, parallel and directed along a leaning line, a path across two sketches, round a closed rounded rectangle
+  from the profile, a groove turned into a rib and back, a circle along a 3D line, the refusals), the recording
+  `tests/sessions/sweeps`.
+
 ## Unreleased: pipes along planar and 3D curves (the first part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:

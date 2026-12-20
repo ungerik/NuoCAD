@@ -23,7 +23,7 @@ import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTes
 const MESH_TOLERANCE = 0.01;
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
-const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "file.import_body", "mesh.convert"]);
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "mesh.convert"]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */

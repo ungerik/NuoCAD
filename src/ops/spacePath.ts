@@ -5,7 +5,7 @@
 // listed in (chain_order) and chains within 1e-5 mm.
 
 import { framePoint, frameDir, toWorld } from "../geom/frame.js";
-import { dist3, pieceEnd, pieceFrom, pieceStart, pieceTo, reversePiece } from "../kernel/spacePath.js";
+import { dist3, pieceEnd, pieceFrom, pieceLength, piecePoint, pieceStart, pieceTo, reversePiece } from "../kernel/spacePath.js";
 import type { Frame, ProfileSegment, SpacePiece, Vec3 } from "../kernel/types.js";
 import type { SketchModel } from "../sketch/model.js";
 import { wireById, type SketchWire } from "../sketch/wire.js";
@@ -244,4 +244,95 @@ export function pathCurves(m: SketchModel, frame: Frame, place: Frame | null, id
     out.push({ id, pieces, wire: true });
   }
   return out;
+}
+
+/**
+ * A closed path split where it crosses the profile's plane nearest `start` (the profile's centroid), so the sweep starts
+ * at the profile (upstream from_profile_on_closed_path, #3345): the piece there split in two, its far part first and its
+ * near part last. A path that is open, already starts on the profile's plane, or misses it near `start` is returned as
+ * it is. Upstream splits the curves of one sketch plane only; the caller says so.
+ */
+export function fromProfileOnClosedPath(pieces: readonly SpacePiece[], profile: Frame, start: Vec3): readonly SpacePiece[] {
+  const first = pieces[0], last = pieces[pieces.length - 1];
+  if (!first || !last) return pieces;
+  const size = pieces.reduce((s, p) => s + pieceLength(p), 0);
+  const height = (q: Vec3) => (q[0] - profile.origin[0]) * profile.normal[0] + (q[1] - profile.origin[1]) * profile.normal[1] + (q[2] - profile.origin[2]) * profile.normal[2];
+  if (!(size > 0 && Number.isFinite(size)) || dist3(pieceEnd(last), pieceStart(first)) > PLANAR_JOINT || Math.abs(height(pieceStart(first))) <= Math.max(size * 1e-9, 1e-9)) return pieces;
+  let k = 0, t = 0, q: Vec3 = pieceStart(first), best = Infinity;
+  pieces.forEach((p, i) => {
+    const s = closestParam(p, start);
+    const at = piecePoint(p, s);
+    const d = dist3(at, start);
+    if (d < best) best = d, k = i, t = s, q = at;
+  });
+  if (Math.abs(height(q)) > Math.max(size * 1e-6, 1e-6)) return pieces;
+  const n = pieces.length;
+  const from = (j: number) => Array.from({ length: n }, (_, i) => pieces[(j + i) % n]!);
+  const seg = pieces[k]!;
+  if (dist3(pieceStart(seg), q) <= 1e-6) return from(k);
+  if (dist3(pieceEnd(seg), q) <= 1e-6) return from(k + 1);
+  const [before, after] = splitPiece(seg, t);
+  return [after, ...from(k + 1).slice(0, n - 1), before];
+}
+
+/** The parameter in [0, 1] of the point of a piece nearest `q` (a Bézier piece's by 64 samples, then narrowed). */
+function closestParam(p: SpacePiece, q: Vec3): number {
+  if (p.kind === "line") {
+    const d: Vec3 = [p.to[0] - p.from[0], p.to[1] - p.from[1], p.to[2] - p.from[2]];
+    const l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if (!(l2 > 0)) return 0;
+    return Math.min(1, Math.max(0, ((q[0] - p.from[0]) * d[0] + (q[1] - p.from[1]) * d[1] + (q[2] - p.from[2]) * d[2]) / l2));
+  }
+  if (p.kind === "arc") {
+    const r: Vec3 = [q[0] - p.center[0], q[1] - p.center[1], q[2] - p.center[2]];
+    let a = Math.atan2(r[0] * p.y[0] + r[1] * p.y[1] + r[2] * p.y[2], r[0] * p.x[0] + r[1] * p.x[1] + r[2] * p.x[2]);
+    while (a < p.start) a += 2 * Math.PI;
+    while (a > p.start + 2 * Math.PI) a -= 2 * Math.PI;
+    if (a <= p.end) return (a - p.start) / (p.end - p.start);
+    // Past the arc's end: the nearer of its ends.
+    return dist3(piecePoint(p, 0), q) < dist3(piecePoint(p, 1), q) ? 0 : 1;
+  }
+  const n = 64;
+  let t = 0, d = Infinity;
+  for (let i = 0; i <= n; i++) {
+    const e = dist3(piecePoint(p, i / n), q);
+    if (e < d) d = e, t = i / n;
+  }
+  let lo = Math.max(0, t - 1 / n), hi = Math.min(1, t + 1 / n);
+  for (let i = 0; i < 60; i++) {
+    const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+    if (dist3(piecePoint(p, a), q) < dist3(piecePoint(p, b), q)) hi = b;
+    else lo = a;
+  }
+  return (lo + hi) / 2;
+}
+
+/** A piece split at `t` into the part before and the part after, each exactly on the curve. */
+function splitPiece(p: SpacePiece, t: number): [SpacePiece, SpacePiece] {
+  if (p.kind === "line") {
+    const at = piecePoint(p, t);
+    return [{ ...p, to: at }, { ...p, from: at }];
+  }
+  if (p.kind === "arc") {
+    const a = p.start + (p.end - p.start) * t;
+    return [{ ...p, end: a }, { ...p, start: a }];
+  }
+  // de Casteljau on homogeneous points: the left and right control polygons.
+  let h = p.points.map((q, i) => {
+    const w = p.weights?.[i] ?? 1;
+    return [q[0] * w, q[1] * w, q[2] * w, w];
+  });
+  const left = [h[0]!], right = [h[h.length - 1]!];
+  while (h.length > 1) {
+    h = h.slice(1).map((b, i) => b.map((v, k) => h[i]![k]! * (1 - t) + v * t));
+    left.push(h[0]!);
+    right.unshift(h[h.length - 1]!);
+  }
+  const back = (hs: number[][]): SpacePiece => ({
+    kind: "bezier",
+    points: hs.map(([x, y, z, w]) => [x! / w!, y! / w!, z! / w!] as Vec3),
+    ...(p.weights ? { weights: hs.map((x) => x[3]!) } : {}),
+    curveId: p.curveId,
+  });
+  return [back(left), back(right)];
 }

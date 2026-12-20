@@ -4871,11 +4871,11 @@
       "id": "solid.sweep",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:129",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.sweep",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: sketch profiles (extrude picks) along path_sketch curves, 3D wires and {sketch, curve} entries of other sketches; orientation perpendicular, parallel or a direction; new/join/cut/intersect. Not ported yet: face, path_body/path_edges, twist, scale, rails, whole_curves, keep_removed, new_component (NOT_PORTED_KEYS)"
     },
     {
       "id": "solid.tab_slot",
@@ -6651,11 +6651,11 @@
       "id": "Sweep",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.sweep",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: each profile swept by GeometryKernel.sweepPath along the resolved SpacePath from the end nearest the first profile centroid (path_points/path_segments_at), a closed one-plane path split at the profile (from_profile_on_closed_path), profiles fused; roles start, end, side:<curve> (ProfileRoles::swept)"
     },
     {
       "id": "TabSlot",

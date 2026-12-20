@@ -40,7 +40,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, sweepOrientationParam, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES } from "./spacePath.js";
@@ -840,6 +840,7 @@ const KEYS = {
     "thread", "series", "hand", "thread_class", "thread_depth", "modeled", "targets",
   ],
   "solid.pipe": ["path_sketch", "path", "diameter", "wall", "operation", "targets", "name"],
+  "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "operation", "targets", "name"],
   // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
@@ -915,6 +916,22 @@ export interface PipeParams {
   path: string[];
   diameter: number;
   wall?: number;
+  operation?: "new" | "join" | "cut" | "intersect";
+  targets?: string[];
+  name?: string;
+}
+
+/** A sweep's path entry: a curve id of `path_sketch`, or a curve of another sketch (upstream PathEntry::OfSketch). */
+export type SweepPathEntry = string | { sketch: string; curve: string };
+
+/** solid.sweep's params (upstream SweepParams, crates/engine/src/schema/features.rs at b01cd951), without what is not
+ *  ported yet (a face profile, a path of body edges, twist, scale, guide rails). */
+export interface SweepParams {
+  sketch?: string;
+  profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[];
+  path_sketch: string;
+  path: SweepPathEntry[] | string;
+  orientation?: "perpendicular" | "parallel" | [number, number, number] | { direction: [number, number, number] } | { x: number; y: number; z: number };
   operation?: "new" | "join" | "cut" | "intersect";
   targets?: string[];
   name?: string;
@@ -1514,6 +1531,66 @@ export class PilotCadOps implements CadOps {
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
         const decided = composeDecided(undefined, this.targetsDecision(p));
+        const stepId = this.mintStep();
+        const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
+        if ("error" in tried) return fail(tried.error);
+        return this.appendOp(id, p, meta, stepId, decided);
+      }),
+    /**
+     * Upstream solid.sweep: the sketch's profiles (as an extrude picks them; default every profile by the nesting rule)
+     * swept along `path`, curve ids of `path_sketch` (planar curves and 3D wires alike) or `{sketch, curve}` for a curve of
+     * another sketch, chained end to end from the end nearest the profile. `orientation`: perpendicular (the profile turns
+     * with the path, the default), parallel (it keeps its plane) or a direction [x, y, z] it keeps pointing at. With
+     * operation new a body of its own (`name`); join, cut and intersect apply it to `targets` as an extrude's tool. Tried
+     * first: a sweep that would not build is refused, and nothing lands.
+     */
+    sweep: (params: SweepParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.sweep", params, meta, () => {
+        const id = "solid.sweep";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const given = params.sketch ?? this.lastSketch();
+        if (!given) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.circle.center, sketch.finish"));
+        // Sketches named by their names are recorded by their step ids, so a later rename keeps the sweep on them.
+        const sketch = this.sketchByKey(given) ?? given;
+        const unusable = this.sketchError(sketch, id);
+        if (unusable) return fail(unusable);
+        const picks = this.profilePicksError(id, sketch, params.profiles);
+        if (picks) return fail(picks);
+        const pathSketch = this.sketchByKey(params.path_sketch) ?? params.path_sketch;
+        const pathUnusable = this.sketchError(pathSketch, id);
+        if (pathUnusable) return fail(pathUnusable);
+        const path: SweepPathEntry[] = [];
+        for (const e of typeof params.path === "string" ? [params.path] : params.path) {
+          if (typeof e === "string") {
+            path.push(e);
+            continue;
+          }
+          const other = this.sketchByKey(e.sketch) ?? e.sketch;
+          const otherUnusable = this.sketchError(other, id);
+          if (otherUnusable) return fail(otherUnusable);
+          path.push(other === pathSketch ? e.curve : { sketch: other, curve: e.curve });
+        }
+        const unknown = this.sweepPathError(id, pathSketch, path);
+        if (unknown) return fail(unknown);
+        const operation = params.operation ?? "new";
+        const targets = this.targetsError(id, "/targets", params.targets);
+        if (targets) return fail(targets);
+        if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return fail(disabled(id, `no body to ${operation}`, "solid.sweep with operation new"));
+        if (operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled(id, "no solid body to intersect: the design has only surface bodies", "operation new"));
+        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
+        if (params.name !== undefined && !makes) return fail(badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
+        const name = params.name ?? (makes ? this.freshBodyName() : undefined);
+        const taken = this.namesHeld();
+        if (name !== undefined && taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { sketch, path_sketch: pathSketch, path, ...(name !== undefined ? { name } : {}) };
+        if (params.profiles !== undefined) p["profiles"] = params.profiles;
+        const orientation = sweepOrientationParam(params.orientation);
+        if (orientation !== "perpendicular") p["orientation"] = orientation;
+        if (params.operation !== undefined) p["operation"] = params.operation;
+        if (params.targets !== undefined) p["targets"] = params.targets;
+        const decided = composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p));
         const stepId = this.mintStep();
         const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
         if ("error" in tried) return fail(tried.error);
@@ -3097,9 +3174,12 @@ export class PilotCadOps implements CadOps {
           }
         }
       }
-      if (s.command === "solid.pipe") {
-        const sk = s.params["path_sketch"];
-        if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
+      if (s.command === "solid.pipe" || s.command === "solid.sweep") {
+        const path = Array.isArray(s.params["path"]) ? s.params["path"] : [];
+        const others = path.map((e) => (typeof e === "object" && e !== null ? (e as Record<string, unknown>)["sketch"] : undefined));
+        for (const sk of [s.params["path_sketch"], ...(s.command === "solid.sweep" ? [s.params["sketch"]] : []), ...others]) {
+          if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
+        }
         const targetClash = checkTargets(s, sComp);
         if (targetClash) return targetClash;
       }
@@ -3733,6 +3813,7 @@ export class PilotCadOps implements CadOps {
       case "solid.hole": return this.solid.hole(params as unknown as HoleParams, meta);
       case "surface.extrude": return this.surface.extrude(params as { distance: number }, meta);
       case "solid.pipe": return this.solid.pipe(params as unknown as PipeParams, meta);
+      case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
       case "surface.thicken": return this.surface.thicken(params as { bodies: string[]; thickness: number }, meta);
       case "file.import_body": return this.file.importBody(params, meta);
       case "file.import_mesh": return this.file.importMesh(params, meta);
@@ -4183,7 +4264,7 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
-      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
+      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
       }
@@ -4193,10 +4274,12 @@ export class PilotCadOps implements CadOps {
         const maker = typeof bound === "string" ? (this.state.makerOf.get(bound) ?? bound) : undefined;
         bodyNames = { ...bodyNames, bodies: s.params["bodies"].map((b, i) => (i === 0 ? nameOf(maker, b) : String(b))) };
       }
-      // A surface extrude's or engrave's curves as later cuts left them, as upstream's list rewritten at a cut.
+      // A surface extrude's or engrave's curves, or a pipe's or sweep's path, as later cuts left them, as upstream's list
+      // rewritten at a cut.
       const res = this.state.steps.find((r) => r.stepId === s.stepId);
       const followed = res?.followed;
-      const params = followed ? { ...structuredClone(s.params), curves: [...followed] } : structuredClone(s.params);
+      const listKey = s.command === "solid.pipe" || s.command === "solid.sweep" ? "path" : "curves";
+      const params = followed ? { ...structuredClone(s.params), [listKey]: [...followed] } : structuredClone(s.params);
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
       return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
@@ -5050,7 +5133,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** An extrude (an emboss, an engrave, a hole, a surface extrude: `command`) may build from a sketch.create that built and whose last finish solved, in `comp`. */
-  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "surface.extrude" = "solid.extrude", comp: string = this._activeComponent): ErrorBase | null {
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" = "solid.extrude", comp: string = this._activeComponent): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const sk = this.state.sketches.get(sketch);
     if (!create || create.status !== "ok" || this.state.deletedSteps.has(sketch) || !sk) {
@@ -5075,6 +5158,21 @@ export class PilotCadOps implements CadOps {
     if (i < 0) return null;
     const have = [...sk.model.curves.map((x) => x.id), ...(sk.model.wires ?? []).map((w) => w.id)];
     return badParams(id, `/path/${i}`, `unknown path curve \`${path[i]}\`: a curve or 3D wire of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"})`, path[i]);
+  }
+
+  /** A sweep's path entries its sketches do not have: a bare id is a curve or 3D wire of `pathSketch`, `{sketch, curve}`
+   *  one of that sketch. */
+  private sweepPathError(id: string, pathSketch: string, path: readonly SweepPathEntry[]): ErrorBase | null {
+    for (let i = 0; i < path.length; i++) {
+      const e = path[i]!;
+      const sketch = typeof e === "string" ? pathSketch : e.sketch;
+      const curve = typeof e === "string" ? e : e.curve;
+      const sk = this.state.sketches.get(sketch);
+      if (!sk || sk.model.curves.some((x) => x.id === curve) || wireById(sk.model, curve)) continue;
+      const have = [...sk.model.curves.map((x) => x.id), ...(sk.model.wires ?? []).map((w) => w.id)];
+      return badParams(id, typeof e === "string" ? `/path/${i}` : `/path/${i}/curve`, `unknown path curve \`${curve}\`: a curve or 3D wire of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"})`, curve);
+    }
+    return null;
   }
 
   /** Picked curves the sketch does not have, or construction curves (they bound nothing and sweep nothing), refused
@@ -5213,6 +5311,11 @@ export class PilotCadOps implements CadOps {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
         return composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
       }
+      case "solid.sweep": {
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+      }
       case "mesh.convert": {
         const held = changed("body") ? this.state.bodies.get(String(merged["body"])) : undefined;
         return changed("body") ? (held ? { body: held.step } : undefined) : step.decided;
@@ -5288,11 +5391,15 @@ export class PilotCadOps implements CadOps {
    *  the step's list as later cuts left it): sent back unchanged, they change nothing, and the cuts are still followed
    *  (Edit Engrave's OK after a depth edit; a Break taken back leaves the list as the step had it). */
   private withoutShownCurves(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
-    if (step.command !== "surface.extrude" && step.command !== "solid.engrave") return params;
-    if (!Array.isArray(params["curves"]) || ("sketch" in params && params["sketch"] !== step.params["sketch"])) return params;
-    const shown = this.foldedSteps().find((x) => x.stepId === step.stepId)?.params["curves"];
-    if (canonical(params["curves"].map(String)) !== canonical(shown)) return params;
-    const { curves: _c, ...rest } = params;
+    const pathed = step.command === "solid.pipe" || step.command === "solid.sweep";
+    if (step.command !== "surface.extrude" && step.command !== "solid.engrave" && !pathed) return params;
+    // A pipe's or a sweep's `path` is the list a cut rewrites; its sketch is `path_sketch`.
+    const key = pathed ? "path" : "curves", owner = pathed ? "path_sketch" : "sketch";
+    const sent = params[key];
+    if (!Array.isArray(sent) || (owner in params && params[owner] !== step.params[owner])) return params;
+    const shown = this.foldedSteps().find((x) => x.stepId === step.stepId)?.params[key];
+    if (canonical(sent) !== canonical(shown)) return params;
+    const { [key]: _c, ...rest } = params;
     void _c;
     return rest;
   }
@@ -5507,6 +5614,28 @@ export class PilotCadOps implements CadOps {
       if (unusable) return unusable;
       const unknown = Array.isArray(merged["path"]) ? this.pathCurvesError("amend", sketch, merged["path"].map(String)) : null;
       if (unknown) return unknown;
+    }
+    if (command === "solid.sweep") {
+      for (const k of ["sketch", "path_sketch"]) {
+        if (!(k in params)) continue;
+        const unusable = this.sketchError(String(params[k]), command, stepComp);
+        if (unusable) return unusable;
+      }
+      if ("sketch" in params || "profiles" in params) {
+        const picks = this.profilePicksError("amend", String(merged["sketch"]), merged["profiles"]);
+        if (picks) return picks;
+      }
+      if ("path_sketch" in params || "path" in params) {
+        const path = Array.isArray(merged["path"]) ? (merged["path"] as SweepPathEntry[]) : [];
+        for (const e of path) {
+          if (typeof e !== "string") {
+            const unusable = this.sketchError(e.sketch, command, stepComp);
+            if (unusable) return unusable;
+          }
+        }
+        const unknown = this.sweepPathError("amend", String(merged["path_sketch"]), path);
+        if (unknown) return unknown;
+      }
     }
     if (command === "solid.extrude" || command === "surface.extrude") {
       if ("sketch" in params) {
@@ -6393,7 +6522,7 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
 }
 
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "file.import_body", "file.import_mesh", "mesh.convert"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "file.import_mesh", "mesh.convert"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -6483,6 +6612,24 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
   "solid.pipe": {
     path_body: "absent: a pipe along a body's edges is not ported yet; give path_sketch and path",
     path_edges: "absent: a pipe along a body's edges is not ported yet; give path_sketch and path",
+    keep_removed: "absent: a cut that also keeps the material it removes as bodies is not ported yet",
+    new_component: "absent: operation new_component is not ported yet; make the component first (component.create)",
+    component_name: "absent: operation new_component is not ported yet; make the component first (component.create)",
+    all_bodies_touched: "absent: a join, cut or intersect applies to targets, or with none to every body before it",
+    body_name: "absent: give the new body's name as name",
+    body_names: "absent: give the new body's name as name",
+    participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",
+  },
+  "solid.sweep": {
+    face: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
+    face_body: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
+    path_body: "absent: a sweep along a body's edges is not ported yet; give path_sketch and path",
+    path_edges: "absent: a sweep along a body's edges is not ported yet; give path_sketch and path",
+    twist: "absent: a twist along the path is not ported yet",
+    scale: "absent: an end scale is not ported yet",
+    rails: "absent: guide rails are not ported yet",
+    rail_fit: "absent: guide rails are not ported yet",
+    whole_curves: "absent: NuoCAD keeps a wall per profile piece (upstream's whole_curves face merging is not ported yet)",
     keep_removed: "absent: a cut that also keeps the material it removes as bodies is not ported yet",
     new_component: "absent: operation new_component is not ported yet; make the component first (component.create)",
     component_name: "absent: operation new_component is not ported yet; make the component first (component.create)",
@@ -6808,6 +6955,29 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (new Set(path as string[]).size === (path as string[]).length ? null : badParams(id, "/path", "each curve once", brief(path))) ??
         (typeof p["diameter"] === "number" && Number.isFinite(p["diameter"]) && p["diameter"] / 2 > MIN_LENGTH_MM && p["diameter"] <= MODEL_RANGE_MM ? null : badParams(id, "/diameter", `the outside diameter: a number in mm above ${2 * MIN_LENGTH_MM}, at most ${MODEL_RANGE_MM} (pipe diameter must be positive; expressions are not ported yet)`, p["diameter"])) ??
         (p["wall"] === undefined || (typeof p["wall"] === "number" && Number.isFinite(p["wall"]) && p["wall"] > 0 && typeof p["diameter"] === "number" && p["wall"] < p["diameter"] / 2) ? null : badParams(id, "/wall", "the wall must be thinner than the radius: a thickness in mm above 0 and below half the diameter (absent: a solid pipe)", p["wall"])) ??
+        oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
+        optionalString(id, p, "name") ??
+        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null)
+      );
+    }
+    case "solid.sweep": {
+      const raw = p["path"];
+      const path = typeof raw === "string" ? [raw] : raw;
+      const entryOk = (e: unknown) => (typeof e === "string" && e.length > 0 && e.length <= MAX_ID_CHARS) || (typeof e === "object" && e !== null && !Array.isArray(e) && Object.keys(e).every((k) => k === "sketch" || k === "curve") && typeof (e as Record<string, unknown>)["sketch"] === "string" && ((e as Record<string, unknown>)["sketch"] as string).length > 0 && ((e as Record<string, unknown>)["sketch"] as string).length <= MAX_ID_CHARS && typeof (e as Record<string, unknown>)["curve"] === "string" && ((e as Record<string, unknown>)["curve"] as string).length > 0 && ((e as Record<string, unknown>)["curve"] as string).length <= MAX_ID_CHARS);
+      const keyOf = (e: unknown) => (typeof e === "string" ? `\u0000${e}` : canonical(e));
+      return (
+        optionalString(id, p, "sketch") ??
+        (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ??
+        pickShapeError(id, p["profiles"]) ??
+        repeatedIndex(id, p["profiles"]) ??
+        (typeof p["path_sketch"] === "string" && p["path_sketch"].length > 0 && p["path_sketch"].length <= MAX_ID_CHARS ? null : badParams(id, "/path_sketch", "a sketch: its sketch.create step id or its name", brief(p["path_sketch"]))) ??
+        (Array.isArray(path) ? null : badParams(id, "/path", "`path` must list curve ids", brief(raw))) ??
+        ((path as unknown[]).every(entryOk) ? null : badParams(id, `/path/${(path as unknown[]).findIndex((e) => !entryOk(e))}`, "each `path` entry must be a curve id or {sketch, curve}", brief((path as unknown[]).find((e) => !entryOk(e))))) ??
+        ((path as unknown[]).length >= 1 && (path as unknown[]).length <= MAX_PATH_CURVES ? null : badParams(id, "/path", `the path needs 1…${MAX_PATH_CURVES} curves`, brief(raw))) ??
+        (new Set((path as unknown[]).map(keyOf)).size === (path as unknown[]).length ? null : badParams(id, "/path", "each curve once", brief(raw))) ??
+        (p["orientation"] === undefined || typeof sweepOrientationParam(p["orientation"]) !== "string" || sweepOrientationParam(p["orientation"]) === "perpendicular" || sweepOrientationParam(p["orientation"]) === "parallel" ? null : badParams(id, "/orientation", sweepOrientationParam(p["orientation"]) as string, brief(p["orientation"]))) ??
         oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
         (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
         (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??

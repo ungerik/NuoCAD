@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -38,7 +38,7 @@ import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entit
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
-import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
+import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, regionCentroid, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
@@ -48,7 +48,7 @@ import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
-import { chainPath, pathCurves } from "./spacePath.js";
+import { chainPath, fromProfileOnClosedPath, pathCurves, type PathCurve } from "./spacePath.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyComponentMetadataStep } from "./partprops.js";
@@ -871,6 +871,15 @@ export class Replayer {
         const own = finish ? [sk, finish.stepId] : [sk];
         return withComp((p["operation"] ?? "new") === "new" ? [...own, ...movesAffecting(step, folded, [sk]), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
       }
+      case "solid.sweep": {
+        // As solid.pipe, for the profile's sketch and every sketch the path names.
+        const sketches = [...new Set([p["sketch"], p["path_sketch"], ...(Array.isArray(p["path"]) ? p["path"].map((e) => (typeof e === "object" && e !== null ? (e as Record<string, unknown>)["sketch"] : undefined)) : [])].filter((x): x is string => typeof x === "string"))];
+        const own = sketches.flatMap((sk) => {
+          const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sk && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+          return finish ? [sk, finish.stepId] : [sk];
+        });
+        return withComp((p["operation"] ?? "new") === "new" ? [...own, ...movesAffecting(step, folded, sketches), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
+      }
       case "surface.extrude": {
         // As solid.extrude: the sketch and its last finish on the path, plus targeted moves and reused-name deletes.
         if (typeof p["sketch"] !== "string") return withComp(deletesForName(step, folded));
@@ -1634,6 +1643,8 @@ export class Replayer {
       }
       case "solid.pipe":
         return this.pipe(step, folded, ctx);
+      case "solid.sweep":
+        return this.sweep(step, folded, ctx, noSketch);
       case "surface.extrude": {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
@@ -2907,6 +2918,91 @@ export class Replayer {
     const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: (c: string) => c };
     const tool = () => this.kernel.sweepPath(section, { pieces }, "perpendicular");
     const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place];
+    const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
+    if (scope && "result" in scope) return shown(scope);
+    if (!scope || (operation === "join" && !scope.targets.length)) {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return failed(`body name ${name} is already used by step ${holder.step}`);
+      return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
+    }
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
+  }
+
+  /**
+   * Upstream solid.sweep (crates/doc/src/eval.rs at b01cd951, FeatureKind::Sweep): the sketch's profiles (as an extrude
+   * picks them) swept along `path`, curves of `path_sketch` or `{sketch, curve}` of other sketches, chained end to end
+   * from the end nearest the first profile's centroid. The profile is swept where it lies: one drawn part way along the
+   * path passes through the body where it is, and a closed path of one plane starts where the profile crosses it
+   * (from_profile_on_closed_path). `orientation`: perpendicular (default), parallel, or a direction [x, y, z]. Faces as an
+   * extrude's: `start`, `end` and `side:<curve>`.
+   */
+  private sweep(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const ownComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
+    const target = ctx.sketches.get(String(p["sketch"]));
+    if (!target) return noSketch();
+    if (target.component !== ownComp) return stepFailed(base, `sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
+    if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+    // The path's sketches: `path_sketch` for a bare id, the entry's own for {sketch, curve}.
+    const pathSketch = String(p["path_sketch"]);
+    // A bare string is one curve of `path_sketch`, as upstream reads it.
+    const entries: unknown[] = Array.isArray(p["path"]) ? p["path"] : typeof p["path"] === "string" ? [p["path"]] : [];
+    const used = new Map<string, SketchState>();
+    for (const id of new Set([pathSketch, ...entries.map((e) => (typeof e === "object" && e !== null ? String((e as Record<string, unknown>)["sketch"]) : pathSketch))])) {
+      const sk = ctx.sketches.get(id);
+      if (!sk) return ctx.onPath.has(id) ? stepSkipped(base, `sketch ${id} did not build`) : stepFailed(base, `sketch ${id} is not on the path`);
+      if (sk.component !== ownComp) return stepFailed(base, `sketch ${sk.stepId} belongs to another component; cross-component references wait for step A2`);
+      if (!sk.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+      used.set(id, sk);
+    }
+    // A Break or Trim of a listed curve after this step lists every piece in its place, as a pipe's path follows them.
+    const after = splitsAfter(step, ctx);
+    const followed = entries.flatMap((e): (string | { sketch: string; curve: string })[] => {
+      if (typeof e === "object" && e !== null) {
+        const o = e as Record<string, unknown>;
+        const sk = used.get(String(o["sketch"]))!;
+        return followSplits([String(o["curve"])], sk.model.splits, after).map((curve) => ({ sketch: String(o["sketch"]), curve }));
+      }
+      return followSplits([String(e)], used.get(pathSketch)!.model.splits, after);
+    });
+    const plain = entries.every((e) => typeof e === "string");
+    const shown = (r: { result: StepResult }) => (plain ? followedIn(entries.map(String), followed as string[], r) : r);
+    const failed = (error: string) => shown(stepFailed(base, error));
+    const operation = p["operation"] ?? "new";
+    if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return failed(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
+    const orientation = sweepOrientationOf(p["orientation"]);
+    if (typeof orientation === "string" && orientation !== "perpendicular" && orientation !== "parallel") return failed(orientation);
+    const curves: PathCurve[] = [];
+    for (const e of followed) {
+      const sk = used.get(typeof e === "string" ? pathSketch : e.sketch)!;
+      const place = sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component);
+      const resolved = pathCurves(sk.model, sk.frame, place, [typeof e === "string" ? e : e.curve]);
+      if (typeof resolved === "string") return failed(resolved);
+      curves.push(...resolved);
+    }
+    const recorded = step.decided?.["profiles"] ?? p["profiles"];
+    const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component)]);
+    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", target.frame, followed, orientation, pathKey];
+    const tool = (): { body: Body; topology: Topology } => {
+      const profiles = selectProfiles(target.model, recorded);
+      if (!profiles.length) throw new RangeError(`sketch ${target.stepId} has no profile to sweep`);
+      const start = toWorld(target.frame, regionCentroid(profiles[0]!));
+      const chained = chainPath(curves, start);
+      if (typeof chained === "string") throw new RangeError(chained);
+      // The closed-path split reads the curves of one plane (upstream: a path across sketches that closes is followed
+      // as listed); a 3D wire's path is followed as chained.
+      const onePlane = used.size === 1 && curves.every((c) => !c.wire);
+      const pieces = onePlane ? fromProfileOnClosedPath(chained, target.frame, start) : chained;
+      const swept = profiles.map((prof) => this.kernel.sweepPath({ frame: target.frame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation));
+      if (swept.length === 1) return swept[0]!;
+      const [first, ...rest] = swept.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
+      const joined = this.kernel.boolean("join", first!, rest);
+      if (!joined.body) throw new RangeError("the swept profiles leave no body");
+      return { body: joined.body, topology: joined.topology };
+    };
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return shown(scope);
     if (!scope || (operation === "join" && !scope.targets.length)) {
@@ -4441,7 +4537,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
   if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") return true;
-  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "surface.thicken") {
+  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
   return false;
@@ -4495,7 +4591,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     } else if (s.command === "solid.combine") {
       const t = s.decided?.["target"];
       if (typeof t === "string") queue.push(t);
-    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe") && Array.isArray(s.decided?.["targets"])) {
+    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep") && Array.isArray(s.decided?.["targets"])) {
       for (const t of s.decided["targets"] as unknown[]) if (typeof t === "string") queue.push(t);
     }
   }
@@ -4682,6 +4778,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.engrave": "Engrave",
   "solid.hole": "Hole",
   "solid.pipe": "Pipe",
+  "solid.sweep": "Sweep",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
   "file.import_body": "Import",
@@ -4778,7 +4875,7 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
 }
 
 /** The commands that make a new body and name it with their `name` param. */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh"]);
 
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
@@ -4880,6 +4977,35 @@ export function hash(value: unknown): string {
 function trimmedBefore(t: TrimmedPath, before: SketchModel): string[] {
   const was = new Set(before.curves.map((c) => c.id));
   return [...new Set(t.trimmed.map((x) => ("trimmed" in x ? x.trimmed : x.deleted)))].filter((id) => was.has(id));
+}
+
+/** A sweep's `orientation` as recorded (upstream sweep_orientation): "perpendicular" or "parallel" (any case), or a
+ *  non-zero direction from [x, y, z], {x, y, z} or {direction: …} as [x, y, z]; a string says what is wrong otherwise.
+ *  Absent is perpendicular. */
+export function sweepOrientationParam(v: unknown): "perpendicular" | "parallel" | [number, number, number] | string {
+  if (v === undefined) return "perpendicular";
+  if (typeof v === "string") {
+    const l = v.toLowerCase();
+    if (l === "perpendicular" || l === "parallel") return l;
+  }
+  const vec = (x: unknown): [number, number, number] | null => {
+    if (Array.isArray(x) && x.length === 3 && x.every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= MODEL_RANGE_MM)) return [x[0], x[1], x[2]];
+    if (typeof x === "object" && x !== null && !Array.isArray(x)) {
+      const o = x as Record<string, unknown>;
+      if (Object.keys(o).length === 3 && [o["x"], o["y"], o["z"]].every((c) => typeof c === "number" && Number.isFinite(c) && Math.abs(c) <= MODEL_RANGE_MM)) return [o["x"] as number, o["y"] as number, o["z"] as number];
+    }
+    return null;
+  };
+  const d = vec(v) ?? (typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 1 ? vec((v as Record<string, unknown>)["direction"]) : null);
+  if (!d) return "`orientation` must be perpendicular, parallel or a direction [x, y, z]";
+  if (!(Math.hypot(d[0], d[1], d[2]) > 1e-9)) return "the `orientation` direction must not be zero";
+  return d;
+}
+
+/** A sweep's recorded `orientation` for the kernel (sweepOrientationParam); a string says what is wrong. */
+export function sweepOrientationOf(v: unknown): SweepOrientation | string {
+  const o = sweepOrientationParam(v);
+  return Array.isArray(o) ? { direction: o } : o;
 }
 
 /** A surface extrude's or engrave's result with the curves it followed (StepResult.followed) when a cut changed its list. */
