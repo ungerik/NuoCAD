@@ -108,6 +108,21 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P2 — References across components: what the 2026-12-20 review left
+
+- **What:** non-blocking findings of the pre-landing review of step A2's first part (references across components,
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decisions 39 to 41), each to reproduce and fix or confirm:
+  (1) the app does not show the kept-steps warning of Delete Component (`deleteComponent` in `src/ui/actions.ts`; an
+  agent gets it in the result: parity the wrong way round); (2) Hole, and Emboss or Engrave without a face, are enabled
+  in a component with no body when another component has one, but the call the dialog sends is refused ("no body to
+  drill"): send the picked body as `targets` or scope the disabled reason; (3) a hole that stops at a point on another
+  component's body records the point, not the face (`holeDirectionAt` still filters by component); (4) moving a kept
+  step (one in a deleted component) with `component.move_features` succeeds and does nothing: refuse it; (5) a
+  delete's `users` can also count components that only use steps an earlier delete kept; (6) `usedFromOutside` does
+  quadratic work per delete per replay.
+- **Why:** each gives a silently wrong or confusing result; none loses geometry.
+- **Depends on:** nothing.
+
 ## P2 — STEP: what the 2026-12-20 port left
 
 - **What:** STEP export and import landed (steps X1 and X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
