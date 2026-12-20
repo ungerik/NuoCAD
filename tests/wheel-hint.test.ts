@@ -81,6 +81,34 @@ describe("the smooth-wheel detector", () => {
     expect(run(range(8).map((i) => step(i * 16, 0)))).toEqual([]);
   });
 
+  // Value: protects=upstream's 4–40 ms window between steps (seconds there, ms here); fails_when=the bound is dropped or
+  // left in seconds, so a slow, even trackpad swipe asks; why_new=the other streams fail on drift or jitter, never on the
+  // window itself; seam=Detector.
+  it("calls evenly spaced steps outside 4–40 ms apart swipes", () => {
+    expect(run(range(6).map((i) => step(i * 50, 3)))).toEqual(["swipe"]);
+    expect(run(range(6).map((i) => step(i * 2, 3)))).toEqual(["swipe"]);
+    expect(run(range(6).map((i) => step(i * 39, 3)))).toEqual(["wheel"]);
+  });
+
+  // Value: protects=time running backwards (a clock jump, events out of order) starts a new scroll rather than ending
+  // this one as a swipe; fails_when=the backwards check is dropped and the negative gap judges a wheel a swipe; why_new=only
+  // forward pauses are tested; seam=Detector.
+  it("starts a new scroll when time runs backwards", () => {
+    const d = new Detector();
+    expect([d.observe(step(1000, 3)), d.observe(step(1016, 3))]).toEqual([null, null]);
+    expect(range(6).map((i) => d.observe(step(i * 16, 3))).filter((v) => v !== null)).toEqual(["wheel"]);
+  });
+
+  // Value: protects=a short scroll that ends before it is judged uses up one of the three looks, so a trackpad user's
+  // flicks never lead to the question; fails_when=endScroll stops counting unjudged scrolls; why_new=only judged swipes
+  // are counted in the other tests; seam=Detector.
+  it("counts short unjudged scrolls toward giving up", () => {
+    const d = new Detector();
+    for (const scroll of range(3)) for (const i of range(2)) expect(d.observe(step(scroll * 1000 + i * 16, 3))).toBeNull();
+    expect(range(6).map((i) => d.observe(step(5000 + i * 16, 3))).filter((v) => v !== null)).toEqual([]);
+    expect(d.gaveUp()).toBe(true);
+  });
+
   // Value: protects=a pause of 100 ms or more ends a scroll and the next is judged afresh; seam=Detector.
   it("judges a new scroll after a pause again", () => {
     expect(run([...range(6).map((i) => step(i * 16, 3)), ...range(6).map((i) => step(1000 + i * 16, 3))])).toEqual(["wheel", "wheel"]);
@@ -115,6 +143,16 @@ describe("Scroll wheel in the browser", () => {
       for (const t of range(4)) expect(wheelAction(ev(3, mods), 10_000 * (i + 1) + t * 16, mode), `${mode} ${JSON.stringify(mods)}`).toBe(action);
     });
     expect(wheelAction({ ...ev(3), deltaX: 2 }, 90_000, "always_zoom")).toBe("pan"); // a sideways step is a swipe
+  });
+
+  // Value: protects=on Always zoom only a fresh bare step is a notch: a two-finger pan goes on panning when Alt is let go
+  // mid-swipe, and zooms again after the 100 ms pause; Cmd pans; fails_when=Always zoom skips the swipe-under-way check;
+  // why_new=the other cases all start at a fresh time; seam=wheelAction.
+  it("keeps a swipe under way a swipe on Always zoom", () => {
+    expect(wheelAction(ev(3, { alt: true }), 200_000, "always_zoom")).toBe("pan");
+    expect(wheelAction(ev(3), 200_016, "always_zoom")).toBe("pan");
+    expect(wheelAction(ev(3), 200_600, "always_zoom")).toBe("zoom");
+    expect(wheelAction({ ...ev(3), metaKey: true }, 300_000, "always_zoom")).toBe("pan");
   });
 
   // Value: protects=the stored setting: upstream's key and values, Automatic by default, an unknown value falling back
@@ -217,6 +255,76 @@ describe("the smooth-wheel notice", () => {
     act(() => (resetWheelHint(), range(6).forEach((i) => feedWheelHint(step(90_000 + i * 16, 3)))));
     act(() => void vi.advanceTimersByTime(SHOW_MS - 1000));
     expect(notice()).not.toBeNull();
+  });
+
+  // Value: protects=time with the window away counts but does not reset: back before its 30 s ran out, the notice shows
+  // for the time it had left; fails_when=focus restarts the 30 s or never draws it again; why_new=only the case where the
+  // 30 s ran out while away is tested; seam=the notice's timer.
+  it("comes back on refocus with the time it had left", () => {
+    vi.useFakeTimers();
+    act(steady);
+    act(() => void vi.advanceTimersByTime(10_000));
+    act(() => void dispatchEvent(new Event("blur")));
+    expect(notice()).toBeNull();
+    act(() => void vi.advanceTimersByTime(5_000));
+    act(() => void dispatchEvent(new Event("focus")));
+    expect(notice()).not.toBeNull();
+    act(() => void vi.advanceTimersByTime(14_900));
+    expect(notice()).not.toBeNull();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(notice()).toBeNull();
+  });
+
+  // Value: protects=a wheel seen while the window is in the background (a Mac scrolls background windows) brings the
+  // notice once the window has the focus, for a full 30 s from then (upstream's due sets since only when focused);
+  // fails_when=the count starts unfocused and the notice comes back already gone; why_new=the other tests start focused;
+  // seam=the notice's timer.
+  it("waits for the focus before it shows and counts", () => {
+    vi.useFakeTimers();
+    act(() => void dispatchEvent(new Event("blur")));
+    act(steady);
+    expect(notice()).toBeNull();
+    act(() => void vi.advanceTimersByTime(60_000));
+    act(() => void dispatchEvent(new Event("focus")));
+    expect(notice()).not.toBeNull();
+    act(() => void vi.advanceTimersByTime(SHOW_MS - 1000));
+    expect(notice()).not.toBeNull();
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(notice()).toBeNull();
+  });
+
+  // Value: protects=a choice made in Preferences while the notice is up takes it away at once (the notice follows the
+  // preferences store); fails_when=the subscription goes and the notice stays, offering a choice already made;
+  // why_new=the other tests change the setting before the notice is drawn; seam=usePrefs.
+  it("goes when the Scroll wheel setting changes under it", () => {
+    for (const mode of ["always_pan", "always_zoom"] as const) {
+      setPref("browser_scroll_wheel", "automatic");
+      resetWheelHint();
+      act(steady);
+      expect(notice(), mode).not.toBeNull();
+      act(() => setPref("browser_scroll_wheel", mode));
+      expect(notice(), mode).toBeNull();
+    }
+  });
+
+  // Value: protects=the notice sits inside the viewport's handlers, and its own presses, double-clicks and scrolls do
+  // not reach them (no pick, no sketch double-click, no pan under it); fails_when=its stopPropagation handlers go;
+  // why_new=untested; seam=a parent element's React handlers, as the viewport's are.
+  it("keeps its own presses, double-clicks and scrolls off the view", () => {
+    const reached: string[] = [];
+    act(() =>
+      root.render(
+        createElement("div", { onPointerDown: () => reached.push("pointerdown"), onDoubleClick: () => reached.push("dblclick"), onWheel: () => reached.push("wheel") }, createElement(WheelHintNotice)),
+      ),
+    );
+    act(steady);
+    const n = notice()!;
+    act(() => {
+      n.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      n.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      n.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 3 }));
+    });
+    expect(reached).toEqual([]);
   });
 
   // Value: protects=the question is only asked on Automatic: Always pan and Always zoom never show it; seam=askable.
