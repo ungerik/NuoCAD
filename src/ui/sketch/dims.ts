@@ -10,6 +10,7 @@ import { MODEL_RANGE_MM } from "../../sketch/model";
 import { MAX_POLYGON_SIDES, MIN_TYPED_LENGTH } from "../../ops/sketchops";
 import type { P2 } from "../../sketch/geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";
+import { unported } from "../unported";
 
 export interface DimBox {
   readonly label: "Length" | "Angle" | "Width" | "Height" | "Diameter" | "Radius" | "Sweep" | "Sides" | "Distance" | "Distance 2" | "Major radius" | "Minor radius";
@@ -465,7 +466,7 @@ export function validateBoxes(boxes: readonly DimBox[]): string | null {
       continue;
     }
     const v = b.kind === "angle" ? parseAngle(b.text) : parseLength(b.text);
-    if (v === null) return `${b.label}: type a ${b.kind === "angle" ? "number of degrees such as 30" : "length such as 20 or 20 mm"} (expressions are not ported yet)`;
+    if (v === null) return `${b.label}: type a ${b.kind === "angle" ? "number of degrees such as 30" : "length such as 20 or 20 mm"} ${unported().expressions}`;
     if (Math.abs(v) > MODEL_RANGE_MM) return `${b.label} must lie within the model's size limits (±${MODEL_RANGE_MM} mm)`;
     if (b.label === "Angle") continue;
     if (b.label === "Sweep") {

@@ -26,6 +26,7 @@ import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
 import { extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
+import { unported } from "../unported";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -327,7 +328,7 @@ export function Browser() {
 
     if (isRoot) {
       rows.push(<Row key="settings" depth={depth + 1} icon="settings" label="Document Settings" open={isOpen("settings")} onFold={() => fold("settings")} />);
-      if (isOpen("settings")) rows.push(<Row key="units" depth={depth + 2} icon="settings" label="Units: mm" title="Units other than mm are not ported to NuoCAD yet" />);
+      if (isOpen("settings")) rows.push(<Row key="units" depth={depth + 2} icon="settings" label="Units: mm" title={unported().otherUnits} />);
       rows.push(<Row key="views" depth={depth + 1} icon="folder" label="Named Views" open={isOpen("views")} onFold={() => fold("views")} />);
       if (isOpen("views")) {
         const view = (name: string, d: readonly [number, number, number] | null) => (

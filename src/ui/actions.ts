@@ -6,8 +6,9 @@ import type { SketchView } from "../ops/cadops";
 import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
-import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { BY_ID, IMPLEMENTED, label } from "./commands";
 import { consumedSketches } from "../ops/views";
+import { unported } from "./unported";
 import { applyGridChoice } from "./sketch/grid";
 import { activeSketch, endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
@@ -131,7 +132,7 @@ function meshToConvert(): string | null {
 export function disabledReason(id: string): string | null {
   const s = useStore.getState();
   const state = s.snapshot?.state;
-  if (!IMPLEMENTED.has(id)) return NOT_PORTED;
+  if (!IMPLEMENTED.has(id)) return unported().command;
   if (!state) return "the CAD runtime is starting";
   // A replay is view-only: Measure reads the design shown, nothing else may change it.
   if (s.replay && id !== "inspect.measure") return REPLAYING;
@@ -251,7 +252,7 @@ export async function start(id: string): Promise<void> {
   const s = useStore.getState();
   const why = disabledReason(id);
   if (why) {
-    s.say(`${label(id)}: ${why}`, why !== NOT_PORTED);
+    s.say(`${label(id)}: ${why}`, why !== unported().command);
     return;
   }
   const state = s.snapshot!.state;
