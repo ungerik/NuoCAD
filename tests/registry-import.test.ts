@@ -50,6 +50,9 @@ describe("the command definitions", () => {
       "appearance.pick_up",
       "appearance.paint",
       "appearance.favorite",
+      "inspect.silhouette",
+      "inspect.compare_picture",
+      "sketch.picture",
     ]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {

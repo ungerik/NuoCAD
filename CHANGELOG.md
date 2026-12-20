@@ -4,6 +4,25 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the agent sees a sketch plane and compares a picture (2026-12-20)
+
+Ports `inspect.silhouette` and `inspect.compare_picture` from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e`
+(the pin, unchanged; the ledger rows say how each differs). Step V5 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`sketch.picture`** (NuoCAD's own read): one sketch plane drawn square to it at a fixed mm per pixel, so an agent
+  reads sketch coordinates off the pixels: the reference images on the plane at full opacity, a mm grid, the curves
+  and points and their ids, a region in mm to zoom into. For an agent re-drawing a scanned plan.
+- **`inspect.compare_picture`** scores the model's outline against a reference picture (a canvas, or in `nuocad-mcp`
+  any PNG or JPEG file): the overlap and the gap in mm at nine stations along each edge, with the overlay as an image.
+  `inspect.silhouette` gives the outline itself as numbers.
+- **`read` answers pictures as images**, so an agent looks at the overlay and the sketch-plane picture as it does at
+  a screenshot.
+- **The tab's pictures and the software renderer's label the same entities alike**, checked by a new test that runs
+  the app in a headless Chrome when one is installed. Face and edge tags (F1, E1…) are now numbered by body and index,
+  so the same entity gets the same tag from either renderer; F1 is no longer the largest face.
+- **A screenshot or pick right after a change shows the change:** the tab waits until it has drawn the revision the
+  agent's last call made.
+
 ## Unreleased: nuocad.com's offer of source and its visitor wording (2026-12-20)
 
 Two follow-ups to nuocad.com going live (PR #70), both in nuocad.com's release alone (`VITE_LEGAL_LINKS=nuocad.com`,

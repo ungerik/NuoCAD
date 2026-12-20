@@ -1,0 +1,163 @@
+// A headless Chrome for the browser lane (docs/plans/2026-12-18-agent-views.md, V5: the renderer parity test), driven
+// over the DevTools protocol with Node's own WebSocket: no browser package to install. The Chrome is the system's
+// (NUOCAD_CHROME names another); a machine without one skips the lane, as CI without a browser does.
+
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const CANDIDATES = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+];
+
+/** The Chrome to drive: NUOCAD_CHROME, else the first installed of the usual places; null when there is none. */
+export function findChrome(): string | null {
+  const named = process.env["NUOCAD_CHROME"];
+  if (named) return fs.existsSync(named) ? named : null;
+  return CANDIDATES.find((p) => fs.existsSync(p)) ?? null;
+}
+
+/** One page of a Chrome: evaluate an expression in it and get its value back. */
+export interface Page {
+  /** Evaluates `expression` in the page, awaiting a promise, and answers its value (JSON); throws what the page threw. */
+  evaluate<T = unknown>(expression: string, timeoutMs?: number): Promise<T>;
+  /** Messages the page logged as errors, for a failure's message. */
+  readonly errors: string[];
+}
+
+export interface Chrome {
+  open(url: string): Promise<Page>;
+  close(): Promise<void>;
+}
+
+/** Starts a headless Chrome with a fresh profile and connects to it. WebGL draws in software (SwiftShader), so a
+ *  machine without a GPU draws the same. */
+export async function launchChrome(exe: string): Promise<Chrome> {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-chrome-"));
+  const child: ChildProcess = spawn(
+    exe,
+    [
+      "--headless=new",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-extensions",
+      "--disable-background-networking",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--window-size=1280,800",
+      // Ubuntu 24.04 (CI's runners) keeps Chrome's sandbox from the user namespaces it needs; the page is our own.
+      ...(process.platform === "linux" && process.env["CI"] ? ["--no-sandbox"] : []),
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  const port = await waitFor(() => {
+    const f = path.join(profile, "DevToolsActivePort");
+    return fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n")[0] || null : null;
+  }, 20_000, "Chrome to open its DevTools port");
+  const version = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl: string };
+  const browser = await connect(version.webSocketDebuggerUrl);
+  return {
+    async open(url) {
+      const { targetId } = (await browser.send("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+      const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { id: string; webSocketDebuggerUrl: string }[];
+      const target = list.find((t) => t.id === targetId);
+      if (!target) throw new Error("Chrome did not list the new page");
+      const page = await connect(target.webSocketDebuggerUrl);
+      const errors: string[] = [];
+      page.on("Runtime.exceptionThrown", (p) => errors.push(String((p as { exceptionDetails?: { exception?: { description?: string } } }).exceptionDetails?.exception?.description ?? "an exception")));
+      page.on("Runtime.consoleAPICalled", (p) => {
+        const e = p as { type: string; args: { value?: unknown; description?: string }[] };
+        if (e.type === "error") errors.push(e.args.map((a) => a.value ?? a.description).join(" "));
+      });
+      await page.send("Runtime.enable", {});
+      await page.send("Page.enable", {});
+      const loaded = new Promise<void>((resolve) => page.on("Page.loadEventFired", () => resolve()));
+      await page.send("Page.navigate", { url });
+      await loaded;
+      return {
+        errors,
+        async evaluate<T>(expression: string, timeoutMs = 60_000): Promise<T> {
+          const r = (await page.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, timeout: timeoutMs }, timeoutMs + 5_000)) as {
+            result: { value?: unknown };
+            exceptionDetails?: { text: string; exception?: { description?: string } };
+          };
+          if (r.exceptionDetails) throw new Error(`the page threw: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+          return r.result.value as T;
+        },
+      };
+    },
+    async close() {
+      browser.close();
+      const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+      child.kill();
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 5_000))]);
+      fs.rmSync(profile, { recursive: true, force: true });
+    },
+  };
+}
+
+interface Connection {
+  send(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  on(event: string, f: (params: unknown) => void): void;
+  close(): void;
+}
+
+/** A DevTools protocol connection: requests by id, events by name. */
+async function connect(url: string): Promise<Connection> {
+  const ws = new WebSocket(url);
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener("open", () => resolve(), { once: true });
+    ws.addEventListener("error", () => reject(new Error(`could not connect to ${url}`)), { once: true });
+  });
+  let next = 1;
+  const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  const listeners = new Map<string, ((p: unknown) => void)[]>();
+  ws.addEventListener("message", (e) => {
+    const m = JSON.parse(String(e.data)) as { id?: number; result?: unknown; error?: { message: string }; method?: string; params?: unknown };
+    if (m.id !== undefined) {
+      const w = waiting.get(m.id);
+      waiting.delete(m.id);
+      if (m.error) w?.reject(new Error(m.error.message));
+      else w?.resolve(m.result);
+    } else if (m.method) for (const f of listeners.get(m.method) ?? []) f(m.params);
+  });
+  return {
+    send(method, params, timeoutMs = 30_000) {
+      const id = next++;
+      ws.send(JSON.stringify({ id, method, params }));
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiting.delete(id);
+          reject(new Error(`${method}: no answer in ${timeoutMs} ms`));
+        }, timeoutMs);
+        waiting.set(id, {
+          resolve: (v) => (clearTimeout(timer), resolve(v)),
+          reject: (e) => (clearTimeout(timer), reject(e)),
+        });
+      });
+    },
+    on(event, f) {
+      listeners.set(event, [...(listeners.get(event) ?? []), f]);
+    },
+    close: () => ws.close(),
+  };
+}
+
+async function waitFor<T>(f: () => T | null, timeoutMs: number, what: string): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = f();
+    if (v !== null) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}

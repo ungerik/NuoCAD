@@ -172,10 +172,10 @@ describe("read(id, params)", () => {
       const empty = untimed(ops.read(d.id, {}));
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
-      // file.save_mesh and file.export_step need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap /
-      // file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
-      // parameters.users / expr.evaluate and the appearance reads that take a target or a look have required params:
-      // each refuses {} as absent.
+      // file.save_mesh, file.export_step and inspect.silhouette need a body, and sketch.drawing_bounds / sketch.sweep /
+      // inspect.gap / file.stl_to_step, component.metadata (its component, required upstream), occurrence.properties,
+      // parameters.users / expr.evaluate, inspect.compare_picture and the appearance reads that take a target or a look
+      // have required params: each refuses {} as absent.
       if (![
         "sketch.drawing_bounds",
         "file.save_mesh",
@@ -191,6 +191,8 @@ describe("read(id, params)", () => {
         "appearance.copy",
         "appearance.paint",
         "appearance.favorite",
+        "inspect.silhouette",
+        "inspect.compare_picture",
       ].includes(d.id)) must(empty);
     }
   });

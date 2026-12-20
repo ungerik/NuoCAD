@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -361,6 +361,8 @@ export class Replayer {
   private readonly measures = new WeakMap<Body, Measures>();
   private readonly placedMeasures = new WeakMap<Body, Map<string, Measures>>();
   private readonly placedBodies = new WeakMap<Body, Map<string, Body>>();
+  /** A body's display triangles for an outline (outlineMesh). */
+  private readonly outlines = new WeakMap<Body, Pick<DisplayTessellation, "positions" | "indices">>();
   /** A body's faces as the kernel names them now, read once per body (a requirement's faces are looked up on every
    *  replay). */
   private readonly topologies = new WeakMap<Body, Topology>();
@@ -4411,6 +4413,18 @@ export class Replayer {
       if (byPlace.size >= PLACED_MEASURES) byPlace.delete(byPlace.keys().next().value!);
     }
     byPlace.set(key, m);
+    return m;
+  }
+
+  /** The body's triangles as the viewport draws them (the runtime's display tolerance, 0.01 mm), for an outline
+   *  (inspect.silhouette, inspect.compare_picture): cached per body, as bodies are immutable. */
+  outlineMesh(body: Body): Pick<DisplayTessellation, "positions" | "indices"> {
+    let m = this.outlines.get(body);
+    if (!m) {
+      const t = this.kernel.tessellate(body, "display", 0.01);
+      m = { positions: t.positions, indices: t.indices };
+      this.outlines.set(body, m);
+    }
     return m;
   }
 

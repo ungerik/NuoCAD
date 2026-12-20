@@ -9548,12 +9548,511 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "reference: a canvas (id or name) or an image asset of the design, PNG or JPEG, turned upright by its EXIF orientation",
+        "view, camera, bodies, rows (as inspect.silhouette)",
+        "crop_px, crop_fraction, part_fills_crop",
+        "fit width, height, both",
+        "overlay: true answers the overlay PNG in images"
+      ],
+      "rejectedModes": [
+        "reference as a file path to the command itself (NuoCAD's core reads no files; the read tool of a server that reads files, nuocad-mcp, takes one and passes it on as an asset)",
+        "overlay as a path to write (the picture comes back in images)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text",
+            "description": "the picture to match: a canvas (its canvas.insert step id or its name) or an image asset of the design (assets/<sha256>.png or .jpg, as asset.add names it); a PNG or JPEG"
+          },
+          "view": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "x-kind": "text",
+            "description": "the standard view the outline is seen from (default front); not with camera: front, back, left, right, top, bottom, iso (or home, isometric), any case"
+          },
+          "camera": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "the point looked at, mm"
+              },
+              "yaw": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "degrees; 0 looks along +Y (the front view)"
+              },
+              "pitch": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "degrees; 90 looks down (the top view)"
+              },
+              "roll": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "degrees"
+              },
+              "distance": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm from the target, above 0"
+              },
+              "fov": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "the perspective's vertical field of view in degrees; 0 or absent: parallel"
+              }
+            },
+            "required": [
+              "target",
+              "yaw",
+              "pitch",
+              "distance"
+            ],
+            "x-kind": "object",
+            "description": "look from this camera instead of a standard view, as the view tools take it (view.state gives the cameras)"
+          },
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 10000,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the bodies to outline, by name (default every body)"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the outline's height in pixels (default 240, clamped to 16..1024)"
+          },
+          "crop_px": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "x-kind": "expression",
+                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                }
+              ]
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "x-kind": "array",
+            "description": "[x, y, w, h] in pixels of the picture: one view taken off a board"
+          },
+          "crop_fraction": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "x-kind": "expression",
+                  "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                }
+              ]
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "x-kind": "array",
+            "description": "[x, y, w, h] as fractions 0..1 of the picture: one view taken off a board"
+          },
+          "part_fills_crop": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: the crop box is the part itself and no background search runs, for a crop that tightly frames it (default false)"
+          },
+          "fit": {
+            "enum": [
+              "width",
+              "height",
+              "both"
+            ],
+            "x-kind": "one-of",
+            "description": "the dimension the one uniform scale comes from (default width); both scales by width and reports aspect_mismatch"
+          },
+          "overlay": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "true: answer the overlay picture (model red, picture blue) in images; default false"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "overlap": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the model's outline over the picture's part, intersection over union, 0..1"
+          },
+          "stations": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "stations per side (9)"
+          },
+          "edges": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "top": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "minItems": 9,
+                "maxItems": 9,
+                "x-kind": "array"
+              },
+              "bottom": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "minItems": 9,
+                "maxItems": 9,
+                "x-kind": "array"
+              },
+              "left": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "minItems": 9,
+                "maxItems": 9,
+                "x-kind": "array"
+              },
+              "right": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "minItems": 9,
+                "maxItems": 9,
+                "x-kind": "array"
+              }
+            },
+            "required": [
+              "top",
+              "bottom",
+              "left",
+              "right"
+            ],
+            "x-kind": "object",
+            "description": "the model's edge against the picture's in mm at each station along that side: positive where the model reaches past the picture, null where a station misses one of the two"
+          },
+          "fit": {
+            "enum": [
+              "width",
+              "height",
+              "both"
+            ],
+            "x-kind": "one-of"
+          },
+          "aspect_mismatch": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the picture's width over height, over the model's: 1 when the shapes agree"
+          },
+          "mm_per_px": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": {
+                "type": "number",
+                "x-kind": "number"
+              },
+              "y": {
+                "type": "number",
+                "x-kind": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "x-kind": "object",
+            "description": "the model's mm per picture pixel"
+          },
+          "model": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "height": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "box_mm": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "point2"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "x-kind": "array"
+              },
+              "bodies": {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            },
+            "required": [
+              "width",
+              "height",
+              "box_mm",
+              "bodies"
+            ],
+            "x-kind": "object",
+            "description": "the outline: its mask size, its view-plane box in mm, how many bodies"
+          },
+          "picture": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "height": {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              "source": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the reference as given"
+              }
+            },
+            "required": [
+              "width",
+              "height",
+              "source"
+            ],
+            "x-kind": "object",
+            "description": "the part found, framed (and fitted into the 1024 px comparison grid)"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mimeType": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "data": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the PNG in base64"
+                }
+              },
+              "required": [
+                "mimeType",
+                "data"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with overlay: the overlay picture, model red over picture blue"
+          }
+        },
+        "required": [
+          "overlap",
+          "stations",
+          "edges",
+          "fit",
+          "aspect_mismatch",
+          "mm_per_px",
+          "model",
+          "picture"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.continuity": {
       "canonicalId": "inspect.continuity",
@@ -10786,12 +11285,315 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "view (front, back, left, right, top, bottom, iso (or home, isometric), any case)",
+        "camera {target, yaw, pitch, roll?, distance, fov?} in degrees",
+        "bodies (a name or names)",
+        "rows (16 to 1024, clamped)"
+      ],
+      "rejectedModes": [
+        "camera in radians (NuoCAD's cameras take degrees)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "view": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "x-kind": "text",
+            "description": "the standard view the outline is seen from (default front); not with camera: front, back, left, right, top, bottom, iso (or home, isometric), any case"
+          },
+          "camera": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "point3",
+                "description": "the point looked at, mm"
+              },
+              "yaw": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "degrees; 0 looks along +Y (the front view)"
+              },
+              "pitch": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "degrees; 90 looks down (the top view)"
+              },
+              "roll": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "degrees"
+              },
+              "distance": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm from the target, above 0"
+              },
+              "fov": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "the perspective's vertical field of view in degrees; 0 or absent: parallel"
+              }
+            },
+            "required": [
+              "target",
+              "yaw",
+              "pitch",
+              "distance"
+            ],
+            "x-kind": "object",
+            "description": "look from this camera instead of a standard view, as the view tools take it (view.state gives the cameras)"
+          },
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 10000,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the bodies to outline, by name (default every body)"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the outline's height in pixels (default 240, clamped to 16..1024)"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "width": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the mask's width in pixels"
+          },
+          "height": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the mask's height in pixels"
+          },
+          "mm_per_px": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the size of one pixel in mm, on both axes"
+          },
+          "box_mm": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2,
+              "items": false,
+              "x-kind": "point2"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "x-kind": "array",
+            "description": "the view-plane box the mask frames: [[u, v] lower left, [u, v] upper right] in mm along right and up"
+          },
+          "right": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the view plane's right direction in the world"
+          },
+          "up": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "the view plane's up direction in the world"
+          },
+          "projection": {
+            "enum": [
+              "parallel",
+              "perspective"
+            ],
+            "x-kind": "one-of"
+          },
+          "bodies": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many bodies were outlined"
+          },
+          "triangles": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many triangles were projected"
+          },
+          "mask": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "x-kind": "integer"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "x-kind": "array"
+              },
+              "x-kind": "array"
+            },
+            "x-kind": "array",
+            "description": "one list per pixel row from the top: the runs of covered pixels as [first, past-last] columns"
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "mm_per_px",
+          "box_mm",
+          "right",
+          "up",
+          "projection",
+          "bodies",
+          "triangles",
+          "mask"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.surface_types": {
       "canonicalId": "inspect.surface_types",

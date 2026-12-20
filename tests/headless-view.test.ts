@@ -78,12 +78,13 @@ describe("a picture drawn without a browser", () => {
 
   it("numbers the faces seen from iso as the tab does, and a pick at a label's pixel lands on its face", () => {
     const { answer, screen } = picture(s, "iso", "faces");
+    // Written largest first; numbered by body name, then index.
     expect(answer.labelled.map((l) => [l.label, l.body, l.index])).toEqual([
-      ["F1", "Plate", 5],
-      ["F2", "Pin", 0],
+      ["F5", "Plate", 5],
+      ["F1", "Pin", 0],
       ["F3", "Plate", 0],
       ["F4", "Plate", 1],
-      ["F5", "Pin", 2],
+      ["F2", "Pin", 2],
     ]);
     expect(answer.unlabelled).toEqual([]);
     const hits = pickPixels(answer.labelled.map((l) => l.pixel), screen, s, sceneBounds(s));
@@ -224,7 +225,7 @@ describe("the view tools without a browser", () => {
     expect([picture.renderer, picture.width, picture.height]).toEqual(["software", 960, 600]);
     expect(shot.images?.[0]?.mimeType).toBe("image/png");
     expect(decodeOwnPng(shot.images![0]!.data).width).toBe(960);
-    expect(picture.labelled.map((l) => l.label)).toEqual(["F1", "F2", "F3", "F4", "F5"]);
+    expect(picture.labelled.map((l) => l.label)).toEqual(["F5", "F1", "F3", "F4", "F2"]);
     const f1 = picture.labelled[0]!;
     const pick = await call("view", { id: "view.pick", params: { pixels: [f1.pixel] } });
     expect((pick.structured as { hits: { body: string; face: number }[] }).hits[0]).toMatchObject({ body: f1.body, face: f1.index });
