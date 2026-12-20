@@ -134,7 +134,7 @@ mechanical parts, fasteners first; Studio's library of RC components is a librar
     applied after its placement. `solid.mirror` stays for mirroring a body inside one component.
     A mirror inside a builder, before placement, puts the half of anything off-centre (twin fins,
     winglets) in the wrong place; Studio mirrors after placing, across the aircraft's centre plane.
-    *Revised 2026-12-20 (decision 45):* the mirror is upstream's `component.mirror`, and every
+    *Revised 2026-12-20 (decision 46):* the mirror is upstream's `component.mirror`, and every
     placement stays rigid. Studio's need stands: the mirror is made after placing, across any
     plane of the design, and follows its source.
 24. **Components are the base of assemblies and of extensions** (owner, 2026-12-01). They come
@@ -770,7 +770,7 @@ Built 2026-12-20 at upstream `b01cd9515700` (`src/ops/occurrences.ts`, `src/geom
   every place. `component.properties` measures a component where its first placement puts it and
   the design with every placement; `occurrence.properties` measures one placement and gives where
   it sits.
-- **Moves amend the placing entry** (decision 46), in upstream's two spaces: `local` is the
+- **Moves amend the placing entry** (decision 47), in upstream's two spaces: `local` is the
   parent's frame (`T' = M·T`), `world` the world's (`T' = inv(Wp)·M·Wp·T`). `to` and `to_matrix`
   place it outright; `matrix` must be rigid within `tolerance` and is orthonormalised. Refused:
   `capture: false` (Capture Position is not ported), `keep_joints` (no joints), `until_contact`
@@ -784,7 +784,7 @@ Built 2026-12-20 at upstream `b01cd9515700` (`src/ops/occurrences.ts`, `src/geom
   bodies get ` (n)` names, the component ` (copy)`. It is refused when the component holds an
   extension step that lies outside the copy, or a `component.move_bodies` or `.move_features` step
   (copying work moved across components waits for A2's references across components).
-- **Mirror** (decision 45) records its result as data, resolved after every step so it follows:
+- **Mirror** (decision 46) records its result as data, resolved after every step so it follows:
   as instance an `occurrence.copy` with `mirror: {of, plane, axis, mid}`, its transform
   `T = inv(Wparent)·Rplane·Wsource·Rown`, where `Rown` reflects the part in its own mid-plane
   across `axis`; as opposite hand a `component.create` with the same `mirror` and one NuoCAD-own
@@ -880,7 +880,7 @@ move's `translate`/`origin` as typed), which old logs simply lack.
 - **A reference across components** names the placement path with the entity:
   `(path, stepId, role)`. When the component or the step is gone the reference is a conflict, as
   any reference that stops resolving is today.
-- **Placement is rigid** (decision 45, which replaced decision 23's mirrored placement). A
+- **Placement is rigid** (decision 46, which replaced decision 23's mirrored placement). A
   mirror is upstream's `component.mirror`: the same part placed again where its mirror image
   stands, or a new opposite-hand part. A hinge is a joint and comes later.
 - **Every occurrence's resolved transform is in the log:** its placement in world coordinates

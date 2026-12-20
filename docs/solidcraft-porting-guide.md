@@ -1160,4 +1160,4 @@ hangs NuoCAD's own work on them: spline curves, its step S1, landed 2026-11-18 w
 milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1), and mirror,
 revolve and combine follow (K2, K3; combine landed 2026-12-13); upstream's component tree and placements came in with its
 steps C1 (2026-12-18) and A1 (2026-12-20), mirroring as upstream's `component.mirror` in place of the mirrored
-placements first planned (its decision 45).
+placements first planned (its decision 46).
