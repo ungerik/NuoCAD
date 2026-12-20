@@ -17,23 +17,69 @@ export function weldGap(positions: ArrayLike<number>, tolerance: number): number
 
 /** One vertex per cluster of points closer than `gap` on every axis, and the triangles indexed onto them. A triangle
  *  that collapses (two corners at one point) is dropped, and the face ranges (start and count in `indices`) shrink to
- *  match. Points are found through a grid of cells `CELLS_PER_GAP` gaps wide, looking into a neighbouring cell only
- *  where a point lies within `gap` of its cell's side. */
+ *  match. */
 export function weldWithin(
   positions: ArrayLike<number>,
   indices: ArrayLike<number>,
   faces: Tessellation["faces"],
   gap: number,
 ): { positions: Float32Array; indices: Uint32Array; faces: Tessellation["faces"] } {
+  const { points, vertexOf } = weldPoints(positions, gap);
+  const out = new Uint32Array(indices.length);
+  let kept = 0;
+  // keptBefore[t]: the slots of `out` filled by the triangles before triangle t, to move the face ranges.
+  const keptBefore = new Uint32Array(Math.floor(indices.length / 3) + 1);
+  for (let t = 0; t * 3 < indices.length; t++) {
+    const a = vertexOf[indices[3 * t]!]!, b = vertexOf[indices[3 * t + 1]!]!, c = vertexOf[indices[3 * t + 2]!]!;
+    if (a !== b && b !== c && c !== a) {
+      out[kept++] = a;
+      out[kept++] = b;
+      out[kept++] = c;
+    }
+    keptBefore[t + 1] = kept;
+  }
+  return {
+    positions: Float32Array.from(points),
+    indices: out.slice(0, kept),
+    faces: faces.map((f) => {
+      const start = keptBefore[f.start / 3]!;
+      return { ...f, start, count: keptBefore[(f.start + f.count) / 3]! - start };
+    }),
+  };
+}
+
+/** One point per cluster of points closer than `gap` on every axis (the first point of a cluster stands for it), and
+ *  for each input point the index of its cluster. `gap` 0 joins only points with equal coordinates (0 and -0 equal).
+ *  Points are found through a grid of cells `CELLS_PER_GAP` gaps wide, looking into a neighbouring cell only where a
+ *  point lies within `gap` of its cell's side. */
+export function weldPoints(positions: ArrayLike<number>, gap: number): { points: Float64Array; vertexOf: Uint32Array } {
   const count = Math.floor(positions.length / 3);
+  const vertexOf = new Uint32Array(count);
+  const welded = new Float64Array(3 * count);
+  let size = 0;
+  if (!(gap > 0)) {
+    // Equal coordinates only: keyed by their text, which names -0 as 0 and each other double once.
+    const seen = new Map<string, number>();
+    for (let v = 0; v < count; v++) {
+      const x = positions[3 * v]!, y = positions[3 * v + 1]!, z = positions[3 * v + 2]!;
+      const key = `${x},${y},${z}`;
+      let w = seen.get(key);
+      if (w === undefined) {
+        w = size++;
+        welded[3 * w] = x;
+        welded[3 * w + 1] = y;
+        welded[3 * w + 2] = z;
+        seen.set(key, w);
+      }
+      vertexOf[v] = w;
+    }
+    return { points: welded.slice(0, 3 * size), vertexOf };
+  }
   const cell = gap * CELLS_PER_GAP;
-  // Welded vertices per cell, as linked lists: head[hash] is the latest vertex in that bucket, next[w] the one before.
+  // Welded points per cell, as linked lists: head[hash] is the latest point in that bucket, next[w] the one before.
   // Cells whose hashes collide share a list; the distance test sorts them out.
   const head = new Map<number, number>();
   const next = new Int32Array(count);
-  const welded = new Float64Array(positions.length);
-  let size = 0;
-  const vertexOf = new Uint32Array(count);
   const find = (x: number, y: number, z: number, cx: number, cy: number, cz: number): number => {
     for (let w = head.get(cellHash(cx, cy, cz)) ?? -1; w >= 0; w = next[w]!) {
       if (Math.abs(welded[3 * w]! - x) <= gap && Math.abs(welded[3 * w + 1]! - y) <= gap && Math.abs(welded[3 * w + 2]! - z) <= gap) return w;
@@ -63,27 +109,7 @@ export function weldWithin(
     }
     vertexOf[v] = w;
   }
-  const out = new Uint32Array(indices.length);
-  let kept = 0;
-  // keptBefore[t]: the slots of `out` filled by the triangles before triangle t, to move the face ranges.
-  const keptBefore = new Uint32Array(Math.floor(indices.length / 3) + 1);
-  for (let t = 0; t * 3 < indices.length; t++) {
-    const a = vertexOf[indices[3 * t]!]!, b = vertexOf[indices[3 * t + 1]!]!, c = vertexOf[indices[3 * t + 2]!]!;
-    if (a !== b && b !== c && c !== a) {
-      out[kept++] = a;
-      out[kept++] = b;
-      out[kept++] = c;
-    }
-    keptBefore[t + 1] = kept;
-  }
-  return {
-    positions: Float32Array.from(welded.subarray(0, 3 * size)),
-    indices: out.slice(0, kept),
-    faces: faces.map((f) => {
-      const start = keptBefore[f.start / 3]!;
-      return { ...f, start, count: keptBefore[(f.start + f.count) / 3]! - start };
-    }),
-  };
+  return { points: welded.slice(0, 3 * size), vertexOf };
 }
 
 /** Grid cells are this many gaps wide, so a point needs a look into a neighbour cell on an axis only a quarter of

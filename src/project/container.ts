@@ -129,11 +129,14 @@ export class ProjectBoundsError extends Error {
   readonly code = PROJECT_CODES.bounds;
 }
 
-/** How writeProject writes a part: deflated at level 6, or stored as it is (an image asset, compressed already; a STEP
- *  file is text and is deflated). */
+/** How writeProject writes a part: deflated at level 6, or stored as it is (an image asset or a 3MF, compressed already;
+ *  a STEP file and a mesh of another format are deflated, DEFLATED_ASSET). */
 export function partLevel(name: string): 0 | 6 {
-  return name.startsWith("assets/") && !name.endsWith(".step") ? 0 : 6;
+  return name.startsWith("assets/") && !DEFLATED_ASSET.test(name) ? 0 : 6;
 }
+
+/** The assets a project file deflates: text and uncompressed binary files (a STEP file, an STL, OBJ, PLY or glTF mesh). */
+const DEFLATED_ASSET = /\.(step|stl|obj|ply|gltf|glb)$/;
 
 /** The bytes a part's data takes in the project file as writeProject writes it (partLevel; fflate's zipSync deflates
  *  each part on its own with the same options), headers apart. Exact, and as costly as the deflate. */
@@ -197,10 +200,11 @@ export function fileRefusal(bytes: number, bounds: ProjectBounds = PROJECT_BOUND
 }
 
 /** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); the JSON
- *  parts are deflated, assets stored as they are (an image is compressed already) but a STEP file, which is text
- *  (partLevel). Throws ProjectBoundsError for a project past the bounds readProject keeps (entries, a part, the parts in
- *  total, the file itself): several large STEP files may each be within them and together not. `bounds`: a test gives
- *  smaller ones. */
+ *  parts are deflated, assets stored as they are (an image, a 3MF is compressed already) but a STEP file and an STL, OBJ,
+ *  PLY or glTF mesh, which deflate well (a binary STL repeats each corner in every triangle it is part of; partLevel).
+ *  Throws ProjectBoundsError for a project past the bounds readProject keeps (entries, a part, the parts in total, the
+ *  file itself): several large STEP files may each be within them and together not. `bounds`: a test gives smaller
+ *  ones. */
 export function writeProject(project: Project, bounds: ProjectBounds = PROJECT_BOUNDS): Uint8Array {
   const enc = new TextEncoder();
   const mtime = new Date(1980, 0, 1);

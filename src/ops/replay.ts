@@ -62,6 +62,10 @@ import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
+import { isMeshBody, meshBody } from "../kernel/meshbody.js";
+import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
+import type { TriMesh } from "../mesh/trimesh.js";
+import { meshAssetFormat } from "./assets.js";
 import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
 /** Who a step result is for. */
@@ -81,9 +85,11 @@ export const DETERMINED_PROBES = 150;
 /** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
 const DISPLAY_CACHE_LIMIT = 50;
 /** NuoCAD's own steps that build nothing themselves and own the steps their builder generated, as an extension step
- *  does (the registry's `build`): file.insert_step. */
-export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
-/** STEP files whose bodies the replayer keeps read (stepFile). */
+ *  does (the registry's `build`): file.insert_step and file.insert_mesh. */
+export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.insert_mesh"]);
+/** The steps an import generates, one body each: a STEP file's (file.import_body) and a mesh file's (file.import_mesh). */
+export const IMPORT_COMMANDS: ReadonlySet<string> = new Set(["file.import_body", "file.import_mesh"]);
+/** STEP files whose bodies the replayer keeps read (stepFile), and mesh files kept imported (meshFile). */
 const STEP_READS_LIMIT = 8;
 /** STEP files whose top product the replayer keeps (stepRoot): a few strings each. */
 const STEP_ROOTS_LIMIT = 1024;
@@ -348,6 +354,8 @@ export class Replayer {
   /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
    *  (a small cache: each entry holds every body of the file). */
   private readonly stepReads = new Map<string, StepFileRead | { readonly error: string }>();
+  /** A mesh file's meshes as imported with a unit, a gap and an up axis (meshFile): fixed by the file's hash and those. */
+  private readonly meshReads = new Map<string, MeshImport | { readonly error: string }>();
   /** The part properties each STEP asset's top product gives (step.ts stepPartProperties of StepText.root, its values
    *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
    *  read from the text alone) so an import's part properties never make the kernel read a file again. */
@@ -389,7 +397,8 @@ export class Replayer {
     return properties;
   }
 
-  /** Where file.import_body steps read their STEP files: the design's assets (cadops passes its AssetStore). */
+  /** Where file.import_body and file.import_mesh steps read their files: the design's assets (cadops passes its
+   *  AssetStore). */
   useAssets(bytes: (name: string) => Uint8Array | undefined): void {
     this.assetBytes = bytes;
   }
@@ -429,9 +438,36 @@ export class Replayer {
     return read;
   }
 
-  /** Forgets what was read of the STEP asset `name` (dropped from the design's assets). */
+  /** The meshes of the mesh asset `name` as imported with `options` (src/mesh/import.ts: scaled to mm, stood up, welded,
+   *  oriented and checked), done once per file and options (decision 42: the welded mesh is not stored, the file is); why
+   *  not, when the design holds no such asset or the file cannot be read or imported so. */
+  meshFile(name: string, options: MeshImportOptions): MeshImport | { readonly error: string } {
+    const key = `${name}\u0000${options.units ?? ""}\u0000${options.gap}\u0000${options.up ?? ""}`;
+    const known = this.meshReads.get(key);
+    if (known) {
+      this.meshReads.delete(key);
+      this.meshReads.set(key, known);
+      return known;
+    }
+    const format = meshAssetFormat(name);
+    const bytes = format ? this.assetBytes(name) : undefined;
+    if (!format || !bytes) return { error: `the design holds no mesh file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    let read: MeshImport | { readonly error: string };
+    try {
+      read = importMeshFile(readMeshFile(bytes, format, ""), options);
+    } catch (e) {
+      if (!(e instanceof MeshReadError)) throw e;
+      read = { error: e.message };
+    }
+    this.meshReads.set(key, read);
+    while (this.meshReads.size > STEP_READS_LIMIT) this.meshReads.delete(this.meshReads.keys().next().value!);
+    return read;
+  }
+
+  /** Forgets what was read of the STEP or mesh asset `name` (dropped from the design's assets). */
   forgetStepFile(name: string): void {
     for (const key of [...this.stepReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.stepReads.delete(key);
+    for (const key of [...this.meshReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.meshReads.delete(key);
     this.stepRoots.delete(name);
   }
 
@@ -815,6 +851,12 @@ export class Replayer {
         const own = bound === null ? [] : [bound];
         // A join, cut or intersect reads the bodies as they stand at its place in the log, as an extrude's does.
         return withComp(p["operation"] === undefined || p["operation"] === "new" ? [...own, ...movesAffecting(step, folded, own), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
+      }
+      case "mesh.convert": {
+        // The step that built the mesh body it converts, as recorded (convertBinding), and the moves of that body since.
+        const bound = convertBinding(step) ?? convertMaker(step, folded);
+        const own = bound === null ? [] : [bound];
+        return withComp([...own, ...movesAffecting(step, folded, own)]);
       }
       case "solid.fillet": {
         const edgeSteps = (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
@@ -1232,7 +1274,8 @@ export class Replayer {
     if (editsSketch(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
     // An extension step builds nothing itself: the steps its builder generated are ordinary steps of the log, which
     // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
-    // steps in the log"). Opening never runs a builder. NuoCAD's own owner steps (file.insert_step) are such steps too.
+    // steps in the log"). Opening never runs a builder. NuoCAD's own owner steps (file.insert_step,
+    // file.insert_mesh) are such steps too.
     if (step.command.includes("/") || OWNER_COMMANDS.has(step.command)) {
       if (step.command === "file.insert_step") this.importPartProperties(step, ctx);
       return { result: { ...base, status: "ok", memoHit: false } };
@@ -1402,7 +1445,7 @@ export class Replayer {
         if (!toolBodies.length) return stepFailed(base, "tools must list bodies");
         // Upstream Combine (#15913, #18708): a boolean needs closed solids, so a surface body is refused by name.
         const open = operation === "join" ? [target, ...toolBodies].find((b) => this.isSurface(b.body)) : toolBodies.find((b) => this.isSurface(b.body)) ?? (this.isSurface(target.body) ? target : undefined);
-        if (open) return stepFailed(base, open === target || operation === "join" ? surfaceRefusal(open.name, operation) : `"${open.name}" isn't a closed solid (it has open edges), so it can't ${operation}. Thicken it first, or use a closed body as the tool`);
+        if (open) return stepFailed(base, open === target || operation === "join" || isMeshBody(open.body) ? surfaceRefusal(open, operation) : `"${open.name}" isn't a closed solid (it has open edges), so it can't ${operation}. Thicken it first, or use a closed body as the tool`);
         const keep = p["keep_tools"] === true;
         const key = hash([step.stepId, operation, keep, [target, ...toolBodies].map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
         return this.buildBodies(step, ctx, key, [target, ...toolBodies].map((t) => t.name), () => {
@@ -1466,6 +1509,59 @@ export class Replayer {
           const warning = warnings.length ? warnings.join("; ") : undefined;
           return { changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) };
         });
+      }
+      case "file.import_mesh": {
+        // One mesh of a mesh file (a design asset, fixed by its hash), imported as file.insert_mesh imported it: scaled
+        // by `units`, stood up by `up`, welded within `gap` (decision 42: read again on every replay, not stored). A
+        // closed mesh is a MeshBody, an open one a MeshSurface. Made by file.insert_mesh, one step per mesh.
+        const path = p["path"];
+        const k = p["mesh"];
+        const gap = p["gap"];
+        const units = p["units"];
+        const up = p["up"];
+        if (typeof path !== "string") return stepFailed(base, "path must name a mesh asset of the design (assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb)");
+        if (!(typeof k === "number" && Number.isSafeInteger(k) && k >= 1)) return stepFailed(base, "mesh must be a whole number of at least 1");
+        if (!(typeof gap === "number" && Number.isFinite(gap) && gap >= 0)) return stepFailed(base, "gap must be 0 or more mm");
+        if (units !== undefined && !(typeof units === "string" && units in MESH_UNITS)) return stepFailed(base, `units must be one of ${Object.keys(MESH_UNITS).join(", ")}`);
+        if (up !== undefined && up !== "z" && up !== "y") return stepFailed(base, `up must be "z" or "y", not ${JSON.stringify(up)}`);
+        const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+        const holder = ctx.bodies.get(name);
+        if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
+        const options: MeshImportOptions = { gap, ...(units !== undefined ? { units: units as MeshUnit } : {}), ...(up !== undefined ? { up: up as "y" | "z" } : {}) };
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, gap, units ?? null, up ?? null, this.assetBytes(path) !== undefined]), [name], () => {
+          const read = this.meshFile(path, options);
+          if ("error" in read) throw new Error(read.error);
+          const m = read.meshes.find((x) => x.index === k - 1);
+          if (!m) throw new Error(`mesh ${k} of the file has no triangles left after welding within ${gap} mm, or the file holds fewer meshes`);
+          const body = meshBody(m.mesh);
+          // What the file's reading left out (a build item naming no object, a mesh the weld emptied) is said once, on
+          // the step of the file's first mesh, so file.insert_mesh's result carries it.
+          const warnings = [...(read.meshes[0] === m ? read.warnings : []), meshWarning(name, m)].filter((w): w is string => !!w);
+          return { changes: [{ name, maker: step.stepId, body, topology: this.kernel.topology(body) }], primary: name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+        });
+      }
+      case "mesh.convert": {
+        // Upstream MeshConvert (decision 44, the faceted solid only): a closed mesh body rebuilt as a solid of flat faces,
+        // which takes the mesh's place under its name. The body is the one the step it recorded built, whatever it is
+        // called now (a rename keeps the conversion).
+        const tolerance = p["tolerance"] ?? DEFAULT_CONVERT_TOLERANCE;
+        if (!(typeof tolerance === "number" && Number.isFinite(tolerance) && tolerance > 0 && tolerance <= 10)) return stepFailed(base, "tolerance must be a length above 0 and at most 10 mm");
+        if (p["method"] !== undefined && p["method"] !== "standard") return stepFailed(base, "method reconstruct is not ported: the standard method (the faceted solid) is");
+        if (p["repair"] !== undefined && p["repair"] !== false) return stepFailed(base, "repair is not ported: import the mesh with a larger gap to close it");
+        const bound = convertBinding(step) ?? convertMaker(step, folded);
+        const made = bound === null ? undefined : ctx.bodyOfStep.get(bound);
+        if (!made) {
+          if (bound !== null && ctx.onPath.has(bound)) return stepSkipped(base, `producer step ${bound} did not build body ${String(p["body"])}`);
+          return stepFailed(base, bound !== null ? `the mesh body it converts (made by step ${bound}) is not on the path` : `no body ${String(p["body"])} made before it on the path`);
+        }
+        const maker = made.parts[0]?.maker ?? bound!;
+        const name = ctx.makers.get(maker) ?? made.name;
+        const current = ctx.bodies.get(name);
+        if (!current || current.maker !== maker) return stepFailed(base, `body ${name} is gone (step ${ctx.consumed.get(name) ?? "?"} removed it)`);
+        if (current.component !== ownComp) return stepFailed(base, "activate the mesh body's component before converting it");
+        if (!isMeshBody(current.body)) return stepFailed(base, `${name} is no mesh body: select a mesh body`);
+        const key = hash([step.stepId, tolerance, ctx.stepHash.get(current.step) ?? made.hash]);
+        return this.buildBody(step, ctx, key, name, maker, () => this.kernel.meshToSolid(current.body, tolerance));
       }
       case "surface.extrude": {
         const target = ctx.sketches.get(String(p["sketch"]));
@@ -2340,14 +2436,22 @@ export class Replayer {
       if (!surface(b)) targets.push(b);
       else if ((operation === "join" && !named) || cutsSolids || (!named && b.maker === source)) continue;
       else if (operation === "cut" && !named) targets.push(b);
-      else return surfaceRefusal(b.name, operation);
+      else return surfaceRefusal(b, operation);
     }
     return targets;
   }
 
-  /** Whether a body is a surface body (open edges): no solid to join, cut or intersect. */
+  /** Whether a body is no solid to join, cut or intersect: a surface body (open edges), or a mesh body, closed or not. */
   private isSurface(body: Body): boolean {
-    return !this.measure(body).closed;
+    return isMeshBody(body) || !this.measure(body).closed;
+  }
+
+  /** Whether a cut's tool meets `target`, which an unnamed cut may hold as a surface body it leaves alone when missed
+   *  (solidScope): the kernel cannot measure a mesh body against a solid, so a mesh is met when the boxes overlap. */
+  private toolMeets(target: Body, tool: Body): boolean {
+    if (!isMeshBody(target)) return this.kernel.meets(target, tool);
+    const a = this.measure(target).bbox, b = this.measure(tool).bbox;
+    return [0, 1, 2].every((k) => a.min[k]! <= b.max[k]! + MIN_LENGTH_MM && b.min[k]! <= a.max[k]! + MIN_LENGTH_MM);
   }
 
   /** The bodies a join, cut or intersect extrude applies to (upstream extrude_from): the targets it recorded or names;
@@ -2530,10 +2634,10 @@ export class Replayer {
     const changes: Outcome["changes"][number][] = [];
     const warnings: string[] = [];
     for (const t of targets) {
-      const meets = this.kernel.meets(t.body, tool.body);
+      const meets = this.toolMeets(t.body, tool.body);
       if (!meets && operation === "cut") continue;
       // A surface body left in a cut's scope (boolScope) is cut only by a tool that misses it, which leaves it alone.
-      if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t.name, operation), step.command);
+      if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t, operation), step.command);
       const made = meets ? this.kernel.boolean(operation, this.roled(ctx, t), [toolOn(t)]) : null;
       if (!made?.body && operation === "intersect" && named) throw new KernelFailure("boolean", emptyIntersection(t.name, thicken ? "check that the thickened surface overlaps" : "check that the profile overlaps"), step.command);
       changes.push({ name: t.name, maker: t.maker, body: made?.body ?? null, ...(made?.body ? { topology: made.topology } : {}) });
@@ -2594,7 +2698,7 @@ export class Replayer {
       const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
       if (body.component !== stepComp) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
       // A face of a surface body is no solid to raise onto or sink into (upstream apply_traced refuses a named surface).
-      if (this.isSurface(body.body)) return failed(surfaceRefusal(body.name, deboss ? "cut" : "join"));
+      if (this.isSurface(body.body)) return failed(surfaceRefusal(body, deboss ? "cut" : "join"));
       // Upstream: an emboss on a picked face keeps that face's body as its one target.
       const decided = step.decided?.["targets"];
       const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
@@ -2726,7 +2830,7 @@ export class Replayer {
       if ("error" in body) return failed(`the face's body: ${body.error}`);
       const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
       if (body.component !== stepComp) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
-      if (this.isSurface(body.body)) return failed(surfaceRefusal(body.name, "cut"));
+      if (this.isSurface(body.body)) return failed(surfaceRefusal(body, "cut"));
       // As an emboss on a picked face: the face's body is the one target.
       const decided = step.decided?.["targets"];
       const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
@@ -3117,9 +3221,9 @@ export class Replayer {
       const threads: ThreadInfo[] = [];
 
       for (const t of scope.targets) {
-        const hitting = spotData.filter((sd) => this.kernel.meets(t.body, sd.body));
+        const hitting = spotData.filter((sd) => this.toolMeets(t.body, sd.body));
         if (!hitting.length) continue;
-        if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t.name, "cut"), step.command);
+        if (this.isSurface(t.body)) throw new KernelFailure("boolean", surfaceRefusal(t, "cut"), step.command);
         const tools: RoledBody[] = hitting.map((sd) => ({
           body: sd.body,
           faceRoles: sd.faceRoles.map((r) => `${t.maker}:${step.stepId}:${r}`),
@@ -3753,6 +3857,12 @@ export class Replayer {
     return this.kernel.tessellate(body, "print", tolerance);
   }
 
+  /** A closed mesh rebuilt as a solid of flat faces within `tolerance` mm (file.stl_to_step, as mesh.convert builds it):
+   *  not cached, a conversion asks once. A KernelFailure when the kernel cannot make it one. */
+  meshSolid(mesh: TriMesh, tolerance: number): Body {
+    return this.kernel.meshToSolid(meshBody(mesh), tolerance).body;
+  }
+
   /** STEP text of `bodies` as named solids of one product (the kernel's writeStep), its header OCCT's. A KernelFailure when
    *  the kernel cannot write them. */
   stepText(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string {
@@ -4232,8 +4342,10 @@ function qualified(ctx: Ctx, role: string): boolean {
 
 /** Upstream's refusal of a surface body as a boolean's target (apply_traced_with, #17587) or a join's operand (Combine):
  *  NuoCAD has no Surface › Trim or Stitch yet, so it names Thicken alone. */
-function surfaceRefusal(name: string, operation: BooleanOperation): string {
-  return operation === "join" ? `${name} is a surface body, and a join needs solids: Thicken it first` : `${name} is a surface body, and ${operation === "cut" ? "a cut" : "an intersect"} needs a solid: Thicken it first`;
+function surfaceRefusal(b: { readonly name: string; readonly body: Body }, operation: BooleanOperation): string {
+  // A mesh body (step M2 of the extensions plan) takes no boolean either: upstream's words (doc/src/eval.rs).
+  if (isMeshBody(b.body)) return operation === "join" ? `${b.name} is a mesh body, and a join needs solids: use Convert Mesh to make it a solid first` : `${b.name} is a mesh body, and ${operation === "cut" ? "a cut" : "an intersect"} needs a solid: use Convert Mesh to make it a solid first`;
+  return operation === "join" ? `${b.name} is a surface body, and a join needs solids: Thicken it first` : `${b.name} is a surface body, and ${operation === "cut" ? "a cut" : "an intersect"} needs a solid: Thicken it first`;
 }
 
 /** Upstream empty_intersection: nothing of the target would remain; `check` names what should overlap it. */
@@ -4346,6 +4458,8 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
   "file.import_body": "Import",
+  "file.import_mesh": "Mesh",
+  "mesh.convert": "MeshConvert",
 };
 export const FEATURE_COMMANDS: ReadonlySet<string> = new Set(Object.keys(FEATURE_KIND_NAMES));
 
@@ -4437,7 +4551,8 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
 }
 
 /** The commands that make a new body and name it with their `name` param. */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken", "file.import_body"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh"]);
+
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
  *  entry that records none. */
@@ -4451,6 +4566,27 @@ export function thickenBinding(step: FoldedStep): string | null {
 function thickenMaker(step: FoldedStep, folded: Folded): string | null {
   const source = thickenSource(step.params);
   if (source === null) return null;
+  const at = folded.steps.indexOf(step);
+  for (let i = at - 1; i >= 0; i--) {
+    const s = folded.steps[i]!;
+    if (BODY_MAKERS.has(s.command) && s.params["name"] === source && !folded.retracted.has(s.stepId)) return s.stepId;
+  }
+  return null;
+}
+
+
+/** The step whose mesh body a mesh.convert converts, as its entry recorded it when it landed (cadops convertDecision), or
+ *  null for an entry that records none. */
+export function convertBinding(step: FoldedStep): string | null {
+  const b = step.decided?.["body"];
+  return typeof b === "string" ? b : null;
+}
+
+/** For a mesh.convert entry that records no binding: the last step before it in the log, not retracted, that makes a
+ *  body of the name it converts, or null. */
+function convertMaker(step: FoldedStep, folded: Folded): string | null {
+  const source = step.params["body"];
+  if (typeof source !== "string") return null;
   const at = folded.steps.indexOf(step);
   for (let i = at - 1; i >= 0; i--) {
     const s = folded.steps[i]!;

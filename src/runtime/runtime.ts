@@ -3,6 +3,7 @@
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
 import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import { isMeshBody } from "../kernel/meshbody.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
@@ -10,7 +11,7 @@ import { ROOT_COMPONENT, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered } from "../ops/commands/index.js";
-import { AssetStore, STEP_ASSET } from "../ops/assets.js";
+import { AssetStore, MESH_ASSET, STEP_ASSET } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
@@ -21,7 +22,7 @@ import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTes
 const MESH_TOLERANCE = 0.01;
 
 /** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
-const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "file.import_body"]);
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "file.import_body", "mesh.convert"]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -222,7 +223,7 @@ export class CadRuntime {
         // Only an add of this client's in the open document is let go: another client's add of the same file stays.
         const k = session.adds.findIndex((a) => a.asset === req.name && a.document === this.documents);
         if (k < 0) return { kind: "asset.dropped", dropped: false };
-        return { kind: "asset.dropped", dropped: this._ops.dropAsset(session.adds.splice(k, 1)[0]!.asset) };
+        return { kind: "asset.dropped", dropped: this._ops.dropAsset(session.adds.splice(k, 1)[0]!.asset, req.afterRead === true) };
       }
       case "asset": {
         // The design the session is shown: a replay's canvases show the replayed file's images.
@@ -394,7 +395,7 @@ export class CadRuntime {
         const placed = isIdentityMat(world)
           ? { faces, edges, vertices }
           : { faces: faces.map((f) => placedRef(f, world)), edges, vertices: vertices.map((v) => ({ ...v, point: applyPoint(world, v.point) })) };
-        return { name: b.name, step: b.step, meshId: id, ...placed, ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}) };
+        return { name: b.name, step: b.step, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}) };
       });
     });
     if (commit) session.held = ids;
@@ -494,6 +495,9 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
 
 /** Face `k` of the mesh is face `k` of the body: a face on a cylinder carries its wall (`surfaces`, in that order). */
 function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
+  // A mesh body's drawn faces are its smooth regions (src/mesh/display.ts): they light up and select the body, and name
+  // nothing a step can take (upstream: a mesh, not a solid).
+  if (isMeshBody(b.body)) return mesh.faces.map(() => ({ ref: null, label: `${b.name} · mesh` }));
   return mesh.faces.map((f, k) => {
     const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
@@ -549,24 +553,24 @@ export function onPolyline(p: Vec3, lines: Float32Array, start: number, count: n
 
 /** A file's assets as `open` and `replay.begin` take them, and the warnings of reading its log and them: one not named by
  *  its bytes' SHA-256 is left out, one a canvas step names but the file lacks leaves that canvas without its image, and
- *  a STEP file a STEP import names but the file lacks leaves the import's bodies unbuilt. */
+ *  a STEP or mesh file an import names but the file lacks leaves the import's bodies unbuilt. */
 function loadAssets(given: unknown, entries: readonly Entry[], logWarnings: readonly string[]): { assets: AssetStore; warnings: string[] } {
   const assets = new AssetStore();
   const files = given !== null && typeof given === "object" ? Object.entries(given as Record<string, Uint8Array>) : [];
   const warnings = [...logWarnings, ...assets.load(files).map((n) => `asset ${n} is not named by its bytes' SHA-256, so it is left out`)];
   for (const name of missingAssets(entries, assets)) {
-    warnings.push(STEP_ASSET.test(name)
-      ? `E_ASSET_MISSING: asset ${name} is not in the file, so the STEP import that names it builds no bodies`
+    warnings.push(STEP_ASSET.test(name) || MESH_ASSET.test(name)
+      ? `E_ASSET_MISSING: asset ${name} is not in the file, so the ${STEP_ASSET.test(name) ? "STEP" : "mesh"} import that names it builds no bodies`
       : `E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
   }
   return { assets, warnings };
 }
 
-/** The assets a log's canvas and STEP import steps name (as sent or amended) that `assets` does not hold. */
+/** The assets a log's canvas and import steps name (as sent or amended) that `assets` does not hold. */
 function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] {
   const out = new Set<string>();
   for (const e of entries) {
-    if (!((e.kind === "op" && (e.command === "canvas.insert" || e.command === "file.insert_step" || e.command === "file.import_body")) || e.kind === "amend")) continue;
+    if (!((e.kind === "op" && (e.command === "canvas.insert" || e.command === "file.insert_step" || e.command === "file.import_body" || e.command === "file.insert_mesh" || e.command === "file.import_mesh")) || e.kind === "amend")) continue;
     const path = e.params["path"];
     if (typeof path === "string" && path.startsWith("assets/") && !assets.has(path)) out.add(path);
   }

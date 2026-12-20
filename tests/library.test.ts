@@ -343,7 +343,7 @@ describe("the entries a host loads without a DOM", () => {
     expect([...packages].filter((p) => p.startsWith("@modelcontextprotocol") || p.startsWith("replicad") || p.startsWith("@salusoft89"))).toEqual([]);
     const outside = [...files].map((f) => path.relative(ROOT, f)).filter((f) => !f.startsWith("src/mcp/") && !f.startsWith("src/lib/"));
     // src/util modules are leaves with no imports.
-    expect(outside.sort()).toEqual(["src/ops/errors.ts", "src/ops/ids.ts", "src/util/error.ts", "src/util/json.ts"]);
+    expect(outside.sort()).toEqual(["src/ops/errors.ts", "src/ops/ids.ts", "src/util/error.ts", "src/util/json.ts", "src/util/sha256.ts"]);
   });
 
   // src/mcp/cli.ts: what nuocad-mcp loads past its dynamic import, which closure() does not follow.

@@ -13,6 +13,8 @@ import { docOpen, fileSave } from "./file.js";
 import { fileSaveMesh } from "./file.save_mesh.js";
 import { fileExportStep } from "./file.export_step.js";
 import { fileInsertStep } from "./file.insert_step.js";
+import { fileInsertMesh } from "./file.insert_mesh.js";
+import { fileStlToStep } from "./file.stl_to_step.js";
 import { inspectClearance } from "./inspect.clearance.js";
 import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
@@ -25,7 +27,7 @@ import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
 import { sketchSweep } from "./sketch.sweep.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, sketchSweep, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, fileExportStep, fileInsertStep, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList, componentList, componentProperties, componentMetadata, assemblyBom, occurrenceProperties];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, sketchSweep, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, fileExportStep, fileInsertStep, fileInsertMesh, fileStlToStep, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList, componentList, componentProperties, componentMetadata, assemblyBom, occurrenceProperties];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
 

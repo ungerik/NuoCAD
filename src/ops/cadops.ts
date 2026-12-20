@@ -24,11 +24,13 @@ import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawi
 import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
+import type { StlToStep, StlToStepParams } from "./commands/file.stl_to_step.js";
 import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, resolvePoint, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
@@ -38,7 +40,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
@@ -64,7 +66,8 @@ import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
 import { recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
-import { STEP_ASSET } from "./assets.js";
+import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
+import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
@@ -647,12 +650,21 @@ export interface CadOps {
     saveMesh(params?: SaveMeshParams): Result<SavedMesh>;
     /** file.export_step, a read (src/ops/commands/file.export_step.ts): the bodies as a STEP file, no log entry. */
     exportStep(params?: ExportStepParams): Result<ExportedStep>;
+    /** file.stl_to_step, a read (src/ops/commands/file.stl_to_step.ts): an STL asset as a STEP file of solids, no log
+     *  entry, the design unchanged. */
+    stlToStep(params: StlToStepParams): Result<StlToStep>;
     /** NuoCAD's own file.import_body: one body of a STEP asset (`solid`, 1-based, in the kernel's order), named `name`
      *  (default the next free BodyN), turned `up`. file.insert_step generates one per body of the file. */
     importBody(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     /** file.insert_step (src/ops/commands/file.insert_step.ts): a STEP asset's bodies in a new component, one
      *  file.import_body step per body, owned and locked by this step. */
     insertStep(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** NuoCAD's own file.import_mesh: one mesh of a mesh asset (`mesh`, 1-based in the file's order), imported with
+     *  `units`, `gap` and `up` as a mesh body named `name`. file.insert_mesh generates one per mesh of the file. */
+    importMesh(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** file.insert_mesh (src/ops/commands/file.insert_mesh.ts): a mesh asset's meshes as mesh bodies in a new component,
+     *  one file.import_mesh step per mesh, owned and locked by this step. */
+    insertMesh(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   /** Canvases, reference images on planes (canvasops.ts). */
   readonly canvas: {
@@ -760,6 +772,9 @@ const KEYS = {
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
   // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
   "file.import_body": ["path", "solid", "name", "up", "frame"],
+  // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
+  "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
+  "mesh.convert": ["body", "tolerance", "method", "repair"],
   "inspect.measure": ["body", "count_only", "limit", "offset"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -960,8 +975,8 @@ export class PilotCadOps implements CadOps {
   constructor(kernel: GeometryKernel, solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
     this.assets = options.assets ?? new AssetStore();
-    // A file.import_body step reads its STEP file from the design's assets as it replays.
-    this.replayer.useAssets((name) => this.assets.stepBytes(name));
+    // A file.import_body or file.import_mesh step reads its file from the design's assets as it replays.
+    this.replayer.useAssets((name) => this.assets.stepBytes(name) ?? this.assets.meshBytes(name));
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;
   }
@@ -1426,6 +1441,31 @@ export class PilotCadOps implements CadOps {
       }),
   };
 
+  /** Mesh bodies (step M2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md). */
+  readonly mesh = {
+    /** Upstream mesh.convert (decision 44, the faceted solid): a closed mesh body rebuilt as a solid of flat faces under
+     *  its name, sewn within `tolerance` mm (default 0.05). The step records the step that built the body. */
+    convert: (params: Record<string, unknown>, meta: Meta): Result<OpResult> =>
+      this.mutate("mesh.convert", params, meta, () => {
+        const id = "mesh.convert";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const name = params["body"] as string;
+        const held = this.state.bodies.get(name);
+        if (!held) return fail(badParams(id, "/body", `a mesh body of the design (no body \`${name}\`)`, name));
+        if (!isMeshBody(held.body)) return fail(badParams(id, "/body", "a mesh body: select a mesh body", name));
+        if (held.component !== this._activeComponent) {
+          const comp = this.state.components.get(held.component)?.name ?? held.component;
+          return fail(disabled(id, `the mesh body is in component '${comp}': activate component '${comp}' first`, "component.activate"));
+        }
+        if (held.body.kind === "surface") return fail(badParams(id, "/body", `a closed mesh body: ${name} is a mesh surface (${held.body.defects.open} open edges${held.body.defects.overShared ? `, ${held.body.defects.overShared} over-shared` : ""}), which encloses no volume; import it again with a larger gap to close it`, name));
+        const p: Record<string, unknown> = { body: name };
+        for (const k of ["tolerance", "method", "repair"] as const) if (params[k] !== undefined) p[k] = params[k];
+        return this.appendOp(id, p, meta, this.mintStep(), { body: held.step });
+      }),
+  };
+
   /** spec/cad-api.ts EditOps: the namespace listCommands names for edit.undo and edit.redo. */
   readonly edit = {
     undo: (meta: Meta): Result<OpResult> => this.undo(meta),
@@ -1442,6 +1482,7 @@ export class PilotCadOps implements CadOps {
   readonly file = {
     saveMesh: (params: SaveMeshParams = {}): Result<SavedMesh> => this.read("file.save_mesh", params) as Result<SavedMesh>,
     exportStep: (params: ExportStepParams = {}): Result<ExportedStep> => this.read("file.export_step", params) as Result<ExportedStep>,
+    stlToStep: (params: StlToStepParams): Result<StlToStep> => this.read("file.stl_to_step", params) as Result<StlToStep>,
     insertStep: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_step", params, meta),
     importBody: (params: Record<string, unknown>, meta: Meta): Result<OpResult> =>
       this.mutate("file.import_body", params, meta, () => {
@@ -1462,6 +1503,27 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { path, solid, name };
         if (params["up"] !== undefined) p["up"] = params["up"];
         if (params["frame"] !== undefined) p["frame"] = params["frame"];
+        return this.appendOp(id, p, meta, this.mintStep());
+      }),
+    insertMesh: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_mesh", params, meta),
+    importMesh: (params: Record<string, unknown>, meta: Meta): Result<OpResult> =>
+      this.mutate("file.import_mesh", params, meta, () => {
+        const id = "file.import_mesh";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const path = params["path"] as string;
+        const options: MeshImportOptions = { gap: params["gap"] as number, ...(params["units"] !== undefined ? { units: params["units"] as MeshUnit } : {}), ...(params["up"] !== undefined ? { up: params["up"] as "y" | "z" } : {}) };
+        const read = this.replayer.meshFile(path, options);
+        if ("error" in read) return fail(badParams(id, "/path", `a mesh file that imports: ${read.error}`, path));
+        const mesh = params["mesh"] as number;
+        if (!read.meshes.some((m) => m.index === mesh - 1)) return fail(badParams(id, "/mesh", `a mesh of the file the weld leaves: ${read.meshes.map((m) => m.index + 1).join(", ")}`, mesh));
+        const name = (params["name"] as string | undefined) ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { path, mesh, name, gap: options.gap };
+        if (params["units"] !== undefined) p["units"] = params["units"];
+        if (params["up"] !== undefined) p["up"] = params["up"];
         return this.appendOp(id, p, meta, this.mintStep());
       }),
   };
@@ -2850,21 +2912,22 @@ export class PilotCadOps implements CadOps {
 
   /** Lets go of an asset a caller added for a call that was refused: its bytes leave the store and the replayer's cache
    *  once no log entry names it and no other add of it is outstanding. Whether it went; an asset an entry names, undone
-   *  ones included, stays (a redo reads it), and so does one another client of the runtime added and has not yet named
-   *  in a step or let go (AssetStore.release). */
-  dropAsset(name: string): boolean {
-    if (typeof name !== "string" || !this.assets.release(name) || this.assetNames().includes(name)) return false;
+   *  ones included, stays (a redo reads it), unless `afterRead`: one put in only for a read, which leaves the design as
+   *  the read found it. One another client of the runtime added and has not yet named in a step or let go stays either
+   *  way (AssetStore.release). */
+  dropAsset(name: string, afterRead = false): boolean {
+    if (typeof name !== "string" || !this.assets.release(name) || (!afterRead && this.assetNames().includes(name))) return false;
     this.replayer.forgetStepFile(name);
     return this.assets.drop(name);
   }
 
-  /** The asset names the log's entries name (canvas.insert's, file.insert_step's and file.import_body's `path`, as sent
-   *  or amended): what a save keeps. */
+  /** The asset names the log's entries name (canvas.insert's and the imports' `path`, as sent or amended): what a save
+   *  keeps. */
   assetNames(): string[] {
     const out = new Set<string>();
     for (const r of this.log.all()) {
       const e = r.entry;
-      if ((e.kind === "op" && (e.command === "canvas.insert" || e.command === "file.import_body" || e.command === "file.insert_step")) || e.kind === "amend") {
+      if ((e.kind === "op" && (e.command === "canvas.insert" || ASSET_COMMANDS.has(e.command))) || e.kind === "amend") {
         const path = e.params["path"];
         if (typeof path === "string" && this.assets.has(path)) out.add(path);
       }
@@ -3340,6 +3403,8 @@ export class PilotCadOps implements CadOps {
       case "surface.extrude": return this.surface.extrude(params as { distance: number }, meta);
       case "surface.thicken": return this.surface.thicken(params as { bodies: string[]; thickness: number }, meta);
       case "file.import_body": return this.file.importBody(params, meta);
+      case "file.import_mesh": return this.file.importMesh(params, meta);
+      case "mesh.convert": return this.mesh.convert(params, meta);
       case "edit.undo":
       case "edit.redo": {
         const bad = shapeError(id, params);
@@ -4049,11 +4114,35 @@ export class PilotCadOps implements CadOps {
     if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
     // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
     // name, so neither may free a name another body holds.
-    const own = new Set(this.folded.steps.filter((s) => s.owner === owner && s.command === "file.import_body" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId)).map((s) => s.stepId));
+    return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken: this.namesTakenOutside(owner), plan: read.plan };
+  }
+
+  /** The body names in use outside the import `owner`'s own live body steps (an amend renames its own bodies freely). */
+  private namesTakenOutside(owner: string): Set<string> {
+    // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
+    // name, so neither may free a name another body holds.
+    const own = new Set(this.folded.steps.filter((s) => s.owner === owner && IMPORT_COMMANDS.has(s.command) && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId)).map((s) => s.stepId));
     const taken = this.namesHeld();
     for (const s of this.folded.steps) if (own.has(s.stepId) && typeof s.params["name"] === "string") taken.delete(s.params["name"]);
     for (const [name, b] of this.state.bodies) if (own.has(b.maker)) taken.delete(name);
-    return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken, plan: read.plan };
+    return taken;
+  }
+
+  /** What a mesh asset holds as imported with `options`, for file.insert_mesh's builder (BuildContext.meshFile): its
+   *  meshes, the unit and up axis taken, and the body names in use outside the steps `owner` generated. */
+  private meshFileInfo(asset: string, options: MeshImportOptions, owner: string): ReturnType<NonNullable<BuildContext["meshFile"]>> {
+    const format = meshAssetFormat(asset);
+    if (!format) return { error: badParams("file.insert_mesh", "/path", "a mesh asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb: put the file's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", asset) };
+    const read = this.replayer.meshFile(asset, options);
+    if ("error" in read) return { error: badParams("file.insert_mesh", "/path", `a mesh file that imports: ${read.error}`, asset) };
+    return {
+      format,
+      unit: read.unit,
+      up: read.up,
+      meshes: read.meshes.map((m) => ({ index: m.index, name: m.name, kind: m.kind, triangles: m.mesh.indices.length / 3 })),
+      warnings: read.warnings,
+      taken: this.namesTakenOutside(owner),
+    };
   }
 
   /** The refusal of an amend or retract of a step an extension step generated, unless its owner's rebuild makes it. */
@@ -4076,8 +4165,8 @@ export class PilotCadOps implements CadOps {
       const all = this.folded.steps;
       const first = all.findIndex((s) => s.owner === stepId || s.stepId === stepId);
       const steps = (first < 0 ? all : all.slice(0, first)).filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
-      // NuoCAD's own builders read STEP assets (file.insert_step); an extension's sees no kernel.
-      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up) => this.stepFileInfo(asset, up, stepId) };
+      // NuoCAD's own builders read STEP and mesh assets (file.insert_step, file.insert_mesh); an extension's sees no kernel.
+      const ctx: BuildContext = def.extension ? { stepId, steps } : { stepId, steps, stepFile: (asset, up) => this.stepFileInfo(asset, up, stepId), meshFile: (asset, options) => this.meshFileInfo(asset, options, stepId) };
       out = def.build!(structuredClone(values), ctx);
     } catch (e) {
       if (e instanceof BuildRefused) return fail(e.error);
@@ -4642,6 +4731,7 @@ export class PilotCadOps implements CadOps {
     const b = this.state.bodies.get(name);
     if (!b) return badParams(id, pointer, `a body on the path (${[...this.state.bodies.keys()].join(", ") || "no bodies"})`, name);
     if (b.component !== comp) return badParams(id, pointer, "a surface body in the active component: cross-component references wait for step A2", name);
+    if (isMeshBody(b.body)) return badParams(id, pointer, `a surface body (one with open edges): ${name} is a mesh body, and ${id} needs an exact surface`, name);
     if (this.replayer.measure(b.body).closed) return badParams(id, pointer, `a surface body (one with open edges): ${name} is closed already`, name);
     return null;
   }
@@ -4757,6 +4847,10 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
+      case "mesh.convert": {
+        const held = changed("body") ? this.state.bodies.get(String(merged["body"])) : undefined;
+        return changed("body") ? (held ? { body: held.step } : undefined) : step.decided;
+      }
       case "surface.thicken": {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
         const bodies = changed("bodies") ? this.thickenDecision(merged)?.["bodies"] : step.decided?.["bodies"];
@@ -4872,7 +4966,7 @@ export class PilotCadOps implements CadOps {
 
   /** Whether `comp` (default active component) has a solid (closed) body: a join with no targets and none to join makes a new body. */
   private hasSolidBody(comp: string = this._activeComponent): boolean {
-    for (const b of this.state.bodies.values()) if (b.component === comp && this.replayer.measure(b.body).closed) return true;
+    for (const b of this.state.bodies.values()) if (b.component === comp && !isMeshBody(b.body) && this.replayer.measure(b.body).closed) return true;
     return false;
   }
 
@@ -5152,7 +5246,7 @@ export class PilotCadOps implements CadOps {
     }
     // An import's body takes a name no other body holds, as every body maker's amend does: two bodies of one name would
     // leave one of them out of the design.
-    if (command === "file.import_body" && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
+    if (IMPORT_COMMANDS.has(command) && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
       return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
@@ -5213,6 +5307,9 @@ export class PilotCadOps implements CadOps {
     // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
     const target = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)?.bodyName;
     const body = target === undefined ? undefined : this.state.bodies.get(target);
+    if (body && isMeshBody(body.body)) {
+      return badParams(id, "/edges", `edges of a solid body: ${target} is a mesh body (mesh bodies have no edges); mesh.convert makes a solid of a closed one`, edges);
+    }
     if (body && !this.replayer.measure(body.body).closed) {
       return badParams(id, "/edges", `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet is not ported)`, edges);
     }
@@ -5672,7 +5769,7 @@ export class PilotCadOps implements CadOps {
     const held = this.namesHeld(stepId);
     const owner = this.folded.steps.find((s) => s.stepId === stepId)?.owner;
     if (owner === undefined || owner !== this.regenerating) return held;
-    const siblings = new Set(this.folded.steps.filter((s) => s.owner === owner && s.command === "file.import_body" && s.stepId !== stepId).map((s) => s.stepId));
+    const siblings = new Set(this.folded.steps.filter((s) => s.owner === owner && IMPORT_COMMANDS.has(s.command) && s.stepId !== stepId).map((s) => s.stepId));
     for (const s of this.folded.steps) if (siblings.has(s.stepId) && typeof s.params["name"] === "string") held.delete(s.params["name"]);
     for (const [name, b] of this.state.bodies) if (siblings.has(b.maker)) held.delete(name);
     return held;
@@ -5921,7 +6018,10 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
 }
 
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "file.import_body"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "file.import_body", "file.import_mesh", "mesh.convert"]);
+
+/** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
+const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
 
 /**
  * A face, edge or corner of a step that names them only by position on its body is refused as a reference: the numbering
@@ -6286,6 +6386,22 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         oneOf(id, p, "up", ["z", "y"]) ??
         oneOf(id, p, "frame", ["file", "part"]) ??
         (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null)
+      );
+    case "mesh.convert":
+      return (
+        (typeof p["body"] === "string" && p["body"] ? null : badParams(id, "/body", "the name of a mesh body", p["body"])) ??
+        (p["tolerance"] === undefined || (typeof p["tolerance"] === "number" && Number.isFinite(p["tolerance"]) && p["tolerance"] > 0 && p["tolerance"] <= 10) ? null : badParams(id, "/tolerance", "a length above 0 and at most 10 mm (default 0.05)", p["tolerance"])) ??
+        (p["method"] === undefined || p["method"] === "standard" ? null : badParams(id, "/method", "standard: the faceted solid (reconstruct, which fits planes, cylinders, cones, spheres and tori, is not ported)", p["method"])) ??
+        (p["repair"] === undefined || p["repair"] === false ? null : badParams(id, "/repair", "false: repair is not ported (import the mesh again with a larger gap to close it)", p["repair"]))
+      );
+    case "file.import_mesh":
+      return (
+        (typeof p["path"] === "string" && MESH_ASSET.test(p["path"]) ? null : badParams(id, "/path", "a mesh asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb (the runtime's asset.add names it)", brief(p["path"]))) ??
+        (Number.isSafeInteger(p["mesh"]) && (p["mesh"] as number) >= 1 ? null : badParams(id, "/mesh", "a whole number of at least 1: which mesh of the file, in its order", p["mesh"])) ??
+        (typeof p["gap"] === "number" && Number.isFinite(p["gap"]) && p["gap"] >= 0 && p["gap"] <= MAX_MESH_GAP ? null : badParams(id, "/gap", `0 to ${MAX_MESH_GAP} mm: points closer than this become one vertex`, p["gap"])) ??
+        optionalString(id, p, "name") ??
+        oneOf(id, p, "units", Object.keys(MESH_UNITS)) ??
+        oneOf(id, p, "up", ["z", "y"])
       );
     case "inspect.measure":
       // Upstream read_limit and read_offset (711a833fe1): whole numbers, limit at least 1; null is absent there, refused here

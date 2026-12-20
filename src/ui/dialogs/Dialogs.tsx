@@ -19,6 +19,7 @@ import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { MoveOccurrenceDialog } from "./MoveOccurrenceDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
+import { InsertMeshDialog } from "./InsertMeshDialog";
 import { InterferenceDialog } from "./InterferenceDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
@@ -890,6 +891,7 @@ export function DialogDock() {
     case "straightenCanvas": return <CanvasPointsDialog key={gen} d={d} />;
     case "traceCanvas": return <TraceRegionDialog key={gen} d={d} />;
     case "saveMesh": return <SaveMeshDialog key={gen} d={d} />;
+    case "insertMesh": return <InsertMeshDialog key={gen} d={d} />;
     case "interference": return <InterferenceDialog key={gen} d={d} />;
     case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
   }

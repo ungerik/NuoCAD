@@ -160,6 +160,30 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
       additionalProperties: false,
     },
   },
+  // Mesh import (docs/plans/2026-11-18-extensions-mesh-assemblies.md, step M3): one mesh of a mesh file, the step
+  // file.insert_mesh makes per mesh of the file it brings in (and locks); upstream keeps the meshes in its import step.
+  {
+    id: "file.import_mesh",
+    label: "Import Mesh",
+    tab: "",
+    panel: "",
+    icon: "import",
+    after: "file.insert_mesh",
+    summary: "One mesh of a mesh asset (mesh: its number, from 1, in the file's order), imported with units, gap and up as a mesh body; file.insert_mesh makes one per mesh of the file.",
+    paramsSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", pattern: "^assets/[0-9a-f]{64}\\.(stl|obj|ply|3mf|gltf|glb)$", description: "The mesh file: an asset of this design, assets/<sha256>.<format>" },
+        mesh: { type: "integer", minimum: 1, description: "The mesh's number in the file, from 1" },
+        name: { type: "string", minLength: 1, maxLength: 200, description: "The new body's name; default the next free Body <n>" },
+        units: { enum: ["um", "mm", "cm", "m", "in", "ft"], description: "The unit the file's coordinates are in; default the one the file states" },
+        gap: { type: "number", minimum: 0, maximum: 10, description: "Points closer than this (mm, after scaling) on every axis become one vertex; 0 joins only equal points" },
+        up: { enum: ["z", "y"], description: "The axis the file holds up; default the format's (glTF: y, turned a quarter turn about X)" },
+      },
+      required: ["path", "mesh", "gap"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export const OWN_BY_ID: ReadonlyMap<string, OwnCommand> = new Map(OWN_COMMANDS.map((c) => [c.id, c]));

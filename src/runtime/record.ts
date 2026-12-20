@@ -9,8 +9,8 @@
 // call is `refused`. Recording a demo also writes the session track a replay of it follows (demo-track.ts): its
 // captions, tools, dialogs and clicks.
 //
-// Images a canvas shows and STEP files an import reads are given as `assets` (base64), put into the design's asset store
-// before the first call as the app's Insert Canvas and Insert STEP do (`asset.add`); a call names one by its asset name,
+// Images a canvas shows and STEP and mesh files an import reads are given as `assets` (base64), put into the design's asset
+// store before the first call as the app's Insert Canvas, Insert STEP and Insert Mesh do (`asset.add`); a call names one by its asset name,
 // `assets/<sha256>.<ext>`.
 // A read (an export, a query) may sit between the calls as `{"read": <id>, "params", "intent"}`: it runs on the design as
 // it stands there and lands nothing; `refused` names the code it must be refused with, and `expect` values its result
@@ -40,7 +40,8 @@ export interface CallsFile {
   readonly group?: string;
   readonly order?: number;
   readonly calls: readonly (RecordedCall | RecordedRead)[];
-  /** Images (PNG or JPEG bytes) and STEP files, base64, put into the design's asset store before the first call. */
+  /** Images (PNG or JPEG bytes), STEP files and mesh files, base64, put into the design's asset store before the first
+   *  call. */
   readonly assets?: readonly string[];
 }
 

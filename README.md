@@ -113,8 +113,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   components as an assembly, a product per component and a placement per occurrence) and STEP import
   (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
   description and revision, an assembly as nested components with a part placed several times kept as one component,
-  the file kept as a design asset, its faces and edges usable by later
-  steps).
+  the file kept as a design asset, its faces and edges usable by later steps), mesh bodies
+  (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
+  `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
+  both ways; `file.stl_to_step` converts an STL file).
 - **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,

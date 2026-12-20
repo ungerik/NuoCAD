@@ -114,6 +114,18 @@ function startsASketch(id: string): boolean {
   return c !== undefined && c.tab === "SKETCH" && c.panel !== "FINISH SKETCH" && c.shortcut !== null && id !== "sketch.construction";
 }
 
+/** The mesh body Convert Mesh takes (upstream's default: the selected mesh body): the one selected, else the only mesh
+ *  body of the active component; null when there is none or the choice is not clear. */
+function meshToConvert(): string | null {
+  const s = useStore.getState();
+  const meshes = (s.snapshot?.bodies ?? []).filter((b) => b.mesh);
+  const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))].filter((n) => meshes.some((b) => b.name === n));
+  if (picked.length) return picked.length === 1 ? picked[0]! : null;
+  const comp = s.snapshot?.state.activeComponent ?? ROOT_COMPONENT;
+  const here = meshes.filter((b) => (b.component ?? ROOT_COMPONENT) === comp);
+  return here.length === 1 ? here[0]!.name : null;
+}
+
 /** Why a command cannot start now, or null when it can. */
 export function disabledReason(id: string): string | null {
   const s = useStore.getState();
@@ -173,7 +185,10 @@ export function disabledReason(id: string): string | null {
     case "file.export_step":
       return state.bodies.length ? null : "there is no body to export yet";
     case "file.insert_step":
+    case "file.insert_mesh":
       return sketching ? "finish the open sketch first" : null;
+    case "mesh.convert":
+      return sketching ? "finish the open sketch first" : meshToConvert() ? null : "select a mesh body to convert (or have one alone in the active component)";
     case "sketch.inspect":
     case "sketch.auto_constrain":
       return sketching ? null : "no sketch is being edited";
@@ -389,6 +404,19 @@ export async function start(id: string): Promise<void> {
       // Insert STEP: the file picker at once (upstream's), then the import in a component of its own.
       const { insertStep } = await import("./stepFile");
       return insertStep();
+    }
+    case "file.insert_mesh": {
+      // Insert Mesh: the file picker at once (upstream's), then the dialog for its unit, gap and up axis with a preview.
+      const { insertMesh } = await import("./meshImport");
+      return insertMesh();
+    }
+    case "mesh.convert": {
+      // Convert Mesh from the command search (upstream gives it no toolbar place): the selected mesh body, as the
+      // context menu of a mesh face converts its body.
+      const body = meshToConvert();
+      if (!body) return s.say("Convert Mesh: select a mesh body first", true);
+      const { convertMesh } = await import("./meshPick");
+      return convertMesh(body);
     }
     case "file.save_mesh": {
       // File › Save as mesh… (dialogs_save_mesh.rs): the dialog as last used, Bodies on Selected when bodies are selected.

@@ -40,6 +40,11 @@ import {
 import { IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
+import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
+import { displayMesh } from "../mesh/display.js";
+import { mapMesh, measureMesh, orientMesh, weldMesh, type TriMesh } from "../mesh/trimesh.js";
+import { planarFacets } from "../mesh/facets.js";
+import { meshStepText } from "../mesh/step.js";
 import {
   KernelFailure,
   MAX_TAPER_DEG,
@@ -84,6 +89,12 @@ import { add, cross, dot, sub } from "../geom/vec3.js";
 
 interface ReplicadBody extends Body {
   readonly shape: Shape3D;
+}
+
+/** The OCCT shape of a B-rep body; a mesh body is refused (src/kernel/meshbody.ts). */
+function brep(body: Body, op: string): Shape3D {
+  if (isMeshBody(body)) refuseMesh(op, body);
+  return (body as ReplicadBody).shape;
 }
 
 const EPS = 1e-6;
@@ -487,7 +498,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, given?: FilletNames): { body: Body; topology: Topology } {
     refuseIfTrapped("fillet");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "fillet");
     if (!(radius >= MIN_LENGTH_MM) || !Number.isFinite(radius)) throw new KernelFailure("fillet", `radius must be finite and at least ${MIN_LENGTH_MM} mm`, `radius ${radius}`);
     const summary = `radius ${radius} on ${edgeMidpoints === "all" ? "all" : edgeMidpoints.length} edges`;
     try {
@@ -565,7 +576,7 @@ export class ReplicadKernel implements GeometryKernel {
     const summary = `${operation} of 1 target and ${tools.length} tool(s)`;
     if (operation !== "join" && operation !== "cut" && operation !== "intersect") throw new KernelFailure("boolean", `the operation must be join, cut or intersect, not ${JSON.stringify(operation)}`, summary);
     if (!tools.length) throw new KernelFailure("boolean", "no tool body to combine with", summary);
-    const operands = [target, ...tools].map((x) => ({ shape: (x.body as ReplicadBody).shape, roles: x.faceRoles }));
+    const operands = [target, ...tools].map((x) => ({ shape: brep(x.body, "boolean"), roles: x.faceRoles }));
     try {
       // Only closed solids take part: a shell's faces would be dropped or swallowed without a word.
       const open = operands.findIndex((x) => solidCount(x.shape.wrapped) === 0);
@@ -642,7 +653,7 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("meets");
     const o = getOC() as unknown as OcBoolean;
     try {
-      const d = new o.BRepExtrema_DistShapeShape((a as ReplicadBody).shape.wrapped, (b as ReplicadBody).shape.wrapped);
+      const d = new o.BRepExtrema_DistShapeShape(brep(a, "meets").wrapped, brep(b, "meets").wrapped);
       try {
         if (!d.IsDone()) throw new KernelFailure("meets", "the kernel could not measure the distance between the bodies", "two bodies");
         return d.InnerSolution() || d.Value() <= MIN_LENGTH_MM;
@@ -663,7 +674,7 @@ export class ReplicadKernel implements GeometryKernel {
     try {
       // Only the faces asked for, as one compound: the rest of the body takes no part. A moved copy keeps the face order.
       const pick = (body: Body, faces: readonly number[] | undefined, which: string, by?: Vec3) => {
-        let shape = (body as ReplicadBody).shape;
+        let shape = brep(body, "distance");
         if (by) {
           shape = shape.clone().translate([by[0], by[1], by[2]]) as Shape3D;
           made.push(shape);
@@ -777,7 +788,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   thicken(body: Body, thickness: number, symmetric: boolean, roles: Topology): { body: Body; topology: Topology } {
     refuseIfTrapped("thicken");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "thicken");
     const summary = `thickness ${thickness}${symmetric ? ", symmetric" : ""}`;
     if (!(Number.isFinite(thickness) && Math.abs(thickness) >= MIN_LENGTH_MM && Math.abs(thickness) <= MODELLING_RANGE_MM)) {
       throw new KernelFailure("thicken", `the thickness must be finite, at least ${MIN_LENGTH_MM} mm either way and within ±${MODELLING_RANGE_MM} mm`, summary);
@@ -835,6 +846,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   openEdges(body: Body): number {
     refuseIfTrapped("openEdges");
+    if (isMeshBody(body)) return body.defects.open + body.defects.overShared;
     const { shape } = body as ReplicadBody;
     try {
       return openEdgeCount(shape);
@@ -846,6 +858,7 @@ export class ReplicadKernel implements GeometryKernel {
   // Measuring and reading topology run OCCT code too: a trap there latches like one in a build.
   measure(body: Body): Measures {
     refuseIfTrapped("measure");
+    if (isMeshBody(body)) return measureMesh(body.mesh);
     const { shape } = body as ReplicadBody;
     try {
       // A surface body encloses nothing: no volume and no centre of mass (upstream measure_sheet leaves both out).
@@ -874,6 +887,19 @@ export class ReplicadKernel implements GeometryKernel {
     }
     if (!(typeof tolerance === "number" && tolerance > 0 && Number.isFinite(tolerance))) {
       throw new KernelFailure("tessellate", `the tolerance must be a positive number of mm, not ${String(tolerance)}`, `${purpose}, tolerance ${String(tolerance)}`);
+    }
+    // A mesh body's display tessellation is its own triangles split at the creases; its print mesh is its triangles,
+    // which must be closed.
+    if (isMeshBody(body)) {
+      if (purpose === "display") return displayMesh(body.mesh) as TessellationFor<P>;
+      if (body.kind !== "body") {
+        throw new KernelFailure("tessellate", `the body is a mesh surface (${body.defects.open} open edges, ${body.defects.overShared} edges run twice the same way): it encloses no volume, so it has no closed print mesh`, `print, tolerance ${tolerance}`);
+      }
+      const { positions, indices } = body.mesh;
+      const { min, max } = measureMesh(body.mesh).bbox;
+      const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+      const print: Tessellation = { purpose: "print", positions: Float32Array.from(positions), indices: Uint32Array.from(indices), faces: [{ start: 0, count: indices.length, center }] };
+      return print as TessellationFor<P>;
     }
     const { shape } = body as ReplicadBody;
     if (purpose === "print") {
@@ -940,8 +966,50 @@ export class ReplicadKernel implements GeometryKernel {
     return mesh as TessellationFor<P>;
   }
 
+  /** A closed mesh body rebuilt as a faceted solid (decision 44 of the extensions plan; upstream mesh.convert's standard
+   *  method without its recognised cylinders): neighbouring triangles within `tolerance` mm of one plane joined into one
+   *  flat face (src/mesh/facets.ts), the faces sewn within `tolerance` and closed into a solid. Refused for a mesh
+   *  surface, for more than MAX_CONVERT_TRIANGLES triangles, and when the faces do not close. */
+  meshToSolid(body: Body, tolerance: number): { body: Body; topology: Topology } {
+    refuseIfTrapped("meshToSolid");
+    if (!isMeshBody(body)) throw new KernelFailure("meshToSolid", "the body is not a mesh body", "a B-rep body");
+    const triangles = body.mesh.indices.length / 3;
+    const summary = `a mesh of ${triangles} triangles, tolerance ${tolerance} mm`;
+    if (!(tolerance > 0 && tolerance <= 10)) throw new KernelFailure("meshToSolid", `the tolerance must be more than 0 and at most 10 mm, not ${tolerance}`, summary);
+    if (body.kind !== "body") throw new KernelFailure("meshToSolid", `the mesh is not closed (${body.defects.open} open edges, ${body.defects.overShared} edges run twice the same way): only a closed mesh encloses a solid`, summary);
+    if (triangles > MAX_CONVERT_TRIANGLES) throw new KernelFailure("meshToSolid", `the mesh has ${triangles} triangles, more than the ${MAX_CONVERT_TRIANGLES} a conversion takes`, summary);
+    let shape: Shape3D;
+    try {
+      shape = facetedSolid(body.mesh, tolerance, summary);
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("meshToSolid", e, summary);
+    }
+    const open = openEdgeCount(shape);
+    const volume = measureShapeVolumeProperties(shape).volume;
+    if (open || !validShape(shape) || !(volume > 0)) {
+      shape.delete();
+      throw new KernelFailure("meshToSolid", open ? `the flat faces did not close into a solid: ${open} edges stayed open after sewing within ${tolerance} mm` : "the flat faces do not make a valid solid", summary);
+    }
+    // The solid holds what the mesh encloses, each face moved at most the tolerance: anything more lost or gained is a
+    // shell that went (a void in no solid, shells that cross), never a conversion to report as done.
+    const mesh = measureMesh(body.mesh);
+    const enclosed = mesh.volume_mm3 ?? volume;
+    if (Math.abs(volume - enclosed) > mesh.area_mm2 * tolerance + 1e-9 * enclosed) {
+      shape.delete();
+      throw new KernelFailure("meshToSolid", `the solid's volume (${volume.toFixed(3)} mm³) is not the mesh's (${enclosed.toFixed(3)} mm³): a shell of the mesh faces inward outside every other, or shells cross`, summary);
+    }
+    const result: ReplicadBody = { __brand: "Body", shape };
+    // Named as an imported body's are (readStep): faces f1, f2… in the conversion's order, which the same mesh and
+    // tolerance always give, and edges and corners by the faces that meet there, so later steps can take them.
+    const raw = shape.faces.map((f, k) => ({ index: k, role: `f${k + 1}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+    return { body: result, topology: namedTopology(shape, raw) };
+  }
+
   topology(body: Body): Topology {
     refuseIfTrapped("topology");
+    // A mesh has no faces, edges or corners a step can name.
+    if (isMeshBody(body)) return { faces: [], edges: [], vertices: [] };
     const { shape } = body as ReplicadBody;
     try {
       return {
@@ -956,7 +1024,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   faceInside(body: Body, index: number): Vec3 | null {
     refuseIfTrapped("faceInside");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "faceInside");
     try {
       const faces = shape.faces;
       try {
@@ -972,7 +1040,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null {
     refuseIfTrapped("edgeCurve");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "edgeCurve");
     try {
       const found = new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[];
       try {
@@ -987,7 +1055,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null {
     refuseIfTrapped("faceGeometry");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "faceGeometry");
     try {
       const face = faceAt(shape, at);
       if (!face) return null;
@@ -1018,7 +1086,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   faceSurfaces(body: Body): FaceSurface[] {
     refuseIfTrapped("faceSurfaces");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "faceSurfaces");
     try {
       const faces = shape.faces;
       try {
@@ -1033,7 +1101,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   facesAt(body: Body, at: Vec3): number[] {
     refuseIfTrapped("facesAt");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "facesAt");
     try {
       // Upstream Body::size: the bounding box's diagonal, 1 for an empty or broken box.
       const [min, max] = shape.boundingBox.bounds;
@@ -1056,7 +1124,7 @@ export class ReplicadKernel implements GeometryKernel {
     const summary = `face at ${JSON.stringify(at)}, ${from} to ${to} mm`;
     if (![from, to, ...at].every(Number.isFinite) || [from, to, ...at].some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("faceSlab", `the offsets and the point must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
     if (!(to - from >= MIN_LENGTH_MM)) throw new KernelFailure("faceSlab", `the slab must be at least ${MIN_LENGTH_MM} mm thick`, summary);
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "faceSlab");
     let made: Shape3D;
     let normal: Vec3;
     try {
@@ -1335,7 +1403,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   section(body: Body, frame: Frame, at?: Vec3): EdgeCurve[] {
     refuseIfTrapped("section");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "section");
     try {
       let face: ReplicadFace | null = null;
       if (at) {
@@ -1372,7 +1440,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   silhouette(body: Body, frame: Frame): EdgeCurve[] {
     refuseIfTrapped("silhouette");
-    const { shape } = body as ReplicadBody;
+    const shape = brep(body, "silhouette");
     try {
       const camera = new ProjectionCamera([...frame.origin], [...frame.normal], [...frame.xDir]);
       try {
@@ -1441,6 +1509,16 @@ export class ReplicadKernel implements GeometryKernel {
         const placedHandle = own ? (handle === at ? own : keep(new o.ShapeFix_Solid()).SolidFromShell(o.TopoDS.Shell(own))) : handle;
         if (own && placedHandle !== own) temp.push(placedHandle);
         let shape = cast(placedHandle as never) as unknown as Shape3D;
+        // A body of tessellated geometry (AP242 TESSELLATED_SOLID or SHELL: faces holding triangles and no surface, which
+        // OCCT reads by default) comes in as a mesh body (step M5), its triangles joined where their points are equal.
+        const tessellated = triangulatedMesh(shape);
+        if (tessellated) {
+          free(shape);
+          const mesh = up === "y" && frame === "file" ? mapMesh(tessellated, (x, y, z) => [x, 0 - z, y]) : tessellated;
+          const body = meshBody(mesh);
+          shapes.push({ body, topology: { faces: [], edges: [], vertices: [] }, solid: body.kind === "body", valid: true, entity, location });
+          return;
+        }
         try {
           if (up === "y" && frame === "file") shape = turnYUp(shape);
           const faces = shape.faces;
@@ -1486,7 +1564,7 @@ export class ReplicadKernel implements GeometryKernel {
       }
       // The explorer's handles: each body holds a cast of its own.
       freeAll(explored);
-      if (!done) free(...shapes.map((x) => (x.body as ReplicadBody).shape));
+      if (!done) free(...shapes.flatMap((x) => (isMeshBody(x.body) ? [] : [(x.body as ReplicadBody).shape])));
       for (const t of temp.reverse()) t.delete();
       whole?.delete?.();
     }
@@ -1545,6 +1623,7 @@ export class ReplicadKernel implements GeometryKernel {
     const text = (t: string) => keep(new o.TCollection_ExtendedString(t, true));
     const copies: Shape3D[] = [];
     try {
+
       const doc = keep(new o.TDocStd_Document(text("XmlOcaf")));
       o.XCAFDoc_ShapeTool.SetAutoNaming(false);
       const tool = o.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
@@ -1559,6 +1638,17 @@ export class ReplicadKernel implements GeometryKernel {
           builder.MakeCompound(compound);
           const mine: Occ[] = [];
           for (const b of bodies) {
+            // A mesh body goes in as tessellated geometry (step M5): a shape whose faces hold its triangles, which the
+            // writer (write.step.tessellated 2, OCCT's default) writes as TESSELLATED_SOLID or TESSELLATED_SHELL beside
+            // the B-reps.
+            if (isMeshBody(b.body)) {
+              const tessellated = meshShape(b.body.mesh, b.body.kind === "body");
+              copies.push(tessellated);
+              const t = tessellated.wrapped as unknown as Occ;
+              shapes.push(t);
+              mine.push(t);
+              continue;
+            }
             const shape = (b.body as ReplicadBody).shape;
             const wrapped = shape.wrapped as unknown as Occ;
             if (!shapes.some((x) => x.IsSame(wrapped))) {
@@ -1675,8 +1765,9 @@ function exploreAvoiding(shape: Occ, type: "TopAbs_SOLID" | "TopAbs_SHELL" | "To
   return out;
 }
 
-/** The STEP entities that hold names (a solid's, a surface model's): what they are called in the file. */
-const NAMED_ENTITIES = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL"]);
+/** The STEP entities that hold names (a solid's, a surface model's, and AP242's tessellated solid's and shell's, which come
+ *  in as mesh bodies): what they are called in the file. */
+const NAMED_ENTITIES = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL", "TESSELLATED_SOLID", "TESSELLATED_SHELL"]);
 
 /**
  * The number (`#n`) of the STEP entity each solid, then each shell, came from, or null where none is found. OCCT's reader
@@ -1747,22 +1838,27 @@ function stepEntities(reader: Occ, solids: readonly Occ[], shells: readonly Occ[
         const made = reader.Shape(after);
         try {
           const label = Number(m.IdentLabel(entity));
-          const mine = type === "SHELL_BASED_SURFACE_MODEL" ? exploreAvoiding(made, "TopAbs_SHELL", null) : exploreAvoiding(made, "TopAbs_SOLID", null);
+          // A tessellated solid may come in as a solid or as the shell of one (a mesh surface's shell is a shell): looked
+          // for among both.
+          const shell = type === "SHELL_BASED_SURFACE_MODEL" || type === "TESSELLATED_SHELL";
+          const tessellated = type === "TESSELLATED_SOLID" || type === "TESSELLATED_SHELL";
+          const lists: [Occ[], readonly Occ[], number][] = [];
+          if (!shell || tessellated) lists.push([exploreAvoiding(made, "TopAbs_SOLID", null), solids, 0]);
+          if (shell || tessellated) lists.push([exploreAvoiding(made, "TopAbs_SHELL", tessellated ? "TopAbs_SOLID" : null), shells, solids.length]);
           try {
-            const surface = type === "SHELL_BASED_SURFACE_MODEL";
-            const ours = surface ? shells : solids;
-            const at = surface ? shellAt : solidAt;
-            const offset = surface ? solids.length : 0;
-            for (const x of mine) {
-              for (const k of at.get(partnerHash(x)) ?? []) {
-                if (out[offset + k] === null && ours[k]!.IsPartner(x)) {
-                  out[offset + k] = label;
-                  open--;
+            for (const [mine, ours, offset] of lists) {
+              const at = ours === solids ? solidAt : shellAt;
+              for (const x of mine) {
+                for (const k of at.get(partnerHash(x)) ?? []) {
+                  if (out[offset + k] === null && ours[k]!.IsPartner(x)) {
+                    out[offset + k] = label;
+                    open--;
+                  }
                 }
               }
             }
           } finally {
-            freeAll(mine);
+            for (const [mine] of lists) freeAll(mine);
           }
         } finally {
           made.delete();
@@ -2652,8 +2748,11 @@ type OccMember =
   | "SolidFromShell" | "TopoDS_Builder" | "TopoDS_Compound" | "MakeCompound" | "TDocStd_Document" | "TCollection_ExtendedString"
   | "XCAFDoc_ShapeTool" | "XCAFDoc_DocumentTool" | "ShapeTool" | "Main" | "SetAutoNaming" | "AddShape" | "AddSubShape" | "TDataStd_Name"
   | "Set" | "Interface_Static" | "SetIVal" | "SetCVal" | "XSControl_WorkSession" | "STEPCAFControl_Writer" | "SetNameMode" | "SetColorMode"
-  | "SetLayerMode" | "writeFile" | "readFile" | "unlink" | "IsIdentity" | "Transformation" | "Located" | "TopLoc_Location" | "gp_Trsf"
-  | "SetValues" | "NewShape" | "AddComponent" | "UpdateAssemblies";
+  | "SetLayerMode" | "writeFile" | "readFile" | "unlink"
+  | "gp_Pln" | "gp_Dir"
+  | "Triangulation" | "NbNodes" | "NbTriangles" | "Node" | "Triangle" | "Transformation" | "Transformed"
+  | "TopLoc_Location" | "Orientation" | "TopAbs_Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull"
+  | "IsIdentity" | "Located" | "gp_Trsf" | "SetValues" | "NewShape" | "AddComponent" | "UpdateAssemblies";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;
@@ -3344,4 +3443,166 @@ function thickTopology(shape: Shape3D, made: readonly (FacePoints & { role: stri
   const edges: EdgeInfo[] = edgesRaw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
   const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
   return { faces, edges, vertices: vertexRoles(shape, faceEnds, (fi) => faces[fi]!.role) };
+}
+
+// ---- Mesh bodies as tessellated STEP geometry (plan step M5) ----
+
+let meshScratchFiles = 0;
+
+/** `mesh` as an OCCT shape whose one face holds the mesh as its triangulation and has no surface: a solid when `solid`
+ *  (the mesh closes), else a shell. Made by reading the mesh's tessellated STEP text (src/mesh/step.ts), as no binding
+ *  gives a face a triangulation directly; OCCT's STEP writer writes such a shape as TESSELLATED_SOLID or SHELL. */
+export function meshShape(mesh: TriMesh, solid: boolean): Shape3D {
+  const summary = `mesh of ${mesh.indices.length / 3} triangles`;
+  const o = occ();
+  const file = `/nuocad-mesh-${++meshScratchFiles}.step`;
+  const temps: Occ[] = [];
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  try {
+    o.FS.writeFile(file, new TextEncoder().encode(meshStepText(mesh, solid)));
+    const reader = keep(new o.STEPControl_Reader());
+    if (reader.ReadFile(file) !== o.IFSelect_ReturnStatus.IFSelect_RetDone) throw new KernelFailure("meshShape", "OCCT could not read the mesh's tessellated STEP text", summary);
+    reader.TransferRoots(keep(new o.Message_ProgressRange()));
+    const shape = reader.OneShape();
+    if (!shape || shape.IsNull()) throw new KernelFailure("meshShape", "OCCT made no shape of the mesh's tessellated STEP text", summary);
+    return cast(shape as never) as unknown as Shape3D;
+  } catch (e) {
+    if (e instanceof KernelFailure) throw e;
+    throw explain("meshShape", e, summary);
+  } finally {
+    try {
+      o.FS.unlink(file);
+    } catch {
+      /* never written */
+    }
+    for (const t of temps.reverse()) t.delete();
+  }
+}
+
+/** Whether OCCT's `face` has a surface (a face read from tessellated STEP geometry has none, only a triangulation). */
+function hasSurface(face: Occ): boolean {
+  try {
+    const surface = occ().BRep_Tool.Surface(face);
+    try {
+      return !!surface && !(surface.isNull?.() || surface.IsNull?.());
+    } finally {
+      surface?.delete?.();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** The triangles of `shape` when none of its faces has a surface and each has a triangulation (what OCCT reads of a STEP
+ *  file's tessellated geometry), as one mesh: points placed by their faces' locations, a reversed face's triangles turned,
+ *  only equal points joined (upstream's rule) and the sheets oriented as the source mostly is (orientMesh). Null when a
+ *  face has a surface or no triangulation, or there are no faces. */
+export function triangulatedMesh(shape: Shape3D): TriMesh | null {
+  const o = occ();
+  const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+  const positions: number[] = [];
+  const triangles: number[] = [];
+  const temps: Occ[] = [];
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  try {
+    if (!faces.length) return null;
+    for (const raw of faces) {
+      const face = keep(o.TopoDS.Face(raw));
+      if (hasSurface(face)) return null;
+      const location = keep(new o.TopLoc_Location());
+      const tri = o.BRep_Tool.Triangulation(face, location, 0);
+      if (!tri || tri.isNull?.() || tri.IsNull?.()) return null;
+      keep(tri);
+      const placed = keep(location.Transformation());
+      const base = positions.length / 3;
+      const nodes = Number(tri.NbNodes());
+      for (let i = 1; i <= nodes; i++) {
+        const p = keep(keep(tri.Node(i)).Transformed(placed));
+        positions.push(Number(p.X()), Number(p.Y()), Number(p.Z()));
+      }
+      const reversed = face.Orientation() === o.TopAbs_Orientation.TopAbs_REVERSED;
+      const count = Number(tri.NbTriangles());
+      for (let t = 1; t <= count; t++) {
+        const tr = keep(tri.Triangle(t));
+        const a = base + Number(tr.Value(1)) - 1, b = base + Number(tr.Value(2)) - 1, c = base + Number(tr.Value(3)) - 1;
+        if (reversed) triangles.push(a, c, b);
+        else triangles.push(a, b, c);
+      }
+    }
+  } finally {
+    for (const t of temps.reverse()) t.delete?.();
+    freeAll(faces);
+  }
+  const welded = weldMesh(Float64Array.from(positions), Uint32Array.from(triangles), 0);
+  return orientMesh(welded).mesh;
+}
+
+// ---- Mesh bodies rebuilt as faceted solids ----
+
+/** Most triangles mesh.convert takes (NuoCAD's: each flat face is an OCCT face, sewn with every other). */
+export const MAX_CONVERT_TRIANGLES = 200_000;
+
+/** The flat faces of `mesh` (planarFacets) as OCCT faces on their planes, sewn within `tolerance`, each closed shell
+ *  made a solid facing out. A shell that faces out of its material (positive signed volume, as the oriented mesh's
+ *  outer skins do) is a piece of the body; one that faces into itself (an inner skin round a void) is cut from it. */
+function facetedSolid(mesh: TriMesh, tolerance: number, summary: string): Shape3D {
+  const o = occ();
+  const temps: Occ[] = [];
+  const keep = (x: Occ): Occ => (temps.push(x), x);
+  const made: Shape3D[] = [];
+  let shells: Occ[] = [];
+  let result: Shape3D | null = null;
+  try {
+    const sewing = keep(new o.BRepBuilderAPI_Sewing(tolerance, true, true, true, false));
+    for (const f of planarFacets(mesh, tolerance)) {
+      const wires = f.loops.map((loop) => assembleWire(loop.map((p, i) => makeLine(p as [number, number, number], loop[(i + 1) % loop.length] as [number, number, number]))));
+      try {
+        const plane = keep(new o.gp_Pln(keep(new o.gp_Pnt(...f.origin)), keep(new o.gp_Dir(...f.normal))));
+        const maker = keep(new o.BRepBuilderAPI_MakeFace(plane, wires[0]!.wrapped, true));
+        for (const hole of wires.slice(1)) maker.Add(hole.wrapped);
+        if (!maker.IsDone()) throw new KernelFailure("meshToSolid", "a flat face of the mesh did not build", summary);
+        const fix = keep(new o.ShapeFix_Face(keep(maker.Face())));
+        fix.FixOrientation();
+        sewing.Add(keep(fix.Face()));
+      } finally {
+        for (const w of wires) w.delete();
+      }
+    }
+    const range = keep(new o.Message_ProgressRange());
+    sewing.Perform(range);
+    const sewn = keep(sewing.SewedShape());
+    shells = explore(sewn, "TopAbs_SHELL");
+    if (!shells.length) throw new KernelFailure("meshToSolid", "the flat faces did not sew into a shell", summary);
+    const parts: { solid: Shape3D; facing: number }[] = [];
+    for (const shell of shells) {
+      const facing = measureShapeVolumeProperties({ wrapped: shell } as never).volume;
+      const fix = keep(new o.ShapeFix_Solid());
+      // cast makes a handle of its own: the one SolidFromShell returns is freed with the temps.
+      const solid = cast(keep(fix.SolidFromShell(keep(o.TopoDS.Shell(shell)))) as never) as unknown as Shape3D;
+      made.push(solid);
+      parts.push({ solid, facing });
+    }
+    // Largest first: a shell inside another is smaller than it, so a cavity is cut before the solid inside it is added
+    // again (an island in a void in a block). Disjoint shells do not touch, so their order does not matter.
+    parts.sort((a, b) => Math.abs(b.facing) - Math.abs(a.facing));
+    if (!(parts[0]!.facing > 0)) throw new KernelFailure("meshToSolid", "the largest shell of the mesh faces inward: there is no outer skin to make a solid of", summary);
+    let solid = parts[0]!.solid;
+    for (const p of parts.slice(1)) {
+      solid = (p.facing > 0 ? solid.fuse(p.solid) : solid.cut(p.solid)) as Shape3D;
+      made.push(solid);
+    }
+    // Each shell of the mesh is a shell of the solid: an outer skin, or the inner skin round a void. One that went (a
+    // shell facing inward inside no other, which a cut leaves as it was; shells that cross, which a fuse joins) would
+    // be geometry lost without a word.
+    const kept = explore(solid.wrapped as unknown as Occ, "TopAbs_SHELL");
+    const count = kept.length;
+    freeAll(kept);
+    if (count !== shells.length) throw new KernelFailure("meshToSolid", `the solid has ${count} of the mesh's ${shells.length} shells: a shell faces inward inside no other, or shells cross`, summary);
+    result = solid;
+    return solid;
+  } finally {
+    for (const s of made) if (s !== result) s.delete();
+    freeAll(shells);
+    for (const t of temps.reverse()) t.delete();
+  }
 }

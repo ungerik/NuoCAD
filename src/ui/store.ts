@@ -25,6 +25,7 @@ import type { MoveOccurrenceState } from "./dialogs/occurrenceMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
+import type { InsertMeshState } from "./meshImport";
 import type { DesignPropertiesState } from "./designProperties";
 import { overtaking } from "./latest";
 
@@ -260,7 +261,9 @@ export type Dialog =
   /** File › Save as mesh… (dialogs_save_mesh.rs, with NuoCAD's chord, ASCII, unit and per-body rows): src/ui/meshExport.ts. */
   | SaveMeshState
   /** Move Occurrence (step A1): src/ui/dialogs/occurrenceMove.ts. */
-  | MoveOccurrenceState;
+  | MoveOccurrenceState
+  /** Insert Mesh: the unit, gap and up axis of a picked mesh file, with a preview (src/ui/meshImport.ts). */
+  | InsertMeshState;
 
 export interface InterferenceState {
   readonly kind: "interference";

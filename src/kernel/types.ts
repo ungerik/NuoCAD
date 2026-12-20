@@ -392,4 +392,8 @@ export interface GeometryKernel {
    *  NEXT_ASSEMBLY_USAGE_OCCURRENCE named after its instance. A product with bodies and children holds its bodies as a
    *  part of its own name placed where it stands. A product with neither is left out. The header is OCCT's. */
   writeStepAssembly(products: readonly StepProduct[], root: number): string;
+  /** A closed mesh body rebuilt as a solid (mesh.convert, decision 44): its coplanar triangles joined into flat faces,
+   *  sewn within `tolerance` mm, voids kept. A KernelFailure for a body that is no closed mesh, or a solid OCCT cannot
+   *  make of it. */
+  meshToSolid(body: Body, tolerance: number): { body: Body; topology: Topology };
 }

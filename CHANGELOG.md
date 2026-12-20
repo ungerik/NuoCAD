@@ -8,8 +8,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A1
 (occurrences)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, with the owner's decisions of 2026-12-20:
-mirroring is upstream's `component.mirror` in place of decision 23's reflected placement (decision 45), and a move
-amends the entry that placed the occurrence rather than adding a step (decision 46). The plan's "Occurrences (A1)"
+mirroring is upstream's `component.mirror` in place of decision 23's reflected placement (decision 46), and a move
+amends the entry that placed the occurrence rather than adding a step (decision 47). The plan's "Occurrences (A1)"
 says how it works.
 
 - **Placements (`src/ops/occurrences.ts`, `src/geom/placement.ts`, `src/ops/replay.ts`):** a component is placed
@@ -77,6 +77,69 @@ says how it works.
   assembly's STEP export gives each component's product its part number, description and revision, the root product
   the design's (main's product data took them only for one product); a 3MF object per placement carries its body's
   part number; `component.create` takes `bom_quantity` and `virtual` with the placement keys.
+- **Code review fixes:** a call on a part that stands in several places, because its parent is placed more than once,
+  asks for `path` where the place matters (`occurrence.move` in world space, `occurrence.reparent`, an in-place
+  `occurrence.copy` or `component.paste_new`); `parent_path` is refused for the design itself; `component.paste_new`
+  renames the copy's operands (`target`, `tools`, `targets`, `bodies`) with its bodies and keeps `<name> (copy)` within
+  the name limit; a transform may be given flat (12 or 16 numbers) or as rows; a STEP export is an assembly only when a
+  placed component holds bodies; the browser and the menus reach Move, Ground, Place Again, Paste New and Properties.
+- **With mesh bodies (M2, M3 and M5, merged from `main`):** a mesh body in a STEP assembly comes in in its part's frame
+  and goes out once per part, as tessellated geometry, like a B-rep body; `file.save_mesh` checks each placement for
+  32-bit float loss where it stands, since a float's resolution falls with the distance from the origin; every placed
+  copy of a mesh body is marked `mesh` for the app. The two occurrence decisions are numbered 46 and 47, after the mesh
+  decisions 42 to 45.
+
+## Unreleased: mesh bodies, mesh import and mesh bodies in STEP (steps M2, M3 and M5), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **M2 (mesh
+bodies)**, **M3 (mesh import)** and **M5 (mesh bodies in STEP)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
+with the owner's decisions 42 to 45 of 2026-12-20: the design stores the mesh file and imports it again on every replay
+(42); STL, OBJ, PLY, 3MF, glTF and GLB, a glTF flat (43); `mesh.convert` makes the faceted solid only, and
+`file.stl_to_step` goes through it (44); a unit is required for a file that does not state one (45).
+
+- **Mesh bodies (`src/mesh/`, `src/kernel/meshbody.ts`):** a closed triangle mesh is a `MeshBody`, an open one a
+  `MeshSurface` (upstream's `mesh_surface`), kept as welded, oriented triangles beside the B-rep bodies. Measure counts
+  triangles as faces and volume only when closed; the viewport draws them with smooth regions split at 30°; a picked
+  face selects the body. Fillet, booleans, thicken, a sketch on a face and distance refuse a mesh body in upstream's
+  words; clearance and interference list a pair with a mesh body as unchecked, with the reason. STL and 3MF export
+  (`file.save_mesh`) write mesh bodies as they are, and refuse a body (a mesh body or a solid) that is no closed solid
+  at the file's 32-bit float precision, naming it (a body thinner than a float resolves that far from the origin
+  flattens, and upstream writes it as an open surface without a word).
+- **`file.insert_mesh` and `file.import_mesh` (`src/ops/commands/file.insert_mesh.ts`, `src/ops/replay.ts`):** an owner
+  step as `file.insert_step` is: a component of its own named after the file, one locked `file.import_mesh` step per
+  mesh. The file is a design asset (`assets/<sha256>.<ext>`, deflated in the project file unless it is a 3MF), read
+  again on every replay. `units` (mm, cm, m, in, ft) is required for STL, OBJ and PLY (upstream takes millimetres) and
+  overrides the unit a 3MF or glTF states (decision 45; upstream refuses it there); `gap` (0 to 10 mm) is required (decision 14: 0 joins only equal
+  points, upstream's rule); `up` for glTF. An open mesh comes in as a mesh surface, its step warning of the open edges
+  and where the first are. App: Insert › Mesh… with a dialog that previews each mesh's kind, size and triangles for
+  the unit and gap chosen, the unit a 3MF or glTF states as its default. MCP: a mesh file path is read into the
+  design's assets and names the import. The import's warnings (a build item naming no object, a mesh the weld
+  emptied) come back in the result.
+- **Files built to hang a reader are refused:** each reader bounds its work, not only its triangles: a file holds at
+  most 5 million triangles and points (upstream 20 million: a V8 Map, in Chrome and Node, holds 2^24 entries, and the
+  import's edge checks keep one per triangle side), places objects or nodes at most a million times (a child shared at
+  every level doubles the work), and refuses an XML tag, comment or quote left open, a PLY list of negative length,
+  and a glTF accessor without data. A mirrored 3MF placement keeps its triangles facing out.
+- **`mesh.convert` (`src/ops/cadops.ts`, `GeometryKernel.meshToSolid`):** a closed mesh body rebuilt as a solid of flat
+  faces under its name (coplanar triangles merged within `tolerance`, default 0.05 mm), a feature of the mesh's
+  component, bound to the step that made the mesh so a rename keeps it. Its faces are named `f1`, `f2`… and its edges
+  by the faces they join, as an imported STEP body's are, so a sketch or a fillet can take them. Shells are added and
+  cut largest first (an island in a cavity stays), and a conversion that would lose a shell is refused. App: Convert
+  Mesh in a mesh face's context menu. Not ported: `method: reconstruct`, `repair`, the straight-extrusion recognition.
+- **Mesh bodies in STEP (`ReplicadKernel.readStep`, `writeStep`, `src/ops/step.ts`):** `file.insert_step` brings a STEP
+  file's AP242 tessellated solids and shells in as mesh bodies and surfaces, named from the file;
+  `file.export_step` writes a mesh body as `TESSELLATED_SOLID` (a mesh surface as `TESSELLATED_SHELL`) beside the exact
+  solids (upstream leaves mesh bodies out). Checked in replicad-opencascadejs 1.2.1: OCCT reads and writes tessellated
+  geometry by default.
+- **`file.stl_to_step` (`src/ops/commands/file.stl_to_step.ts`):** an STL file as a STEP file of solids, each closed
+  mesh converted as `mesh.convert` does, the open design unchanged. A read as `file.export_step` is: `input` is an STL
+  asset (the MCP server reads a file path into the assets for the read and lets it go again, leaving an STL the design
+  held before) and the STEP text comes
+  back as `data`; `output` is refused and `units` required (decision 45). No app command yet.
+- Tests: `tests/mesh.test.ts`, `tests/meshbody-kernel.test.ts`, `tests/mesh-step.test.ts`,
+  `tests/mesh-import.test.ts`; session `tests/sessions/mesh-import`. Ledger: `file.insert_mesh`, `mesh.convert`,
+  `file.stl_to_step` and the `MeshImport` and `MeshConvert` feature kinds ported at b01cd951. Left: `TODOS.md`, "Mesh
+  bodies: what the 2026-12-20 port left".
 
 ## Unreleased: exports written to files and Also save as, ported from b01cd951 (2026-12-20)
 

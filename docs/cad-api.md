@@ -50,7 +50,8 @@ are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`
 stage 2.
 
 **NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
-`requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body, 2026-12-20; `component.mirror.body`, the step
+`requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body,
+`file.import_mesh`, the step `file.insert_mesh` makes per mesh, and `component.mirror.body`, the step
 `component.mirror` makes per body of an opposite-hand mirror, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
@@ -64,7 +65,8 @@ The overlay also records, per command, `effects` (`read-only | mutating | file-i
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
 `view.*`, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
 it refuses, stated so a client never discovers it by trial: `file.export` without URDF,
-`file.insert_step` without IGES, FreeCAD or Rhino files, `solid.fillet` without point picks, `sketch.trim.path` without
+`file.insert_step` without IGES, FreeCAD or Rhino files, `file.insert_mesh` without OpenUSD files, `mesh.convert`
+without `method: reconstruct`, `solid.fillet` without point picks, `sketch.trim.path` without
 `dry_run`), `dependencies`, and
 the schemas.
 
@@ -90,7 +92,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `document.metadata`,
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
 `component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties` through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
@@ -198,6 +200,13 @@ sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow s
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
 fixed by its hash, so the numbering moves only when the import is amended to another file.
+A mesh body (`file.import_mesh`, the step `file.insert_mesh` makes per mesh, 2026-12-20) names no faces, edges or
+corners: a pick on it selects the body, and a step that needs a face refuses it until `mesh.convert` makes it a solid.
+That solid (`mesh.convert`, 2026-12-20) names its flat faces `f1`, `f2`… and its edges and corners by their faces, as
+an imported body does, so a sketch or a fillet can take them.
+A mesh file holds at most 5 million triangles and 5 million points (upstream: 20 million; a V8 Map holds 2^24 entries,
+and the import's edge checks keep one per triangle side) and places its objects or nodes at most a million times
+(`src/mesh/read/types.ts`); past these, and on a malformed file, `file.insert_mesh` refuses at `/path` with the reason.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -313,9 +322,10 @@ upstream at `b01cd951`):
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
-solids of one product, by OCCT's STEP reader and writer; 2026-12-20), with readStep's `part` frame (each body in its own
-part's frame) and writeStepAssembly (an assembly, each product written once and placed by its occurrences; 2026-12-20,
-the extensions plan's "STEP assemblies (after A1)"). Degrees and mm on
+solids of one product, by OCCT's STEP reader and writer; a mesh body read and written as AP242 tessellated geometry;
+2026-12-20), with readStep's `part` frame (each body in its own part's frame) and writeStepAssembly (an assembly, each
+product written once and placed by its occurrences; 2026-12-20, the extensions plan's "STEP assemblies (after A1)"),
+and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,

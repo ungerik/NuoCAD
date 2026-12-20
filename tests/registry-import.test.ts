@@ -12,12 +12,12 @@ describe("the command definitions", () => {
   // touches the DOM at import, an id is listed twice (the map would hide one), or a definition loses its summary;
   // why_new=the registry is new; seam=none; no_claim=that a bundler tree-shakes them.
   it("import and emit schemas without the kernel or the solver", () => {
-    expect(DEFINITIONS.map((d) => d.id)).toEqual(["sketch.inspect", "sketch.solve", "sketch.sweep", "inspect.measure", "sketch.export_dxf", "sketch.drawing_bounds", "file.save", "doc.open", "file.save_mesh", "file.export_step", "file.insert_step", "document.metadata", "inspect.clearance", "inspect.gap", "inspect.interference", "requirement.list", "assembly.intended_contact.list", "component.list", "component.properties", "component.metadata", "assembly.bom", "occurrence.properties"]);
+    expect(DEFINITIONS.map((d) => d.id)).toEqual(["sketch.inspect", "sketch.solve", "sketch.sweep", "inspect.measure", "sketch.export_dxf", "sketch.drawing_bounds", "file.save", "doc.open", "file.save_mesh", "file.export_step", "file.insert_step", "file.insert_mesh", "file.stl_to_step", "document.metadata", "inspect.clearance", "inspect.gap", "inspect.interference", "requirement.list", "assembly.intended_contact.list", "component.list", "component.properties", "component.metadata", "assembly.bom", "occurrence.properties"]);
     expect(REGISTRY.size).toBe(DEFINITIONS.length);
     for (const d of DEFINITIONS) {
-      // The reads, the file-io commands the host runs (src/ops/commands/file.ts), and file.insert_step, a step that
-      // makes its own (src/ops/commands/file.insert_step.ts).
-      expect(d.effects).toBe(d.id === "file.save" || d.id === "doc.open" ? "file-io" : d.id === "file.insert_step" ? "mutating" : "read-only");
+      // The reads, the file-io commands the host runs (src/ops/commands/file.ts), and file.insert_step and
+      // file.insert_mesh, steps that make their own (src/ops/commands/file.insert_step.ts, file.insert_mesh.ts).
+      expect(d.effects).toBe(d.id === "file.save" || d.id === "doc.open" ? "file-io" : d.id === "file.insert_step" || d.id === "file.insert_mesh" ? "mutating" : "read-only");
       expect(d.summary.length).toBeGreaterThan(20);
       expect(toJsonSchema(d.params)).toMatchObject({ type: "object" });
       expect(toJsonSchema(d.result)).toMatchObject({ type: "object" });

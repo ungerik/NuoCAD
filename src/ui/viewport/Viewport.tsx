@@ -71,6 +71,7 @@ import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 import { EvidenceOverlay } from "./EvidenceOverlay";
+import { convertMesh, meshFaceRefusal } from "../meshPick";
 
 /** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
  *  decide the projection (an open sketch draws orthographic), and react-three-fiber draws with the camera that gives. */
@@ -174,7 +175,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     // A flat face, named by its step and role (sketch_face.rs).
     if (p?.sel.kind === "face") {
       const face = faceRef(p.sel.body, p.sel.index);
-      if (!face) return s.say("Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true);
+      if (!face) return s.say(meshFaceRefusal("Create Sketch", p.sel.body) ?? "Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true);
       void createSketchOn({ face: face.ref }, face.label);
     }
     return;
@@ -192,7 +193,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name, planeLabel: `${p.sel.name} plane` });
     if (p?.sel.kind === "face") {
       const face = faceRef(p.sel.body, p.sel.index);
-      if (!face) return s.say("Insert SVG: this face has no stable reference yet (it was not made by an extrude)", true);
+      if (!face) return s.say(meshFaceRefusal("Insert SVG", p.sel.body) ?? "Insert SVG: this face has no stable reference yet (it was not made by an extrude)", true);
       s.patchDialog({ plane: { face: face.ref }, planeLabel: face.label });
     }
     return;
@@ -202,7 +203,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name, planeLabel: `${p.sel.name} plane` });
     if (p?.sel.kind === "face") {
       const face = faceRef(p.sel.body, p.sel.index);
-      if (!face) return s.say("Redefine Sketch Plane: this face has no stable reference yet (it was not made by an extrude)", true);
+      if (!face) return s.say(meshFaceRefusal("Redefine Sketch Plane", p.sel.body) ?? "Redefine Sketch Plane: this face has no stable reference yet (it was not made by an extrude)", true);
       s.patchDialog({ plane: { face: face.ref }, planeLabel: face.label });
     }
     return;
@@ -706,7 +707,7 @@ export function Viewport() {
         const p = input ? pickAt(x, y, input) : null;
         const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
         const label = dlg.kind === "hole" ? "Hole" : "Extrude";
-        if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(`${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
+        if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(meshFaceRefusal(label, p.sel.body) ?? `${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
         if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
         return;
       }
@@ -743,7 +744,7 @@ export function Viewport() {
         const p = input ? pickAt(x, y, input) : null;
         if (p?.sel.kind === "face") {
           const face = faceRef(p.sel.body, p.sel.index);
-          if (!face) return s.say(`${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (its step does not name it by a role)`, true);
+          if (!face) return s.say(meshFaceRefusal(dlg.kind === "emboss" ? "Emboss" : "Engrave", p.sel.body) ?? `${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (its step does not name it by a role)`, true);
           s.patchDialog({ face, pickFace: false });
         }
         return;
@@ -865,8 +866,10 @@ export function Viewport() {
         { label: "Clear Selection", key: "Esc", run: () => s.select(null) },
       ];
     } else if (p?.sel.kind === "face") {
+      const meshBody = s.snapshot?.bodies.find((b) => b.name === (p.sel as { body: string }).body && b.mesh)?.name;
       items = [
-        { label: "Create Sketch", icon: "sketch", run: () => { const sel = p.sel as { body: string; index: number }; const face = faceRef(sel.body, sel.index); if (face) void createSketchOn({ face: face.ref }, face.label); else s.say("Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true); } },
+        ...(meshBody ? [{ label: "Convert Mesh", icon: "import", run: () => void convertMesh(meshBody) }, "sep" as const] : []),
+        { label: "Create Sketch", icon: "sketch", run: () => { const sel = p.sel as { body: string; index: number }; const face = faceRef(sel.body, sel.index); if (face) void createSketchOn({ face: face.ref }, face.label); else s.say(meshFaceRefusal("Create Sketch", sel.body) ?? "Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true); } },
         { label: "Extrude", icon: "extrude", key: "E", disabled: "extruding a face is not ported to NuoCAD yet" },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
