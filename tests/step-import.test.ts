@@ -40,6 +40,14 @@ function twoBoxesStep(product = "Fixture"): string {
   return must(src.file.exportStep({ name: product })).data;
 }
 
+/** A PNG's signature and IHDR alone, `w` by `h` pixels: as much of an image as a canvas reads. */
+function png(w: number, h: number): Uint8Array {
+  const b = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52];
+  for (const v of [w, h]) b.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+  b.push(8, 6, 0, 0, 0, 0, 0, 0, 0);
+  return new Uint8Array(b);
+}
+
 /** A design holding `step` as an asset, and the asset's name. */
 function withAsset(step: string): { ops: PilotCadOps; asset: string } {
   const ops = new PilotCadOps(kernel, solver);
@@ -387,6 +395,65 @@ describe("file.insert_step", () => {
     expect(bodiesOf(must(ops.amend(r.feature, { body_index: null }, meta(ops, "every body again"))))).toEqual([["Peg"], []]);
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box", "Peg"]);
     expect(bodiesOf(must(ops.retract(r.feature, meta(ops, "take the import away"))))).toEqual([[], ["Box", "Peg"]]);
+  });
+
+  // Value: protects=an import amended to a revised file whose bodies trade names (Box and Peg listed the other way round)
+  // lands, each body taking its new name; fails_when=the rebuild checks each body's new name against its own sibling,
+  // which still holds it, and refuses the amend; why_new=finding 1 of the final read-only review (2026-12-20);
+  // seam=amendError's file.import_body name check under rebuildExtension; no_claim=a name another import or body holds.
+  it("amends an import to a file whose bodies trade names", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    const src = new PilotCadOps(kernel, solver);
+    box(src, { p0: [50, 0], p1: [60, 10], name: "Peg" });
+    box(src);
+    const swapped = must(ops.addAsset(new TextEncoder().encode(must(src.file.exportStep({ name: "Fixture" })).data))).asset;
+    const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the first file")));
+    expect(ops.getState().bodies.map((b) => [b.name, b.step])).toEqual([["Box", r.generated!["body-1"]], ["Peg", r.generated!["body-2"]]]);
+    must(ops.amend(r.feature, { path: swapped }, meta(ops, "the revised file, its bodies listed the other way round")));
+    expect(ops.getState().bodies.map((b) => [b.name, b.step]).sort()).toEqual([["Box", r.generated!["body-2"]], ["Peg", r.generated!["body-1"]]]);
+    expect(bodies(ops).sort()).toEqual([["Box", 24000], ["Peg", 2000]]);
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+  });
+
+  // Value: protects=an amend that moves a reference off an imported face keeps no record of that face's file, so a
+  // later change of the import's file asks nothing of it; fails_when=the amend carries the step's old `sources` forward
+  // (a canvas amend copies its decision) and the canvas turns into a conflict about a face it no longer uses;
+  // why_new=finding 2 of the final read-only review (2026-12-20); seam=withSources on an amend; no_claim=references the
+  // amend keeps (they keep their files, tested above).
+  it("forgets the file of a face an amend moved off", () => {
+    const { ops, asset } = withAsset(twoBoxesStep());
+    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
+    const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
+    const block = r.generated!["body-1"]!;
+    const top = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
+    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
+    const image = must(ops.addAsset(png(40, 20))).asset;
+    const canvas = must(ops.execute("canvas.insert", { path: image, plane: { face: { step: block, role: top } }, name: "Label", width: 20 }, meta(ops, "a label on the top")));
+    const logged = () => ops.entries().map((x) => x.entry).filter((e) => (e.kind === "op" || e.kind === "amend") && e.stepId === canvas.feature).at(-1)!;
+    expect((logged() as { decided?: Record<string, unknown> }).decided).toHaveProperty("sources");
+    must(ops.amend(canvas.feature, { plane: "XY" }, meta(ops, "on the ground instead")));
+    expect((logged() as { decided?: Record<string, unknown> }).decided).not.toHaveProperty("sources");
+    must(ops.amend(r.feature, { path: other }, meta(ops, "the supplier's new file")));
+    expect(ops.getState().steps.find((s) => s.stepId === canvas.feature)!.status).toBe("ok");
+    expect(ops.getState().conflicts).toEqual([]);
+  });
+
+  // Value: protects=an import whose STEP file was missing builds once the same file is added to the design;
+  // fails_when=the body memo keeps the failed build (its key names the path, not whether the file is there) and the
+  // import stays failed until the design is saved and opened again; why_new=finding 3 of the final read-only review
+  // (2026-12-20); seam=the file.import_body memo key; no_claim=another file under the same name (a name is a hash).
+  it("builds an import whose missing file is added back", () => {
+    const step = twoBoxesStep();
+    const { ops } = withAsset(step);
+    const asset = must(ops.addAsset(new TextEncoder().encode(step))).asset;
+    must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring it in")));
+    const bare = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(bare.getState().steps.filter((s) => s.command === "file.import_body").map((s) => s.status)).toEqual(["failed", "failed"]);
+    must(bare.addAsset(new TextEncoder().encode(step)));
+    box(bare, { p0: [100, 0], p1: [110, 10], name: "Later" });
+    expect(bare.getState().steps.filter((s) => s.command === "file.import_body").map((s) => s.status)).toEqual(["ok", "ok"]);
+    expect(bodies(bare).sort()).toEqual([["Box", 24000], ["Later", 2000], ["Peg", 2000]]);
   });
 
   // Value: protects=the file travels with the design: a log replayed with its assets builds the same bodies, without

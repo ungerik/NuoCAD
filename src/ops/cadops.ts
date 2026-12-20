@@ -3579,7 +3579,16 @@ export class PilotCadOps implements CadOps {
       params = merged;
     }
     const sources = sourcesFor(params, this.sourceLookup(), held ? recordedSources(held) : []);
-    return sources.length ? { ...entry, decided: { ...(entry.decided ?? {}), [SOURCES]: sources } } : entry;
+    // The files are those of the references the entry holds now: an amend that copies the step's decision (a canvas's)
+    // carries no record of a face it moved off.
+    if (entry.decided === undefined || !(SOURCES in entry.decided)) return sources.length ? { ...entry, decided: { ...(entry.decided ?? {}), [SOURCES]: sources } } : entry;
+    const { [SOURCES]: _old, ...rest } = entry.decided;
+    void _old;
+    if (sources.length) return { ...entry, decided: { ...rest, [SOURCES]: sources } };
+    if (Object.keys(rest).length) return { ...entry, decided: rest };
+    const { decided: _was, ...bare } = entry;
+    void _was;
+    return bare;
   }
 
   /** The steps and makers a reference's role is traced through to the imports it reaches (src/ops/sources.ts). */
@@ -4385,7 +4394,7 @@ export class PilotCadOps implements CadOps {
     }
     // An import's body takes a name no other body holds, as every body maker's amend does: two bodies of one name would
     // leave one of them out of the design.
-    if (command === "file.import_body" && "name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
+    if (command === "file.import_body" && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
       return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
@@ -4896,6 +4905,19 @@ export class PilotCadOps implements CadOps {
       ? list.map((t) => keptTools?.get(String(t)) ?? this.bodyMaker(String(t)))
       : (Array.isArray(step.decided?.["tools"]) ? step.decided["tools"] : list.map((t) => this.bodyMaker(String(t))));
     return target && tools.every((t) => typeof t === "string") ? { target, tools } : undefined;
+  }
+
+  /** Names an import's body may not take on an amend (namesHeld). While its owner rebuilds it, the owner's other body
+   *  steps are left out: their names were chosen with this one's (stepFileInfo's `taken`), and they take their new ones
+   *  in turn, so bodies that trade names (a revised file listing them the other way round) do not refuse each other. */
+  private importNamesHeld(stepId: string): Set<string> {
+    const held = this.namesHeld(stepId);
+    const owner = this.folded.steps.find((s) => s.stepId === stepId)?.owner;
+    if (owner === undefined || owner !== this.regenerating) return held;
+    const siblings = new Set(this.folded.steps.filter((s) => s.owner === owner && s.command === "file.import_body" && s.stepId !== stepId).map((s) => s.stepId));
+    for (const s of this.folded.steps) if (siblings.has(s.stepId) && typeof s.params["name"] === "string") held.delete(s.params["name"]);
+    for (const [name, b] of this.state.bodies) if (siblings.has(b.maker)) held.delete(name);
+    return held;
   }
 
   /** Names a new or renamed body may not take: every built body, and every step on the path that names one (an extrude, a

@@ -84,9 +84,14 @@ by later steps.
   no longer drops the step's earlier decision (`prior`). Only an owner with a row of its own (an import) folds its
   generated steps in the timeline, and only a component an import made is deleted through it. Insert STEP lets go of
   a picked file that is no STEP file; the MCP server's `.jsonl` save names the STEP files a bare log cannot hold.
+- **Found in the final read-only review, 2026-12-20:** an import amended to a revised file whose bodies trade names
+  (Box and Peg listed the other way round) was refused, each body's new name checked against its sibling that still held
+  it; an amend that moved a reference off an imported face (a canvas's, whose amend copies its decision) kept that
+  face's file, and a later change of the file raised a conflict about a face the step no longer used; an import whose
+  STEP file was missing stayed failed after the file was added, until the design was opened again.
 - **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
   `tests/ui-step-import.test.ts`, sessions
-  `tests/sessions/step-import` and `tests/sessions/step-import-changed-file`; the session checks and `scripts/project.ts` now replay a recording with its project's
+  `tests/sessions/step-import`, `tests/sessions/step-import-changed-file` and `tests/sessions/step-import-swapped-names`; the session checks and `scripts/project.ts` now replay a recording with its project's
   assets.
 
 ## Unreleased: the package's type declarations check again (2026-12-20)

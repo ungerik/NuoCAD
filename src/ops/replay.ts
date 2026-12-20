@@ -1205,7 +1205,8 @@ export class Replayer {
         if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
         // The file is read inside the build, behind the memo: a replay that finds the body built reads no file (a design
         // of more imports than the read cache holds would read them all again on every change otherwise).
-        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up]), [name], () => {
+        // Whether the file is there is part of the key: a build that failed for want of it is built when it comes.
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up, this.assetBytes(path) !== undefined]), [name], () => {
           const read = this.stepFile(path, up);
           if ("error" in read) throw new Error(read.error);
           const shape = read.shapes[k - 1];
