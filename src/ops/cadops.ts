@@ -813,7 +813,8 @@ export interface OpsOptions {
   readonly assets?: AssetStore;
 }
 
-/** The commands a log may name, as the pilot implements them: a loaded op entry naming another is refused. */
+/** The commands the pilot implements itself. A log may also name the registry's builder steps (file.insert_step, extension
+ *  steps): parse a log with loadableCommands(), not with these alone. */
 export const COMMAND_IDS: ReadonlySet<string> = new Set(Object.keys(KEYS));
 
 /**
@@ -3341,7 +3342,9 @@ export class PilotCadOps implements CadOps {
     const read = this.replayer.stepFile(asset, up);
     if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
     const bytes = this.assets.stepBytes(asset)!;
-    const own = new Set(this.folded.steps.filter((s) => s.owner === owner).map((s) => s.stepId));
+    // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
+    // name, so neither may free a name another body holds.
+    const own = new Set(this.folded.steps.filter((s) => s.owner === owner && s.command === "file.import_body" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId)).map((s) => s.stepId));
     const taken = this.namesHeld();
     for (const s of this.folded.steps) if (own.has(s.stepId) && typeof s.params["name"] === "string") taken.delete(s.params["name"]);
     for (const [name, b] of this.state.bodies) if (own.has(b.maker)) taken.delete(name);
@@ -3418,11 +3421,9 @@ export class PilotCadOps implements CadOps {
         const r = this.appendOp(def.id, values, next(), stepId, decided, parentComp);
         if (!r.ok) return r;
         // The unit's bodies, not only the last entry's (which builds nothing itself), and what its steps warned of.
-        const bodies = [...bodyChanges(prior, this.state)];
-        const named = (change: "created" | "changed" | "removed") => bodies.filter(([, c]) => c === change).map(([n]) => n);
         const ids = new Set(Object.values(generated));
         const warned = [...new Set(this.state.steps.filter((s) => ids.has(s.stepId) && s.warning).map((s) => s.warning!))];
-        return ok({ ...r.value, created_bodies: named("created"), changed_bodies: named("changed"), removed_bodies: named("removed"), warnings: [...warned, ...r.value.warnings], operationId: meta.operationId, generated, ...(ownComp ? { component: ownComp } : {}) });
+        return ok({ ...r.value, ...this.unitBodies(prior), warnings: [...warned, ...r.value.warnings], operationId: meta.operationId, generated, ...(ownComp ? { component: ownComp } : {}) });
       }));
     });
   }
@@ -3465,6 +3466,7 @@ export class PilotCadOps implements CadOps {
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
+    const prior = this.state;
     return this.inUnit(meta, (next) => this.withActiveComponent(targetComp, () => {
       const outer = this.regenerating;
       this.regenerating = stepId;
@@ -3513,7 +3515,7 @@ export class PilotCadOps implements CadOps {
         const entry: Entry = { kind: "amend", stepId, params: json(params), decided: json({ extension: def.extension?.version ?? null, generated, ...(ownComp ? { component: ownComp } : {}) }), ...this.entryMeta(next()) };
         const r = this.appendEntry(entry, meta, stepId);
         if (!r.ok) return r;
-        return ok({ ...r.value, operationId: meta.operationId, generated, changed: { ...r.value.changed, values: valuesChanged } });
+        return ok({ ...r.value, ...this.unitBodies(prior), operationId: meta.operationId, generated, changed: { ...r.value.changed, values: valuesChanged } });
       } finally {
         this.regenerating = outer;
       }
@@ -3529,6 +3531,7 @@ export class PilotCadOps implements CadOps {
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
+    const prior = this.state;
     return this.inUnit(meta, (next) => {
       const outer = this.regenerating;
       const outerRetracting = this.retractingExtension;
@@ -3546,12 +3549,20 @@ export class PilotCadOps implements CadOps {
           if (!r.ok) return r;
         }
         const r = this.appendEntry({ kind: "retract", stepId, ...this.entryMeta(next()) }, meta, stepId);
-        return r.ok ? ok({ ...r.value, operationId: meta.operationId }) : r;
+        return r.ok ? ok({ ...r.value, ...this.unitBodies(prior), operationId: meta.operationId }) : r;
       } finally {
         this.regenerating = outer;
         this.retractingExtension = outerRetracting;
       }
     });
+  }
+
+  /** The bodies a unit of several entries made, changed and removed since `prior`: an extension step's own entry builds
+   *  nothing, so its reply names what its generated steps did. */
+  private unitBodies(prior: ReplayState): Pick<OpResult, "created_bodies" | "changed_bodies" | "removed_bodies"> {
+    const bodies = [...bodyChanges(prior, this.state)];
+    const named = (change: "created" | "changed" | "removed") => bodies.filter(([, c]) => c === change).map(([n]) => n);
+    return { created_bodies: named("created"), changed_bodies: named("changed"), removed_bodies: named("removed") };
   }
 
   /** The meta fields an entry records for `meta`. */
@@ -4340,6 +4351,11 @@ export class PilotCadOps implements CadOps {
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
+    }
+    // An import's body takes a name no other body holds, as every body maker's amend does: two bodies of one name would
+    // leave one of them out of the design.
+    if (command === "file.import_body" && "name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
+      return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
     if (command === "sketch.constraint.fix" && params["fixed"] === null) return badParams("amend", "/fixed", "true or false: a fix records whether it fixed or unfixed", null);

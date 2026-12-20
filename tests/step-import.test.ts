@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadCadRuntime } from "../src/lib/index.js";
+import { COMMAND_IDS, loadableCommands, loadCadRuntime, parseLog } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { nodeStepReader } from "../src/lib/mcp-server.js";
 import { MAX_GENERATED_STEPS, PilotCadOps } from "../src/ops/cadops.js";
@@ -38,6 +38,27 @@ function withAsset(step: string): { ops: PilotCadOps; asset: string } {
   const a = must(ops.addAsset(new TextEncoder().encode(step)));
   expect(a).toMatchObject({ format: "step", asset: expect.stringMatching(/^assets\/[0-9a-f]{64}\.step$/) });
   return { ops, asset: a.asset };
+}
+
+/** `step` with a second product beside its solids: a wireframe of one polyline, which OCCT reads as a loose edge. */
+function withWireframe(step: string): string {
+  const id = (pattern: RegExp) => pattern.exec(step)![1]!;
+  const product = id(/(#\d+) = PRODUCT_CONTEXT\(/u);
+  const definition = id(/(#\d+) = PRODUCT_DEFINITION_CONTEXT\(/u);
+  const context = id(/#\d+ = (?:ADVANCED_BREP_)?SHAPE_REPRESENTATION\('',\([^)]*\),(#\d+)\)/u);
+  const wire = [
+    "#90003=SHAPE_DEFINITION_REPRESENTATION(#90004,#90010);",
+    "#90004=PRODUCT_DEFINITION_SHAPE('','',#90005);",
+    `#90005=PRODUCT_DEFINITION('design','',#90006,${definition});`,
+    "#90006=PRODUCT_DEFINITION_FORMATION('','',#90007);",
+    `#90007=PRODUCT('Sketch','Sketch','',(${product}));`,
+    `#90010=GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION('',(#90011),${context});`,
+    "#90011=GEOMETRIC_CURVE_SET('',(#90012));",
+    "#90012=POLYLINE('',(#90013,#90014));",
+    "#90013=CARTESIAN_POINT('',(0.,0.,50.));",
+    "#90014=CARTESIAN_POINT('',(10.,0.,50.));",
+  ].join("\n");
+  return step.replace("ENDSEC;\nEND-ISO", `${wire}\nENDSEC;\nEND-ISO`);
 }
 
 const bodies = (ops: PilotCadOps) => ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]);
@@ -120,6 +141,58 @@ describe("file.insert_step", () => {
     expect(ops.getState().steps).toEqual([]);
   });
 
+  // Value: protects=the asset store keeps bytes of its own: a caller (the MCP server, a Node script) reusing its Buffer
+  // after asset.add leaves the asset its hash names as it was; fails_when=the store holds a view of the caller's Buffer
+  // (Buffer.slice() is no copy) and the import reads the changed bytes; why_new=the 2026-12-20 outside review;
+  // seam=AssetStore.addStep's copy; no_claim=images (the same copy, through addImage).
+  it("keeps an asset's bytes when the caller changes its Buffer", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const buffer = Buffer.from(twoBoxesStep());
+    const a = must(ops.addAsset(buffer));
+    buffer.fill(0x20);
+    must(ops.execute("file.insert_step", { path: a.asset }, meta(ops, "the file as it was added")));
+    expect(bodies(ops)).toEqual([["Box", 24000], ["Peg", 2000]]);
+  });
+
+  // Value: protects=an amend of an import frees only the names its own bodies hold: the component it makes may share
+  // its name with another body of the design, which keeps it; fails_when=the rebuild frees the component's name and
+  // the import's body takes a name another body holds; why_new=the 2026-12-20 outside review; seam=cadops
+  // stepFileInfo; no_claim=names freed by a retract (a retracted step holds none).
+  it("keeps another body's name when an amended import shares it with its component", () => {
+    const src = new PilotCadOps(kernel, solver);
+    box(src, { name: "Solid1" });
+    const { ops, asset } = withAsset(must(src.file.exportStep({ name: "Widget" })).data);
+    box(ops, { name: "Widget" });
+    const r = must(ops.execute("file.insert_step", { path: asset, name: "Widget" }, meta(ops, "bring the widget in")));
+    expect(r.created_bodies).toEqual(["Widget 2"]);
+    must(ops.amend(r.feature, { up: "y" }, meta(ops, "Y up after all")));
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Widget", "Widget 2"]);
+  });
+
+  // Value: protects=what a file holds beside its solids and shells (here a wireframe's edge) is left out and said so,
+  // each Import step warning and the import's reply saying it once; fails_when=the loose edge is dropped silently, or
+  // the reply repeats one warning per body; why_new=the pre-landing review's fix (1dc896f2) had no test;
+  // seam=ReplicadKernel.readStep's leftOut, the replayer's file.import_body warning, extensionStep's warnings;
+  // no_claim=loose faces (counted the same way).
+  it("says once that it left out the file's loose edges", () => {
+    const { ops, asset } = withAsset(withWireframe(twoBoxesStep()));
+    const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the file with its sketch")));
+    expect(bodies(ops)).toEqual([["Box", 24000], ["Peg", 2000]]);
+    expect(r.warnings.filter((w) => w.includes("loose faces and edges"))).toEqual(["the STEP file also holds 1 loose faces and edges in no solid or shell; they were left out"]);
+  });
+
+  // Value: protects=a solid OCCT cannot read (here its shell names an entity the file lacks) is said to be left out:
+  // OCCT drops it without a word, so the solids the text names are counted against those read; fails_when=the import
+  // lands one body of two with no warning; why_new=the 2026-12-20 outside review; seam=Replayer.stepFile's missing
+  // count, the file.import_body warning; no_claim=which body keeps which name (names pair by position, TODOS.md).
+  it("says when the file names a solid OCCT could not read", () => {
+    const broken = twoBoxesStep().replace(/MANIFOLD_SOLID_BREP\('Peg',#\d+\)/u, "MANIFOLD_SOLID_BREP('Peg',#99999)");
+    const { ops, asset } = withAsset(broken);
+    const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the file with a broken solid")));
+    expect(ops.getState().bodies).toHaveLength(1);
+    expect(r.warnings).toContain("the STEP file names 1 more solids than OCCT could read; they were left out");
+  });
+
   // Value: protects=imported faces and edges are references later steps build on (owner decision 2026-12-20): a sketch
   // on a numbered face, a cut from it, a fillet on an edge named by its faces; and an amend of the import's name renames
   // its component, the bodies keeping the file's names and what was built on them; a retract takes the import and its
@@ -154,16 +227,20 @@ describe("file.insert_step", () => {
   });
 
   // Value: protects=an amend to body_index retracts the body it leaves out and keeps the other's step (by difference),
-  // and an amend back lands it again; fails_when=the amend regenerates every body, or leaves the dropped one;
-  // why_new=the STEP port is new; seam=rebuildExtension; no_claim=amending to another file (a new asset lands new steps
-  // where the solids' count or names change).
+  // and an amend back lands it again; each reply, and a retract's, names the bodies the whole change made and removed;
+  // fails_when=the amend regenerates every body, or leaves the dropped one, or a reply names only what the import's own
+  // entry built (nothing); why_new=the STEP port is new (the replies: the 2026-12-20 outside review); seam=rebuildExtension,
+  // retractExtension, unitBodies; no_claim=amending to another file (a new asset lands new steps where the solids' count
+  // or names change).
   it("rebuilds by difference when the import is amended", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the whole file")));
-    must(ops.amend(r.feature, { body_index: 0 }, meta(ops, "only the box")));
+    const bodiesOf = (x: { created_bodies: readonly string[]; removed_bodies: readonly string[] }) => [x.created_bodies, x.removed_bodies];
+    expect(bodiesOf(must(ops.amend(r.feature, { body_index: 0 }, meta(ops, "only the box"))))).toEqual([[], ["Peg"]]);
     expect(ops.getState().bodies.map((b) => [b.name, b.step])).toEqual([["Box", r.generated!["body-1"]]]);
-    must(ops.amend(r.feature, { body_index: null }, meta(ops, "every body again")));
+    expect(bodiesOf(must(ops.amend(r.feature, { body_index: null }, meta(ops, "every body again"))))).toEqual([["Peg"], []]);
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box", "Peg"]);
+    expect(bodiesOf(must(ops.retract(r.feature, meta(ops, "take the import away"))))).toEqual([[], ["Box", "Peg"]]);
   });
 
   // Value: protects=the file travels with the design: a log replayed with its assets builds the same bodies, without
@@ -241,6 +318,10 @@ describe("file.insert_step", () => {
     const saved = rt.handle({ kind: "log" });
     if (saved.kind !== "log") throw new Error(saved.kind);
     expect(Object.keys(saved.assets)).toEqual([name]);
+    // A library user parses the saved log with the commands the library names: the import's own command is a builder
+    // step, which loadableCommands() holds and COMMAND_IDS does not.
+    expect(parseLog(saved.log, loadableCommands()).ok).toBe(true);
+    expect(COMMAND_IDS.has("file.insert_step")).toBe(false);
     const read = readDesignFile(writeProject({ ...newProject(saved.log), files: new Map(Object.entries(saved.assets)) }));
     if (!read.ok) throw new Error(read.what);
     expect(new TextDecoder().decode(assetsOf(read.project)[name])).toBe(twoBoxesStep());
@@ -274,6 +355,13 @@ describe("file.import_body", () => {
     refused(ops.file.importBody({ path: asset, solid: 3 }, meta(ops, "past the file")), "BadParams");
     refused(ops.file.importBody({ path: asset, solid: 0 }, meta(ops, "counted from 0")), "BadParams");
     refused(ops.file.importBody({ path: asset, solid: 1, extra: true }, meta(ops, "an unknown key")), "BadParams");
+    // Value: protects=an amend of the step keeps names unique too; fails_when=the amend lands and one of the two bodies of
+    // that name drops out of the design; why_new=the 2026-12-20 outside review; seam=cadops amend's name check;
+    // no_claim=none beyond protects.
+    const base = ops.getState().bodies.find((b) => b.name === "Base")!.step;
+    expect(refused(ops.amend(base, { name: r.created_bodies[0]! }, meta(ops, "the peg's name")), "BadParams").context).toMatchObject({ pointer: "/name" });
+    expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Base", r.created_bodies[0]!].sort());
+    must(ops.amend(base, { name: "Plate" }, meta(ops, "a name of its own")));
   });
 });
 

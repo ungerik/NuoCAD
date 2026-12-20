@@ -82,8 +82,11 @@ function escapeWide(text: string): string {
 }
 
 /** A string of a STEP file read back: `''` one quote, `\\` one backslash, the \X\hh, \X2\…\X0\ and \X4\…\X0\ escapes their
- *  characters, \S\c the upper half of ISO 8859-1, \P…\ (a code page switch) dropped. `body` is the text between the quotes. */
-export function readStepString(body: string): string {
+ *  characters, \S\c the upper half of ISO 8859-1, \P…\ (a code page switch) and line breaks dropped. `body` is the text
+ *  between the quotes. */
+export function readStepString(wrapped: string): string {
+  // A writer's line wraps are no characters of the string (ISO 10303-21), and may fall inside an escape.
+  const body = wrapped.replace(/[\r\n]/gu, "");
   let out = "";
   for (let i = 0; i < body.length; ) {
     const c = body[i]!;

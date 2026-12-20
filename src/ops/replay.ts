@@ -49,6 +49,7 @@ import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
+import { readStepText } from "./step.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
@@ -291,6 +292,10 @@ interface Ctx {
   threads: ThreadInfo[];
 }
 
+/** What the replayer read of a STEP file: the kernel's read, and how many solids the file's text names that the kernel
+ *  did not bring (OCCT drops a solid it cannot read without a word). */
+export type StepFileRead = StepRead & { readonly missing: number };
+
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
   private readonly memo = new Map<string, Memo>();
@@ -319,7 +324,7 @@ export class Replayer {
   private assetBytes: (name: string) => Uint8Array | undefined = () => undefined;
   /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
    *  (a small cache: each entry holds every body of the file). */
-  private readonly stepReads = new Map<string, StepRead | { readonly error: string }>();
+  private readonly stepReads = new Map<string, StepFileRead | { readonly error: string }>();
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -333,7 +338,7 @@ export class Replayer {
 
   /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
    *  design holds no such asset or the kernel cannot read it. */
-  stepFile(name: string, up: StepUp): StepRead | { readonly error: string } {
+  stepFile(name: string, up: StepUp): StepFileRead | { readonly error: string } {
     const key = `${name}\u0000${up}`;
     const known = this.stepReads.get(key);
     if (known) {
@@ -344,9 +349,13 @@ export class Replayer {
     }
     const bytes = this.assetBytes(name);
     if (!bytes) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
-    let read: StepRead | { readonly error: string };
+    let read: StepFileRead | { readonly error: string };
     try {
-      read = this.kernel.readStep(bytes, up);
+      const shapes = this.kernel.readStep(bytes, up);
+      // OCCT leaves out a solid it cannot read (a shell it cannot find, an entity it does not know) and says nothing: the
+      // solids the text names and the reader did not bring are counted, so the import says so.
+      const named = readStepText(bytes).solidNames.length;
+      read = { ...shapes, missing: Math.max(0, named - shapes.shapes.filter((x) => x.solid).length) };
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
       read = { error: `the STEP file cannot be read: ${e.detail}` };
@@ -1151,6 +1160,7 @@ export class Replayer {
         const warnings = [
           ...(shape.valid ? [] : [`OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`]),
           ...(read.leftOut > 0 ? [`the STEP file also holds ${read.leftOut} loose faces and edges in no solid or shell; they were left out`] : []),
+          ...(read.missing > 0 ? [`the STEP file names ${read.missing} more solids than OCCT could read; they were left out`] : []),
         ];
         const warning = warnings.length ? warnings.join("; ") : undefined;
         return this.buildBodies(step, ctx, hash([step.stepId, path, k, up]), [name], () => ({ changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) }));

@@ -27,9 +27,9 @@ export function stepExportBodies(selection: readonly Sel[], all: readonly { read
   return picked.length ? picked : all.map((b) => b.name);
 }
 
-/** The last file Export STEP made, kept until a save of it is not refused: its design revision, bodies and name are the
- *  key, so a second Export STEP of the same design saves without waiting on the worker. */
-let made: { key: string; file: string; bytes: Uint8Array; params: Record<string, unknown>; revision: number; requirements: readonly RequirementRow[] } | null = null;
+/** The last file Export STEP made, kept until a save of it is not refused: the open document, its revision, bodies and
+ *  name are the key, so a second Export STEP of the same design saves without waiting on the worker. */
+let made: { doc: unknown; key: string; file: string; bytes: Uint8Array; params: Record<string, unknown>; revision: number; requirements: readonly RequirementRow[] } | null = null;
 
 /** File › Export STEP…: the bodies as a STEP file, saved where the person picks. */
 export async function exportStep(): Promise<void> {
@@ -43,14 +43,14 @@ export async function exportStep(): Promise<void> {
   const unmet = requirements.filter((r) => isUnmet(r.status));
   if (unmet.length && !confirmUnmet("Export STEP", unmet)) return s.say("Export STEP: not exported, requirements are not met (the Requirements list says which)", true);
   const params: Record<string, unknown> = { bodies, name, ...(unmet.length ? { proceed: true } : {}) };
-  // The step ids (minted from the time and a random number) tell this design from another opened since at the same
-  // revision with the same name and bodies.
+  // The document (Open and New replace it) and the step ids tell this design from another opened since at the same
+  // revision with the same name and bodies: a copy of the file changed elsewhere keeps its step ids.
   const key = JSON.stringify([snap.state.revision, snap.state.steps.map((x) => x.stepId), bodies, name, unmet.length > 0]);
-  if (made?.key !== key) {
+  if (made?.key !== key || made.doc !== s.doc) {
     const r = await s.read("file.export_step", params);
     if (!r.ok) return s.say(`Export STEP: ${r.error.what.replace(/^file\.export_step: /, "")}`, true);
     const value = r.value as ExportedStep;
-    made = { key, file: `${name}.step`, bytes: new TextEncoder().encode(value.data), params, revision: r.revision ?? snap.state.revision, requirements };
+    made = { doc: s.doc, key, file: `${name}.step`, bytes: new TextEncoder().encode(value.data), params, revision: r.revision ?? snap.state.revision, requirements };
   }
   const file = made;
   let saved: Awaited<ReturnType<typeof saveExport>>;

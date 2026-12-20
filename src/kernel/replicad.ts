@@ -1472,7 +1472,20 @@ export class ReplicadKernel implements GeometryKernel {
       // the name of its MANIFOLD_SOLID_BREP or SHELL_BASED_SURFACE_MODEL.
       const top = tool.AddShape(compound, false, false);
       o.TDataStd_Name.Set(top, text(product));
-      bodies.forEach((b, k) => o.TDataStd_Name.Set(tool.AddSubShape(top, shapes[k]!), text(b.name)));
+      // A body whose shape is a compound (a fillet's or a boolean's answer) names each solid in it, or each shell when it
+      // holds none: OCCT writes a name only on a solid's or shell's own entity, never on a compound's.
+      bodies.forEach((b, k) => {
+        const shape = shapes[k]!;
+        const kind = shape.ShapeType();
+        const single = kind !== o.TopAbs_ShapeEnum.TopAbs_COMPOUND && kind !== o.TopAbs_ShapeEnum.TopAbs_COMPSOLID;
+        let parts = single ? [shape] : exploreAvoiding(shape, "TopAbs_SOLID", null);
+        if (!parts.length) parts = exploreAvoiding(shape, "TopAbs_SHELL", "TopAbs_SOLID");
+        if (!single) temp.push(...parts);
+        for (const part of parts.length ? parts : [shape]) {
+          const label = tool.AddSubShape(top, part);
+          if (!label.IsNull()) o.TDataStd_Name.Set(label, text(b.name));
+        }
+      });
       const session = keep(new o.XSControl_WorkSession());
       const writer = keep(new o.STEPCAFControl_Writer(session, false));
       writer.SetNameMode(true);
@@ -1485,7 +1498,7 @@ export class ReplicadKernel implements GeometryKernel {
       o.Interface_Static.SetIVal("write.surfacecurve.mode", 1);
       o.Interface_Static.SetIVal("write.precision.mode", 0);
       if (!writer.Perform(doc, file, keep(new o.Message_ProgressRange()))) throw new KernelFailure("writeStep", "OCCT's STEP writer refused the bodies", summary);
-      return new TextDecoder().decode(o.FS.readFile(file) as unknown as Uint8Array);
+      return new TextDecoder().decode(joinWrappedStrings(o.FS.readFile(file) as unknown as Uint8Array));
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("writeStep", e, summary);
@@ -1499,6 +1512,32 @@ export class ReplicadKernel implements GeometryKernel {
       free(...copies);
     }
   }
+}
+
+/** STEP text with every line break inside a string taken out. OCCT's writer breaks long lines wherever they reach its
+ *  width, inside a string too and even inside one UTF-8 character, which then decodes as two U+FFFD; ISO 10303-21 reads a
+ *  string's line breaks as nothing, so joining them at the byte level, before the text is decoded, loses nothing. */
+export function joinWrappedStrings(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(bytes.length);
+  let n = 0;
+  let quoted = false;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    if (!quoted && b === 0x2f && bytes[i + 1] === 0x2a) {
+      // A comment outside a string: copied whole, a quote in it no string.
+      let j = i + 2;
+      while (j < bytes.length && !(bytes[j] === 0x2a && bytes[j + 1] === 0x2f)) j++;
+      const end = Math.min(j + 2, bytes.length);
+      out.set(bytes.subarray(i, end), n);
+      n += end - i;
+      i = end - 1;
+      continue;
+    }
+    if (b === 0x27) quoted = !quoted;
+    else if (quoted && (b === 0x0a || b === 0x0d)) continue;
+    out[n++] = b;
+  }
+  return out.subarray(0, n);
 }
 
 let scratchFiles = 0;
@@ -2355,7 +2394,7 @@ type OccMember =
   | "BRepOffsetAPI_MakeOffsetShape" | "BRepOffsetAPI_ThruSections" | "BRepPrimAPI_MakePrism" | "Message_ProgressRange"
   | "ReplicadShapeHasher" | "ShapeFix_Face" | "ShapeFix_Solid" | "BRepBuilderAPI_MakeFace" | "TopExp_Explorer" | "TopoDS" | "gp_Vec"
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
-  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE"
+  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE" | "TopAbs_COMPOUND" | "TopAbs_COMPSOLID"
   | "FS" | "STEPControl_Reader" | "IFSelect_ReturnStatus" | "IFSelect_RetDone" | "ReadFile" | "TransferRoots" | "OneShape" | "IsNull"
   | "SolidFromShell" | "TopoDS_Builder" | "TopoDS_Compound" | "MakeCompound" | "TDocStd_Document" | "TCollection_ExtendedString"
   | "XCAFDoc_ShapeTool" | "XCAFDoc_DocumentTool" | "ShapeTool" | "Main" | "SetAutoNaming" | "AddShape" | "AddSubShape" | "TDataStd_Name"

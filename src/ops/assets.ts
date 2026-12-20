@@ -57,7 +57,7 @@ export class AssetStore {
     const image = canvasImage(bytes);
     if ("error" in image) return { ok: false, error: imageRefused(image.error) };
     const asset = `assets/${sha256Bytes(bytes)}.${image.ext}`;
-    if (!this.held.has(asset)) this.held.set(asset, bytes.slice());
+    if (!this.held.has(asset)) this.held.set(asset, copyOf(bytes));
     const info: ImageAsset = { asset, format: image.format, pixels: [image.pixels[0], image.pixels[1]], ...(image.orientation !== 1 ? { orientation: image.orientation } : {}) };
     this.images.set(asset, info);
     return { ok: true, value: info };
@@ -76,7 +76,7 @@ export class AssetStore {
     if (!isStepFile(bytes)) return { ok: false, error: imageRefused("not a STEP file: it does not begin with ISO-10303-21;") };
     if (bytes.length > MAX_STEP_BYTES) return { ok: false, error: imageRefused(`the STEP file has ${bytes.length} bytes, more than the ${MAX_STEP_BYTES} a design keeps`) };
     const asset = `assets/${sha256Bytes(bytes)}.step`;
-    if (!this.held.has(asset)) this.held.set(asset, bytes.slice());
+    if (!this.held.has(asset)) this.held.set(asset, copyOf(bytes));
     return { ok: true, value: { asset, format: "step", bytes: bytes.length } };
   }
 
@@ -109,7 +109,7 @@ export class AssetStore {
         refused.push(name);
         continue;
       }
-      if (!this.held.has(name)) this.held.set(name, bytes.slice());
+      if (!this.held.has(name)) this.held.set(name, copyOf(bytes));
     }
     return refused;
   }
@@ -136,4 +136,10 @@ export class AssetStore {
 
 function imageRefused(why: string): ErrorBase {
   return { code: "BadParams", what: `asset.add: ${why}`, recovery: "give another image or STEP file; nothing was changed", sideEffects: "none", context: { id: "asset.add", pointer: "/bytes", reason: why } };
+}
+
+/** The bytes in an array of their own: a Node Buffer's slice() is a view of the caller's memory, so the caller changing
+ *  its Buffer would change the asset its hash names. */
+function copyOf(bytes: Uint8Array): Uint8Array {
+  return new Uint8Array(bytes);
 }

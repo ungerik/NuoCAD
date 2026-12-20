@@ -119,6 +119,44 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   are one part.
 - **Depends on:** A1 for occurrences; body appearances for colours.
 
+## P1 — STEP: open findings of the 2026-12-20 pre-landing reviews
+
+- **What:** findings of the reviews before the STEP port landed that its branch did not fix (it fixed: names lost on
+  filleted bodies and in long or wide names, asset bytes shared with a Node Buffer, the app's kept export handed to
+  another design, an amend of an import freeing or taking another body's name, amend and retract replies without the
+  bodies they removed, the public library's command set for logs, and a solid OCCT drops now warned of). Open:
+  - **Another file moves later work (critical).** An amend of `file.insert_step` to another asset keeps each body's
+    step by its number and its faces' roles by position (`f1`, `f2`…), so a pocket on the old file's top face moves to
+    whatever face the new file lists at that number, every step `ok`. An asset change should mark the references on
+    the import as conflicts unless each face can be matched (by geometry, as the sketch-on-face rebinding does).
+  - **Names pair with bodies by position (high).** `stepBodyNames` (`src/ops/step.ts`) pairs the solids' names in
+    entity-number order with OCCT's solids in its traversal order; a file whose numbers run otherwise swaps names
+    (Codex: `Pin` on the 12000 mm³ body). Fix: read each solid's name from OCCT's own transfer (the XCAF reader keeps
+    names) instead of the text.
+  - **Archive limits on save (high).** `writeProject` (`src/project/container.ts`) checks no total: three 180 MiB STEP
+    assets pass one by one but make a project the reader refuses (512 MiB expanded, 256 MiB compressed), written over
+    the old file before anyone reopens it. Check the reader's bounds before the write commits.
+  - **MCP reader race (high, needs a shared writable import folder).** `src/mcp/files.ts` checks a path, stats it and
+    opens it again: a file swapped between the calls escapes the root and the size cap. Open once, then check and read
+    through that handle.
+  - **No delete for an import in the app (medium).** The timeline lists the locked `file.import_body` steps but not
+    their `file.insert_step`, and Delete on either a body step or the import's component is refused (`Disabled`): the
+    timeline should show the owner step and delete it.
+  - **The STEP read cache re-reads (medium).** `Replayer.stepFile` keeps eight files; a design of more imports reads
+    the files again on every replay, and the read runs before the body memo is looked at. Read behind the memo.
+  - **Refused imports keep their assets (medium).** The MCP tool adds a file's bytes before the import is checked, so
+    a refused import leaves up to 256 MiB in the store until the design closes. Drop an asset no step names after a
+    refusal.
+  - **`file.insert_step` declares its reply as `{}` (medium).** Like every builder step (the test extensions too), its
+    `result` schema is an empty closed object while the reply is an `OpResult` with `generated` and `component`:
+    builder steps want a shared result schema.
+  - From the native adversarial pass: a closed shell listed after an open one is numbered after it, not with the
+    solids; OCCT handles of a failed read are not all freed; `readStepText` decodes the whole file again for each
+    read; the MCP log resource copies every asset at each revision (`src/mcp/resources.ts`); a STEP file under the 256
+    MiB cap can still exhaust the WASM heap, refused only by the kernel's out-of-memory trap.
+- **Why:** each can bring wrong geometry or names into a design without a warning, or lose a saved file.
+- **Effort:** the first two CC M each, the rest CC S–M.
+
 ## P2 — Design properties: what the 2026-12-17 port left
 
 - **What:** upstream's design properties landed (`document.metadata*`, File › Design Properties…, 3MF Title, Designer,

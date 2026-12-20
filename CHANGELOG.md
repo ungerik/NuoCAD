@@ -38,8 +38,19 @@ by later steps.
   the server's root (`nodeStepReader`, up to 256 MiB); the server puts it in the design's assets and names the import
   after the file. OCCT's standard output is dropped, so its STEP statistics no longer reach a stdio server's protocol
   stream.
-- **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, session `tests/sessions/step-import`; the session
-  checks and `scripts/project.ts` now replay a recording with its project's assets.
+- **Owner steps and the library (all builder steps, extensions too):** an amend or retract of a step that owns others
+  now answers with the bodies the whole change made, changed and removed (it answered with its own entry's, which
+  builds none). The `nuocad` library exports `loadableCommands()` and `loadedParamsError` beside `COMMAND_IDS`, which
+  holds the pilot's own commands only: a log with an import parses with `parseLog(text, loadableCommands())`.
+- **Found in review before landing:** names reached the file whole only on a body that is one solid and a name OCCT did
+  not wrap (a filleted body went out unnamed; a long name, or a wide one, came back with a line break or U+FFFD);
+  an import kept a view of a Node Buffer's bytes; the app's kept export could be saved for a design opened since;
+  amending a `file.import_body` could take another body's name. A solid OCCT cannot read is now warned of rather than
+  dropped without a word. What stays open is in `TODOS.md` ("STEP: open findings of the 2026-12-20 pre-landing
+  reviews").
+- **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`, session
+  `tests/sessions/step-import`; the session checks and `scripts/project.ts` now replay a recording with its project's
+  assets.
 
 ## Unreleased: the package's type declarations check again (2026-12-20)
 

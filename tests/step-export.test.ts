@@ -3,6 +3,7 @@
 // as ISO 10303-21 encodes them, the body names an export gives its solids, and the gates every export passes.
 
 import { describe, expect, it } from "vitest";
+import { joinWrappedStrings } from "../src/kernel/replicad.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { headerLine, placeholderName, readStepString, readStepText, stepBodyNames, stepString, withStepHeader } from "../src/ops/step.js";
 import { importName, stepExportBodies } from "../src/ui/stepFile.js";
@@ -35,7 +36,8 @@ describe("STEP strings", () => {
 
   // Value: protects=an import reads the names a file gives (solids, surface models, products, the originating system),
   // a `;` or `(` inside a string or a comment being no structure, in entity-number order; fails_when=a name with a `;`
-  // ends its instance, or the order follows the text rather than the numbers; why_new=the STEP port is new;
+  // ends its instance, a run of comments before a name hides it, or the order follows the text rather than the
+  // numbers; why_new=the STEP port is new;
   // seam=readStepText; no_claim=names in STEP files that split an instance over a 200-character head.
   it("reads the names a STEP file gives its solids and products", () => {
     const text = [
@@ -49,10 +51,12 @@ describe("STEP strings", () => {
       "#5=MANIFOLD_SOLID_BREP('First',#1);",
       "#7=SHELL_BASED_SURFACE_MODEL('Skin',(#2));",
       "#3=PRODUCT('W-1','Widget','',(#4));",
+      "/* one */ /* two; */",
+      "/* three */ #20=SHELL_BASED_SURFACE_MODEL('After comments',(#2));",
       "ENDSEC;",
       "END-ISO-10303-21;",
     ].join("\n");
-    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin"], products: ["Widget"], system: "Some CAD 2.1" });
+    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin", "After comments"], products: ["Widget"], system: "Some CAD 2.1" });
     expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], shellNames: [], products: [], system: null });
   });
 
@@ -147,6 +151,31 @@ describe("file.export_step", () => {
     expect(r.what).toContain(`${corners.feature} ("round the corners") failed`);
     must(ops.amend(corners.feature, { radius: 5 }, meta(ops, "back to a radius that fits")));
     expect(must(ops.file.exportStep()).bodies).toEqual([{ name: "Box", solid: true }]);
+  });
+
+  // Value: protects=a body's name reaches the file whole when it is long (OCCT wraps lines inside strings, even inside
+  // one UTF-8 character) and when the body's shape is a compound (a fillet's answer, on which OCCT writes no name);
+  // fails_when=a long name reads back with a line break or U+FFFD in it, or a filleted body exports as an unnamed
+  // MANIFOLD_SOLID_BREP(''); why_new=the 2026-12-20 outside review found both; seam=ReplicadKernel.writeStep,
+  // joinWrappedStrings, readStepString; no_claim=names on the faces of a body.
+  it("keeps long names and the names of filleted bodies", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const wide = "部".repeat(60);
+    const long = "A".repeat(150);
+    box(ops, { name: wide });
+    box(ops, { p0: [50, 0], p1: [60, 10], name: long });
+    const round = box(ops, { p0: [80, 0], p1: [100, 20], name: "Round" });
+    must(ops.solid.fillet({ edges: { all: round.extrude.feature }, radius: 2 }, meta(ops, "round every edge")));
+    const ex = must(ops.file.exportStep());
+    expect(readStepText(bytes(ex.data)).solidNames).toEqual([wide, long, "Round"]);
+    expect(ex.data).not.toContain("FFFD");
+    expect(ex.data).not.toContain("MANIFOLD_SOLID_BREP('',");
+    // The joiner by itself: a break inside a string goes, even inside a UTF-8 character; one outside a string, or in a
+    // comment, stays.
+    const enc = bytes("#1=X('ab\n\r\ncd');\n/* it's */\n#2=Y('");
+    const split = new Uint8Array([...enc, 0xe9, 0x83, 0x0a, 0xa8, 0x27, 0x29, 0x3b]);
+    expect(new TextDecoder().decode(joinWrappedStrings(split))).toBe("#1=X('abcd');\n/* it's */\n#2=Y('部');");
+    expect(readStepString("\\X2\\90E8\n90E8\\X0\\ a\r\nb")).toBe("部部 ab");
   });
 
   // Value: protects=withStepHeader replaces OCCT's FILE_DESCRIPTION and FILE_NAME alone, keeps the schema line and the
