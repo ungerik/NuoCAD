@@ -100,7 +100,9 @@ export async function launchChrome(exe: string): Promise<Chrome> {
       const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
       child.kill();
       await Promise.race([exited, new Promise((r) => setTimeout(r, 5_000))]);
-      fs.rmSync(profile, { recursive: true, force: true });
+      // Chrome's helper processes can still write to the profile after the browser exits (ENOTEMPTY on CI's Linux):
+      // rmSync retries that error, for up to two seconds.
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }
