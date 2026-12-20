@@ -490,7 +490,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   drags, keys, text and toolbar starts, behind the "Let the agent use the mouse and keyboard" preference; input steps
   in calls files, replayed in the browser lane) the same day. Left from V8: `ui.move`, `ui.scroll` and upstream's
   hold, chord and lasso options; a box selection to drag (not ported). V9 (the port range, `bridge-current.port`,
-  `--mcp-setup` reading it, the tab's look for the bridge) the same day. V10 (headless to tab: the bridge's own headless
+  `--mcp-setup` reading it, the tab's look for the bridge) the same day. Kept from agents on purpose (AGENTS.md's agent parity): the "Let the agent use the mouse and keyboard" checkbox, since an agent that could turn on its own input would undo the switch (the plan's "Who may send UI input", decided 2026-12-20); and Preferences › Compute's Use It for a bridge found on another port, since it sets the address of the very link an agent reaches the tab through: an agent in the tab never needs it, and one could only use it to point the user's tab at another bridge. V10 (headless to tab: the bridge's own headless
   runtime, `/mcp/status`, `nuocad-mcp`'s auto mode) the same day. Left from V10: the bridge's headless runtime has no
   file handlers, so `file` answers `Unavailable` there; `nuocad-mcp` with `--commands` or `--tools` never moves; a call
   already running in the tab when nuocad-bridge stops or restarts is not answered until the front's own timeout (about
