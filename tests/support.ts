@@ -89,6 +89,28 @@ export function kernelReads(k: typeof kernel): Pick<
   | "meshToSolid"
   | "writeStepAssembly"
   | "transform"
+  | "stitch"
+  | "unstitch"
+  | "reverseFaces"
+  | "offsetFaces"
+  | "patchRegions"
+  | "patchEdges"
+  | "trim"
+  | "untrim"
+  | "extend"
+  | "revolveProfiles"
+  | "revolveSheet"
+  | "sweepProfiles"
+  | "sweepSheet"
+  | "loftProfiles"
+  | "loftSheet"
+  | "ruled"
+  | "blend"
+  | "boundaryLoop"
+  | "boundaryNetwork"
+  | "surfaceCorner"
+  | "fairFaces"
+  | "matchSurface"
 > {
   return {
     edgeCurve: k.edgeCurve.bind(k),
@@ -114,6 +136,28 @@ export function kernelReads(k: typeof kernel): Pick<
     meshToSolid: k.meshToSolid.bind(k),
     writeStepAssembly: k.writeStepAssembly.bind(k),
     transform: k.transform.bind(k),
+    stitch: k.stitch.bind(k),
+    unstitch: k.unstitch.bind(k),
+    reverseFaces: k.reverseFaces.bind(k),
+    offsetFaces: k.offsetFaces.bind(k),
+    patchRegions: k.patchRegions.bind(k),
+    patchEdges: k.patchEdges.bind(k),
+    trim: k.trim.bind(k),
+    untrim: k.untrim.bind(k),
+    revolveProfiles: k.revolveProfiles.bind(k),
+    revolveSheet: k.revolveSheet.bind(k),
+    sweepProfiles: k.sweepProfiles.bind(k),
+    sweepSheet: k.sweepSheet.bind(k),
+    loftProfiles: k.loftProfiles.bind(k),
+    loftSheet: k.loftSheet.bind(k),
+    ruled: k.ruled.bind(k),
+    blend: k.blend.bind(k),
+    boundaryLoop: k.boundaryLoop.bind(k),
+    boundaryNetwork: k.boundaryNetwork.bind(k),
+    surfaceCorner: k.surfaceCorner.bind(k),
+    fairFaces: k.fairFaces.bind(k),
+    matchSurface: k.matchSurface.bind(k),
+    extend: k.extend.bind(k),
   };
 }
 

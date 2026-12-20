@@ -1,0 +1,251 @@
+{
+  "title": "Fairing and matching surfaces",
+  "group": "Surface modeling",
+  "order": 7.8,
+  "description": "Surface quality tools on two small parts: a curved panel whose second sheet is matched onto the first's end edge so the two meet along one tangent plane, and a crowned canopy whose control points are faired to even out its bending. Last, the fair's tolerance is edited.",
+  "calls": [
+    {
+      "intent": "a sketch on XY for the wall",
+      "say": "Create Sketch on XY. A curved wall comes first.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Wall arc"
+        }
+      }
+    },
+    {
+      "intent": "an arc of radius 10",
+      "say": "Center Point Arc: radius 10, ending on the X axis.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.arc.center_point",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "start": [
+            6.967067093,
+            -7.173560909
+          ],
+          "sweep": 45.83662361
+        }
+      }
+    },
+    {
+      "intent": "done with the arc",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the wall, 30 high",
+      "say": "Surface Extrude the arc 30 mm up: an open curved wall.",
+      "call": {
+        "op": "execute",
+        "id": "surface.extrude",
+        "params": {
+          "curves": [
+            "$1.created.curves.0"
+          ],
+          "distance": 30,
+          "name": "Wall"
+        }
+      }
+    },
+    {
+      "intent": "a sketch on XY for the skirt",
+      "say": "Create Sketch on XY again, for a panel that should continue the wall.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Skirt arc"
+        }
+      }
+    },
+    {
+      "intent": "an arc of radius 11",
+      "say": "Center Point Arc: radius 11, starting on the X axis, a millimetre out from where the wall ends.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.arc.center_point",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "start": [
+            11.0,
+            0.0
+          ],
+          "sweep": 34.377467708
+        }
+      }
+    },
+    {
+      "intent": "done with the arc",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the skirt, 30 high",
+      "say": "Surface Extrude it 30 mm up. It starts beside the wall's end, with a step and a kink between them.",
+      "call": {
+        "op": "execute",
+        "id": "surface.extrude",
+        "params": {
+          "curves": [
+            "$5.created.curves.0"
+          ],
+          "distance": 30,
+          "name": "Skirt"
+        }
+      }
+    },
+    {
+      "intent": "the skirt matched to the wall's end edge",
+      "say": "Match Surface: the skirt is rebuilt so its near side lies on the wall's end edge and leaves it along the wall's own tangent plane. Its far side stays where it was.",
+      "call": {
+        "op": "execute",
+        "id": "surface.match",
+        "params": {
+          "body": "Skirt",
+          "target": "Wall",
+          "edges": [
+            {
+              "step": "$3",
+              "role": "end|side:a1#2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a sketch beside the wall for a canopy",
+      "say": "Create Sketch on a plane 40 mm along X, for a canopy beside the panel.",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": {
+            "origin": [
+              40,
+              0,
+              0
+            ],
+            "x_dir": [
+              1,
+              0,
+              0
+            ],
+            "y_dir": [
+              0,
+              1,
+              0
+            ]
+          },
+          "name": "Canopy sides"
+        }
+      }
+    },
+    {
+      "intent": "one side of the canopy",
+      "say": "Line: one side, 40 mm long.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              40,
+              0
+            ]
+          ],
+          "infer": false,
+          "connect": false
+        }
+      }
+    },
+    {
+      "intent": "the other side, 30 mm across",
+      "say": "Line: the other side, 30 mm across.",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "infer": false,
+          "connect": false
+        }
+      }
+    },
+    {
+      "intent": "done with the sides",
+      "say": "Finish Sketch.",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "a crowned canopy between them",
+      "say": "Boundary Surface between the two lines with a crown: a bowed canopy, one free-form face.",
+      "call": {
+        "op": "execute",
+        "id": "surface.boundary",
+        "params": {
+          "curves": [
+            "$10.created.curves.0",
+            "$11.created.curves.0"
+          ],
+          "crown": 0.3,
+          "name": "Canopy"
+        }
+      }
+    },
+    {
+      "intent": "the canopy faired within half a millimetre",
+      "say": "Fair Surface: the canopy's control points move to even out its bending, none further than 0.5 mm. The edges are free to turn, so the bow comes down.",
+      "call": {
+        "op": "execute",
+        "id": "surface.fair",
+        "params": {
+          "body": "Canopy",
+          "keep_edges": false,
+          "tolerance": 0.5
+        }
+      }
+    },
+    {
+      "intent": "the fair tightened to 0.1 mm",
+      "say": "Edit Feature: the fair's tolerance tightened to 0.1 mm, so the canopy keeps more of its bow.",
+      "call": {
+        "op": "amend",
+        "stepId": "$14",
+        "params": {
+          "tolerance": 0.1
+        }
+      }
+    }
+  ]
+}

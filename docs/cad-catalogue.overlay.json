@@ -28745,12 +28745,226 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "sections: {sketch, profiles?} or, first or last, {sketch, point, tip: pointed}",
+        "ruled between two sections, smooth through three or more; holes lofted through and cut",
+        "operation: new|join|cut|intersect with targets and touching: one_body, as solid.extrude's",
+        "name (the body)"
+      ],
+      "rejectedModes": [
+        "sections {face, body} (a body's face as a section)",
+        "tip: tangent (a dome)",
+        "rails / rail_fit",
+        "centerline",
+        "connectors",
+        "leave (end angles and strengths)",
+        "continuity above g0",
+        "operation: new_component, component_name, new_component",
+        "keep_removed",
+        "touching: separate",
+        "body_name (name is the body's)"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sections"
+        ],
+        "properties": {
+          "sections": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 50,
+            "description": "the sections in order (2…50): each {sketch, profiles?}, one profile of its sketch (profiles: one pick as solid.extrude's, default the sketch's one profile by the extrude's rule; every section the same number of holes), or, first or last, {sketch, point, tip?: pointed}, a point of its sketch the loft closes at in an apex. Ruled between two sections, smooth through three or more; each sketch is followed as it changes",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "sketch"
+                  ],
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "the section's sketch.create step id"
+                    },
+                    "profiles": {
+                      "description": "one pick of the sketch's profiles (an index, {curves} or {point}), or \"all\" when the sketch has one",
+                      "oneOf": [
+                        {
+                          "const": "all"
+                        },
+                        {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "curves"
+                                ],
+                                "properties": {
+                                  "curves": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "maxItems": 10000,
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "point"
+                                ],
+                                "properties": {
+                                  "point": {
+                                    "type": "array",
+                                    "minItems": 2,
+                                    "maxItems": 2,
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "sketch",
+                    "point"
+                  ],
+                  "properties": {
+                    "sketch": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "the point's sketch.create step id"
+                    },
+                    "point": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "the sketch point's id"
+                    },
+                    "tip": {
+                      "const": "pointed",
+                      "description": "pointed (an apex; tangent is not ported)"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own (named `name`); join: fused into the bodies it targets (the first it meets keeps its name, the others it meets are removed into it; a join that meets none adds a piece apart to the first target, kept in that body: NuoCAD keeps a join's pieces in one body); cut: subtracted from each target it meets (a body cut away whole is removed); intersect: each target keeps what lies inside the lofted solid (a body of the default scope it misses is removed, a named target it misses fails the step)"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name (new, or a join with no body to join); default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Slice T3 of docs/plans/2026-12-07-surfaces.md, ported from solidcraft b01cd951. Walls are named side:<curve> by the first section's curves; caps start and end."
     },
     "solid.loft.handles": {
       "canonicalId": "solid.loft.handles",
@@ -29046,12 +29260,443 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "axis: a sketch line, x|y, X|Y|Z, {type: world|sketch_axis, axis}, {origin, dir}, {sketch, curve}, {edge: {step, role}} (straight or circular), {face: {step, role}} (cylindrical)",
+        "angle (degrees, default 360; negative turns the other way), angle2 (Two Sides), direction: symmetric",
+        "to: a point, a plane through the axis, or a flat face through the axis (To Object)",
+        "profiles: as solid.extrude's (default the extrude's rule)",
+        "operation: new|join|cut|intersect with targets and touching: one_body, as solid.extrude's",
+        "name (the body)"
+      ],
+      "rejectedModes": [
+        "angle as an expression string (needs the ExpressionEvaluator seam)",
+        "convention: legacy_axis_start",
+        "construction axes, planes and points (axis or to by a construction's name; component origin axes)",
+        "an axis on a cone or torus face",
+        "to: a plane or face that does not hold the axis (the solid ending in it)",
+        "face / face_body / fixed (a body's flat face as the profile)",
+        "operation: new_component, component_name, new_component",
+        "keep_removed",
+        "touching: separate",
+        "body_name (name is the body's)"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "axis"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch: its sketch.create step id; default the last finished sketch"
+          },
+          "profiles": {
+            "description": "the profiles to extrude, fused into one body: by default every profile of the drawn curves (projected reference curves count only when nothing drawn closes), a loop inside another being its hole and a loop inside that hole material again; \"all\" for every such profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "axis": {
+            "description": "what the profile turns about, in the sketch's plane: a line of the sketch by its curve id (construction lines too), x or y (the sketch's axes), X, Y or Z (a world axis through the origin), {type: world, axis} or {type: sketch_axis, axis} (as upstream saves them), {origin, dir} (a line in space, mm), {sketch, curve} (a line of another sketch, by its sketch.create step id, followed as that sketch changes), {edge: {step, role}} (a straight edge, or a circular edge: through its centre along its normal) or {face: {step, role}} (a cylindrical face's axis), each followed as the model changes. Any but the sketch's own must lie in the sketch's plane; an axis through the profile is refused",
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "axis"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "world",
+                      "sketch_axis"
+                    ]
+                  },
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z",
+                      "x",
+                      "y"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "curve"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                }
+              }
+            ]
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "default": 360,
+            "description": "degrees, more than 0 and at most 360 either way; a positive angle turns toward the sketch's normal, a negative one the other way"
+          },
+          "angle2": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "description": "Two Sides: the other side's angle in degrees, turned first (the turn runs from −angle2 to angle)"
+          },
+          "direction": {
+            "const": "symmetric",
+            "description": "the angle split either side of the sketch's plane"
+          },
+          "convention": {
+            "const": "sketch_normal",
+            "default": "sketch_normal",
+            "description": "a positive angle turns toward the sketch's normal from the side the first profile lies on (upstream's sketch_normal; legacy_axis_start is not ported)"
+          },
+          "to": {
+            "description": "upstream To Object: turn until this point (its angle about the axis from the first profile, a full turn past 0), the first half met of a plane through the axis (XY, XZ, YZ, {plane: XY|XZ|YZ} or {origin, normal}), or a flat face's plane through the axis ({face: {step, role}}, followed as the face changes). A plane that does not hold the axis (the solid ending in it) is not supported yet",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "plane"
+                ],
+                "properties": {
+                  "plane": {
+                    "enum": [
+                      "XY",
+                      "XZ",
+                      "YZ"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "normal": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                }
+              }
+            ]
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own (named `name`); join: fused into the bodies it targets (the first it meets keeps its name, the others it meets are removed into it; a join that meets none adds a piece apart to the first target, kept in that body: NuoCAD keeps a join's pieces in one body); cut: subtracted from each target it meets (a body cut away whole is removed); intersect: each target keeps what lies inside the revolved solid (a body of the default scope it misses is removed, a named target it misses fails the step)"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: a join from a sketch on a body's face joins that body; otherwise every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name (new, or a join with no body to join); default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Slice T3 of docs/plans/2026-12-07-surfaces.md, ported from solidcraft b01cd951. The axis and To object are read again on every replay from what they name, so the revolve follows an edited sketch line, another sketch's line or a model edge or face."
     },
     "solid.rib": {
       "canonicalId": "solid.rib",
@@ -29533,12 +30178,200 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "from, to: a chain of edges {step, role} of one body each, two bodies",
+        "continuity: [from, to], each g0 or g1 (default g1 both): how the blend meets the faces beside each chain; g2 is refused by name (not supported yet: this OCCT build's filling holds no curvature along a face's edge)",
+        "seam: [from, to], a point or null each: the chain's end the stations start from (default: the pairing that does not twist)",
+        "stitch (sew the blend onto both surface bodies into the one body name, both gone)",
+        "name (the new body's; default the next free BodyN)"
+      ],
+      "rejectedModes": [
+        "from or to as {body, edges: points} (named by reference)",
+        "continuity g3 (not supported yet)",
+        "bulge other than [0, 0] (not supported yet: OCCT's filling sets its own tangent lengths)",
+        "align (not supported yet)",
+        "a closed chain (not supported yet)",
+        "stitch onto a solid (not supported yet: its edges already join two faces)"
+      ],
+      "dependencies": [
+        "solid.extrude",
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "one chain of one body's edges"
+          },
+          "to": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "one chain of another body's edges"
+          },
+          "continuity": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "enum": [
+                "g0",
+                "g1",
+                "g2"
+              ]
+            },
+            "default": [
+              "g1",
+              "g1"
+            ]
+          },
+          "bulge": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "const": 0
+            }
+          },
+          "align": {
+            "description": "Not supported yet: a point each end leaves towards (the blend leaves along the faces beside the edges). Leave it out.",
+            "not": {}
+          },
+          "seam": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "stitch": {
+            "type": "boolean",
+            "default": false
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T4 of docs/plans/2026-12-07-surfaces.md. OCCT's filling through the loop with the faces beside the chains as G1/G2 supports and Hermite points across; a flat loop beside flat faces is its exact plane. Face blend."
     },
     "surface.boundary": {
       "canonicalId": "surface.boundary",
@@ -29547,12 +30380,146 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "a loop: curves (2 to 4 sketch curve ids in loop order; two are a bridge's sides) of sketch (default the last finished)",
+        "continuity: g0 to g3, or one per curve (the flat patch holds every one exactly; a crowned patch holds g0 and g1, and refuses g2 and g3 by name: not supported yet, this OCCT build's filling holds no curvature along a face's edge)",
+        "crown (two curves only: the middle bowed out of the sketch's plane, -0.9 to 3 times the loop's size)",
+        "a network: u (two or more curves one way, lofted through) and v (crossing every u-curve), each entry a curve id, {sketch?, curves} or {point}",
+        "name (the new body's; default the next free BodyN)"
+      ],
+      "rejectedModes": [
+        "a crown on three or four curves (not supported yet)",
+        "g3 with a crown (not supported yet)",
+        "network entries on a body's edges, with continuity or strength (not supported yet)",
+        "operation join (not supported yet)"
+      ],
+      "dependencies": [
+        "sketch.line",
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch bare curve ids are read from"
+          },
+          "curves": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "continuity": {
+            "oneOf": [
+              {
+                "enum": [
+                  "g0",
+                  "g1",
+                  "g2",
+                  "g3"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "g0",
+                    "g1",
+                    "g2",
+                    "g3"
+                  ]
+                }
+              }
+            ]
+          },
+          "crown": {
+            "type": "number",
+            "minimum": -0.9,
+            "maximum": 3,
+            "default": 0
+          },
+          "samples": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512
+          },
+          "u": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 50
+          },
+          "v": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "operation": {
+            "const": "new"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T4 of docs/plans/2026-12-07-surfaces.md. A loop is its flat face in the sketch's plane (crowned through OCCT's filling); a network a ThruSections loft (u alone) or a filling on the outer four curves through the inner ones. Face boundary, edges boundary|side:<curve> or boundary|u1."
     },
     "surface.chamfer": {
       "canonicalId": "surface.chamfer",
@@ -29561,12 +30528,171 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "a, b: {body, point}: two bodies by name, each point picking the side of the other that is kept; one may be a solid, whose face at the point the bevel runs on",
+        "trim: both (default), first or none",
+        "name (trim none: the new body's; default the next free BodyN)",
+        "distance (mm) back along each surface, or along the reference with distance2 (along the other) or angle (degrees to the reference)",
+        "flip: the reference is the surface whose normal at the seam points most down, not up"
+      ],
+      "rejectedModes": [
+        "both solids",
+        "extend (not supported yet)",
+        "distance2 with angle",
+        "a reference that changes along a seam across several faces (give distance alone)",
+        "distances as expression strings"
+      ],
+      "dependencies": [
+        "surface.patch",
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b",
+          "distance"
+        ],
+        "properties": {
+          "a": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body",
+              "point"
+            ],
+            "properties": {
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "a body's name"
+              },
+              "point": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                },
+                "description": "a point [x, y, z] mm on it: on a surface, the side of the other that is kept; on a solid, the face the ball rolls on"
+              }
+            },
+            "description": "the first body"
+          },
+          "b": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body",
+              "point"
+            ],
+            "properties": {
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "a body's name"
+              },
+              "point": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                },
+                "description": "a point [x, y, z] mm on it: on a surface, the side of the other that is kept; on a solid, the face the ball rolls on"
+              }
+            },
+            "description": "the second body"
+          },
+          "distance": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "distance2": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "angle": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 180
+          },
+          "flip": {
+            "type": "boolean",
+            "default": false
+          },
+          "trim": {
+            "enum": [
+              "both",
+              "first",
+              "none"
+            ],
+            "default": "both",
+            "description": "both: each surface cut back and sewn to the round, one body under a's name, b gone; first: only a; none: the round alone, a new body (with a solid, both and first cut back only the surface)"
+          },
+          "extend": {
+            "const": false
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the bevel's body (trim none)"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T4 of docs/plans/2026-12-07-surfaces.md. As surface.fillet, bevelled by BRepFilletAPI_MakeChamfer; face chamfer(<a's face>|<b's face>)."
     },
     "surface.extend": {
       "canonicalId": "surface.extend",
@@ -29575,12 +30701,228 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "edges: open edges {step, role} of one surface body",
+        "distance (mm) or up_to: a plane, {body} (a whole body: the face it meets first, extended, where it is smaller than the edge), a face {step, role} (its surface extended), or \"bounds\" (natural: back to the surface's own bounds)",
+        "mode: natural (the surface continued), tangent, curvature, or law (a ruled strip off the edge at angle degrees)",
+        "neighbours (default true: the edges beside a planar face's picked edges lengthened to meet the moved edge; false: square to it)",
+        "stays_surface (default true; false makes a closed result a solid)"
+      ],
+      "rejectedModes": [
+        "edges as points (named by reference)",
+        "up_to each_other (not supported yet)",
+        "extend_target (not supported yet: growing the body the extension stops on)",
+        "a trimmed edge of a curved face in natural, tangent or curvature mode (not supported yet; law mode builds a strip off any edge)",
+        "an up_to target that already meets the face being extended, outside law mode (not supported yet: upstream cuts only the extension)",
+        "distance as an expression string"
+      ],
+      "dependencies": [
+        "surface.extrude",
+        "surface.patch"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edges"
+        ],
+        "properties": {
+          "edges": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "the open edges to extend, each once, all on one surface body"
+          },
+          "distance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm to extend by (not with up_to)"
+          },
+          "mode": {
+            "enum": [
+              "natural",
+              "tangent",
+              "curvature",
+              "law"
+            ],
+            "default": "natural",
+            "description": "how the surface goes on past the edge"
+          },
+          "angle": {
+            "type": "number",
+            "exclusiveMinimum": -90,
+            "exclusiveMaximum": 90,
+            "default": 0,
+            "description": "law only: degrees the strip leans off the surface's tangent plane"
+          },
+          "up_to": {
+            "oneOf": [
+              {
+                "const": "bounds"
+              },
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "normal": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+              }
+            ],
+            "description": "what the extension stops at, instead of a distance"
+          },
+          "extend_target": {
+            "type": "boolean",
+            "default": false,
+            "description": "not supported yet"
+          },
+          "neighbours": {
+            "type": "boolean",
+            "default": true,
+            "description": "lengthen the edges beside the picked ones to meet the moved edge"
+          },
+          "stays_surface": {
+            "type": "boolean",
+            "default": true,
+            "description": "false: a result whose shells close becomes a solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T2 of docs/plans/2026-12-07-surfaces.md. A grown face keeps its role; a strip off an edge is extend:<edge role>."
     },
     "surface.extrude": {
       "canonicalId": "surface.extrude",
@@ -29807,12 +31149,141 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "body (a B-spline face's body, surface or solid)",
+        "faces: [{step, role}] (the faces to fair; default every face, which must then all be B-spline faces)",
+        "strength (0 < s ≤ 1, default 1: the share of each Newton step taken)",
+        "iterations (1…1000, default 1)",
+        "keep_edges (default true: two rows of control points held at each side, so the edges keep their tangents; false holds only the boundary row)",
+        "tolerance (mm, above 0; default a thousandth of the body's size, recorded in the step): how far any control point may move"
+      ],
+      "rejectedModes": [
+        "faces as points [x, y, z] on the faces (named by reference)",
+        "a face that is not a B-spline (a plane, cylinder, cone, sphere, torus or revolution has no control points to fair)",
+        "a periodic B-spline face (not supported yet)",
+        "name (the body keeps its own)"
+      ],
+      "dependencies": [
+        "surface.boundary",
+        "solid.loft"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body whose faces are faired"
+          },
+          "faces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "the faces to fair; default all of them"
+          },
+          "strength": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "default": 1,
+            "description": "the share of each fairing step taken"
+          },
+          "iterations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 1,
+            "description": "how many fairing steps at most"
+          },
+          "keep_edges": {
+            "type": "boolean",
+            "default": true,
+            "description": "hold two rows of control points at each side (the edges keep their tangents); false holds the boundary row only"
+          },
+          "tolerance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "mm: how far any control point may move; default a thousandth of the body's size, recorded in the step"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T5 of docs/plans/2026-12-07-surfaces.md, upstream's thin-plate fairing (kernel-solidcore fair.rs) on the face's own control points. The body keeps its name, its faces and edges their roles; a trimmed face's edges stay where they were, OCCT's edge tolerance widened to the moved surface. The step's warning reports the energy before and after, the steps taken and the largest control-point move."
     },
     "surface.fillet": {
       "canonicalId": "surface.fillet",
@@ -29821,12 +31292,156 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "a, b: {body, point}: two bodies by name, each point picking the side of the other that is kept; one may be a solid, whose face at the point the ball rolls on",
+        "trim: both (default), first or none",
+        "name (trim none: the new body's; default the next free BodyN)",
+        "radius (mm): an exact rolling-ball round, every seam where they meet rounded"
+      ],
+      "rejectedModes": [
+        "both solids",
+        "extend (not supported yet: extend the surface with surface.extend first)",
+        "radius as an expression string",
+        "a surface that ends inside the other without cutting it through"
+      ],
+      "dependencies": [
+        "surface.patch",
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b",
+          "radius"
+        ],
+        "properties": {
+          "a": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body",
+              "point"
+            ],
+            "properties": {
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "a body's name"
+              },
+              "point": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                },
+                "description": "a point [x, y, z] mm on it: on a surface, the side of the other that is kept; on a solid, the face the ball rolls on"
+              }
+            },
+            "description": "the first body"
+          },
+          "b": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body",
+              "point"
+            ],
+            "properties": {
+              "body": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "a body's name"
+              },
+              "point": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                },
+                "description": "a point [x, y, z] mm on it: on a surface, the side of the other that is kept; on a solid, the face the ball rolls on"
+              }
+            },
+            "description": "the second body"
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trim": {
+            "enum": [
+              "both",
+              "first",
+              "none"
+            ],
+            "default": "both",
+            "description": "both: each surface cut back and sewn to the round, one body under a's name, b gone; first: only a; none: the round alone, a new body (with a solid, both and first cut back only the surface)"
+          },
+          "extend": {
+            "const": false
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the round's body (trim none)"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T4 of docs/plans/2026-12-07-surfaces.md. Each cut by the other (BRepAlgoAPI_Splitter), the kept pieces sewn and the seam rounded by BRepFilletAPI_MakeFillet; face blend(<a's face>|<b's face>)."
     },
     "surface.loft": {
       "canonicalId": "surface.loft",
@@ -29835,12 +31450,190 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "sections: {sketch, curves?, profiles?}, one chain each, all open or all closed",
+        "ruled between two sections, smooth through three or more",
+        "faced (default true), stays_surface (default true)",
+        "name (a surface body: walls only, no caps)"
+      ],
+      "rejectedModes": [
+        "sections {body, edges} (a body's edge chain)",
+        "continuity above g0",
+        "crown",
+        "rails / rail_fit",
+        "connectors",
+        "leave",
+        "sampled_ends",
+        "body_name (name is the body's)"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sections"
+        ],
+        "properties": {
+          "sections": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 50,
+            "description": "the sections in order (2…50): each {sketch, curves?, profiles?}, one chain of its sketch: its curves chained end to end, or one profile without holes (default the sketch's one profile). All open or all closed. Ruled between two sections, smooth through three or more; each sketch is followed as it changes",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sketch"
+              ],
+              "properties": {
+                "sketch": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "the section's sketch.create step id"
+                },
+                "curves": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1000,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "description": "curve ids of the section's sketch, chained end to end into one chain"
+                },
+                "profiles": {
+                  "description": "one pick of the sketch's profiles (a profile without holes)",
+                  "oneOf": [
+                    {
+                      "const": "all"
+                    },
+                    {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 10000,
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "curves"
+                            ],
+                            "properties": {
+                              "curves": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 10000,
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "point"
+                            ],
+                            "properties": {
+                              "point": {
+                                "type": "array",
+                                "minItems": 2,
+                                "maxItems": 2,
+                                "items": {
+                                  "type": "number"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "faced": {
+            "type": "boolean",
+            "default": true,
+            "description": "true (the default): the walls face out of the region closed sections bound, or as Surface Extrude's would for open ones; false: as the kernel lofts them"
+          },
+          "stays_surface": {
+            "type": "boolean",
+            "default": true,
+            "description": "true: a loft whose walls close is a closed surface body (Stitch makes it a solid); false: it becomes a solid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name; default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "name",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Slice T3 of docs/plans/2026-12-07-surfaces.md, ported from solidcraft b01cd951. Walls are named side:<curve> by the first section's curves."
     },
     "surface.loft.handles": {
       "canonicalId": "surface.loft.handles",
@@ -29863,12 +31656,161 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "body (a surface body's name: the face rebuilt)",
+        "faces: [{step, role}] (the one face to rebuild; default the body's first)",
+        "target (another body's name)",
+        "edges: [{step, role}] (one chain of the target's edges the face is made to meet)",
+        "order: g1 (default, recorded in the step): the seam keeps the target's tangent plane"
+      ],
+      "rejectedModes": [
+        "order g2 or g3 (not supported yet: this OCCT build's filling holds no curvature along a face's edge)",
+        "faces or edges as points [x, y, z] (named by reference)",
+        "a solid body (match rebuilds a surface body)",
+        "a target whose own faces meet at an angle along the chain (they hold only g0 there)",
+        "a body matched to itself",
+        "name (the body keeps its own)"
+      ],
+      "dependencies": [
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body",
+          "target",
+          "edges"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the surface body whose face is rebuilt"
+          },
+          "faces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "the face to rebuild (one face); default the body's first"
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body the face is made to meet, not body itself"
+          },
+          "edges": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "one chain of the target's edges, each once"
+          },
+          "order": {
+            "enum": [
+              "g1"
+            ],
+            "default": "g1",
+            "description": "how the seam meets the target: g1 its tangent plane; g2 and g3 are not supported yet (this OCCT build's filling holds no curvature along a face's edge)"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T5 of docs/plans/2026-12-07-surfaces.md. Upstream's crown search (matchsurf.rs) over OCCT's filling: the side nearest the chain moves onto it, the far side's edges stay, and of 25 crownings the one nearest the original surface is kept. The body becomes the rebuilt face, keeping its name and the face its role."
     },
     "surface.midsurface": {
       "canonicalId": "surface.midsurface",
@@ -29919,12 +31861,140 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "faces: [{step, role}] (faces of one body)",
+        "distance (signed mm along the faces' normals; 0 copies them)",
+        "chain (each face's whole smooth chain of neighbours)",
+        "tolerance (mm, how far neighbouring offsets may lie apart and still be joined; default 0.01)",
+        "stays_surface (default true: a closed result stays a surface)",
+        "name (default the next free BodyN)"
+      ],
+      "rejectedModes": [
+        "faces as points [x, y, z] (named by reference)",
+        "body (the faces' references name it)",
+        "distance or tolerance as an expression string",
+        "body_name (name does it)"
+      ],
+      "dependencies": [
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "faces",
+          "distance"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "the faces to offset, all on one body, each once"
+          },
+          "distance": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm along the faces' normals (negative: against them); 0 copies the faces. Refused where it reaches a curved face's radius of curvature"
+          },
+          "chain": {
+            "type": "boolean",
+            "default": false,
+            "description": "each face's whole smooth chain of neighbours (normals agreeing across the shared edge)"
+          },
+          "tolerance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "default": 0.01,
+            "description": "mm: how far the offsets of two neighbouring faces may lie apart along their shared edge and still be joined into one edge; it does not change any face's shape"
+          },
+          "stays_surface": {
+            "type": "boolean",
+            "default": true,
+            "description": "a result whose shells close stays a surface body (Stitch makes it a solid); false: it becomes a solid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name; default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T1 of docs/plans/2026-12-07-surfaces.md. OCCT's offset by join per shell (each face to its exact offset). The offset faces keep the source faces' roles; an edge on one face only is open:<face>."
     },
     "surface.offset_curve": {
       "canonicalId": "surface.offset_curve",
@@ -29947,12 +32017,268 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "edges: [{step, role}] (a closed loop of edges, end to end: one face on them, the exact plane where the loop is planar and g0, else a smooth fill)",
+        "continuity: g0|g1, or [{edge, g}] (the rest g0), or {all, edges}; g2 along a face is refused by name (not supported yet: this OCCT build's filling holds no curvature along a face's edge)",
+        "points: [[x, y, z]] (up to 64 the fill passes through)",
+        "crown (−0.9…3: the middle made fuller by crown × the loop's size, along the loop's normal turned to its largest component positive)",
+        "sketch and profiles (flat patches of a sketch's regions, holes kept; default every profile)",
+        "name (default the next free BodyN)"
+      ],
+      "rejectedModes": [
+        "edges as points [x, y, z] on the edges (named by reference)",
+        "body (the edges' references name it)",
+        "continuity g3 or g4 (OCCT's filling meets its neighbours to G2 at most)",
+        "profiles_3d (3D sketches are not ported)",
+        "body_name (name does it)"
+      ],
+      "dependencies": [
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a patch of a sketch's regions: its sketch.create step id or its name; default the last finished sketch"
+          },
+          "profiles": {
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1
+              }
+            ],
+            "description": "the regions to patch, as an extrude's profiles; default all"
+          },
+          "edges": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "a closed loop of edges round the opening, each once"
+          },
+          "continuity": {
+            "oneOf": [
+              {
+                "enum": [
+                  "g0",
+                  "g1",
+                  "g2"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "edge",
+                    "g"
+                  ],
+                  "properties": {
+                    "edge": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "step"
+                      ],
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "role": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+                    },
+                    "g": {
+                      "enum": [
+                        "g0",
+                        "g1",
+                        "g2"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "all": {
+                    "enum": [
+                      "g0",
+                      "g1",
+                      "g2"
+                    ]
+                  },
+                  "edges": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "edge",
+                        "g"
+                      ],
+                      "properties": {
+                        "edge": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "step"
+                          ],
+                          "properties": {
+                            "step": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "role": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "index": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+                        },
+                        "g": {
+                          "enum": [
+                            "g0",
+                            "g1",
+                            "g2"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "default": "g0",
+            "description": "edges only: how the patch meets the face beside each edge (g1 its tangent plane; g2, its curvature too, is not supported yet)"
+          },
+          "points": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "description": "edges only: points the patch passes through"
+          },
+          "crown": {
+            "type": "number",
+            "minimum": -0.9,
+            "maximum": 3,
+            "default": 0,
+            "description": "how full the fitted patch's middle is: crown × the loop's size; a planar g0 loop is the exact plane whatever the crown; with points it needs a g1 or higher edge"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name; default the next free BodyN"
+          },
+          "profiles_3d": {
+            "type": "array",
+            "description": "not supported yet: 3D sketches are not ported, so any value is refused (upstream: the sketch's planar 3D-sketch loops by index)"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T1 of docs/plans/2026-12-07-surfaces.md. A fitted patch is OCCT's BRepOffsetAPI_MakeFilling; a crown fills again through the plain fill's points moved by upstream's bump. Face role patch; its edges patch|<role of the face beside it>."
     },
     "surface.rebuild": {
       "canonicalId": "surface.rebuild",
@@ -29975,12 +32301,110 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "body (a surface body's name)",
+        "faces: [{step, role}] (the faces to turn over; default all of them)"
+      ],
+      "rejectedModes": [
+        "faces as points [x, y, z] on the faces (named by reference)",
+        "a solid (its faces face out: unstitch it into surfaces first)"
+      ],
+      "dependencies": [
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the surface body whose faces turn over"
+          },
+          "faces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "the faces to turn over; default all of them"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T1 of docs/plans/2026-12-07-surfaces.md. The body keeps its name and its faces their roles."
     },
     "surface.revolve": {
       "canonicalId": "surface.revolve",
@@ -29989,12 +32413,341 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "curves: chains of sketch curves, and/or profiles as surface.extrude's",
+        "axis: as solid.revolve's",
+        "angle, angle2, symmetric",
+        "faced (default true), stays_surface (default true)",
+        "name (a surface body: walls only, no caps)"
+      ],
+      "rejectedModes": [
+        "angle as an expression string (needs the ExpressionEvaluator seam)",
+        "construction axes (by name)",
+        "an axis on a cone or torus face",
+        "whole_curves: false (a face per span)",
+        "body_name (name is the body's)"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "axis"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch: its sketch.create step id; default the last finished sketch"
+          },
+          "curves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "sketch curve ids (not construction geometry), chained end to end where their ends meet within 1e-6 mm (turned round where they must be): each chain, open or closed, sweeps one run of walls. With profiles, both are swept"
+          },
+          "profiles": {
+            "description": "the profiles whose boundaries to sweep: by default (when no curves are given) every profile of the drawn curves (projected reference curves count only when nothing drawn closes), the sides two regions share merged away (upstream merge_regions); \"all\" for every such profile; or picks by index into the sketch's profile list, by the curves of a profile's outer loop or by a point inside the profile, as solid.extrude takes them; index and point picks are recorded by their curves when those name one region each. Outer loops sweep counter-clockwise and holes clockwise, so the walls face out of the material",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "axis": {
+            "description": "what the profile turns about, in the sketch's plane: a line of the sketch by its curve id (construction lines too), x or y (the sketch's axes), X, Y or Z (a world axis through the origin), {type: world, axis} or {type: sketch_axis, axis} (as upstream saves them), {origin, dir} (a line in space, mm), {sketch, curve} (a line of another sketch, by its sketch.create step id, followed as that sketch changes), {edge: {step, role}} (a straight edge, or a circular edge: through its centre along its normal) or {face: {step, role}} (a cylindrical face's axis), each followed as the model changes. Any but the sketch's own must lie in the sketch's plane; an axis through the profile is refused",
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "axis"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "world",
+                      "sketch_axis"
+                    ]
+                  },
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z",
+                      "x",
+                      "y"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "curve"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                }
+              }
+            ]
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "default": 360,
+            "description": "degrees, more than 0 and at most 360 either way; a positive angle turns toward the sketch's normal, a negative one the other way"
+          },
+          "angle2": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "description": "Two Sides: the other side's angle in degrees, turned first (the turn runs from −angle2 to angle)"
+          },
+          "symmetric": {
+            "type": "boolean",
+            "default": false,
+            "description": "the angle split either side of the sketch's plane"
+          },
+          "faced": {
+            "type": "boolean",
+            "default": true,
+            "description": "true: each face faces the side Surface Extrude's would (the curve's direction crossed with the sketch's normal, so out of a profile); false: along its surface's own normal"
+          },
+          "whole_curves": {
+            "const": true,
+            "default": true,
+            "description": "each curve turns one face (false, a face per span as designs saved before it keep upstream, is not ported)"
+          },
+          "stays_surface": {
+            "type": "boolean",
+            "default": true,
+            "description": "true: a full turn that closes the walls is a closed surface body (Stitch makes it a solid); false: it becomes a solid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name; default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "name",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Slice T3 of docs/plans/2026-12-07-surfaces.md, ported from solidcraft b01cd951."
     },
     "surface.ruled": {
       "canonicalId": "surface.ruled",
@@ -30003,12 +32756,193 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "edges: a chain of one body's edges {step, role}, open or closed",
+        "distance (mm): how far the strip reaches from the edges",
+        "mode: normal (along the face's normal), tangent (across the face, away from it), angle (degrees from the reference: direction, else the face's normal) or direction (along a vector)",
+        "face: the face beside the edges the directions are taken from (default: the face beside the most edges)",
+        "flip (the other way)",
+        "corners: mitre (sharp corners cut on the bisector)",
+        "name (the new body's; default the next free BodyN)"
+      ],
+      "rejectedModes": [
+        "edges or face as points (named by reference)",
+        "body (the edges' references say the body)",
+        "corners round (not supported yet: the conical sector between two strips)",
+        "far handles on a free strip (not supported yet)",
+        "a mitre between a curved strip and one ruled another way (not supported yet)",
+        "distance or angle as an expression string"
+      ],
+      "dependencies": [
+        "solid.extrude",
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edges",
+          "distance"
+        ],
+        "properties": {
+          "edges": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "a chain of one body's edges, open or closed"
+          },
+          "distance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "how far the strip reaches (mm)"
+          },
+          "mode": {
+            "enum": [
+              "normal",
+              "tangent",
+              "angle",
+              "direction"
+            ],
+            "default": "normal",
+            "description": "which way the rulings leave the edges"
+          },
+          "angle": {
+            "type": "number",
+            "description": "degrees from the reference (mode angle)"
+          },
+          "direction": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "the rulings' direction (mode direction) or the angle's reference (mode angle)"
+          },
+          "face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "description": "the face beside the edges the directions are taken from"
+          },
+          "flip": {
+            "type": "boolean",
+            "default": false
+          },
+          "corners": {
+            "enum": [
+              "mitre"
+            ],
+            "default": "mitre"
+          },
+          "far": {
+            "description": "Not supported yet: a free strip's far-curve handles; only a list of nulls (no handle) is taken.",
+            "type": "array",
+            "items": {
+              "type": "null"
+            }
+          },
+          "stays_surface": {
+            "type": "boolean",
+            "default": true
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T4 of docs/plans/2026-12-07-surfaces.md. A straight strip is a plane, a ring or cone strip a B-spline of its exact shape (OCCT ThruSections); faces ruled(<edge>)."
     },
     "surface.stitch": {
       "canonicalId": "surface.stitch",
@@ -30017,12 +32951,109 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "bodies: [two or more surface body names] (sewn into the first, which keeps its name; the others are gone into it; recorded by the steps that made them, so a rename keeps the stitch)",
+        "tolerance (mm; 0, the default, is tight: a millionth of the bodies' size)",
+        "allow_open (no warning for a result left open)",
+        "name (the result a body of its own; every body it sewed is gone)",
+        "a result whose shells close is a solid"
+      ],
+      "rejectedModes": [
+        "tolerance as an expression string (needs the ExpressionEvaluator seam)",
+        "body_name (name does it)",
+        "form_seam (Forms are not ported)"
+      ],
+      "dependencies": [
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the surface bodies to sew, the first the one they are sewn into"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000,
+            "default": 0,
+            "description": "mm: how far apart two edges may lie and still be sewn; 0 is tight (a millionth of the bodies' size)"
+          },
+          "allow_open": {
+            "type": "boolean",
+            "default": false,
+            "description": "a result left open is meant: no `Stitch result ... remains open` warning"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the result a new body of this name (every body sewn is gone); default: the first body, under its name"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T1 of docs/plans/2026-12-07-surfaces.md (owner order 2026-12-20). OCCT BRepBuilderAPI_Sewing; closed shells made solids. Each sewn body's face roles are qualified by its maker (`<maker>:<role>`), as a boolean's operands', since two surfaces of one sketch both have a side:l1."
     },
     "surface.sweep": {
       "canonicalId": "surface.sweep",
@@ -30031,12 +33062,218 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "curves: chains of sketch curves, and/or profiles as surface.extrude's",
+        "path, orientation, scale: as solid.sweep's",
+        "stays_surface (default true)",
+        "name (a surface body: walls only, no caps)"
+      ],
+      "rejectedModes": [
+        "twist",
+        "rails / rail_fit",
+        "path_body / path_edges",
+        "path entries {sketch, curve}",
+        "scale as an expression string",
+        "whole_curves: false (a wall per span)",
+        "body_name (name is the body's)"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sketch",
+          "path_sketch",
+          "path"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the curves' sketch: its sketch.create step id"
+          },
+          "curves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "sketch curve ids (not construction geometry), chained end to end where their ends meet within 1e-6 mm (turned round where they must be): each chain, open or closed, sweeps one run of walls. With profiles, both are swept"
+          },
+          "profiles": {
+            "description": "the profiles whose boundaries to sweep: by default (when no curves are given) every profile of the drawn curves (projected reference curves count only when nothing drawn closes), the sides two regions share merged away (upstream merge_regions); \"all\" for every such profile; or picks by index into the sketch's profile list, by the curves of a profile's outer loop or by a point inside the profile, as solid.extrude takes them; index and point picks are recorded by their curves when those name one region each. Outer loops sweep counter-clockwise and holes clockwise, so the walls face out of the material",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "path_sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch the path is drawn in: its sketch.create step id"
+          },
+          "path": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "path_sketch's curve ids (construction lines too), chained end to end where their ends meet within 1e-6 mm into one chain: the path. An open path runs from its end nearest the profile (upstream path_segments_at), whichever way it was drawn; a Break of a path curve later lists every piece. Sharp corners are mitred. A path bending tighter than the profile reaches from it is refused"
+          },
+          "orientation": {
+            "description": "how the profile rides the path: perpendicular (the default: square to the path, turning with it), parallel (as drawn: the profile moves without turning; the path must keep crossing its plane), or [x, y, z] (square to the path, its turn about the path fixed by this direction)",
+            "oneOf": [
+              {
+                "enum": [
+                  "perpendicular",
+                  "parallel"
+                ]
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              }
+            ]
+          },
+          "scale": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 100,
+            "description": "the profile's scale at the path's end, linear along it (default 1), about the path"
+          },
+          "whole_curves": {
+            "const": true,
+            "description": "true (the default): each run of spans of one curve sweeps one wall; false (a wall per span, as older designs keep) is not ported"
+          },
+          "stays_surface": {
+            "type": "boolean",
+            "default": true,
+            "description": "true: a sweep whose walls close is a closed surface body (Stitch makes it a solid); false: it becomes a solid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name; default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "name",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Slice T3 of docs/plans/2026-12-07-surfaces.md, ported from solidcraft b01cd951. Each wall faces as Surface Extrude's would; closed curves are turned counter-clockwise so their walls face out of the region."
     },
     "surface.thicken": {
       "canonicalId": "surface.thicken",
@@ -30196,12 +33433,275 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "body (the surface body to trim) and keep: [x, y, z] on the side to keep, or a list of points on the regions to keep",
+        "plane: XY, XZ, YZ or {origin, normal}",
+        "tool: {body} (a whole cutting sheet or solid) or a face {step, role} (its surface extended)",
+        "curves: {sketch, curves?, direction?} (sketch curves swept along the sketch's normal or [x, y, z])",
+        "with: another surface body, keep_with on its side to keep (the two trim each other), stitch (sew the two kept parts into one body)"
+      ],
+      "rejectedModes": [
+        "keep given as picks of faces (points are what upstream takes too)",
+        "extend: true on a mutual trim (not supported yet: Extend the short surface up to the other first)",
+        "curves direction face_normal (OCCT's normal projection is not in NuoCAD's build)",
+        "construction planes as the plane (not ported yet)"
+      ],
+      "dependencies": [
+        "surface.extrude",
+        "surface.patch"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body",
+          "keep"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the surface body to trim"
+          },
+          "plane": {
+            "oneOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "normal": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "the cutting plane"
+          },
+          "tool": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step"
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "role": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+              }
+            ],
+            "description": "a whole cutting body, or a face whose surface, extended, cuts"
+          },
+          "curves": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sketch"
+            ],
+            "properties": {
+              "sketch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "curves": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "direction": {
+                "oneOf": [
+                  {
+                    "const": "normal"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                ]
+              }
+            },
+            "description": "sketch curves swept along the sketch's normal (or a direction) into a cutting sheet; default every curve of the sketch"
+          },
+          "keep": {
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              }
+            ],
+            "description": "a point on the side to keep, or points on each region to keep (never on the cut)"
+          },
+          "with": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "another surface body: each trims the other"
+          },
+          "keep_with": {
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              }
+            ],
+            "description": "with only: the point(s) on the other body's side to keep"
+          },
+          "stitch": {
+            "type": "boolean",
+            "default": false,
+            "description": "with only: sew the two kept parts into one body (the trimmed body's name)"
+          },
+          "extend": {
+            "type": "boolean",
+            "default": false,
+            "description": "with only: not supported yet"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T2 of docs/plans/2026-12-07-surfaces.md. OCCT's splitter cuts the faces; each kept piece keeps its face's role and a cut edge is trim:<face>."
     },
     "surface.unstitch": {
       "canonicalId": "surface.unstitch",
@@ -30210,12 +33710,117 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "body (a body's name; a solid comes apart into surfaces)",
+        "faces: [{step, role}] (the faces to take out; default every face)",
+        "name (the body the faces taken out go to; default the next free BodyN)"
+      ],
+      "rejectedModes": [
+        "faces as points [x, y, z] on the faces (NuoCAD names faces by reference, which survives a rename and an amend)",
+        "a body per face taken out (NuoCAD keeps them as sheets of one body per step, owner decision 2026-12-20)"
+      ],
+      "dependencies": [
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body to take faces out of"
+          },
+          "faces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "step"
+              ],
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+            },
+            "description": "the faces to take out, each a sheet of its own in the new body; default every face. The faces left stay together under the body's name; a body with none left is gone"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body the faces taken out go to; default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T1 of docs/plans/2026-12-07-surfaces.md. Upstream makes each face taken out a body of its own; NuoCAD makes them sheets of one new body (one body per step, as solid.combine keeps a boolean's pieces in one body)."
     },
     "surface.untrim": {
       "canonicalId": "surface.untrim",
@@ -30224,12 +33829,155 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "face: {step, role} (the trimmed face)",
+        "holes: \"all\" (default) or edges {step, role}, one on each inner loop to remove",
+        "outer (the face back to its surface's own bounds: a free-form surface's, else the face's parameter box)",
+        "in_place (replace the face in its body; else a new surface body)",
+        "name (the new body's; default the next free BodyN)"
+      ],
+      "rejectedModes": [
+        "face or holes as points (named by reference)",
+        "in_place on a solid (a face of a solid cannot grow without its neighbours)"
+      ],
+      "dependencies": [
+        "surface.patch",
+        "surface.trim"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "face"
+        ],
+        "properties": {
+          "face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "description": "a face of a step's body: {step, role} (or {step, index}, recorded by its role)"
+          },
+          "holes": {
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "step"
+                  ],
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "role": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "description": "an edge of a step's body: {step, role} (or {step, index}, recorded by its role)"
+                }
+              }
+            ],
+            "default": "all",
+            "description": "the holes to remove: all, or an edge on each"
+          },
+          "outer": {
+            "type": "boolean",
+            "default": false,
+            "description": "restore the outer boundary too"
+          },
+          "in_place": {
+            "type": "boolean",
+            "default": false,
+            "description": "replace the face in its body instead of copying it into a new one"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name (not with in_place)"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "T2 of docs/plans/2026-12-07-surfaces.md. The face rebuilt on its surface from its kept loops (ShapeFix_Face); a new edge is untrim:<face>."
     },
     "timeline.add": {
       "canonicalId": "timeline.add",

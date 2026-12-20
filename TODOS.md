@@ -235,8 +235,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Done (2026-12-07):** S1 and S2 (`surface.extrude`, `surface.thicken`; its join, cut and intersect 2026-12-13,
   after the booleans landed). **Left of S1:** a
   surface's faces and edges in `model.faces` / `model.edges` wait for those commands' own ports (none exists yet); STEP
-  export writes a surface body as a named surface model (2026-12-20). Fillet edges, sketches on a face and projections take roles of extrude, fillet and combine steps
-  only, so a surface's or a thickened body's roles cannot be referenced yet. One body per thicken; `bodies` with several waits
+  export writes a surface body as a named surface model (2026-12-20). Fillet edges, sketches on a face and projections
+  took roles of extrude, fillet and combine steps only until T1 (2026-12-20), which made a surface's and a thickened
+  body's roles referenceable. One body per thicken; `bodies` with several waits
   for a decision on how the new bodies are named. Upstream's STL and 3MF write a surface's mesh, while NuoCAD's print
   tessellation refuses it: an open question for the owner once export is ported.
 - **Open from the S1/S2 review (2026-12-08):** Thicken refuses a ring whose outline and hole grow into each other;
@@ -248,7 +249,70 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   dialogs are.
 - **Found at `0d753a90` (2026-12-13):** upstream sweeps a whole spline or ellipse into one wall (8521e0c81a, #27717);
   NuoCAD gives an ellipse four walls (`side:e1` to `side:e1#4`) and a spline one per span, so porting it renames those
-  walls. A boolean's message for a surface operand names Thicken only, until Surface › Trim and Stitch are ported.
+  walls. A boolean's message for a surface operand names Thicken only, until Surface › Trim is ported (a join's names
+  Stitch since T1).
+- **Done (2026-12-20), slice T1 (the import tools; S3 to S6 were reordered into slices T1 to T5):** `surface.stitch`,
+  `surface.unstitch`, `surface.reverse_normal`, `surface.offset` and `surface.patch`, faces and edges named
+  `{step, role}`; the roles of every surface step are referenceable now (`NAMED_STEPS`). **Left:**
+  - An unstitch's step names the edges along the cut twice (once on the sheet taken out, once on the rest), and a
+    reference to that role finds the sheet's; the rest's edge is still named by the step before the unstitch.
+  - OCCT's filling fits a g1 patch on a square loop with a dip at the rim and a point fill with a sharp spot near
+    its point, where upstream's fill_loop fits a fair grid; Thicken of such a fill is slow (half a minute) and its
+    volume off. Porting fill_loop would fix both.
+  - The surface tools have no dialogs yet (double-clicking one in the timeline says it is not ported).
+- **Done (2026-12-20), slice T2:** `surface.trim` (plane, tool, curves, mutual with stitch), `surface.untrim` (holes,
+  outer, in place) and `surface.extend` (natural, tangent, curvature, law; by distance, up to a plane, face, whole body or
+  the bounds). **Left:**
+  - Extend cuts the grown face where it meets its target, so a target already meeting the face is refused outside law
+    mode; upstream cuts only the extension. A trimmed edge of a curved face extends in law mode only.
+  - Up to a whole body smaller than the edge, the nearest face that passes the surface by stops the whole extension;
+    upstream stops each part at the face it meets first.
+  - `up_to: "each_other"`, `extend_target`, a mutual trim's `extend` and the curves' `face_normal` direction are refused
+    as not ported (the last needs OCCT's normal projection, missing from NuoCAD's build).
+  - A face reference reads a point its step recorded on the face; after a trim cut that point away it names no face
+    (pick the face on the trim step instead). Binding a face to the piece a trim left would need face history.
+- **Done (2026-12-20), slice T3:** `solid.revolve`, `surface.revolve`, `solid.sweep`, `surface.sweep`, `solid.loft`,
+  `surface.loft`. **Left:**
+  - Not ported, refused by name: twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
+    a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
+    connectors, `leave`, continuity above g0 and crown (a fitted loft), `sampled_ends`, angle and scale expressions,
+    construction axes, cone or torus face axes, `new_component`, `keep_removed`.
+  - A path whose line meets an arc at a corner is swept with OCCT's transformed transition (its mitre fails there);
+    upstream mitres the corner.
+  - Profiles swept or lofted apart become one body; upstream makes one per region.
+  - A sweep along a path of several curves names its faces per profile curve, numbered by position (`side:c1#2`), not
+    by the path curve each runs along.
+  - No dialogs yet for the revolve, sweep and loft commands: agents and recorded sessions call them.
+  - Slow in OCCT, found building the demos: Thicken of a surface revolved from a 3-point arc takes about 20 s (from a
+    line, under 0.1 s), and a sweep scaled along a path of a line, an arc and a line, joined to a lofted body, takes
+    about 15 s to rebuild. The demos use a line and an unscaled handle; why the offset and the scale law are slow there
+    is not looked into.
+- **Done (2026-12-20), slice T4:** `surface.ruled`, `surface.blend`, `surface.boundary` (loop and network),
+  `surface.fillet`, `surface.chamfer`. **Left:**
+  - Not ported, refused by name: ruled round corners and far handles, a mitre between a curved strip and one ruled
+    another way; blend `bulge`, `align`, g3, closed chains, a stitch onto a solid; a boundary crown on three or four
+    curves, a network's body edges (continuity, strength) and `join`; a surface fillet's or chamfer's `extend`;
+    expressions for every length and angle.
+  - A blend is OCCT's filling with Hermite points across the gap, not upstream's exact bridge: its shape between the
+    chains differs from upstream's where the faces beside them curve.
+  - Ruled ring and cone strips come out as B-splines of the exact shape; upstream makes planes and cones.
+  - `surface.fillet` and `surface.chamfer` with `trim: none` make one body holding every round; upstream makes one per
+    seam.
+  - No dialogs yet for the T4 commands.
+- **Done (2026-12-20), slice T5 (surface quality), in part:** `surface.fair` and `surface.match`. **Left:**
+  - g2 and g3 against a face: this OCCT build's filling throws on G2 (its order is read as 3), so `surface.match`
+    takes g1 only (upstream's default is g2), and g2 sides beside a face are refused in `surface.blend`,
+    `surface.patch` and a crowned `surface.boundary`. A newer OCCT build, or a G2 constraint of NuoCAD's own, would
+    lift it.
+  - `surface.fair` refuses periodic B-spline faces, and leaves a trimmed face's edges where they were (OCCT's edge
+    tolerance widened) where upstream rebuilds them on the moved surface.
+  - `surface.match` keeps its far side to OCCT's filling tolerance (micrometres), not round-off, and runs the filling
+    25 times (about 1.5 s).
+  - Not ported: `surface.morph` (needs a B-rep modifier this OCCT build lacks), `surface.offset_curve` (needs 3D curves
+    in sketches), `surface.midsurface` and `surface.midsurface_analyze` (a slice of their own). Reasons in the plan,
+    "What T5 found".
+  - A solid lofted through three circles takes about 5 s to build and measure; not looked into.
+  - No dialogs yet for fair and match.
 
 ## P1 — Clearance, interference and requirements checked on replay (the plan)
 
