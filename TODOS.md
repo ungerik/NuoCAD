@@ -164,7 +164,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (undoing a Relink needs the old one). S each.
   - **Agent parity in the app:** an agent on the app's Agent access cannot run `component.update_links` or
     `component.relink`, nor sees `component.links`' host fields (found, changed, state): the app registers no file-io
-    handlers, as reading a linked file needs the person's permission click. The MCP server runs them. Answer: the app
+    handlers, as reading a linked file needs the person's permission click. The MCP server runs them. A way: the app
     answers them from the handles it may read without asking and names the rest as needing permission. S to M.
   - **`apply_link_update`'s `failed`** names the component but not the step; `component.links` falls back to the root
     component for an import whose own component is gone. S.
