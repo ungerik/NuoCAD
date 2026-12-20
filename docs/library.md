@@ -41,7 +41,7 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions` ("Agent tools") | no |
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `headlessViewEndpoint` ("An MCP server of your own", "Pictures without a browser"); Node only | no |
-| `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad` ("An MCP server of your own") | no |
+| `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, or `"light"`; the user's choice in Preferences wins) and `preferences` (where the user's settings are kept, below) | yes |
 | `nuocad/ui/style.css` | The app's stylesheet | — |
@@ -192,8 +192,8 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   runtime with no tab, `design` answering its snapshot (`ctx.request({kind: "snapshot"})`). It draws in software
   (`renderer: "software"`) from the same cameras, labels and picks as the tab, so a label or a pick lands where the
   tab's would; what needs a user (the viewport source, `target: "user"`, `highlight`) it refuses as `Unavailable`, and
-  it has no selection. `HEADLESS_VIEW_INSTRUCTIONS` are the view instructions for it. `nuocad-mcp` serves `screenshot`
-  and `view` this way.
+  it has no selection. `HEADLESS_VIEW_INSTRUCTIONS` are the view instructions for it. `nuocad-mcp` on a design of its
+  own, and `nuocad-bridge` while no tab is linked, serve `screenshot` and `view` this way.
 - **Picking commands:** `commands` takes ids and prefixes ending in `*`. Outside them `read` and `execute` refuse an
   id as unknown, naming the nearest inside; `list_commands` and `describe_command` do not show it; `amend` and
   `retract` refuse a step of such a command, and `resolve` a conflict of one.
@@ -302,7 +302,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
-  [--tools read,execute,…]`. It opens the file in a headless runtime (without one it starts an empty design) and
+  [--tools read,execute,…] [--headless]`. It opens the file in a headless runtime (without one it starts an empty
+  design; with neither a file nor a flag it runs in auto mode, below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
   another `.nuocad` or `.jsonl` path) with its Also save as files (`also_export`) beside it, `doc.open` opens another,
   and `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
@@ -317,9 +318,13 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   With no design file, `--commands`, `--tools` or `--headless` it runs in **auto mode** (`src/mcp/auto.ts`): when a
   NuoCAD tab is linked to the running `nuocad-bridge` (its port in `bridge-current.port` and the client credential in
   `bridge-mcp-token`, beside the bridge's state file), it relays to that tab; otherwise it starts on an empty design of
-  its own and moves to a tab that links later, while no change landed on its own design (then it stays and says so
-  once). The move sends `tools/list_changed`; the names stay the same (the headless list carries `ui`, `pending`,
-  `cancel` and `running` too). `--headless` never moves. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp`.
+  its own and moves to a tab that links later, while it did no design work there (no change that may have landed, no
+  `file` call; after that it stays and says so once). The move sends `tools/list_changed`; the names stay the same (the
+  headless list carries `ui`, `pending`, `cancel` and `running` too). Once in the tab it stays there: when the bridge
+  restarts or drops its session, the call that found it gone answers `Unavailable` (side effects unknown) and a new
+  bridge session opens once a tab is linked again, never a design of its own. It exits when the client closes its
+  stdin or sends SIGTERM. `--headless` turns auto mode off: with no design file it serves an empty design of its own
+  and never moves. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp`.
 
 ## Building and checking the package
 

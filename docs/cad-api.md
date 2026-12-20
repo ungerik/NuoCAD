@@ -308,7 +308,8 @@ upstream at `b01cd951`):
   2048 pixels at most on the long side. Differs: angles in degrees; `source` is `"model"` (the agent's own canvas and
   camera, the default) or `"viewport"` (what the user sees, upstream's `"window"`); no `path`, the picture travels in
   the reply; `labels` tags bodies, faces, edges or sketch entities and answers a table of refs. In `src/mcp/view.ts`,
-  answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp`, drawn in software (`src/view/headless.ts`).
+  answered by the tab (`src/ui/agent/view.ts`) or, in `nuocad-mcp` on a design of its own and in `nuocad-bridge`
+  while no tab is linked, drawn in software (`src/view/headless.ts`).
 - `selection.get` (built 2026-12-20, V3; upstream's command in `crates/engine/src/cmd/selection.rs`, a ledger row now
   ported): a command of the `view` tool, which `read` also answers: the user's selection as upstream's items, 64 at most; also the
   `nuocad://selection` resource with change events, and a "Selected in NuoCAD right now" block on replies (upstream's
@@ -320,7 +321,7 @@ upstream at `b01cd951`):
   `target: "user"` changes the user's view.
 - `compare_picture` (built 2026-12-20, V5; upstream's tool in `crates/mcp/src/tools.rs`): not a tool of its own but
   `read` of `inspect.compare_picture`, a registry command (ledger row ported) beside `inspect.silhouette`. `reference`
-  names a canvas or an image asset; `nuocad-mcp`'s `read` takes a file path there and puts the file in the assets
+  names a canvas or an image asset; `nuocad-mcp`'s `read` on a design of its own takes a file path there and puts the file in the assets
   first, as `execute` does for `canvas.insert`. With `overlay: true` the overlay comes back as image content: `read`
   sends a read's `images` (PNGs in base64) as images, keeping their type and size in the JSON. Differs: no tool of its
   own (one tool fewer in every client's list); angles in degrees; `bodies` defaults to every body.

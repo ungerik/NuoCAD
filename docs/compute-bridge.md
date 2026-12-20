@@ -226,7 +226,8 @@ job when the person cancels or the app gives up. A reader that disconnects leave
 
 A local agent (Claude Code, Codex) works in the open NuoCAD tab through the bridge
 (`docs/plans/2026-12-18-agent-views.md`, step V0; `src/bridge/relay.ts`). The tab runs NuoCAD's MCP tools on a runtime
-session of its own; the bridge only forwards. Its transport is the one GATE-LOCAL-BRIDGE chose
+session of its own; the bridge only forwards while a tab is linked (without one it answers from a design of its own,
+"No tab" below). Its transport is the one GATE-LOCAL-BRIDGE chose
 (`scripts/gates/local-bridge/README.md`): the tab holds an event stream open and posts its answers.
 
 - **Turning it on.** Preferences › Compute › Agent access, with the tab paired (the same pairing as compute). The tab
