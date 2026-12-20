@@ -121,7 +121,7 @@ fs.writeFileSync(path.join(STAGE, "electron/build.json"), JSON.stringify({ updat
 
 // What a user would otherwise find missing: the page, its notices linking the source archives' release (the one
 // deploy.yml publishes for licenses/sources.txt), Electron's notice and the written offer for its LGPL libraries, the
-// WASM libraries, Chromium's licences.
+// WASM libraries, Chromium's licences, and the wording the build is for.
 const tag = execFileSync("bash", ["scripts/lgpl-sources.sh", "tag"], { cwd: ROOT, encoding: "utf8" }).trim();
 const licences = fs.readFileSync(path.join(STAGE, "app/licences.txt"), "utf8");
 if (!licences.includes(`/releases/tag/${tag}\n`)) fail(`app/licences.txt does not link the source archives' release ${tag}`);
@@ -133,6 +133,13 @@ for (const file of ["app/index.html", "app/LICENSES.chromium.html", "electron/ma
 }
 const wasm = fs.readdirSync(path.join(STAGE, "app/assets")).filter((f) => f.endsWith(".wasm"));
 if (wasm.length < 2) fail(`the staged app holds ${wasm.length} .wasm files, not OCCT's and planegcs'`);
+// The release words what is not there yet for users (src/ui/unportedVisitor.ts); a local package keeps the developer
+// wording, with its ledger states.
+const visitor = fs
+  .readdirSync(path.join(STAGE, "app/assets"))
+  .some((f) => f.endsWith(".js") && fs.readFileSync(path.join(STAGE, "app/assets", f), "utf8").includes("Coming later: rolling back the history"));
+if (release && !visitor) fail("the release build does not bundle the visitor wording (src/ui/main.tsx, VITE_DESKTOP_RELEASE)");
+if (!release && visitor) fail("a local package bundles the visitor wording, which only the release has");
 
 // --- The packages ---------------------------------------------------------------------------------------------------
 if (signed && !(process.env["APPLE_API_KEY"] || process.env["APPLE_ID"])) fail("CSC_LINK is set but no notarization credentials (APPLE_API_KEY… or APPLE_ID…)");

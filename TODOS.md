@@ -18,9 +18,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   policy's paragraph on them) built 2026-12-20. Not offered to agents: Check for Updates and the update setting are the
   installed app's, preferences have no MCP tool in either edition, and agents reach the desktop app only with EL6.
   Left for the first release: the owner's Apple secrets (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a
-  signed, notarized macOS build; review of the privacy policy's desktop section. Once PR #85 is in `main`: the release
-  build's visitor wording (decision 7, with its test) and `electronNotice` as a sibling of `sourceOffer`. Next
-  release: EL6, the agent link (agent views V6).
+  signed, notarized macOS build; review of the privacy policy's desktop section. Next release: EL6, the agent link
+  (agent views V6).
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's

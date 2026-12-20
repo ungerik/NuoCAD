@@ -66,6 +66,9 @@ iteration: no solidcraft commit.
   for updates automatically. A build that cannot replace itself (macOS signed ad hoc) says a new version is out and
   offers its download; a local package never updates. The privacy policy says what the checks send to GitHub and how
   to turn them off.
+- **The release's wording:** the build for GitHub Releases (`--release`) words what is not ported yet for users, as
+  nuocad.com does (`VISITOR_WORDING`); a local package keeps the developer wording. The package script refuses a
+  build with the wrong one, and `scripts/test.sh` gets a stage that builds both ("desktop release build").
 
 ## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 

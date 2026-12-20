@@ -108,8 +108,7 @@ No step here departs from a decided section.
   `libffmpeg.so`), and Blink holds LGPL files from WebKit and KHTML, so the desktop download conveys their object code
   too, and the archives' release holds neither. The desktop's `licences.txt` makes a written offer (§6(c)) for FFmpeg's
   and Chromium's source at the versions its Electron builds them from (decision 5; `electronNotice` in
-  `vite.config.ts`, modelled on nuocad.com's `sourceOffer` from PR #85, whose sibling it becomes once #85 is in
-  `main`).
+  `vite.config.ts`, built on `electronOffer`, the sibling of nuocad.com's `sourceOffer` from PR #85).
 - **Which releases count.** The archives' tag is a hash of `licenses/sources.txt`, so several desktop versions share
   one archives' release, and a library update starts a new one. Every release whose files can still be downloaded
   keeps its archives' release up, not only the latest. The desktop build never uses `build:distribution`, which would
@@ -180,8 +179,9 @@ Taken by the owner on 2026-12-20:
    release.
 7. **The release build never shows the developer wording.** The build for GitHub Releases (`--release`,
    `VITE_DESKTOP_RELEASE=github`) words what is not ported yet for users, as nuocad.com does (PR #85's
-   `VISITOR_WORDING`); a local build keeps the developer wording ("not ported to NuoCAD yet (ledger: …)"). Wired once
-   #85 is in `main`, with a test that the release build bundles the visitor wording.
+   `VISITOR_WORDING`); a local build keeps the developer wording ("not ported to NuoCAD yet (ledger: …)"). Wired in
+   `src/ui/main.tsx`; `scripts/electron-package.ts` refuses a build with the wrong wording, and `scripts/test.sh`'s
+   "desktop release build" stage checks both builds.
 
 Also the owner's, the same day: **the newest stable Electron** (above), and **builds come from GitHub Releases, linked
 straight from the web app** (the summary).

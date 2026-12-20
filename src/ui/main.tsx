@@ -2,9 +2,9 @@
 // as an embedding app mounts it (docs/library.md); then the app's own demo gallery (src/ui/demoCatalog.ts) and, in
 // nuocad.com's release (scripts/build-release.sh sets VITE_LEGAL_LINKS) and the desktop app its operator distributes
 // (VITE_EDITION), that site's legal notice and privacy note in the Help menu (src/ui/about.ts), and in nuocad.com's
-// release its visitor wording for what is not there yet (src/ui/unported.ts): another host of this build has its own
-// operator and pages, and the package leaves them out too. Vite folds the tests into constants, so no other build
-// bundles either.
+// release and the desktop app's GitHub release (VITE_DESKTOP_RELEASE) the visitor wording for what is not there yet
+// (src/ui/unported.ts): another host of this build has its own operator and pages, and the package leaves them out
+// too. Vite folds the tests into constants, so no other build bundles either.
 
 import { mountNuoCAD } from "../lib/ui.js";
 import { appDemos } from "./demoCatalog";
@@ -19,8 +19,9 @@ import type {} from "../electron/api.js";
 
 const NUOCAD_COM_RELEASE = import.meta.env.VITE_LEGAL_LINKS === "nuocad.com";
 
-// Before the app first renders, so no control shows the developer wording first.
-if (NUOCAD_COM_RELEASE) setUnportedWording(VISITOR_WORDING);
+// Before the app first renders, so no control shows the developer wording first. The desktop app built for GitHub
+// Releases words it for users too; a local package keeps the developer wording (the electron-edition plan, decision 7).
+if (NUOCAD_COM_RELEASE || import.meta.env.VITE_DESKTOP_RELEASE === "github") setUnportedWording(VISITOR_WORDING);
 const runtime = new Worker(new URL("../runtime/worker.ts", import.meta.url), { type: "module" });
 const mounted = mountNuoCAD(document.getElementById("root")!, { runtime });
 setDemoCatalog(appDemos());
