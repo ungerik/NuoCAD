@@ -1156,7 +1156,7 @@ expect "release: ... whose app links nuocad.com's legal notice and privacy polic
   tar -xzf '$TMP/release.tar.gz' -C '$TMP/release' &&
   grep -rqE 'legalNotice:./legal-notice/.,privacy:./privacy/.' '$TMP/release/public/assets'"
 # Value: protects=build-release.sh refuses a build the host would refuse or serve broken: a failed build, a missing
-# notice, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
+# notice or favicon.ico, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
 # assets/ (either quote) or missing from the build, an index.html with no script, a tar over 100 MB;
 # fails_when=one of its checks goes or no longer fails the script; why_new=the real build passes every check, so no
 # fixture reached their failures; seam=none (a stand-in bunx first on PATH); no_claim=that vite builds such output.
@@ -1171,8 +1171,10 @@ mkdir -p "$out/assets"
 echo '<script type="module" src="/assets/index-0a1b2c3d.js"></script><link rel="license" href="./licences.txt">' > "$out/index.html"
 echo 'export {}' > "$out/assets/index-0a1b2c3d.js"
 printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt"
+echo icon > "$out/favicon.ico"
 case "$FAKE_BUILD" in
   no-notices) rm "$out/licences.txt" ;;
+  no-favicon) rm "$out/favicon.ico" ;;
   no-release) echo notices > "$out/licences.txt" ;;
   link) ln -s index-0a1b2c3d.js "$out/assets/again.js" ;;
   outside) echo '<script src="https://cdn.example.invalid/x.js"></script>' >> "$out/index.html" ;;
@@ -1188,6 +1190,7 @@ fake_release() { env PATH="$TMP/fakebin:$PATH" FAKE_BUILD="$1" FAKE_TAG="$("$S/l
 expect "release: the stand-in build passes every check" 0 "release $REL_SHA" -- fake_release ok
 expect "release: a failed build fails the release" 1 "the build failed" -- fake_release fail
 expect "release: a build without licences.txt is refused" 1 "public/licences.txt is missing" -- fake_release no-notices
+expect "release: a build without favicon.ico is refused" 1 "public/favicon.ico is missing" -- fake_release no-favicon
 expect "release: notices that do not link the source release are refused" 1 "does not link the source archives' release lgpl-sources-" -- fake_release no-release
 expect "release: a link in public/ is refused" 1 "holds something other than files and directories" -- fake_release link
 expect "release: index.html loading a file from outside assets/ is refused" 1 "loads a file from outside the build's assets/" -- fake_release outside

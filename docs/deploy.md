@@ -13,11 +13,11 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
 - **build**: `bun install --frozen-lockfile`, the full check lane (`scripts/test.sh --all`), then
   `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks that `node_modules` holds the library
   versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
-  legal pages from `site/` beside it (refusing one that would replace a file of the build), checks that `index.html`,
-  `licences.txt` and the legal pages are there, that `licences.txt` links the source archives' release, that every
-  file `index.html` loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files
-  and directories and stays under the host's 100 MB, and writes the tar. It is kept as the workflow artifact
-  `release`.
+  legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
+  build), checks that `index.html`, `licences.txt`, `favicon.ico` and the legal pages are there, that `licences.txt`
+  links the source archives' release, that every file `index.html` loads is in the build, below `/assets/` (or
+  `licences.txt`), that the tar holds only plain files and directories and stays under the host's 100 MB, and writes
+  the tar. It is kept as the workflow artifact `release`.
 - **sources**, only while the source archives' release (below) is not public with every file as pinned (a missing
   release, a draft, an upload that broke off, or a file with other bytes, by the SHA-256 GitHub reports for it):
   publishes it, or completes and publishes the one an earlier run left unfinished, uploading only the files it lacks.
