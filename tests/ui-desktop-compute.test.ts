@@ -6,6 +6,8 @@
 // Agent access as the desktop shows it (step EL6): its own listener's port, the program holding a taken one, and the
 // setup commands copied without the credential ever in the page.
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -158,5 +160,21 @@ describe("compute in the desktop edition", () => {
       act(() => root.unmount());
       host.remove();
     }
+  });
+
+  // Value: protects=site/privacy/index.html tells desktop users how to stop the automatic update checks with the names
+  // the app shows; fails_when=the Preferences page, the setting or the Help item is renamed and the policy points at a
+  // control that is not there; why_new=no test reads the privacy page; seam=none; no_claim=the rest of the policy's text.
+  it("the privacy policy names the update setting and the Help item the desktop app shows", async () => {
+    const { PAGES } = await import("../src/ui/dialogs/prefsPages");
+    const { updateMenuItems } = await import("../src/ui/updates");
+    const page = PAGES.find((p) => p.sections.some((s) => s.rows.some((r) => "setting" in r && r.setting === "check_for_updates")))!;
+    const row = page.sections.flatMap((s) => s.rows).find((r) => "setting" in r && r.setting === "check_for_updates")!;
+    const help = updateMenuItems(api, { mode: "install", auto: true, phase: "idle" }).flatMap((i) => (typeof i !== "string" && "label" in i ? [i.label] : []));
+    const html = readFileSync(path.resolve(__dirname, "../site/privacy/index.html"), "utf8");
+    const policy = html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    expect(policy).toContain(`Preferences › ${page.label} › ${row.label}`);
+    expect(help).toContain("Check for Updates");
+    expect(policy).toContain("Help › Check for Updates");
   });
 });

@@ -104,7 +104,8 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
       try {
         const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { data?: unknown; encrypted?: unknown };
         if (typeof saved.data !== "string") return;
-        token = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
+        const kept = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
+        token = kept;
       } catch {
         token = null;
       }

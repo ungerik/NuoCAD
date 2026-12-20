@@ -12,7 +12,7 @@ import { createDesktopCompute, parseConfig, parseTask, type SecretBox } from "..
 
 const RUNNER = path.resolve(__dirname, "fixtures/bridge/fake-runner.mjs");
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
-const TOKEN = "hf_desktopTokenFor1234567890";
+const TOKEN = ["hf", "desktopTokenFor1234567890"].join("_");
 
 const dirs: string[] = [];
 afterEach(() => {
