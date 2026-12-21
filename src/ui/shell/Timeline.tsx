@@ -3,6 +3,7 @@
 // opens its menu; Delete retracts the selected feature. A plain vertical wheel scrolls the strip sideways (upstream #3356).
 
 import { useState } from "react";
+import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { editFeature } from "./Browser";
@@ -18,14 +19,14 @@ function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; 
   // Bars and triangles in the icon ink (assets/icons/ui/source/glyphs.rs:5-23).
   const tri = (dir: 1 | -1, x: number) => (dir === 1 ? `M${x} 6 L${x + 6} 11 L${x} 16 Z` : `M${x + 6} 6 L${x} 11 L${x + 6} 16 Z`);
   return (
-    <button className="play" title={`${title}\n${unported().rollHistory}`} disabled>
+    <Button variant="ghost" size="icon-xs" className="play" title={`${title}\n${unported().rollHistory}`} disabled>
       <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
         {glyph === "first" && <><rect x="6" y="6" width="1.6" height="10" /><path d={tri(-1, 8.5)} /></>}
         {glyph === "back" && <path d={tri(-1, 8)} />}
         {glyph === "forward" && <path d={tri(1, 8)} />}
         {glyph === "last" && <><path d={tri(1, 7.5)} /><rect x="14.4" y="6" width="1.6" height="10" /></>}
       </svg>
-    </button>
+    </Button>
   );
 }
 
@@ -67,7 +68,9 @@ export function Timeline() {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
           const selected = selection.some((x) => x.kind === "feature" && x.step === f.step);
           return (
-            <button key={f.step}
+            <Button key={f.step}
+              variant="outline"
+              size="icon-sm"
               className={`tlitem ${selected ? "selected" : ""} ${broken ? "error" : ""}`}
               title={tip(f)}
               onClick={(e) => s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
@@ -80,7 +83,7 @@ export function Timeline() {
             >
               <Icon id={f.icon} size={20} />
               {broken && <span className="badge" />}
-            </button>
+            </Button>
           );
         })}
         <div className="tlmarker" title={`History marker\n${unported().rollHistory}`} />

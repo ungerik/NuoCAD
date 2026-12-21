@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { Menu } from "../shell/Menu";
 import { unported } from "../unported";
@@ -31,8 +32,10 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
   const toggle = (m: StickyMode) => setMode(mode === m ? null : m);
   const toggleMenu = (which: OpenMenu["which"], anchor: HTMLElement) => setOpen(open?.which === which ? null : { which, anchor });
   const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null; opens?: OpenMenu["which"] } = {}) => (
-    <button
+    <Button
       key={icon}
+      variant="ghost"
+      size="icon-xs"
       {...(opts.opens ? { "aria-haspopup": "menu", "aria-expanded": open?.which === opts.opens } : {})}
       className={opts.active ? "active" : ""}
       title={opts.disabled ?? (run ? title : `${title}\n${unported().control}`)}
@@ -42,7 +45,7 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
       style={run && !opts.disabled ? undefined : { opacity: 0.45 }}
     >
       <Icon id={icon} size={18} />
-    </button>
+    </Button>
   );
   const menuAt = (anchor: HTMLElement, width: number) => {
     const r = anchor.getBoundingClientRect();

@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
+import { Button, Input } from "../components/ui/index.js";
 import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, start } from "../actions";
 import { newMoveOccurrence } from "../dialogs/occurrenceMove";
@@ -95,8 +96,9 @@ function Row(p: RowProps) {
       </span>
       {p.eye ? <Eye on={p.eye.on} toggle={p.eye.toggle} /> : <span className="eye" />}
       {p.radio !== undefined && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-xs"
           className="radio"
           role="radio"
           aria-checked={p.radio.active}
@@ -111,7 +113,7 @@ function Row(p: RowProps) {
             <circle cx="6" cy="6" r="5" fill="none" stroke={p.radio.active ? "var(--accent)" : "var(--text_dim)"} strokeWidth="1.2" />
             {p.radio.active && <circle cx="6" cy="6" r="2.8" fill="var(--accent)" />}
           </svg>
-        </button>
+        </Button>
       )}
       <span className="bicon">
         <Icon id={p.icon} size={16} />
@@ -580,7 +582,7 @@ function RenameField({ name, done, ariaLabel = "Canvas name" }: { name: string; 
     ref.current?.select();
   }, []);
   return (
-    <input
+    <Input
       ref={ref}
       className="rename"
       aria-label={ariaLabel}

@@ -8,6 +8,7 @@ import { prefs } from "../prefs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
+import { Button as UiButton } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { endTool, TOOLS } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
@@ -97,7 +98,9 @@ function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride
   const active = useStore(() => activeCommand()) === c.id;
   const why = disabledReason(c.id);
   return (
-    <button
+    <UiButton
+      variant="ghost"
+      size="icon"
       className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${active ? "active" : ""}`}
       style={{ width: stride - 2 }}
       title={tooltip(c, why)}
@@ -110,7 +113,7 @@ function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride
           NuoCAD dims them, since most commands are not ported yet and the difference must be visible. */}
       <Icon id={c.icon} size={labelled ? 24 : 26} opacity={why ? 0.4 : 1} />
       {labelled && <span className="lbl" style={{ maxWidth: stride - 6 }}>{c.label.replace(/^(2-Point|Center Diameter|3-Point|Center to Center|Inscribed|Fit Point) /, "")}</span>}
-    </button>
+    </UiButton>
   );
 }
 
@@ -158,25 +161,27 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
       <div className="buttons">
         {collapsed ? (
           // One button: the panel's first command's icon over a caret; it opens the drop-down of every command.
-          <button ref={fold} className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
+          <UiButton ref={fold} variant="ghost" size="icon" className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
             {first && <Icon id={first.icon} size={26} />}
             <span className="caret" aria-hidden="true">▼</span>
-          </button>
+          </UiButton>
         ) : shown.length ? (
           shown.map((c) => <Button key={c.id} c={c} labelled={labelled} stride={plan.stride} />)
         ) : (
           <span className="dash">—</span>
         )}
       </div>
-      <button
+      <UiButton
         ref={label}
+        variant="ghost"
+        size="xs"
         className={`plabel ${enabled ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
         style={{ maxWidth: planWidth(plan) - 6 }}
         {...opens}
         onClick={toggle}
       >
         <span>{name}</span> <span className="caret" aria-hidden="true">▼</span>
-      </button>
+      </UiButton>
       {menu && <Menu x={menu.x} y={menu.y} items={panelItems(tab, name)} anchors={[label.current, fold.current]} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -189,8 +194,10 @@ function MoreMenu({ tab, panels }: { tab: string; panels: readonly string[] }) {
   const items = panels.flatMap((p, i): MenuItem[] => [...(i ? (["sep"] as const) : []), { heading: p }, ...panelItems(tab, p)]);
   return (
     <>
-      <button
+      <UiButton
         ref={button}
+        variant="ghost"
+        size="icon"
         className="tbmore"
         title="More toolbar panels"
         aria-label="More toolbar panels"
@@ -202,7 +209,7 @@ function MoreMenu({ tab, panels }: { tab: string; panels: readonly string[] }) {
         }}
       >
         »
-      </button>
+      </UiButton>
       {menu && <Menu x={menu.x} y={menu.y} items={items} anchors={[button.current]} onClose={() => setMenu(null)} />}
     </>
   );
@@ -257,13 +264,13 @@ export function Toolbar() {
       </div>
       <div className="tbtabs">
         {sketching && (
-          <button className={`tbtab sketch ${current === "SKETCH" ? "active" : ""}`} onClick={() => setShown("SKETCH")}>
+          <UiButton variant="ghost" size="xs" className={`tbtab sketch ${current === "SKETCH" ? "active" : ""}`} onClick={() => setShown("SKETCH")}>
             SKETCH
-          </button>
+          </UiButton>
         )}
-        <button className={`tbtab ${current === "SOLID" ? "active" : ""}`} onClick={() => setShown("SOLID")}>
+        <UiButton variant="ghost" size="xs" className={`tbtab ${current === "SOLID" ? "active" : ""}`} onClick={() => setShown("SOLID")}>
           SOLID
-        </button>
+        </UiButton>
       </div>
       <div className="panels" key={current}>
         {panels.map((p, i) => (plans[i]!.fit === "more" ? null : <Panel key={p} tab={current} name={p} plan={plans[i]!} />))}

@@ -53,10 +53,16 @@ function AgentChip() {
   // While the agent moves the user's view, the chip says why (V3).
   const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
   return (
-    <button className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`} title={`${said.text} (Preferences › Compute › Agent access)`} onClick={() => openPreferences("Compute")}>
+    <Button
+      variant="outline"
+      size="xs"
+      className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`}
+      title={`${said.text} (Preferences › Compute › Agent access)`}
+      onClick={() => openPreferences("Compute")}
+    >
       <span className="dot" />
       <span className="what">{label}</span>
-    </button>
+    </Button>
   );
 }
 
