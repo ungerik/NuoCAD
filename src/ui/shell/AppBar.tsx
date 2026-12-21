@@ -15,6 +15,7 @@ import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { usePrefs } from "../prefs";
+import { useStorageUI } from "../storage";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { effectiveThemeId, selectAppearance, selectTheme } from "../theme/hooks.js";
@@ -121,6 +122,9 @@ export function AppBar() {
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
+    { label: "Load…", tip: "Load a design from Browser Workspace (OPFS), Local File/Folder, GitHub, Dropbox, Google Drive, OneDrive, or S3", run: () => useStorageUI.getState().openLoadDialog() },
+    { label: "Save with Preview…", tip: "Frame the 3D preview image and save to Browser Workspace, Local ZIP/Folder, GitHub, Dropbox, Google Drive, OneDrive, or S3", run: () => useStorageUI.getState().openSaveDialog() },
+    "sep",
     { label: "Open…", key: "Ctrl+O", run: () => void openDesign() },
     { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
     { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },

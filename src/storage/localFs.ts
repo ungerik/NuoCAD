@@ -1,0 +1,489 @@
+// Local filesystem StorageBackend for Node / Electron / nuocad-mcp (docs/plans/2026-12-21-file-storage.md, Decisions
+// D1 and D2). Supports:
+//   - `.nuocad` ZIP files (max compression level 9, `preview.png` uncompressed level 0)
+//   - Unpacked project directories (mirroring the zip structure, great for Electron debugging and Git-managed folders)
+//   - Bare `.jsonl` logs (legacy / single-file log fallback)
+//
+// When loading a directory: always ignores dotfiles, system hidden files (`Icon\r`, `desktop.ini`, `Thumbs.db`),
+// default repo template files (`README.md`, `LICENSE*`, ...), and any `.nuocad-ignore` patterns. Symlinks escaping the
+// project root are refused. Writes use atomic temp-file + rename in write-before-reference order (`assets/*` first,
+// sidecars/preview next, `log.jsonl` and `manifest.json` last), skipping unchanged content-addressed assets.
+
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { newProject, readDesignFile, readZipPreview, writeProject } from "../project/container.js";
+import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
+import {
+  diffEntries,
+  entriesToProject,
+  entryDigests,
+  LOG_FILE,
+  MANIFEST_FILE,
+  MAX_ENTRIES,
+  MAX_PART_BYTES,
+  MAX_TOTAL_BYTES,
+  PREVIEW_FILE,
+  PROJECT_EXTENSION,
+  ProjectBoundsError,
+  projectToEntries,
+  type Project,
+} from "../project/tree.js";
+import { errorText } from "../util/error.js";
+import {
+  StorageError,
+  type LoadedProject,
+  type ProjectEncoding,
+  type ProjectLocator,
+  type ProjectSummary,
+  type SavedState,
+  type SaveOptions,
+  type StorageBackend,
+  type StorageCapabilities,
+} from "./types.js";
+
+export const LOCAL_FS_BACKEND_ID = "local-fs";
+
+export interface LocalFsOptions {
+  /** Optional confinement root (used by `nuocad-mcp`). When omitted (Electron desktop app), any path is allowed. */
+  readonly root?: string;
+  /** Default encoding when saving a new project without an explicit encoding (default `"zip"`). */
+  readonly defaultEncoding?: "zip" | "directory";
+}
+
+function isBelowOrEqual(root: string, candidate: string): boolean {
+  const rel = path.relative(root, candidate);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/** Creates a `ProjectLocator` for a local file or directory path. */
+export function localLocator(filePath: string, encoding: ProjectEncoding, displayName?: string): ProjectLocator {
+  const base = path.basename(filePath).replace(/\.(nuocad|jsonl|zip)$/i, "") || "Untitled";
+  return {
+    backend: LOCAL_FS_BACKEND_ID,
+    encoding,
+    displayName: displayName ?? base,
+    displayPath: filePath,
+    params: { path: filePath },
+  };
+}
+
+/** Auto-detects whether an existing path on disk is a directory project, a `.nuocad` zip, or a bare `.jsonl` log. */
+export function detectLocalEncoding(targetPath: string): ProjectEncoding | null {
+  try {
+    const st = fs.statSync(targetPath);
+    if (st.isDirectory()) {
+      const hasManifest = fs.existsSync(path.join(targetPath, MANIFEST_FILE));
+      const hasLog = fs.existsSync(path.join(targetPath, LOG_FILE));
+      return hasManifest && hasLog ? "directory" : null;
+    }
+    if (!st.isFile()) return null;
+    const ext = path.extname(targetPath).toLowerCase();
+    if (ext === ".jsonl") return "bare-log";
+    return "zip";
+  } catch {
+    return null;
+  }
+}
+
+export class LocalFsBackend implements StorageBackend {
+  readonly id = LOCAL_FS_BACKEND_ID;
+  readonly label = "Local Filesystem";
+  readonly capabilities: StorageCapabilities;
+  private readonly rootReal: string | null;
+
+  constructor(options: LocalFsOptions = {}) {
+    this.rootReal = options.root ? fs.realpathSync(options.root) : null;
+    this.capabilities = {
+      encodings: ["zip", "directory", "bare-log"],
+      defaultEncoding: options.defaultEncoding ?? "zip",
+      canList: true,
+      canFastPreview: true,
+      canWriteSiblings: true,
+      canReadSiblings: true,
+      versioned: false,
+    };
+  }
+
+  private resolveTarget(locator: ProjectLocator, mustExist: boolean): string {
+    const raw = locator.params["path"];
+    if (typeof raw !== "string" || !raw) throw new StorageError("BadFormat", "local-fs locator is missing params.path");
+    const resolved = this.rootReal ? path.resolve(this.rootReal, raw) : path.resolve(raw);
+    if (!this.rootReal) {
+      if (mustExist && !fs.existsSync(resolved)) throw new StorageError("NotFound", `${raw}: no such file or directory`);
+      return resolved;
+    }
+    let real: string;
+    try {
+      real = mustExist ? fs.realpathSync(resolved) : resolveClosestExisting(resolved);
+    } catch {
+      throw new StorageError("NotFound", `${raw}: no such file or directory`);
+    }
+    if (!isBelowOrEqual(this.rootReal, real)) {
+      throw new StorageError("Forbidden", `${raw} is outside ${this.rootReal}`);
+    }
+    return real;
+  }
+
+  async load(locator: ProjectLocator): Promise<LoadedProject> {
+    const target = this.resolveTarget(locator, true);
+    const st = fs.statSync(target);
+    const encoding: ProjectEncoding = st.isDirectory() ? "directory" : locator.encoding === "directory" ? "zip" : locator.encoding;
+
+    if (encoding === "directory") {
+      if (!st.isDirectory()) throw new StorageError("BadFormat", `${target} is not a directory`);
+      return loadDirectory(target, { ...locator, encoding: "directory" });
+    }
+
+    if (!st.isFile()) throw new StorageError("BadFormat", `${target} is not a file`);
+    if (st.size > MAX_PART_BYTES) throw new StorageError("TooLarge", `${target} is ${st.size} bytes, more than ${MAX_PART_BYTES}`);
+    const bytes = new Uint8Array(fs.readFileSync(target));
+    const read = readDesignFile(bytes);
+    if (!read.ok) throw new StorageError("BadFormat", `${target}: ${read.code}: ${read.what}`);
+    const resolvedEncoding: ProjectEncoding = read.zip ? "zip" : "bare-log";
+    const digests = read.zip ? entryDigests(projectToEntries(read.project)) : undefined;
+    return {
+      project: read.project,
+      locator: { ...locator, encoding: resolvedEncoding },
+      revisionToken: `${st.mtimeMs}:${st.size}`,
+      ...(digests ? { entryDigests: digests } : {}),
+    };
+  }
+
+  async save(locator: ProjectLocator, project: Project, options?: SaveOptions): Promise<SavedState> {
+    const target = this.resolveTarget(locator, false);
+    const encoding = locator.encoding;
+
+    if (encoding === "directory") {
+      return saveDirectory(target, { ...locator, encoding: "directory" }, project, options);
+    }
+
+    if (encoding === "bare-log") {
+      const bytes = new TextEncoder().encode(project.log);
+      if (bytes.length > MAX_PART_BYTES) throw new StorageError("TooLarge", `the log is ${bytes.length} bytes, more than ${MAX_PART_BYTES}`);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      writeFileAtomic(target, bytes);
+      const st = fs.statSync(target);
+      return { locator, revisionToken: `${st.mtimeMs}:${st.size}` };
+    }
+
+    let bytes: Uint8Array;
+    try {
+      bytes = writeProject(project, undefined, { includeSessions: options?.includeSessions });
+    } catch (e) {
+      if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
+      throw new StorageError("IO", errorText(e), { cause: e });
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    writeFileAtomic(target, bytes);
+    if (options?.alsoExports?.length) {
+      const dir = path.dirname(target);
+      for (const exp of options.alsoExports) writeFileAtomic(path.join(dir, exp.name), exp.bytes);
+    }
+    const st = fs.statSync(target);
+    return {
+      locator,
+      revisionToken: `${st.mtimeMs}:${st.size}`,
+      entryDigests: entryDigests(projectToEntries(project, undefined, { includeSessions: options?.includeSessions })),
+    };
+  }
+
+  async readPreview(locator: ProjectLocator): Promise<Uint8Array | null> {
+    let target: string;
+    try {
+      target = this.resolveTarget(locator, true);
+    } catch {
+      return null;
+    }
+    try {
+      const st = fs.statSync(target);
+      if (st.isDirectory()) {
+        const previewPath = path.join(target, PREVIEW_FILE);
+        if (!fs.existsSync(previewPath)) return null;
+        const pst = fs.statSync(previewPath);
+        if (!pst.isFile() || pst.size > MAX_PART_BYTES) return null;
+        return new Uint8Array(fs.readFileSync(previewPath));
+      }
+      if (!st.isFile() || st.size > MAX_PART_BYTES) return null;
+      return readZipPreview(new Uint8Array(fs.readFileSync(target)));
+    } catch {
+      return null;
+    }
+  }
+
+  async list(scope?: Readonly<Record<string, unknown>>): Promise<readonly ProjectSummary[]> {
+    const dirRaw = typeof scope?.["path"] === "string" ? scope["path"] : this.rootReal ?? process.cwd();
+    const dir = this.resolveTarget(localLocator(dirRaw, "directory"), true);
+    const st = fs.statSync(dir);
+    if (!st.isDirectory()) throw new StorageError("BadFormat", `${dir} is not a directory`);
+
+    const out: ProjectSummary[] = [];
+    // If the directory itself is a project root, include it first.
+    if (fs.existsSync(path.join(dir, MANIFEST_FILE)) && fs.existsSync(path.join(dir, LOG_FILE))) {
+      const logSt = fs.statSync(path.join(dir, LOG_FILE));
+      out.push({
+        locator: localLocator(dir, "directory"),
+        name: path.basename(dir).replace(/\.nuocad$/i, "") || "Untitled",
+        encoding: "directory",
+        modifiedAt: logSt.mtime.toISOString(),
+        hasPreview: fs.existsSync(path.join(dir, PREVIEW_FILE)),
+      });
+    }
+
+    for (const dirent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (dirent.name.startsWith(".")) continue;
+      const full = path.join(dir, dirent.name);
+      if (dirent.isDirectory()) {
+        if (fs.existsSync(path.join(full, MANIFEST_FILE)) && fs.existsSync(path.join(full, LOG_FILE))) {
+          const logSt = fs.statSync(path.join(full, LOG_FILE));
+          out.push({
+            locator: localLocator(full, "directory"),
+            name: dirent.name.replace(/\.nuocad$/i, ""),
+            encoding: "directory",
+            modifiedAt: logSt.mtime.toISOString(),
+            hasPreview: fs.existsSync(path.join(full, PREVIEW_FILE)),
+          });
+        }
+      } else if (dirent.isFile() && dirent.name.toLowerCase().endsWith(PROJECT_EXTENSION)) {
+        const fst = fs.statSync(full);
+        out.push({
+          locator: localLocator(full, "zip"),
+          name: dirent.name.slice(0, -PROJECT_EXTENSION.length),
+          encoding: "zip",
+          modifiedAt: fst.mtime.toISOString(),
+          sizeBytes: fst.size,
+        });
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async writeSibling(locator: ProjectLocator, name: string, bytes: Uint8Array): Promise<void> {
+    if (name.includes("/") || name.includes("\\") || name === "." || name === "..") {
+      throw new StorageError("BadFormat", `invalid sibling filename ${JSON.stringify(name)}`);
+    }
+    const target = this.resolveTarget(locator, false);
+    const dir = locator.encoding === "directory" ? path.dirname(target) : path.dirname(target);
+    const out = path.join(dir, name);
+    if (this.rootReal && !isBelowOrEqual(this.rootReal, out)) {
+      throw new StorageError("Forbidden", `${name} is outside ${this.rootReal}`);
+    }
+    writeFileAtomic(out, bytes);
+  }
+
+  async readSibling(locator: ProjectLocator, name: string): Promise<Uint8Array | null> {
+    const target = this.resolveTarget(locator, false);
+    const dir = path.dirname(target);
+    const candidate = path.resolve(dir, name);
+    if (this.rootReal && !isBelowOrEqual(this.rootReal, candidate)) {
+      throw new StorageError("Forbidden", `${name} is outside ${this.rootReal}`);
+    }
+    if (!fs.existsSync(candidate)) return null;
+    const st = fs.statSync(candidate);
+    if (!st.isFile() || st.size > MAX_PART_BYTES) return null;
+    return new Uint8Array(fs.readFileSync(candidate));
+  }
+}
+
+/** Loads an unpacked project directory, ignoring dotfiles, OS hidden files, default template files and `.nuocad-ignore`. */
+export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedProject {
+  const rootReal = fs.realpathSync(dirPath);
+  const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
+  let ignoreFileText: string | null = null;
+  try {
+    if (fs.existsSync(ignorePath) && fs.statSync(ignorePath).isFile()) {
+      ignoreFileText = fs.readFileSync(ignorePath, "utf8");
+    }
+  } catch {
+    ignoreFileText = null;
+  }
+  const matcher = createIgnoreMatcher({ ignoreFileText });
+
+  const entries = new Map<string, Uint8Array>();
+  let total = 0;
+
+  const walk = (absDir: string, relPrefix: string): void => {
+    const items = fs.readdirSync(absDir, { withFileTypes: true });
+    for (const item of items) {
+      const rel = relPrefix ? `${relPrefix}/${item.name}` : item.name;
+      const abs = path.join(absDir, item.name);
+      let lstat: fs.Stats;
+      try {
+        lstat = fs.lstatSync(abs);
+      } catch {
+        continue;
+      }
+      const isDir = lstat.isDirectory();
+      if (matcher.ignores(rel, isDir)) continue;
+      if (lstat.isSymbolicLink()) {
+        // Refuse symlinks pointing outside the project directory.
+        let realTarget: string;
+        try {
+          realTarget = fs.realpathSync(abs);
+        } catch {
+          throw new StorageError("BadFormat", `${rel}: broken symbolic link`);
+        }
+        if (!isBelowOrEqual(rootReal, realTarget)) {
+          throw new StorageError("Forbidden", `${rel}: symbolic link escapes project directory`);
+        }
+        const targetStat = fs.statSync(realTarget);
+        if (targetStat.isDirectory()) {
+          if (matcher.ignores(rel, true)) continue;
+          walk(realTarget, rel);
+          continue;
+        }
+        if (!targetStat.isFile()) continue;
+        if (targetStat.size > MAX_PART_BYTES) throw new StorageError("TooLarge", `${rel} exceeds ${MAX_PART_BYTES} bytes`);
+        total += targetStat.size;
+        if (total > MAX_TOTAL_BYTES) throw new StorageError("TooLarge", `project exceeds ${MAX_TOTAL_BYTES} bytes in total`);
+        if (entries.size >= MAX_ENTRIES) throw new StorageError("TooLarge", `project exceeds ${MAX_ENTRIES} entries`);
+        entries.set(rel, new Uint8Array(fs.readFileSync(realTarget)));
+        continue;
+      }
+      if (isDir) {
+        walk(abs, rel);
+      } else if (lstat.isFile()) {
+        if (lstat.size > MAX_PART_BYTES) throw new StorageError("TooLarge", `${rel} exceeds ${MAX_PART_BYTES} bytes`);
+        total += lstat.size;
+        if (total > MAX_TOTAL_BYTES) throw new StorageError("TooLarge", `project exceeds ${MAX_TOTAL_BYTES} bytes in total`);
+        if (entries.size >= MAX_ENTRIES) throw new StorageError("TooLarge", `project exceeds ${MAX_ENTRIES} entries`);
+        entries.set(rel, new Uint8Array(fs.readFileSync(abs)));
+      }
+    }
+  };
+
+  walk(rootReal, "");
+  const read = entriesToProject(entries);
+  if (!read.ok) throw new StorageError("BadFormat", `${dirPath}: ${read.error.code}: ${read.error.what}`);
+  const logSt = fs.statSync(path.join(rootReal, LOG_FILE));
+  return {
+    project: read.project,
+    locator,
+    revisionToken: `${logSt.mtimeMs}:${logSt.size}`,
+    entryDigests: entryDigests(entries),
+  };
+}
+
+/** Saves an unpacked project directory atomically in write-before-reference order, leaving ignored/foreign files intact. */
+export function saveDirectory(dirPath: string, locator: ProjectLocator, project: Project, options?: SaveOptions): SavedState {
+  let entries: Map<string, Uint8Array>;
+  try {
+    entries = projectToEntries(project, undefined, { includeSessions: options?.includeSessions, maxPngCompression: true });
+  } catch (e) {
+    if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
+    throw new StorageError("IO", errorText(e), { cause: e });
+  }
+
+  fs.mkdirSync(dirPath, { recursive: true });
+  const rootReal = fs.realpathSync(dirPath);
+
+  // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
+  let ignoreFileText: string | null = null;
+  const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
+  try {
+    if (fs.existsSync(ignorePath) && fs.statSync(ignorePath).isFile()) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
+  } catch {
+    ignoreFileText = null;
+  }
+  const matcher = createIgnoreMatcher({ ignoreFileText });
+
+  const diff = diffEntries(options?.previous?.entryDigests, entries);
+  const toWrite = [...diff.added, ...diff.modified];
+
+  // Write-before-reference order: assets first, then preview/sidecars, then log.jsonl, then manifest.json last.
+  const priority = (name: string): number => {
+    if (name.startsWith("assets/")) return 0;
+    if (name === LOG_FILE) return 2;
+    if (name === MANIFEST_FILE) return 3;
+    return 1;
+  };
+  toWrite.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
+
+  for (const rel of toWrite) {
+    const abs = path.join(rootReal, ...rel.split("/"));
+    const bytes = entries.get(rel)!;
+    // Content-addressed immutable assets: skip rewrite if already on disk with identical size.
+    if (rel.startsWith("assets/") && fs.existsSync(abs)) {
+      try {
+        const existing = fs.statSync(abs);
+        if (existing.isFile() && existing.size === bytes.length) continue;
+      } catch {
+        // Fall through to write
+      }
+    }
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    writeFileAtomic(abs, bytes);
+  }
+
+  // Write template files if requested (e.g. initializing a new repo).
+  if (options?.templateFiles) {
+    for (const [rel, bytes] of options.templateFiles) {
+      const abs = path.join(rootReal, ...rel.split("/"));
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileAtomic(abs, bytes);
+    }
+  }
+
+  // Remove only project-tracked files that were explicitly removed from `project` (never delete ignored/foreign files).
+  for (const rel of diff.removed) {
+    if (matcher.ignores(rel, false)) continue;
+    const abs = path.join(rootReal, ...rel.split("/"));
+    try {
+      if (fs.existsSync(abs) && fs.lstatSync(abs).isFile()) {
+        fs.rmSync(abs, { force: true });
+        pruneEmptyParents(path.dirname(abs), rootReal);
+      }
+    } catch {
+      // Best-effort cleanup
+    }
+  }
+
+  if (options?.alsoExports?.length) {
+    const parentDir = path.dirname(rootReal);
+    for (const exp of options.alsoExports) writeFileAtomic(path.join(parentDir, exp.name), exp.bytes);
+  }
+
+  const logSt = fs.statSync(path.join(rootReal, LOG_FILE));
+  return {
+    locator,
+    revisionToken: `${logSt.mtimeMs}:${logSt.size}`,
+    entryDigests: diff.digests,
+  };
+}
+
+/** Resolves the deepest existing ancestor of `p` via realpath so confinement checks work for not-yet-created paths. */
+function resolveClosestExisting(p: string): string {
+  const parts: string[] = [];
+  let cur = p;
+  while (!fs.existsSync(cur)) {
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    parts.unshift(path.basename(cur));
+    cur = parent;
+  }
+  return path.join(fs.realpathSync(cur), ...parts);
+}
+
+function pruneEmptyParents(dir: string, stopAt: string): void {
+  let cur = dir;
+  while (cur !== stopAt && isBelowOrEqual(stopAt, cur)) {
+    try {
+      if (fs.readdirSync(cur).length > 0) break;
+      fs.rmdirSync(cur);
+      cur = path.dirname(cur);
+    } catch {
+      break;
+    }
+  }
+}
+
+function writeFileAtomic(target: string, bytes: Uint8Array): void {
+  const tmp = path.join(path.dirname(target), `.${path.basename(target).slice(0, 48)}.${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(tmp, bytes, { flag: "wx" });
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}

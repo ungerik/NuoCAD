@@ -15,6 +15,7 @@ import { focusToRestore } from "./focus";
 import { usePrefsWindow } from "../dialogs/prefsPages";
 import { useDemos } from "../dialogs/demosState";
 import { useMcpTutorial } from "../mcpTutorial";
+import { useStorageUI } from "../storage";
 
 export type MenuItem =
   | "sep"
@@ -83,6 +84,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
   useEffect(() => usePrefsWindow.subscribe((s) => s.open && onClose()), [onClose]);
   useEffect(() => useDemos.subscribe((s) => s.open && onClose()), [onClose]);
   useEffect(() => useMcpTutorial.subscribe((s) => s.open && onClose()), [onClose]);
+  useEffect(() => useStorageUI.subscribe((s) => s.dialog !== null && onClose()), [onClose]);
 
   // The arrow keys can light a row below the fold of a long menu: it scrolls into view.
   useEffect(() => {

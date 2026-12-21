@@ -16,6 +16,9 @@ import type { LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { projectToEntries } from "../project/tree.js";
+import { loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
+import { StorageError } from "../storage/types.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -161,7 +164,15 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const given = typeof params["path"] === "string" ? params["path"] : current.file;
     if (!given) return refuse("the design has no file yet: give a path", "/path", undefined);
     const ext = path.extname(given).toLowerCase();
-    if (ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad) or a bare log (.jsonl)`, "/path", given);
+    const askedFormat = params["format"] === "directory" || params["format"] === "zip" ? params["format"] : null;
+    const isDirTarget = askedFormat === "directory" || (askedFormat === null && ext !== ".nuocad" && ext !== ".jsonl" && (() => {
+      try {
+        return fs.statSync(path.resolve(root, given)).isDirectory();
+      } catch {
+        return false;
+      }
+    })());
+    if (!isDirTarget && ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad), a directory (format: "directory"), or a bare log (.jsonl)`, "/path", given);
     if (design !== opened) return { structured: null, error: { code: "Conflict", what: `${given}: another design was opened before this save ran; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/path" } } };
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
@@ -254,15 +265,22 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       unstage();
       return swapped;
     }
-    let bytes: Uint8Array;
+    let writtenBytes: number;
     try {
-      bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
-      if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
-      writeAtomic(target, bytes);
+      if (isDirTarget) {
+        const entries = projectToEntries(saved, undefined, { maxPngCompression: true });
+        writtenBytes = [...entries.values()].reduce((sum, b) => sum + b.length, 0);
+        saveDirectory(target, localLocator(target, "directory"), saved);
+      } else {
+        const bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
+        if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
+        writeAtomic(target, bytes);
+        writtenBytes = bytes.length;
+      }
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
-      if (e instanceof ProjectBoundsError) return refuse(`${given}: ${e.message}`, "/path", given);
+      if (e instanceof ProjectBoundsError || (e instanceof StorageError && e.code === "TooLarge")) return refuse(`${given}: ${e.message}`, "/path", given);
       throw e;
     }
     // The design is written: each staged export now replaces the file at its name. One that fails is reported, never
@@ -278,7 +296,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     }
     current = { file: target, project: saved };
     options.onFile?.(target);
-    return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
+    return { structured: { path: path.relative(root, target), bytes: writtenBytes, format: isDirTarget ? "directory" : ext === ".nuocad" ? "zip" : "bare-log", revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
   };
 
   /** An export with a `path` (PATH_EXPORTS): the read run without it, its file written there, and its record kept. */
@@ -337,16 +355,30 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const given = params["path"] as string;
     const target = inside(given, "/path", true);
     if (typeof target !== "string") return target;
-    // Read through one descriptor, at most the bytes a design file may have (readDesignFile's bound): a file swapped or
-    // grown after the check above is refused.
-    const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
-    if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
-    const read = readDesignFile(file.bytes);
-    if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
-    const r = await ctx.request({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
+    let project: Project;
+    let isContainer: boolean;
+    if (fs.statSync(target).isDirectory()) {
+      try {
+        const loaded = loadDirectory(target, localLocator(target, "directory"));
+        project = loaded.project;
+        isContainer = true;
+      } catch (e) {
+        return { structured: null, error: { code: "BadParams", what: `${given}: ${errorText(e)}`, recovery: "open another file or project directory; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path" } } };
+      }
+    } else {
+      // Read through one descriptor, at most the bytes a design file may have (readDesignFile's bound): a file swapped or
+      // grown after the check above is refused.
+      const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
+      if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
+      const read = readDesignFile(file.bytes);
+      if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
+      project = read.project;
+      isContainer = read.zip;
+    }
+    const r = await ctx.request({ kind: "open", log: project.log, assets: assetsOf(project) });
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
-    current = { file: target, project: read.zip ? read.project : null };
+    current = { file: target, project: isContainer ? project : null };
     options.onFile?.(target);
     opened++;
     const revision = r.snapshot.state.revision;

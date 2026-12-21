@@ -11,6 +11,7 @@ import { COMMANDS, IMPLEMENTED } from "./commands";
 import { SHOW_UNPORTED } from "./unported";
 import { openPreferences } from "./dialogs/prefsPages";
 import { anyModalOpen } from "./modals";
+import { useStorageUI } from "./storage";
 import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
@@ -95,12 +96,14 @@ export function installKeys(): () => void {
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
     if (!run) return;
     e.preventDefault();
-    // Not behind any modal window (Preferences, Demos, About, MCP Tutorial): Ctrl+, there would start Preferences over
+    // Not behind any modal window (Preferences, Demos, About, MCP Tutorial, the
+    // storage Save and Open dialogs): Ctrl+, there would start Preferences over
     // at its first page. This listener runs before the windows' own, so they cannot stop it.
-    if (!e.repeat && !anyModalOpen()) void run();
+    if (!e.repeat && !anyModalOpen() && !useStorageUI.getState().dialog) void run();
   };
   const WINDOW_KEYS = new Set(["Escape", "Enter", "Delete", "Backspace", " "]);
   const key = (e: KeyboardEvent) => {
+    if (useStorageUI.getState().dialog) return;
     const s = useStore.getState();
     const t = e.target as HTMLElement;
     if (

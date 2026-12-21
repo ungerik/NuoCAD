@@ -17,9 +17,10 @@ const alsoExportList = (description: string): Schema<string[]> => {
 export const fileSave = defineCommand({
   id: "file.save",
   effects: "file-io",
-  summary: "Save the design: its log and the project's assets, as a .nuocad project file; with Also save as, an STL, 3MF or STEP of it beside the file.",
+  summary: "Save the design: its log and the project's assets, as a .nuocad zip or an unpacked project directory; with Also save as, an STL, 3MF or STEP beside it.",
   params: object({
-    path: optional(text(1000, "where to save; default the design's own file. The host decides which paths it writes")),
+    path: optional(text(1000, "where to save; default the design's own file or directory. The host decides which paths it writes")),
+    format: optional(oneOf(["zip", "directory"] as const, "project encoding: zip (.nuocad archive, max compression with uncompressed preview.png) or directory (unpacked project folder); default inferred from path")),
     also_export: optional(
       nullable(
         alsoExportList(
@@ -30,21 +31,22 @@ export const fileSave = defineCommand({
   }),
   result: object({
     path: text(1000),
-    bytes: integer("the file's size"),
+    bytes: integer("the file's size (or total written bytes for a directory)"),
     revision: integer("the revision saved"),
+    format: optional(oneOf(["zip", "directory", "bare-log"] as const, "the encoding written")),
     also_exported: optional(array(object({ format: oneOf(ALSO_EXPORT_FORMATS), path: text(1000, "the file beside the design"), error: optional(string("why it was not written; a file already at path is as it was")), evidence: optional(string("its export record's id in the saved design (evidence.jsonl)")) }), {}, "each file Also save as wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)")),
     warnings: optional(array(string("something the file left out"))),
   }),
-  supported: ["path (default the design's own file)", "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"],
-  rejected: ["format: container|json (NuoCAD writes its project container only)", "compression", "cache", "preview", "overwrite", "sign, signing_key", "cache_level (upstream #25968: NuoCAD keeps no model cache)"],
+  supported: ["path (default the design's own file or directory)", "format: zip|directory", "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"],
+  rejected: ["compression", "cache", "preview", "overwrite", "sign, signing_key", "cache_level (upstream #25968: NuoCAD keeps no model cache)"],
 });
 
 export const docOpen = defineCommand({
   id: "doc.open",
   effects: "file-io",
-  summary: "Open a design from a .nuocad project file or a log, replacing the one open.",
-  params: object({ path: text(1000, "the file to open. The host decides which paths it reads") }),
+  summary: "Open a design from a .nuocad zip file, an unpacked project directory, or a bare log, replacing the one open.",
+  params: object({ path: text(1000, "the file or project directory to open. The host decides which paths it reads") }),
   result: object({ path: text(1000), revision: integer("the revision of the design opened"), warnings: array(text(1000)) }),
-  supported: ["path: a NuoCAD project file (.nuocad) or a bare log (log.jsonl)"],
+  supported: ["path: a NuoCAD project zip (.nuocad), an unpacked project directory (manifest.json + log.jsonl, respecting .nuocad-ignore and ignoring dotfiles), or a bare log (log.jsonl)"],
   rejected: ["a STEP file as a new design (file.insert_step brings its bodies into the open one)", "IGES, drawings and point clouds (no imports of those yet)", "a mesh file as a new design (file.insert_mesh brings its meshes into the open one)", "up, names, units, origin, folder, reuse_import, history, reader, read_only, verify"],
 });
