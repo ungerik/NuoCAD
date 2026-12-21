@@ -1288,7 +1288,7 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
         code: "Forbidden",
       });
 
-      // 3. LocalGitBackend rejects leading-dash flag injection & .git subpath.
+      // 3. LocalGitBackend rejects leading-dash flag injection, .git/.GIT subpaths, and symlinks into .git.
       const git = new LocalGitBackend();
       await expect(git.createBranch({ repoPath: tmp }, "--evil", "main")).rejects.toMatchObject({ code: "BadFormat" });
       await expect(git.push(tmp, "--upload-pack=id", "main")).rejects.toMatchObject({ code: "BadFormat" });
@@ -1299,13 +1299,28 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
       await expect(
         git.load(localGitLocator({ repoPath: tmp, subpath: ".git/hooks" }, "directory")),
       ).rejects.toMatchObject({ code: "BadFormat" });
+      await expect(
+        git.load(localGitLocator({ repoPath: tmp, subpath: ".GIT/hooks/pre-commit" }, "zip")),
+      ).rejects.toMatchObject({ code: "BadFormat" });
+      const gitRepo = makeTempDir("nuocad-git-sym-");
+      try {
+        execFileSync("git", ["init", "-b", "main"], { cwd: gitRepo });
+        fs.mkdirSync(path.join(gitRepo, "parts"), { recursive: true });
+        fs.symlinkSync(path.join(gitRepo, ".git", "config"), path.join(gitRepo, "parts", "part.nuocad"));
+        await expect(
+          git.save(localGitLocator({ repoPath: gitRepo, subpath: "parts/part.nuocad" }, "zip"), sampleProject(false)),
+        ).rejects.toMatchObject({ code: "Forbidden" });
+      } finally {
+        fs.rmSync(gitRepo, { recursive: true, force: true });
+      }
 
-      // 4. .nuocad-ignore handles invalid character ranges without throwing and collapses pathological globs safely.
+      // 4. .nuocad-ignore handles invalid character ranges and backtracking-heavy globs in linear/DP time without hanging.
       const matcher = createIgnoreMatcher({
-        ignoreFileText: "[z-a]\n[\\]\n**/**/**/**/**/**/**/**/**/foo\n*.stl\n",
+        ignoreFileText: "[z-a]\n[\\]\n**/**/**/**/**/**/**/**/**/foo\n*[0-9a-f]*[0-9a-f]*[0-9a-f]*[0-9a-f]*[0-9a-f]*[0-9a-f]*[0-9a-f]*[0-9a-f]*z\n*.stl\n",
       });
       expect(matcher.ignores("part.stl")).toBe(true);
       expect(matcher.ignores("a/b/c/d/e/f/g/h/i/j/k/bar")).toBe(false);
+      expect(matcher.ignores(`assets/${"a".repeat(64)}.png`)).toBe(false);
 
       // 5. screenshots.jsonl rejects crafted non-assets/ paths so removeScreenshot cannot delete evidence.jsonl.
       const crafted = sampleProject(false);
@@ -1314,7 +1329,7 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
       craftedFiles.set(
         "screenshots.jsonl",
         new TextEncoder().encode(
-          JSON.stringify({ kind: "nuocad-screenshots", schema: 1, preview: { mode: "auto" } }) +
+          JSON.stringify({ kind: "screenshots", schema: 1, preview: { mode: "auto" } }) +
             "\n" +
             JSON.stringify({ id: "s_evil", at: "2026-12-21T00:00:00Z", rev: 1, asset: "evidence.jsonl", mime: "image/png", width: 1, height: 1, source: "viewport" }) +
             "\n",
@@ -1324,7 +1339,21 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
       expect(parsedShots.screenshots).toEqual([]);
       expect(parsedShots.warnings.length).toBeGreaterThan(0);
 
-      // 6. GitHubBackend preserves slashes in branch names and throws TooLarge on truncated trees.
+      // 6. LocalFsBackend stale pruning refuses deleting through an intermediate symlink escaping project dir.
+      const staleDir = path.join(tmp, "stale-sym");
+      const savedStale = await backend.save(localLocator(staleDir, "directory"), sampleProject(false));
+      const staleAssetRel = [...savedStale.entryDigests!.keys()].find((k) => k.startsWith("assets/"))!;
+      const victimOutside = path.join(outside, path.basename(staleAssetRel));
+      fs.writeFileSync(victimOutside, "keep-me");
+      fs.rmSync(path.join(staleDir, "assets"), { recursive: true, force: true });
+      fs.symlinkSync(outside, path.join(staleDir, "assets"));
+      const strippedProj = { ...sampleProject(false), files: new Map<string, Uint8Array>() };
+      await expect(
+        backend.save(localLocator(staleDir, "directory"), strippedProj, { previous: savedStale }),
+      ).rejects.toMatchObject({ code: "Forbidden" });
+      expect(fs.existsSync(victimOutside)).toBe(true);
+
+      // 7. GitHubBackend preserves slashes in branch names, rejects `..` traversal in branch/owner, and throws TooLarge on truncated trees.
       const seenPaths: string[] = [];
       const gh = new GitHubBackend({
         getToken: () => "tok",
@@ -1342,6 +1371,12 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
       });
       await expect(gh.inspectRepo({ owner: "alice", repo: "cad", branch: "feat/v2" })).rejects.toMatchObject({ code: "TooLarge" });
       expect(seenPaths).toContain("/repos/alice/cad/git/trees/feat/v2");
+      await expect(
+        gh.load(githubLocator({ owner: "alice", repo: "cad", branch: "../../../pulls/1", subpath: "" }, "directory")),
+      ).rejects.toMatchObject({ code: "BadFormat" });
+      await expect(
+        gh.load(githubLocator({ owner: "..", repo: "cad", branch: "main", subpath: "" }, "directory")),
+      ).rejects.toMatchObject({ code: "BadFormat" });
 
       // 7. Dropbox 409 path/not_found -> NotFound and insufficient_space -> TooLarge.
       const dbxNotFound = new DropboxBackend({

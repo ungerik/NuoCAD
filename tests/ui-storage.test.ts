@@ -410,6 +410,8 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     await useStore.getState().connect(inProcessTransport(rt));
 
     let resolveSave!: () => void;
+    let markSaveStarted!: () => void;
+    let saveStarted = new Promise<void>((r) => (markSaveStarted = r));
     const reg = new StorageRegistry();
     const slowBackend: StorageBackend = {
       id: OPFS_BACKEND_ID,
@@ -427,6 +429,7 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
         return { project: newProject(""), locator: loc };
       },
       async save(loc) {
+        markSaveStarted();
         await new Promise<void>((r) => (resolveSave = r));
         return { locator: loc, revisionToken: "rev1" };
       },
@@ -438,9 +441,23 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     const loc = opfsLocator("SlowPart", "directory");
     useStorageUI.getState().setCurrentSaved({ locator: loc, revisionToken: "rev0" });
 
-    // Start slow save, then hand over another design while save is in flight.
+    // 1. Delete a screenshot while a backend save is in flight: completing the save must NOT resurrect it.
+    const png = encodeMaxPng(new Uint8Array(4 * 4 * 4).fill(120), 4, 4);
+    const added = addOpenDesignScreenshot({ pngBytes: png, width: 4, height: 4, title: "TempShot" });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    const firstSave = saveDesignToBackend(loc);
+    await saveStarted;
+    expect(removeOpenDesignScreenshot(added.id)).toBe(true);
+    resolveSave();
+    expect((await firstSave).ok).toBe(true);
+    expect(screenshotsOf(useStore.getState().doc.project!).screenshots).toEqual([]);
+    expect(useStore.getState().doc.changed).toBe(true);
+
+    // 2. Start slow save, then hand over another design while save is in flight.
+    saveStarted = new Promise<void>((r) => (markSaveStarted = r));
     const pendingSave = saveDesignToBackend(loc);
-    await new Promise((r) => setTimeout(r, 15));
+    await saveStarted;
     const handed = await openHandedOver(newProject(serializeLog([], "2026-12-21T12:00:00.000Z")), "HandedOverDesign");
     expect(handed).not.toBeNull();
     expect(useStorageUI.getState().currentSaved).toBeNull();

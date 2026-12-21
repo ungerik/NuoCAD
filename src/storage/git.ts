@@ -10,6 +10,7 @@
 //   - Supports branch listing/creation, commit history, loading any historical commit (`loadAt`), and git push/pull.
 
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -63,17 +64,33 @@ function isInsideDir(root: string, candidate: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
+function hasGitMetaSegment(p: string, sep: string): boolean {
+  return p.split(sep).some((s) => s.toLowerCase() === ".git");
+}
+
+function writeFileAtomicGit(target: string, bytes: Uint8Array): void {
+  const tmp = path.join(path.dirname(target), `.${path.basename(target).slice(0, 48)}.${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(tmp, bytes, { flag: "wx" });
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 function assertRepoRelPath(repoReal: string, rel: string): string {
   const err = pathError(rel);
   if (err) throw new StorageError("BadFormat", `invalid repository path ${JSON.stringify(rel)}: ${err}`);
-  if (rel.split("/").some((s) => s === ".git")) {
+  if (hasGitMetaSegment(rel, "/")) {
     throw new StorageError("Forbidden", `cannot write into .git metadata: ${JSON.stringify(rel)}`);
   }
   const abs = path.resolve(repoReal, ...rel.split("/"));
   if (!isInsideDir(repoReal, abs)) throw new StorageError("Forbidden", `${rel} escapes repository`);
   let cur = repoReal;
-  for (const seg of rel.split("/")) {
-    cur = path.join(cur, seg);
+  const segs = rel.split("/");
+  for (let i = 0; i < segs.length; i++) {
+    cur = path.join(cur, segs[i]!);
     let lst: fs.Stats;
     try {
       lst = fs.lstatSync(cur);
@@ -89,6 +106,12 @@ function assertRepoRelPath(repoReal: string, rel: string): string {
         throw new StorageError("Forbidden", `${rel}: broken symbolic link`);
       }
       if (!isInsideDir(repoReal, realTarget)) throw new StorageError("Forbidden", `${rel}: symbolic link escapes repository`);
+      if (hasGitMetaSegment(path.relative(repoReal, realTarget), path.sep)) {
+        throw new StorageError("Forbidden", `${rel}: symbolic link targets .git metadata`);
+      }
+      if (i === segs.length - 1) {
+        throw new StorageError("Forbidden", `${rel}: refusing to overwrite symbolic link`);
+      }
     }
   }
   return abs;
@@ -128,7 +151,7 @@ function parseParams(locator: ProjectLocator): LocalGitParams {
   if (typeof repoPath !== "string" || !repoPath) throw new StorageError("BadFormat", "local-git locator is missing repoPath");
   if (typeof subpath !== "string") throw new StorageError("BadFormat", "local-git locator is missing subpath");
   const clean = normalizeSubpath(subpath);
-  if (clean && clean.split("/").some((s) => s === ".." || s === "." || s === ".git")) {
+  if (clean && clean.split("/").some((s) => s === ".." || s === "." || s.toLowerCase() === ".git")) {
     throw new StorageError("BadFormat", `invalid subpath ${JSON.stringify(subpath)}`);
   }
   if (typeof branch === "string" && branch) assertSafeGitArg(branch, "branch");
@@ -342,10 +365,11 @@ export class LocalGitBackend implements VersionedStorageBackend {
         throw new StorageError("IO", errorText(e), { cause: e });
       }
       fs.mkdirSync(path.dirname(safeTarget), { recursive: true });
-      fs.writeFileSync(safeTarget, bytes);
+      writeFileAtomicGit(safeTarget, bytes);
       stagePaths.push(p.subpath);
       digests = entryDigests(projectToEntries(project, undefined, { includeSessions }));
     } else {
+      if (p.subpath) assertRepoRelPath(repoReal, p.subpath);
       const entries = projectToEntries(project, undefined, { includeSessions, maxPngCompression: true });
       const diff = diffEntries(options?.previous?.entryDigests, entries);
       // LocalGitBackend already validated Git HEAD concurrency above; pass only entryDigests (not the Git commit SHA)
@@ -376,7 +400,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
       for (const [rel, bytes] of options.templateFiles) {
         const abs = assertRepoRelPath(repoReal, rel);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, bytes);
+        writeFileAtomicGit(abs, bytes);
         stagePaths.push(rel);
       }
     }
@@ -392,7 +416,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
         const rel = `${exportPrefix}${exp.name}`;
         const abs = assertRepoRelPath(repoReal, rel);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, exp.bytes);
+        writeFileAtomicGit(abs, exp.bytes);
         stagePaths.push(rel);
       }
     }

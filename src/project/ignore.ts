@@ -51,11 +51,19 @@ export function isHiddenSystemPath(relPath: string): boolean {
   return false;
 }
 
+type GlobToken =
+  | { readonly kind: "lit"; readonly ch: string }
+  | { readonly kind: "any" }
+  | { readonly kind: "class"; readonly negate: boolean; readonly ranges: readonly (readonly [number, number])[] }
+  | { readonly kind: "star" }
+  | { readonly kind: "globstar" }
+  | { readonly kind: "globstarSlash" };
+
 interface CompiledRule {
   readonly negate: boolean;
   readonly dirOnly: boolean;
   readonly basenameOnly: boolean;
-  readonly re: RegExp;
+  readonly tokens: readonly GlobToken[];
 }
 
 export interface IgnoreMatcher {
@@ -116,7 +124,7 @@ function matchesRules(rules: readonly CompiledRule[], normPath: string, isDir: b
   for (const rule of rules) {
     if (rule.dirOnly && !isDir) continue;
     const target = rule.basenameOnly ? base : normPath;
-    if (rule.re.test(target)) ignored = !rule.negate;
+    if (matchGlobTokens(rule.tokens, target)) ignored = !rule.negate;
   }
   return ignored;
 }
@@ -151,57 +159,117 @@ function compileRule(raw: string): CompiledRule | null {
   }
   const hasSlash = pat.includes("/");
   const basenameOnly = !anchored && !hasSlash;
-  // Collapse redundant adjacent wildcards to avoid catastrophic ReDoS backtracking on untrusted `.nuocad-ignore` files.
   const collapsed = pat.replace(/(?:\*\*\/)+/g, "**/").replace(/\*{3,}/g, "**");
   let wildcards = 0;
   for (let i = 0; i < collapsed.length; i++) {
     if (collapsed[i] === "*" || collapsed[i] === "?") wildcards++;
   }
   if (wildcards > MAX_WILDCARDS_PER_RULE) return null;
-  const regexSrc = globToRegex(collapsed);
-  try {
-    const re = new RegExp(`^${regexSrc}$`);
-    return { negate, dirOnly, basenameOnly, re };
-  } catch {
-    // Malformed character classes (e.g. `[z-a]` or `[\]`) are skipped safely instead of crashing load/save.
-    return null;
-  }
+  const tokens = tokenizeGlob(collapsed);
+  return { negate, dirOnly, basenameOnly, tokens };
 }
 
-function globToRegex(glob: string): string {
-  let out = "";
+function tokenizeGlob(glob: string): GlobToken[] {
+  const tokens: GlobToken[] = [];
   for (let i = 0; i < glob.length; i++) {
     const ch = glob[i]!;
     if (ch === "*") {
       if (glob[i + 1] === "*") {
-        // `**/` matches zero or more directories; trailing `**` matches anything.
         if (glob[i + 2] === "/") {
-          out += "(?:.*/)?";
+          tokens.push({ kind: "globstarSlash" });
           i += 2;
         } else {
-          out += ".*";
+          tokens.push({ kind: "globstar" });
           i += 1;
         }
       } else {
-        out += "[^/]*";
+        tokens.push({ kind: "star" });
       }
     } else if (ch === "?") {
-      out += "[^/]";
+      tokens.push({ kind: "any" });
     } else if (ch === "[") {
       const end = glob.indexOf("]", i + 1);
       if (end > i + 1) {
-        let cls = glob.slice(i + 1, end);
-        if (cls.startsWith("!")) cls = "^" + cls.slice(1);
-        out += `[${cls}]`;
+        const body = glob.slice(i + 1, end);
+        const negate = body.startsWith("!") || body.startsWith("^");
+        const content = negate ? body.slice(1) : body;
+        const ranges: [number, number][] = [];
+        for (let k = 0; k < content.length; k++) {
+          if (k + 2 < content.length && content[k + 1] === "-") {
+            const lo = content.charCodeAt(k);
+            const hi = content.charCodeAt(k + 2);
+            if (lo <= hi) ranges.push([lo, hi]);
+            k += 2;
+          } else {
+            const code = content.charCodeAt(k);
+            ranges.push([code, code]);
+          }
+        }
+        tokens.push({ kind: "class", negate, ranges });
         i = end;
       } else {
-        out += "\\[";
+        tokens.push({ kind: "lit", ch: "[" });
       }
-    } else if (/[.+^${}()|\\]/.test(ch)) {
-      out += "\\" + ch;
     } else {
-      out += ch;
+      tokens.push({ kind: "lit", ch });
     }
   }
-  return out;
+  return tokens;
+}
+
+/** Iterative O(n * m) DP glob matcher: completely immune to catastrophic backtracking (ReDoS). */
+function matchGlobTokens(tokens: readonly GlobToken[], str: string): boolean {
+  const n = str.length;
+  let dp = new Uint8Array(n + 1);
+  dp[0] = 1;
+  for (const tok of tokens) {
+    const next = new Uint8Array(n + 1);
+    if (tok.kind === "lit") {
+      for (let j = 0; j < n; j++) {
+        if (dp[j] && str[j] === tok.ch) next[j + 1] = 1;
+      }
+    } else if (tok.kind === "any") {
+      for (let j = 0; j < n; j++) {
+        if (dp[j] && str[j] !== "/") next[j + 1] = 1;
+      }
+    } else if (tok.kind === "class") {
+      for (let j = 0; j < n; j++) {
+        if (!dp[j] || str[j] === "/") continue;
+        const code = str.charCodeAt(j);
+        let inRange = false;
+        for (const [lo, hi] of tok.ranges) {
+          if (code >= lo && code <= hi) {
+            inRange = true;
+            break;
+          }
+        }
+        if (inRange !== tok.negate) next[j + 1] = 1;
+      }
+    } else if (tok.kind === "star") {
+      let active = false;
+      for (let j = 0; j <= n; j++) {
+        if (dp[j]) active = true;
+        if (active) next[j] = 1;
+        if (j < n && str[j] === "/") active = false;
+      }
+    } else if (tok.kind === "globstar") {
+      let active = false;
+      for (let j = 0; j <= n; j++) {
+        if (dp[j]) active = true;
+        if (active) next[j] = 1;
+      }
+    } else {
+      // globstarSlash (`**/`): matches empty string or any prefix ending at `/`.
+      let active = false;
+      for (let j = 0; j <= n; j++) {
+        if (dp[j]) {
+          next[j] = 1;
+          active = true;
+        }
+        if (active && j < n && str[j] === "/") next[j + 1] = 1;
+      }
+    }
+    dp = next;
+  }
+  return dp[n] === 1;
 }
