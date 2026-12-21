@@ -2669,7 +2669,27 @@ export class PilotCadOps implements CadOps {
       const made = this.state.steps.find((x) => x.stepId === m);
       return !made || made.status === "ok";
     };
-    const loosened = loosens(command, step.params, merged, step.decided as { a?: unknown; b?: unknown } | undefined, makers.value, gone);
+    let loosened = loosens(command, step.params, merged, step.decided as { a?: unknown; b?: unknown } | undefined, makers.value, gone);
+    // Re-sending a stale imported face with the same role string after an unmatched STEP update rebinds it onto the new
+    // file (withSources), so require weaken:{reason} just as when the role string itself changes.
+    if (command === "requirement.clearance") {
+      const own = new Map(recordedSources(step).map((x) => [refKey(x), x]));
+      if (own.size) {
+        const look = this.sourceLookup();
+        const stale = (ref: EntityRef) => {
+          const src = own.get(refKey(ref));
+          return src !== undefined && Object.entries(src.imports).some(([imp, was]) => importSource(look.step(imp)) !== was);
+        };
+        const repicked: string[] = [];
+        for (const k of ["a_faces", "b_faces", "along"] as const) {
+          if (sent[k] != null && entityRefsIn(sent[k]).some(stale)) {
+            const tag = k === "along" ? "another direction" : `${k} narrowed or changed`;
+            if (!loosened?.includes(tag)) repicked.push(`${k} re-picked on changed import`);
+          }
+        }
+        if (repicked.length) loosened = loosened ? `${loosened}, ${repicked.join(", ")}` : repicked.join(", ");
+      }
+    }
     const reason = weaken !== null && typeof weaken === "object" && typeof (weaken as { reason?: unknown }).reason === "string" ? (weaken as { reason: string }).reason.trim() : "";
     // A reason is kept only with a loosening: one sent with an amend that loosens nothing would be dropped unsaid.
     if (!loosened && weaken !== undefined && weaken !== null) return fail(badParams("amend", "/params/weaken", "absent: weaken explains a loosening, and this amend loosens nothing", weaken));

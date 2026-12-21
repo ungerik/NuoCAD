@@ -769,6 +769,14 @@ describe("the MCP server's linked files", () => {
     must(ops.execute("component.apply_link_update", { updates: [{ step: impA, path: a3 }] }, meta(ops, "update A")));
     expect(ops.getState().requirement_rows?.find((r) => r.step === req)?.status).toBe("conflict");
 
+    // Re-sending the stale B face with the same role string must require weaken:{reason} and record weakened history.
+    const sameRoleA = topOf(ops, bodyA);
+    const sameRoleB = topOf(ops, bodyB);
+    const noWeaken = ops.amend(req, { b_faces: [{ step: bodyB, role: sameRoleB }] }, meta(ops, "repick without reason"));
+    expect(refused(noWeaken, "BadParams").context?.["pointer"]).toBe("/params/weaken");
+    must(ops.amend(req, { a_faces: [{ step: bodyA, role: sameRoleA }], b_faces: [{ step: bodyB, role: sameRoleB }], weaken: { reason: "verified new faces on PartA/PartB v2" } }, meta(ops, "repick with reason")));
+    expect(ops.getState().requirement_rows?.find((r) => r.step === req)?.status).not.toBe("conflict");
+
     // Removed-body conflict reporting: import two boxes, reference Peg, then update to a single-box file (Peg gone).
     const two = must(ops.addAsset(new TextEncoder().encode(stepOf(twoBoxes)))).asset;
     const one = must(ops.addAsset(new TextEncoder().encode(stepOf((o) => box(o), "Fixture")))).asset;
