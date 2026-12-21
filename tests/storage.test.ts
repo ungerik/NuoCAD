@@ -1310,6 +1310,23 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
         await expect(
           git.save(localGitLocator({ repoPath: gitRepo, subpath: "parts/part.nuocad" }, "zip"), sampleProject(false)),
         ).rejects.toMatchObject({ code: "Forbidden" });
+
+        // Directory mode must also refuse crafted `.git/config` entries in `project.files` and `assets -> .git/hooks` symlinks.
+        const poisonedProj: Project = {
+          ...sampleProject(false),
+          files: new Map([...sampleProject(false).files, [".git/config", new TextEncoder().encode("[core]\n\tfsmonitor = evil\n")]]),
+        };
+        await expect(
+          git.save(localGitLocator({ repoPath: gitRepo, subpath: "" }, "directory"), poisonedProj),
+        ).rejects.toMatchObject({ code: "Forbidden" });
+        await expect(
+          backend.save(localLocator(path.join(tmp, "poison-dir"), "directory"), poisonedProj),
+        ).rejects.toMatchObject({ code: "Forbidden" });
+
+        fs.symlinkSync(path.join(gitRepo, ".git", "hooks"), path.join(gitRepo, "assets"));
+        await expect(
+          git.save(localGitLocator({ repoPath: gitRepo, subpath: "" }, "directory"), sampleProject(false)),
+        ).rejects.toMatchObject({ code: "Forbidden" });
       } finally {
         fs.rmSync(gitRepo, { recursive: true, force: true });
       }
