@@ -98,7 +98,7 @@ else
 fi
 
 # ---- 2. relative links and fragments --------------------------------------------------------------
-LINK_DOCS="docs/solidcraft-investigation.md docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md docs/design.md README.md docs/plans/README.md"
+LINK_DOCS="docs/solidcraft-investigation.md docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md docs/design.md docs/mcp-tutorial.md README.md docs/plans/README.md"
 python3 -I - "$ROOT" $LINK_DOCS <<'PY' > "$TMP/links" 2> "$TMP/links.err" || true
 import re, sys, os
 root, *docs = sys.argv[1:]
@@ -156,6 +156,7 @@ for pair in "solidcraft-command-map.md|$GEN|scripts/solidcraft-extract.sh --rend
 done
 if (cd "$ROOT" && bun scripts/gen-catalogue.ts --check 2>"$TMP/gen.err"); then note "catalogue renders: ok"; else bad "catalogue outputs are stale: $(tr '\n' ' ' < "$TMP/gen.err") [E_STALE_RENDER]"; note "fix: bun scripts/gen-catalogue.ts"; fi
 if (cd "$ROOT" && bun scripts/gen-ledger-units.ts --check 2>"$TMP/units.err"); then note "ledger rows: ok"; else bad "ledger rows are stale: $(tr '\n' ' ' < "$TMP/units.err") [E_STALE_RENDER]"; note "fix: bun scripts/gen-ledger-units.ts"; fi
+if (cd "$ROOT" && bun scripts/gen-mcp-tutorial.ts --check 2>"$TMP/mcp-tut.err"); then note "mcp tutorial: ok"; else bad "mcp tutorial render is stale: $(tr '\n' ' ' < "$TMP/mcp-tut.err") [E_STALE_RENDER]"; note "fix: bun scripts/gen-mcp-tutorial.ts"; fi
 
 # ---- 4. ledger schema and discipline --------------------------------------------------------------
 if (cd "$ROOT" && bun scripts/lib/validate-ledger.ts "$LEDGER" --root "$ROOT" 2>"$TMP/ledger.err"); then note "ledger: ok"; else while IFS= read -r l; do bad "$l"; done < "$TMP/ledger.err"; fi
