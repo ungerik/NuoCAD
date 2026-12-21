@@ -157,7 +157,8 @@ npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--exam
 (`./node_modules/.bin/nuocad-bridge` is the same command.)
 
 It prints its adapters, the web origins it allows, its MCP endpoint, a link to the MCP debug window and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
-running, stops the programs it started (only those), and exits.
+running, stops the programs it started (only those, each with what it started in turn), and exits once they have
+gone.
 
 **The port** (2026-12-20, V9 of the agent-views plan, after upstream's `control/current.port`). Without `--port` the
 bridge takes the config's port (8765), or when that is taken the next free one of the ten from there, and says so. It
@@ -407,7 +408,8 @@ closes. It writes JSON lines on stdout:
 - or `{"type": "error", "message": "...", "code": "..."}` (a code from the list under Providers; else `server`).
 
 Other stdout lines are ignored (a library printing); stderr is kept and its last lines are shown if the program
-exits without a result. The program is killed (its whole process group: SIGTERM, then SIGKILL after a few seconds)
+exits without a result. The program is killed (its whole process group: SIGTERM, then SIGKILL after a few seconds;
+on Windows its process tree, by `taskkill`)
 when the job is cancelled, runs past `timeoutSeconds`, writes past `maxOutputBytes`, or the bridge stops.
 
 The shape of an AeroSandbox runner (`aero_runner.py`, with `"command": ["python3", "aero_runner.py"]`):
@@ -463,11 +465,18 @@ main process holds the tokens, which the renderer then never sees:
 - **The HF token** is typed once in Preferences › Compute and handed to the main process, which keeps it encrypted by
   the system's keychain (`safeStorage`) in `compute-token.json` in the app's user data, or, where the system has no
   keychain, in that file readable by the user's account only (mode 0600). The page holds no copy; one an earlier
-  browser-side setting left in the page's storage moves there at start.
+  browser-side setting left in the page's storage moves there once at start (kept for the address set then) and
+  leaves the page's storage, and Keep or Forget Token replaces it. The main process sends the token only to Hugging
+  Face's own hosts (`huggingface.co`), the default Space, or the one address it was kept for (the endpoint or Space set
+  when Keep was asked), over https or to this computer: a Space or an Inference Endpoint runs its maker's code, and
+  the page sets the address. An address that does not parse gets no token; to send it to another, Forget Token and
+  keep it again with that address set.
 - **This computer** replaces the Local bridge provider: the main process runs the adapters of nuocad-bridge's config
   file (above, "Config"; without a file, the README's local `vllm serve`) with the bridge's own code
-  (`src/bridge/adapters.ts`), so there is no port, no pairing and no CORS. The file is read at each job. A program
-  started there is stopped when its job is cancelled and when the app quits.
+  (`src/bridge/adapters.ts`), so there is no port, no pairing and no CORS. The file is read at each job, and a job
+  waits its turn while its adapter runs its `concurrency` jobs already. A program started there is stopped with
+  everything it started (its process group; on Windows its process tree, by `taskkill`) when its job is cancelled or
+  runs past `timeoutSeconds`, and when the app quits, which waits until they have gone.
 - **The page's policy** lets it reach no web server any more, and no local port either: since EL6 agents reach the
   window over IPC from the main process's own MCP listener (`src/electron/agentServer.ts`), not through nuocad-bridge.
 - **Agents** (EL6): the main process serves the MCP relay itself (above, "MCP relay": `/mcp`, `/mcp/status`, `/debug`,
@@ -475,5 +484,7 @@ main process holds the tokens, which the renderer then never sees:
   and its window answers over IPC as a linked tab does. No pairing and no `/v1/tab/` or `/v1/jobs` routes;
   `/v1/health` answers `nuocad-desktop`. It keeps its client credential and port file where nuocad-bridge does
   (`bridge-mcp-token`, `bridge-current.port`), so an agent set up for one reaches the other; only one can listen on a
-  port, and the app names the program that holds its port and offers the next free one. Copy Setup Commands copies
+  port, and the app names the program that holds its port and offers the next free one. When its listener stops it
+  removes its own port from the port file and writes no other there: a bridge running beside it is named again only
+  when that bridge writes the file itself (at its start). Copy Setup Commands copies
   what `--mcp-setup` prints. With no window linked a call answers Unavailable: the app has no headless design.

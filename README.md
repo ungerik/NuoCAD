@@ -40,8 +40,8 @@ NuoCAD is built around three pillars:
   schemas and reached by agents through a small set of generic MCP tools (`read`, `execute`,
   `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
   `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers, and `screenshot` and `view`
-  for pictures, cameras, picks and the user's selection; through `nuocad-bridge` also `ui` for a person's clicks and
-  keys in the open tab, and `pending`, `cancel` and `running` for long calls). Mutations
+  for pictures, cameras, picks and the user's selection; through `nuocad-bridge` or the desktop app also `ui` for a
+  person's clicks and keys in the open tab or window, and `pending`, `cancel` and `running` for long calls). Mutations
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
   silent `ok`.
@@ -172,7 +172,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`nuocad/mcp/server`), and the `nuocad-mcp` CLI.
 - **Agent views** (`src/mcp/view.ts`, `src/ui/agent/`, `src/view/`, `src/bridge/`,
   [docs/plans/2026-12-18-agent-views.md](docs/plans/2026-12-18-agent-views.md)): a local agent (Claude Code, Codex)
-  works in the open tab through `nuocad-bridge` (Preferences › Compute › Agent access), and before a tab links on a
+  works in the open tab through `nuocad-bridge` (Preferences › Compute › Agent access), or in the desktop app's window
+  with no bridge (its own listener, the same Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
   user's selection; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
@@ -180,6 +181,12 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   file works in the tab linked to the bridge, or on a design of its own that moves into a tab linking later while it
   changed nothing; the bridge's MCP debug window
   shows every call, reply and picture and exports a session as a calls file for `tests/sessions/`.
+- **Desktop app** (`src/electron/`,
+  [docs/plans/2026-12-20-electron-edition.md](docs/plans/2026-12-20-electron-edition.md)): the browser app in an
+  Electron window for macOS, Windows and Linux, built for each version's GitHub release and updated from there; compute
+  jobs and the HF token stay in the app's main process (This computer runs nuocad-bridge's configured programs without
+  the bridge), and local agents reach the window without `nuocad-bridge`
+  ([docs/compute-bridge.md](docs/compute-bridge.md), "Electron").
 - **Plugin for Claude Code, Codex and Antigravity** ([plugins/nuocad/](plugins/nuocad/README.md),
   [docs/plans/2026-12-20-agent-plugin.md](docs/plans/2026-12-20-agent-plugin.md)): `nuocad-mcp` as the plugin's
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
@@ -251,11 +258,11 @@ headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do 
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
-| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source, the legal pages, the visitor wording, rollback |
+| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source (the desktop app's `licences.txt` links them too), the legal pages, the visitor wording, rollback |
 | [plugins/nuocad/README.md](plugins/nuocad/README.md) | NuoCAD as a plugin for Claude Code, Codex and Antigravity: install, the launcher, what it fetches, where files go |
 | [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
-| [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters |
+| [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters, and the desktop app's compute, token and agent listener ("Electron") |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
 | [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
 | [docs/solidcraft-investigation.md](docs/solidcraft-investigation.md) | Source-level findings and legal analysis behind the SolidCraft port |
