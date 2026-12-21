@@ -26,7 +26,10 @@
 // the hardened runtime and notarized, which needs APPLE_API_KEY (the .p8 key file's path), APPLE_API_KEY_ID and
 // APPLE_API_ISSUER, or APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID. Without CSC_LINK it is signed ad hoc
 // (decision 2: until the owner's Developer ID is in the repository's secrets): Gatekeeper then asks the user to allow it
-// once in System Settings › Privacy & Security. Windows is not signed (decision 2): SmartScreen warns at its first start.
+// once in System Settings › Privacy & Security. A local build (no --release) without CSC_LINK is signed with "NuoCAD
+// Local Signing" where scripts/macos-local-signing.sh made it in the login keychain: one identity for every build, so
+// the keychain's "Always Allow" for the app's Safe Storage key lasts (an ad hoc signature is new with each build).
+// Windows is not signed (decision 2): SmartScreen warns at its first start.
 //
 // Needs Node ≥ 22, bun and bash (for the scripts it calls), with node_modules installed; no network but
 // electron-builder's own downloads (Electron's zip, the NSIS and AppImage tools; cached). Exit 0 ok · 1 a build or
@@ -117,6 +120,9 @@ for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_
 
 // What the build may do about new versions (src/electron/updates.ts).
 const signed = system === "--mac" && !!process.env["CSC_LINK"];
+/** The local signing identity (scripts/macos-local-signing.sh), for a local macOS build without the Developer ID. */
+const LOCAL_IDENTITY = "NuoCAD Local Signing";
+const localSigning = system === "--mac" && !signed && !release && hasCodeSigningIdentity(LOCAL_IDENTITY);
 const updates = !release ? "off" : system === "--mac" && !signed ? "notify" : "install";
 fs.writeFileSync(path.join(STAGE, "electron/build.json"), JSON.stringify({ updates }) + "\n");
 
@@ -170,7 +176,7 @@ const config: Configuration = {
     enableNodeCliInspectArguments: false,
     enableEmbeddedAsarIntegrityValidation: true,
     onlyLoadAppFromAsar: true,
-    resetAdHocDarwinSignature: !signed,
+    resetAdHocDarwinSignature: !signed && !localSigning,
   },
   npmRebuild: false,
   nodeGypRebuild: false,
@@ -189,7 +195,9 @@ const config: Configuration = {
     extendInfo: { NSMicrophoneUsageDescription: "NuoCAD records the voice notes you start." },
     ...(signed
       ? { hardenedRuntime: true, entitlements, entitlementsInherit: entitlements, notarize: true }
-      : { identity: "-", hardenedRuntime: false }),
+      : localSigning
+        ? { identity: LOCAL_IDENTITY, hardenedRuntime: false }
+        : { identity: "-", hardenedRuntime: false }),
   },
   dmg: { artifactName: `${macStem}.\${ext}` },
   win: { target: [{ target: "nsis", arch: ["x64"] }], artifactName: `${winStem}.\${ext}`, icon: "icon.png" },
@@ -217,4 +225,13 @@ const expected = dirOnly
       "--linux": [DESKTOP_ASSETS.linux.file, "latest-linux.yml"],
     }[system]!;
 for (const f of expected) if (!fs.existsSync(path.join(OUT, f))) fail(`dist/desktop/${f} was not built`);
-console.log(`desktop ${pkg.version}${release ? " release" : ""}, updates ${updates} (${system.slice(2)}${system === "--mac" ? (signed ? ", signed and notarized" : ", signed ad hoc") : ""}): ${dirOnly ? "unpacked in dist/desktop" : expected.map((f) => `dist/desktop/${f}`).join(", ")}`);
+console.log(`desktop ${pkg.version}${release ? " release" : ""}, updates ${updates} (${system.slice(2)}${system === "--mac" ? (signed ? ", signed and notarized" : localSigning ? `, signed as ${LOCAL_IDENTITY}` : ", signed ad hoc") : ""}): ${dirOnly ? "unpacked in dist/desktop" : expected.map((f) => `dist/desktop/${f}`).join(", ")}`);
+
+/** Whether the login keychain holds `name` as an identity trusted for code signing (as electron-builder looks for one). */
+function hasCodeSigningIdentity(name: string): boolean {
+  try {
+    return execFileSync("security", ["find-identity", "-v", "-p", "codesigning"], { encoding: "utf8" }).includes(`"${name}"`);
+  } catch {
+    return false;
+  }
+}

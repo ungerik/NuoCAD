@@ -53,7 +53,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     an HF token is kept the keychain asks for its password again after every update (or local build) before the app
     reads its "NuoCAD Safe Storage" key; a start with no token kept never asks (the keychain is touched only to read
     or keep one). A Developer ID keeps one identity, so one "Always Allow" lasts; for local builds, signing with a
-    self-signed code-signing certificate (`CSC_NAME`) would do the same.
+    self-signed code-signing certificate does the same: `scripts/macos-local-signing.sh` makes one, which
+    `bun run package:desktop --mac` then signs with (2026-12-21).
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's

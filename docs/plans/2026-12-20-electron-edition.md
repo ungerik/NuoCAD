@@ -132,6 +132,10 @@ No step here departs from a decided section.
   tarball; a published release with only some of the desktop files is refused. The macOS job holds the
   signing secrets (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`)
   while electron-builder runs, which it needs; until they are set it signs ad hoc and warns.
+- **Local macOS builds** are signed with "NuoCAD Local Signing" where `scripts/macos-local-signing.sh` made it (a
+  self-signed certificate in the login keychain, trusted for code signing on that Mac only), else ad hoc. An ad hoc
+  signature is new with every build, and macOS asks for the login password before each build reads the app's "NuoCAD
+  Safe Storage" key; one identity keeps the keychain's "Always Allow". A `--release` build never uses it.
 - **The packaged app** (`scripts/electron-package.ts`): the browser app built with `VITE_EDITION=desktop` (the
   desktop's `licences.txt`, nuocad.com's legal links) and the main process staged with a `package.json` of their own,
   so the npm package's dependencies stay out; the `.wasm` files unpacked; Chromium's licences beside the app's, which

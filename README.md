@@ -227,6 +227,7 @@ bun run dev                     # launch the browser CAD app at http://localhost
 bun run build:lib               # build the embeddable `nuocad` package and the `nuocad-mcp` and `nuocad-bridge` CLIs into dist/lib and dist/types
 bun run electron                # build and open the desktop app (Electron); electron:dev opens it on the dev server
 bun run package:desktop         # package the desktop app for this system into dist/desktop (--mac, --win, --linux, --dir)
+scripts/macos-local-signing.sh  # once per Mac: an identity local macOS builds are signed with, so the keychain asks once
 bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)

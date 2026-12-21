@@ -61,7 +61,10 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   updates will read, from an app staged with its own `package.json` (no npm dependencies inside) and the `.wasm` files
   unpacked beside `app.asar`. macOS is signed and notarized when the Apple secrets are there, else signed ad hoc;
   Windows is not signed. Electron's fuses are set: the app cannot be started as plain Node, with `NODE_OPTIONS` or
-  with `--inspect`, and loads only its own `app.asar`, whose hash is checked. The icon comes from the logo (`scripts/gen-brand-icons.sh` now also renders
+  with `--inspect`, and loads only its own `app.asar`, whose hash is checked. A local macOS build is signed with
+  "NuoCAD Local Signing" where `scripts/macos-local-signing.sh` made it (a self-signed certificate trusted for code
+  signing on that Mac), so every local build keeps one identity and the keychain's "Always Allow" lasts; a `--release`
+  build never uses it. The icon comes from the logo (`scripts/gen-brand-icons.sh` now also renders
   `src/electron/resources/icon.png`).
 - **The release (`.github/workflows/release.yml`):** a version tag also builds the desktop app on macOS, Windows and
   Linux runners; the release starts as a draft, gets the tarball and every desktop file, and is published as the latest
