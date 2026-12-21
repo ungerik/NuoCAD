@@ -43,7 +43,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, surfaceToolMakers } from "./replay.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
@@ -51,6 +51,10 @@ import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, 
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
+import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
+import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
+import { recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
+import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
@@ -888,13 +892,33 @@ const KEYS = {
   "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "operation", "targets", "name"],
   // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
+  "solid.revolve": ["sketch", "profiles", "axis", "angle", "angle2", "direction", "convention", "to", "operation", "targets", "touching", "name"],
+  "solid.loft": ["sections", "operation", "targets", "touching", "name"],
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
+  "surface.revolve": ["sketch", "curves", "profiles", "axis", "angle", "angle2", "symmetric", "faced", "whole_curves", "stays_surface", "name"],
+  "surface.sweep": ["sketch", "curves", "profiles", "path_sketch", "path", "orientation", "scale", "whole_curves", "stays_surface", "name"],
+  "surface.loft": ["sections", "faced", "stays_surface", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
   // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
   "file.import_body": ["path", "solid", "name", "up", "frame"],
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
   "mesh.convert": ["body", "tolerance", "method", "repair"],
+  "surface.stitch": ["bodies", "tolerance", "allow_open", "name"],
+  "surface.unstitch": ["body", "faces", "name"],
+  "surface.reverse_normal": ["body", "faces"],
+  "surface.offset": ["faces", "distance", "chain", "tolerance", "stays_surface", "name"],
+  "surface.patch": ["sketch", "profiles", "profiles_3d", "edges", "continuity", "points", "crown", "name"],
+  "surface.trim": ["body", "plane", "tool", "curves", "keep", "with", "keep_with", "stitch", "extend"],
+  "surface.untrim": ["face", "holes", "outer", "in_place", "name"],
+  "surface.extend": ["edges", "distance", "mode", "angle", "up_to", "extend_target", "neighbours", "stays_surface"],
+  "surface.ruled": ["edges", "distance", "mode", "angle", "direction", "face", "flip", "corners", "far", "stays_surface", "name"],
+  "surface.blend": ["from", "to", "continuity", "bulge", "align", "seam", "stitch", "name"],
+  "surface.boundary": ["sketch", "curves", "continuity", "crown", "samples", "u", "v", "operation", "name"],
+  "surface.fillet": ["a", "b", "radius", "trim", "extend", "name"],
+  "surface.chamfer": ["a", "b", "distance", "distance2", "angle", "flip", "trim", "extend", "name"],
+  "surface.fair": ["body", "faces", "strength", "iterations", "keep_edges", "tolerance"],
+  "surface.match": ["body", "faces", "target", "edges", "order"],
   "inspect.measure": ["body", "count_only", "limit", "offset"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -1401,6 +1425,61 @@ export class PilotCadOps implements CadOps {
         }
         return this.appendOp("solid.extrude", p, meta, stepId, decided);
       })),
+    /**
+     * Upstream solid.revolve (features.rs at b01cd951, docs/plans/2026-12-07-surfaces.md slice T3): the sketch's profiles
+     * (`profiles`, by default as an extrude's) turned about `axis` by `angle` degrees (default 360; negative: the other
+     * way), `angle2` the other side's (Two Sides), or split either side (`direction: "symmetric"`), or until `to`: a point,
+     * a plane through the axis, or a flat face. A join, cut or intersect applies to `targets` as an extrude's does. Tried
+     * first: an axis that crosses the profiles, or does not lie in the sketch's plane, is refused and nothing lands.
+     */
+    revolve: (params: RevolveParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.revolve", params, meta, () => {
+        const id = "solid.revolve";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const sketch = params.sketch ?? this.lastSketch();
+        if (!sketch) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.rectangle.two_point, sketch.finish"));
+        const unusable = this.sketchError(sketch, id);
+        if (unusable) return fail(unusable);
+        const picks = this.profilePicksError(id, sketch, params.profiles);
+        if (picks) return fail(picks);
+        const operation = params.operation ?? "new";
+        const targets = this.targetsError(id, "/targets", params.targets);
+        if (targets) return fail(targets);
+        if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return fail(disabled(id, `no body to ${operation}`, "solid.revolve with operation new"));
+        if (operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled(id, "no solid body to intersect: the design has only surface bodies", "surface.thicken, or solid.revolve with operation new"));
+        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
+        if (params.name !== undefined && !makes) return fail(badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
+        const name = params.name ?? (makes ? this.freshBodyName() : undefined);
+        const taken = this.namesHeld();
+        if (name !== undefined && taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { sketch, axis: params.axis, ...(name !== undefined ? { name } : {}) };
+        for (const k of ["angle", "angle2", "direction", "convention", "to", "profiles", "operation", "targets", "touching"] as const) if (params[k] !== undefined) p[k] = params[k];
+        const refs = this.revolveRefs(id, p);
+        if (!refs.ok) return refs;
+        return this.landTried(id, refs.value, meta, composeDecided(this.extrudeDecision(refs.value)?.["profiles"], this.targetsDecision(refs.value)));
+      }),
+    /**
+     * Upstream solid.loft (features.rs at b01cd951, slice T3): a solid through `sections` in order, each one profile of
+     * its sketch (`profiles`, by default the sketch's one profile) or, first or last, a point of its sketch the loft
+     * closes at; ruled between two sections, smooth through three or more; holes lofted through and cut. A join, cut or
+     * intersect applies to `targets` as an extrude's does. Tried first: sections that cannot be lofted are refused.
+     */
+    loft: (params: LoftParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.loft", params, meta, () => {
+        const id = "solid.loft";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const unusable = this.sectionsError(id, params.sections);
+        if (unusable) return fail(unusable);
+        const named = this.newSolidName(id, params as unknown as Record<string, unknown>);
+        if (!named.ok) return named;
+        const p: Record<string, unknown> = { sections: params.sections, ...(named.value !== undefined ? { name: named.value } : {}) };
+        for (const k of ["operation", "targets", "touching"] as const) if (params[k] !== undefined) p[k] = params[k];
+        return this.landTried(id, p, meta, withSectionProfiles(composeDecided(undefined, this.targetsDecision(p)), this.loftDecision(p)));
+      }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: Expr }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.fillet", params, meta, () => this.expressed("solid.fillet", params, meta, (params, meta) => {
         const bad = paramsError("solid.fillet", params);
@@ -1662,6 +1741,78 @@ export class PilotCadOps implements CadOps {
         return this.appendOp(id, p, meta, this.mintStep(), this.sheetDecision(p));
       })),
     /**
+     * Upstream surface.revolve (surface.rs at b01cd951, slice T3): sketch curves (`curves`) and/or profiles turned about
+     * `axis` into a surface body with no caps, by `angle` (default 360), `angle2` or `symmetric` as solid.revolve's. Each
+     * face faces as Surface Extrude's would (`faced`, default true); a full turn that closes stays a surface body unless
+     * `stays_surface` is false. Tried first, as solid.revolve.
+     */
+    revolve: (params: SurfaceRevolveParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.revolve", params, meta, () => {
+        const id = "surface.revolve";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const sketch = params.sketch ?? this.lastSketch();
+        if (!sketch) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
+        const unusable = this.sketchError(sketch, id);
+        if (unusable) return fail(unusable);
+        const picks = this.profilePicksError(id, sketch, params.profiles);
+        if (picks) return fail(picks);
+        const unknown = this.curvesError(id, sketch, params.curves);
+        if (unknown) return fail(unknown);
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { sketch, axis: params.axis, name };
+        for (const k of ["curves", "profiles", "angle", "angle2", "symmetric", "faced", "whole_curves", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
+        const refs = this.revolveRefs(id, p);
+        if (!refs.ok) return refs;
+        return this.landTried(id, refs.value, meta, this.sheetDecision(refs.value));
+      }),
+    /**
+     * Upstream surface.sweep (surface.rs at b01cd951, slice T3): sketch curves (`curves`) and/or profiles carried along
+     * `path` as solid.sweep's into a surface body with no caps; each wall faces as Surface Extrude's would; a sweep whose
+     * shells close stays a surface body unless `stays_surface` is false. Tried first, as solid.sweep.
+     */
+    sweep: (params: SurfaceSweepParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.sweep", params, meta, () => {
+        const id = "surface.sweep";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const unusable = this.sketchError(params.sketch, id) ?? this.sketchError(params.path_sketch, id) ?? this.pathError(id, params.path_sketch, params.path);
+        if (unusable) return fail(unusable);
+        const picks = this.profilePicksError(id, params.sketch, params.profiles) ?? this.curvesError(id, params.sketch, params.curves);
+        if (picks) return fail(picks);
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { sketch: params.sketch, path_sketch: params.path_sketch, path: params.path, name };
+        for (const k of ["curves", "profiles", "orientation", "scale", "whole_curves", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
+        return this.landTried(id, p, meta, this.sheetDecision(p));
+      }),
+    /**
+     * Upstream surface.loft (surface.rs at b01cd951, slice T3): a surface body through `sections` in order, each one
+     * chain of its sketch's curves (`curves`) or one profile without holes; all open or all closed; ruled between two,
+     * smooth through more; no caps. Each wall faces out of the region closed sections bound, or as Surface Extrude's
+     * would (`faced`, default true); a loft whose shells close stays a surface unless `stays_surface` is false.
+     */
+    loft: (params: SurfaceLoftParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.loft", params, meta, () => {
+        const id = "surface.loft";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const unusable = this.sectionsError(id, params.sections);
+        if (unusable) return fail(unusable);
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { sections: params.sections, name };
+        for (const k of ["faced", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
+        return this.landTried(id, p, meta, withSectionProfiles(undefined, this.loftDecision(p)));
+      }),
+    /**
      * Upstream surface.thicken: the surface body grown into a solid along its faces' normals by `thickness` (negative:
      * against them), or half each way when `symmetric`. The surface stays. With operation new the solid is a body of its
      * own (`name`, default the next free BodyN); a join, cut or intersect applies it to `targets` as an extrude's does
@@ -1694,6 +1845,343 @@ export class PilotCadOps implements CadOps {
         if (params.targets !== undefined) p["targets"] = params.targets;
         return this.appendOp(id, p, meta, this.mintStep(), this.thickenDecision(p));
       })),
+    /**
+     * Upstream surface.stitch: surface bodies sewn into one along the edges where they meet within `tolerance` (0, the
+     * default: tight, a millionth of the bodies' size); a solid where they close. The first body keeps its name, and the
+     * others are gone into it; `name` makes the result a body of its own instead. A result left open is reported in the
+     * step's warning unless `allow_open` says it is meant.
+     */
+    stitch: (params: { bodies: string[]; tolerance?: number; allow_open?: boolean; name?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.stitch", params, meta, () => {
+        const id = "surface.stitch";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const bodies = this.targetsError(id, "/bodies", params.bodies);
+        if (bodies) return fail(bodies);
+        const taken = this.namesHeld();
+        if (params.name !== undefined && taken.has(params.name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, params.name));
+        const p: Record<string, unknown> = { bodies: [...params.bodies] };
+        if (params.tolerance !== undefined) p["tolerance"] = params.tolerance;
+        if (params.allow_open !== undefined) p["allow_open"] = params.allow_open;
+        if (params.name !== undefined) p["name"] = params.name;
+        return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+      }),
+    /**
+     * Upstream surface.unstitch: the faces `faces` names (`{step, role}`; default every face) taken out of `body`, a sheet
+     * each, into a new surface body (`name`, default the next free BodyN; upstream makes a body per face, NuoCAD one body
+     * per step with the sheets inside). The faces left stay together under the body's name; a body with none left is
+     * gone. A solid comes apart into surfaces.
+     */
+    unstitch: (params: { body: string; faces?: EntityRef[]; name?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.unstitch", params, meta, () => this.bodyFacesOp("surface.unstitch", params, meta)),
+    /** Upstream surface.reverse_normal: the faces `faces` names (default all of them) of surface body `body` turned over.
+     *  A solid's faces face out, and are refused. */
+    reverseNormal: (params: { body: string; faces?: EntityRef[] }, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.reverse_normal", params, meta, () => this.bodyFacesOp("surface.reverse_normal", params, meta)),
+    /**
+     * Upstream surface.offset: copies of the faces `faces` names (`{step, role}`, all on one body), each moved `distance`
+     * along its normals (negative: against them; 0 copies them), joined where neighbours' offsets meet within
+     * `tolerance` (default 0.01 mm), into a new surface body (`name`). `chain`: each face's whole smooth chain of
+     * neighbours. A result whose shells close stays a surface unless `stays_surface` is false.
+     */
+    offset: (params: { faces: EntityRef[]; distance: number; chain?: boolean; tolerance?: number; stays_surface?: boolean; name?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.offset", params, meta, () => {
+        const id = "surface.offset";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const faces = this.surfaceRefs(id, "/faces", "face", params.faces);
+        if (!faces.ok) return faces;
+        if (new Set(faces.value.makers).size > 1) return fail(badParams(id, "/faces", "faces of one body", params.faces));
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { faces: faces.value.refs, distance: params.distance, name };
+        if (params.chain !== undefined) p["chain"] = params.chain;
+        if (params.tolerance !== undefined) p["tolerance"] = params.tolerance;
+        if (params.stays_surface !== undefined) p["stays_surface"] = params.stays_surface;
+        return this.landTried(id, p, meta, undefined);
+      }),
+    /**
+     * Upstream surface.patch: a new surface body (`name`) that fills an opening. With `edges` (`{step, role}`, a closed
+     * loop of a body's open edges, end to end): one face on them, the plane where the loop lies in one, else a smooth
+     * surface meeting each face beside the loop as `continuity` asks (g0, g1 or g2: one word, a list of `{edge, g}`, the
+     * rest g0, or `{all, edges}`), through `points` (at most 64), its middle made fuller by `crown` (−0.9…3) times the
+     * loop's size. Without edges: a flat face on each region of `sketch` (default the last finished) that `profiles`
+     * picks (default all).
+     */
+    patch: (params: { sketch?: string; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; edges?: EntityRef[]; continuity?: unknown; points?: [number, number, number][]; crown?: number; name?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.patch", params, meta, () => {
+        const id = "surface.patch";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { name };
+        if (params.crown !== undefined) p["crown"] = params.crown;
+        if (params.edges !== undefined) {
+          const edges = this.surfaceRefs(id, "/edges", "edge", params.edges);
+          if (!edges.ok) return edges;
+          p["edges"] = edges.value.refs;
+          // An entry of continuity names its edge as `edges` did; recorded by the roles `edges` recorded.
+          if (params.continuity !== undefined) p["continuity"] = recordedContinuity(params.continuity, params.edges, edges.value.refs);
+          if (params.points !== undefined) p["points"] = params.points;
+          return this.landTried(id, p, meta, undefined);
+        }
+        const sketch = params.sketch ?? this.lastSketch();
+        if (!sketch) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
+        const unusable = this.sketchError(sketch, id);
+        if (unusable) return fail(unusable);
+        const picks = this.profilePicksError(id, sketch, params.profiles);
+        if (picks) return fail(picks);
+        p["sketch"] = sketch;
+        if (params.profiles !== undefined) p["profiles"] = params.profiles;
+        return this.landTried(id, p, meta, this.sheetDecision(p));
+      }),
+    /**
+     * Upstream surface.trim: surface body `body` cut, and what `keep` picks kept (one point: its side of the cut; several:
+     * the pieces they lie on). The cut is a `plane` (XY, XZ, YZ or {origin, normal}), a `tool` ({body}: a whole cutting
+     * sheet; a face {step, role}: its surface extended), or a sketch's `curves` swept through the surface along the
+     * sketch's normal or `direction`. With `with` (another surface body) each is cut by the other and `keep_with` picks
+     * what stays of it; `stitch` sews the two kept pieces into `body`.
+     */
+    trim: (params: TrimParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.trim", params, meta, () => {
+        const id = "surface.trim";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const body = this.surfaceBodyError(id, "/body", params.body);
+        if (body) return fail(body);
+        const p: Record<string, unknown> = { body: params.body, keep: params.keep };
+        if (params.with !== undefined) {
+          const other = this.surfaceBodyError(id, "/with", params.with);
+          if (other) return fail(other);
+          p["with"] = params.with;
+          p["keep_with"] = params.keep_with;
+          if (params.stitch !== undefined) p["stitch"] = params.stitch;
+          if (params.extend !== undefined) p["extend"] = params.extend;
+        } else if (params.plane !== undefined) p["plane"] = params.plane;
+        else if (params.tool !== undefined) {
+          const t = trimTool(params.tool)!;
+          if ("body" in t) {
+            const cutter = this.targetsError(id, "/tool/body", [t.body]);
+            if (cutter) return fail({ ...cutter, context: { ...cutter.context, pointer: "/tool/body" } });
+            if (t.body === params.body) return fail(badParams(id, "/tool/body", "another body: the cutting sheet must be another body", t.body));
+            p["tool"] = { body: t.body };
+          } else {
+            const face = this.surfaceRefs(id, "/tool", "face", [t.face]);
+            if (!face.ok) return face;
+            p["tool"] = face.value.refs[0];
+          }
+        } else if (params.curves !== undefined) {
+          const sketch = params.curves.sketch;
+          const unusable = this.sketchError(sketch, id);
+          if (unusable) return fail(unusable);
+          const unknown = this.curvesError(id, sketch, params.curves.curves);
+          if (unknown) return fail({ ...unknown, context: { ...unknown.context, pointer: `/curves${String(unknown.context?.["pointer"] ?? "")}` } });
+          p["curves"] = { ...params.curves };
+        }
+        return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+      }),
+    /**
+     * Upstream surface.untrim: face `face` ({step, role}) with holes taken away (`holes`: "all", the default, or an edge
+     * {step, role} on each inner loop to remove) and, with `outer`, its outer boundary given back (a free-form surface's
+     * own bounds, an analytic surface's span of the face). The face comes out as a new surface body (`name`), or, with
+     * `in_place`, is untrimmed where it is in its surface body.
+     */
+    untrim: (params: UntrimParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.untrim", params, meta, () => {
+        const id = "surface.untrim";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const face = this.surfaceRefs(id, "/face", "face", [params.face]);
+        if (!face.ok) return face;
+        const p: Record<string, unknown> = { face: face.value.refs[0] };
+        if (params.holes !== undefined && params.holes !== "all") {
+          const holes = this.surfaceRefs(id, "/holes", "edge", params.holes);
+          if (!holes.ok) return holes;
+          const off = holes.value.makers.findIndex((m) => m !== face.value.makers[0]);
+          if (off >= 0) return fail(badParams(id, `/holes/${off}`, "an edge of the face's body", params.holes[off]));
+          p["holes"] = holes.value.refs;
+        } else if (params.holes !== undefined) p["holes"] = params.holes;
+        if (params.outer !== undefined) p["outer"] = params.outer;
+        if (params.in_place) {
+          const held = [...this.state.bodies.values()].find((b) => b.maker === face.value.makers[0]);
+          if (held && this.replayer.measure(held.body).closed) return fail(badParams(id, "/in_place", "false: a solid's face is copied out (in place untrims a surface body's face)", true));
+          p["in_place"] = true;
+        } else {
+          const name = params.name ?? this.freshBodyName();
+          if (this.namesHeld().has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...this.namesHeld()].join(", ")})`, name));
+          p["name"] = name;
+          if (params.in_place !== undefined) p["in_place"] = false;
+        }
+        return this.landTried(id, p, meta, undefined);
+      }),
+    /**
+     * Upstream surface.extend: a surface body grown past its open edges `edges` ({step, role}, all on one body):
+     * `distance` mm across the surface, or `up_to` a plane, a whole body ({body}), a face ({step, role}, its surface
+     * extended) or "bounds" (the surface's own bounds). `mode`: natural (the surface itself continued; the default),
+     * tangent (G1), curvature (G2), or law (a ruled strip off the edges at `angle` degrees to the surface). `neighbours`
+     * (default true): a planar face's edges beside a moved edge lengthened to meet it. A result whose shells close stays a
+     * surface unless `stays_surface` is false.
+     */
+    extend: (params: ExtendParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.extend", params, meta, () => {
+        const id = "surface.extend";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const edges = this.surfaceRefs(id, "/edges", "edge", params.edges);
+        if (!edges.ok) return edges;
+        if (new Set(edges.value.makers).size > 1) return fail(badParams(id, "/edges", "edges of one surface body", params.edges));
+        const held = [...this.state.bodies.values()].find((b) => b.maker === edges.value.makers[0]);
+        if (held && this.replayer.measure(held.body).closed) return fail(badParams(id, "/edges", "open edges of a surface body (a solid has none)", params.edges));
+        const p: Record<string, unknown> = { edges: edges.value.refs };
+        for (const k of ["distance", "mode", "angle", "extend_target", "neighbours", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
+        if (params.up_to !== undefined) {
+          const t = trimTool(params.up_to);
+          if (t && "body" in t) {
+            const stop = this.targetsError(id, "/up_to/body", [t.body]);
+            if (stop) return fail({ ...stop, context: { ...stop.context, pointer: "/up_to/body" } });
+            if (held && this.state.bodies.get(t.body)?.maker === held.maker) return fail(badParams(id, "/up_to/body", "another body: a surface can't extend up to itself", t.body));
+            p["up_to"] = { body: t.body };
+          } else if (t) {
+            const face = this.surfaceRefs(id, "/up_to", "face", [t.face]);
+            if (!face.ok) return face;
+            p["up_to"] = face.value.refs[0];
+          } else p["up_to"] = params.up_to;
+        }
+        return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+      }),
+    /**
+     * Upstream surface.ruled: a new surface body (`name`) of strips hanging off a chain of one body's edges (`edges`,
+     * {step, role}, open or closed), each ruled by straight lines `distance` mm long: along the normal of the face beside
+     * each edge (`mode` normal, the default), continuing that face (tangent), `angle` degrees from `direction` (else the
+     * face's normal) turned away from the face (angle: a draft), or along `direction`. `face` ({step, role}) is the face the
+     * directions come from (default: the face beside the most edges); `flip` turns the rulings round. Sharp corners are
+     * mitred. A result whose shells close stays a surface unless `stays_surface` is false.
+     */
+    ruled: (params: RuledParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.ruled", params, meta, () => {
+        const id = "surface.ruled";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const edges = this.surfaceRefs(id, "/edges", "edge", params.edges);
+        if (!edges.ok) return edges;
+        if (new Set(edges.value.makers).size > 1) return fail(badParams(id, "/edges", "edges of one body", params.edges));
+        const p: Record<string, unknown> = { edges: edges.value.refs, distance: params.distance };
+        if (params.face !== undefined) {
+          const face = this.surfaceRefs(id, "/face", "face", [params.face]);
+          if (!face.ok) return face;
+          if (face.value.makers[0] !== edges.value.makers[0]) return fail(badParams(id, "/face", "a face of the edges' body", params.face));
+          p["face"] = face.value.refs[0];
+        }
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        for (const k of ["mode", "angle", "direction", "flip", "corners", "far", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
+        p["name"] = name;
+        return this.landTried(id, p, meta, undefined);
+      }),
+    /**
+     * Upstream surface.blend: a new surface body (`name`) spanning two open chains of edges, `from` and `to` ({step, role}
+     * each, one chain of one body each, two bodies), bounded by them and the two straight lines joining their ends, meeting
+     * the faces beside each chain as `continuity` asks ([from, to], g0, g1 or g2; default g1 both). `seam` ([from, to],
+     * points or null): the end of each chain its stations start from (default: the pairing that does not twist).
+     * `stitch` sews the blend onto both bodies into the one body `name`, both gone.
+     */
+    blend: (params: BlendParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.blend", params, meta, () => {
+        const id = "surface.blend";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const p: Record<string, unknown> = {};
+        const makers: string[] = [];
+        for (const k of ["from", "to"] as const) {
+          const edges = this.surfaceRefs(id, `/${k}`, "edge", params[k]);
+          if (!edges.ok) return edges;
+          if (new Set(edges.value.makers).size > 1) return fail(badParams(id, `/${k}`, "edges of one body", params[k]));
+          p[k] = edges.value.refs;
+          makers.push(edges.value.makers[0]!);
+        }
+        if (makers[0] === makers[1]) return fail(badParams(id, "/to", "edges of another body: a blend spans two bodies", params.to));
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        for (const k of ["continuity", "bulge", "align", "seam", "stitch"] as const) if (params[k] !== undefined) p[k] = params[k];
+        p["name"] = name;
+        return this.landTried(id, p, meta, undefined);
+      }),
+    /**
+     * Upstream surface.boundary: a new surface body (`name`). A loop patch through 2 to 4 of `sketch`'s curves (`curves`,
+     * default sketch the last finished): two are the sides of a bridge, the straight lines between their ends closing
+     * it; three or four run round a loop end to end, in order. The patch is the loop's flat face in the sketch's plane
+     * (every `continuity` holds there exactly); with `crown` (two curves only) its middle bows out of the plane. A network:
+     * `u` (two or more curves one way, lofted through) and `v` (crossing every u-curve: a surface through all of them),
+     * each entry a curve id of `sketch`, `{sketch?, curves}` (a chain of a sketch's curves) or `{point}`.
+     */
+    boundary: (params: BoundaryParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.boundary", params, meta, () => {
+        const id = "surface.boundary";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const refused = this.boundaryError(id, params as unknown as Record<string, unknown>);
+        if (refused) return fail(refused);
+        const name = params.name ?? this.freshBodyName();
+        const taken = this.namesHeld();
+        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = {};
+        // The sketch bare curve ids name: given, else the last finished.
+        const needsSketch = params.u === undefined || [...params.u, ...(params.v ?? [])].some((e) => typeof e === "string" || ("curves" in e && e.sketch === undefined));
+        if (needsSketch) p["sketch"] = params.sketch ?? this.lastSketch();
+        for (const k of ["curves", "continuity", "crown", "samples", "u", "v", "operation"] as const) if (params[k] !== undefined) p[k] = params[k];
+        p["name"] = name;
+        return this.landTried(id, p, meta, undefined);
+      }),
+    /**
+     * Upstream surface.fillet: an exact rolling-ball round of `radius` where two bodies meet, `a` and `b` ({body, point}
+     * each: a body by name, and a point on it whose side of the other is kept; one of them may be a solid, whose face at
+     * the point the ball rolls on, and which never changes). `trim`: both (default; each surface cut back and sewn to the
+     * round, one body under a's name, b gone), first (only a), none (the round alone, a new body `name`). With a solid,
+     * both and first alike cut back only the surface, under its name.
+     */
+    fillet: (params: SurfaceFilletParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.fillet", params, meta, () => this.cornerOp("surface.fillet", params as unknown as Record<string, unknown>, meta)),
+    /**
+     * Upstream surface.chamfer: a flat bevel where two bodies meet, as surface.fillet: `distance` back along each surface,
+     * or along the reference surface with `distance2` (along the other) or `angle` (degrees, the bevel to the reference).
+     * The reference is the surface whose normal at the seam's middle points most up (+Z); `flip`: most down.
+     */
+    chamfer: (params: SurfaceChamferParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.chamfer", params, meta, () => this.cornerOp("surface.chamfer", params as unknown as Record<string, unknown>, meta)),
+    /**
+     * Upstream surface.fair: the B-spline faces `faces` names (`{step, role}`; default every face) of `body` faired in
+     * place: each face's inner control points move to lower its thin-plate (bending) energy, `strength` (0 to 1, default
+     * 1: the whole least-squares step) of a step at a time for at most `iterations` (1 to 1000, default 1) steps, no control
+     * point further than `tolerance` (mm; default a thousandth of the body's size), so the face stays that close to where
+     * it was. `keep_edges` (default true) holds the row next to each edge too, so the face keeps meeting its neighbours in
+     * tangent as well as position. The body keeps its name and every face, edge and corner. A face that is not a
+     * B-spline (a plane, cylinder, cone, sphere, torus or revolution) is refused.
+     */
+    fair: (params: SurfaceFairParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.fair", params, meta, () => this.bodyFacesOp("surface.fair", params, meta)),
+    /**
+     * Upstream surface.match: a face of surface body `body` (`faces`, `{step, role}` on one face; default its first) is
+     * rebuilt so that its side nearest the chain of `target`'s edges `edges` lies on that chain and meets the target's
+     * surface there at `order` (g1, the default and the only one built: the tangent plane; upstream's default g2 is
+     * refused), while the side opposite keeps its place and its tangent. Of the surfaces that do, the one closest to the original is kept. The body keeps
+     * its name and becomes that face.
+     */
+    match: (params: SurfaceMatchParams, meta: Meta): Result<OpResult> =>
+      this.mutate("surface.match", params, meta, () => this.matchOp(params as unknown as Record<string, unknown>, meta)),
   };
 
   /** Mesh bodies (step M2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md). */
@@ -3399,7 +3887,7 @@ export class PilotCadOps implements CadOps {
       }
       // Implicit-target modifying ops (cut/join/intersect/emboss/engrave/thicken without explicit `targets`):
       // check every existing body this step modified.
-      const modifies = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
+      const modifies = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
       if (modifies) {
         const sr = this.state.steps.find((x) => x.stepId === s.stepId);
         if (sr?.bodies?.length) {
@@ -3494,7 +3982,25 @@ export class PilotCadOps implements CadOps {
         const targetClash = checkTargets(s, sComp);
         if (targetClash) return targetClash;
       }
-      if (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "surface.extrude") {
+      if (REVOLVES.has(s.command)) {
+        // A revolve's axis edge or face, its To face, and an axis's other sketch.
+        for (const { ref, kind } of revolveRefList(s.params)) {
+          const eff = resolveRef(s.stepId, ref);
+          const pr = proposedRef(eff.step, kind, eff);
+          if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, `${kind} of`);
+        }
+        const axis = parseRevolveAxis(s.params["axis"]);
+        if (axis?.kind === "other" && (sMoves || moving.has(axis.sketch)) && proposedStep(axis.sketch) !== sComp) return clash(s.stepId, axis.sketch, "axis sketch");
+      }
+      for (const sk of extraSketches(s.command, s.params)) {
+        // A sweep's path sketch and a loft's section sketches, as its own sketch.
+        if ((sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
+      }
+      if (s.command === "surface.boundary" && typeof s.params["sketch"] === "string") {
+        const sk = s.params["sketch"];
+        if ((sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
+      }
+      if (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command) || LOFTS.has(s.command)) {
         const sk = s.params["sketch"];
         if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
         const targetClash = checkTargets(s, sComp);
@@ -3548,6 +4054,21 @@ export class PilotCadOps implements CadOps {
         }
         const targetClash = checkTargets(s, sComp);
         if (targetClash) return targetClash;
+      }
+      if (SURFACE_TOOLS.has(s.command)) {
+        // The bodies it recorded, the faces or edges it names, and a patch's sketch.
+        for (const m of surfaceToolMakers(s)) {
+          const c = proposedRef(m, "body");
+          if ((sMoves || c.moves) && c.comp !== sComp) return clash(s.stepId, m, "body from");
+        }
+        for (const { ref, kind } of surfaceRefList(s)) {
+          const eff = resolveRef(s.stepId, ref);
+          const pr = proposedRef(eff.step, kind, eff);
+          if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, `${kind} of`);
+        }
+        const curves = s.params["curves"];
+        const sk = s.params["sketch"] ?? (curves !== null && typeof curves === "object" && !Array.isArray(curves) ? (curves as { sketch?: unknown }).sketch : undefined);
+        if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
       }
     }
     // Check live canvases anchored to a moving sketch or sitting on a face of a moving body.
@@ -4129,6 +4650,11 @@ export class PilotCadOps implements CadOps {
       case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
       case "solid.engrave": return this.solid.engrave(params as unknown as EngraveParams, meta);
       case "solid.hole": return this.solid.hole(params as unknown as HoleParams, meta);
+      case "solid.revolve": return this.solid.revolve(params as unknown as RevolveParams, meta);
+      case "surface.revolve": return this.surface.revolve(params as unknown as SurfaceRevolveParams, meta);
+      case "solid.loft": return this.solid.loft(params as unknown as LoftParams, meta);
+      case "surface.sweep": return this.surface.sweep(params as unknown as SurfaceSweepParams, meta);
+      case "surface.loft": return this.surface.loft(params as unknown as SurfaceLoftParams, meta);
       case "surface.extrude": return this.surface.extrude(params as { distance: number }, meta);
       case "solid.pipe": return this.solid.pipe(params as unknown as PipeParams, meta);
       case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
@@ -4136,6 +4662,21 @@ export class PilotCadOps implements CadOps {
       case "file.import_body": return this.file.importBody(params, meta);
       case "file.import_mesh": return this.file.importMesh(params, meta);
       case "mesh.convert": return this.mesh.convert(params, meta);
+      case "surface.stitch": return this.surface.stitch(params as { bodies: string[] }, meta);
+      case "surface.unstitch": return this.surface.unstitch(params as { body: string }, meta);
+      case "surface.reverse_normal": return this.surface.reverseNormal(params as { body: string }, meta);
+      case "surface.offset": return this.surface.offset(params as { faces: EntityRef[]; distance: number }, meta);
+      case "surface.patch": return this.surface.patch(params as Record<string, never>, meta);
+      case "surface.trim": return this.surface.trim(params as unknown as TrimParams, meta);
+      case "surface.untrim": return this.surface.untrim(params as unknown as UntrimParams, meta);
+      case "surface.extend": return this.surface.extend(params as unknown as ExtendParams, meta);
+      case "surface.ruled": return this.surface.ruled(params as unknown as RuledParams, meta);
+      case "surface.blend": return this.surface.blend(params as unknown as BlendParams, meta);
+      case "surface.boundary": return this.surface.boundary(params as unknown as BoundaryParams, meta);
+      case "surface.fillet": return this.surface.fillet(params as unknown as SurfaceFilletParams, meta);
+      case "surface.chamfer": return this.surface.chamfer(params as unknown as SurfaceChamferParams, meta);
+      case "surface.fair": return this.surface.fair(params as unknown as SurfaceFairParams, meta);
+      case "surface.match": return this.surface.match(params as unknown as SurfaceMatchParams, meta);
       case "edit.undo":
       case "edit.redo": {
         const bad = shapeError(id, params);
@@ -4237,9 +4778,20 @@ export class PilotCadOps implements CadOps {
           }
           params = next;
         }
-        if (["solid.extrude", "solid.pipe", "solid.sweep", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
+        if (["solid.extrude", "solid.pipe", "solid.sweep", "solid.revolve", "solid.loft", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
+        if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
+        // A surface tool's faces or edges are recorded by role, as the call records them.
+        if (SURFACE_TOOLS.has(target.value.command)) params = this.surfaceRefsByRole(target.value.command, stepId, params);
+        // A revolve's axis edge or face and its To face too, checked as the call checks them.
+        if (REVOLVES.has(target.value.command) && ("axis" in params || "to" in params)) {
+          const sent: Record<string, unknown> = {};
+          for (const k of ["axis", "to"]) if (params[k] !== undefined && params[k] !== null) sent[k] = params[k];
+          const refs = this.revolveRefs("amend", sent, this.stepComponentOf(stepId));
+          if (!refs.ok) return refs;
+          params = { ...params, ...refs.value };
+        }
         // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
         // the extrude: it reads the model as it stands at its place.
         if (target.value.command === "solid.extrude" && params["to"] !== undefined && params["to"] !== null) {
@@ -4314,6 +4866,11 @@ export class PilotCadOps implements CadOps {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
+        // A surface tool is tried first too, as it is when it lands: an amend it would refuse fresh is refused.
+        if (REVOLVES.has(step.command) || SWEEPS.has(step.command) || LOFTS.has(step.command) || SURFACE_TOOLS.has(step.command)) {
+          const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
+          if ("error" in tried) return fail(tried.error);
+        }
         return this.appendEntry(entry(kept), meta, stepId);
       }, stepId, base);
     });
@@ -4366,7 +4923,10 @@ export class PilotCadOps implements CadOps {
       // An extrude's or hole's one reference is its To face or corner.
       const toObject = owner?.command === "solid.extrude" || owner?.command === "solid.hole" ? parseToObject(owner.params["to"]) : null;
       const onTo = toObject !== null && !("point" in toObject);
-      const kind = onFace || onLook ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : owner ? referenceKind(owner, c.ref) : "edge";
+      // A surface tool names faces (an unstitch, a reverse, an offset) or edges (a patch).
+      const revolveKind = owner && REVOLVES.has(owner.command) ? revolveRefList(owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
+      const surfaceKind = revolveKind ?? (owner && SURFACE_TOOLS.has(owner.command) ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
+      const kind = onFace || onLook ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : surfaceKind ?? (owner ? referenceKind(owner, c.ref) : "edge");
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
@@ -4403,6 +4963,14 @@ export class PilotCadOps implements CadOps {
         if (!to.ok) return to;
         const named = to.value[kind];
         if (canonical(named) !== canonical(choice.rebind)) decided = { rebind: named as EntityRef };
+      } else if ("rebind" in choice && surfaceKind && owner) {
+        // Checked as the tool checks its own faces or edges, built before it; recorded by role.
+        const named = this.surfaceRefs("resolve", "/choice/rebind", surfaceKind, [choice.rebind], ownerComp);
+        if (!named.ok) return named;
+        const to = named.value.refs[0]!;
+        const order = this.folded.steps.map((s) => s.stepId);
+        if (order.indexOf(to.step) >= order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a ${surfaceKind} of a body built before step ${owner.stepId}`, choice.rebind));
+        if (canonical(to) !== canonical(choice.rebind)) decided = { rebind: to };
       } else if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind, ownerComp);
@@ -4603,7 +5171,7 @@ export class PilotCadOps implements CadOps {
     };
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
-      const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep") && s.decided?.["profiles"] === NESTED;
+      const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep") && s.decided?.["profiles"] === NESTED;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
       if (s.command === "solid.combine") {
         const target = nameOf(s.decided?.["target"], s.params["target"]);
@@ -4611,7 +5179,7 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
-      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
+      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
       }
@@ -4620,6 +5188,18 @@ export class PilotCadOps implements CadOps {
         const bound = Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][0] : undefined;
         const maker = typeof bound === "string" ? (this.state.makerOf.get(bound) ?? bound) : undefined;
         bodyNames = { ...bodyNames, bodies: s.params["bodies"].map((b, i) => (i === 0 ? nameOf(maker, b) : String(b))) };
+      }
+      // A stitch's bodies, and an unstitch's or a reverse's body (as its target), by the makers they recorded.
+      if (s.command === "surface.stitch" && Array.isArray(s.params["bodies"])) {
+        bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
+      }
+      if ((s.command === "surface.unstitch" || s.command === "surface.reverse_normal" || s.command === "surface.fair" || s.command === "surface.trim") && typeof s.params["body"] === "string") {
+        bodyNames = { target: nameOf(s.decided?.["body"], s.params["body"]) };
+        if (s.command === "surface.trim" && typeof s.params["with"] === "string") bodyNames = { ...bodyNames, tools: [nameOf(s.decided?.["with"], s.params["with"])] };
+      }
+      // A match's body (its target) and the body it meets.
+      if (s.command === "surface.match" && typeof s.params["body"] === "string" && typeof s.params["target"] === "string") {
+        bodyNames = { target: nameOf(s.decided?.["body"], s.params["body"]), tools: [nameOf(s.decided?.["target"], s.params["target"])] };
       }
       // A surface extrude's or engrave's curves, or a pipe's or sweep's path, as later cuts left them, as upstream's list
       // rewritten at a cut.
@@ -5527,7 +6107,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** An extrude (an emboss, an engrave, a hole, a surface extrude: `command`) may build from a sketch.create that built and whose last finish solved, in `comp`. */
-  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" = "solid.extrude", comp: string = this._activeComponent): ErrorBase | null {
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" = "solid.extrude", comp: string = this._activeComponent): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const sk = this.state.sketches.get(sketch);
     if (!create || create.status !== "ok" || this.state.deletedSteps.has(sketch) || !sk) {
@@ -5711,6 +6291,17 @@ export class PilotCadOps implements CadOps {
         const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
+      case "solid.loft": {
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const targets = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        return withSectionProfiles(targets, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
+      }
+      case "solid.revolve": {
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
+        return composeDecided(profiles, targets);
+      }
       case "solid.combine":
         return changed("target") || changed("tools") ? this.combineDecision(merged, step, params) : step.decided;
       case "solid.emboss": {
@@ -5727,7 +6318,11 @@ export class PilotCadOps implements CadOps {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
         return composeDecided(undefined, changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"]);
       }
-      case "surface.extrude": {
+      case "surface.loft":
+        return withSectionProfiles(undefined, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
+      case "surface.extrude":
+      case "surface.revolve":
+      case "surface.sweep": {
         const { splits_seen: _s, ...decided } = step.decided ?? {};
         void _s;
         return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
@@ -5755,6 +6350,48 @@ export class PilotCadOps implements CadOps {
         const targets = changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return bodies === undefined && targets === undefined ? undefined : { ...(bodies !== undefined ? { bodies } : {}), ...(targets !== undefined ? { targets } : {}) };
       }
+      case "surface.stitch":
+        return changed("bodies") ? this.surfaceBodiesDecision(step.command, merged, keptMakers(step.params["bodies"], step.decided?.["bodies"])) : step.decided;
+      case "surface.unstitch":
+      case "surface.reverse_normal":
+      case "surface.fair":
+        return changed("body") ? this.surfaceBodiesDecision(step.command, merged) : step.decided;
+      case "surface.trim":
+      case "surface.extend": {
+        const keys = step.command === "surface.trim" ? ["body", "with", "tool"] : ["up_to"];
+        if (!keys.some(changed)) return step.decided;
+        // Names the step held keep their makers (a rename since); a name changed is read now.
+        const held = new Map<string, string>();
+        for (const k of keys) {
+          const was = k === "tool" || k === "up_to" ? trimTool(step.params[k]) : null;
+          const name = was && "body" in was ? was.body : typeof step.params[k] === "string" ? (step.params[k] as string) : undefined;
+          const maker = step.decided?.[k];
+          if (name !== undefined && typeof maker === "string" && !changed(k)) held.set(name, maker);
+        }
+        return this.surfaceBodiesDecision(step.command, merged, held);
+      }
+      case "surface.match": {
+        if (!changed("body") && !changed("target")) return step.decided;
+        const held = new Map<string, string>();
+        for (const k of ["body", "target"] as const) {
+          const maker = step.decided?.[k];
+          if (step.params[k] === merged[k] && typeof maker === "string") held.set(String(merged[k]), maker);
+        }
+        return this.surfaceBodiesDecision(step.command, merged, held);
+      }
+      case "surface.fillet":
+      case "surface.chamfer": {
+        if (!changed("a") && !changed("b")) return step.decided;
+        // A side whose body name did not change keeps its maker (a rename since); a name changed is read now.
+        const held = new Map<string, string>();
+        for (const k of ["a", "b"] as const) {
+          const was = cornerSide(step.params[k]), now = cornerSide(merged[k]), maker = step.decided?.[k];
+          if (was && now && was.body === now.body && typeof maker === "string") held.set(was.body, maker);
+        }
+        return this.surfaceBodiesDecision(step.command, merged, held);
+      }
+      case "surface.patch":
+        return changed("profiles") || changed("sketch") || changed("edges") ? this.sheetDecision(merged) : step.decided;
       case "sketch.dimension": {
         const d = sketchDecision(step);
         const value = params["value"];
@@ -5808,6 +6445,22 @@ export class PilotCadOps implements CadOps {
     return profiles ? { profiles } : undefined;
   }
 
+  /** What each loft section's index and point picks mean now (as an extrude's, profileDecision), for its entry: one per
+   *  section, null where a section picks by curves, by a sketch point or not at all (its one profile, read on replay).
+   *  Profiles are numbered by area, so after an earlier amend the same index could name another region. */
+  private loftDecision(params: Record<string, unknown>): (ProfilePick[] | null)[] | undefined {
+    const sections = params["sections"];
+    if (!Array.isArray(sections)) return undefined;
+    const picks = sections.map((raw): ProfilePick[] | null => {
+      const section = raw as { sketch?: unknown; profiles?: unknown } | null;
+      if (section === null || typeof section !== "object" || section.profiles === undefined) return null;
+      const sketch = this.state.sketches.get(String(section.sketch));
+      if (!sketch) return null;
+      return acrossReferences(sketch.model, section.profiles) ?? profileDecision(sketch.model, section.profiles) ?? null;
+    });
+    return picks.some((x) => x !== null) ? picks : undefined;
+  }
+
   /**
    * The cuts an amend's curve list already reflects, for a surface extrude's or an engrave's entry. Upstream's
    * follow_split_curve rewrites the stored list at a cut, and a later edit's list stands as given; NuoCAD follows the
@@ -5821,7 +6474,7 @@ export class PilotCadOps implements CadOps {
    *  (Edit Engrave's OK after a depth edit; a Break taken back leaves the list as the step had it). */
   private withoutShownCurves(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
     const pathed = step.command === "solid.pipe" || step.command === "solid.sweep";
-    if (step.command !== "surface.extrude" && step.command !== "solid.engrave" && !pathed) return params;
+    if (step.command !== "surface.extrude" && step.command !== "surface.revolve" && step.command !== "surface.sweep" && step.command !== "solid.engrave" && !pathed) return params;
     // A pipe's or a sweep's `path` is the list a cut rewrites; its sketch is `path_sketch`.
     const key = pathed ? "path" : "curves", owner = pathed ? "path_sketch" : "sketch";
     const sent = params[key];
@@ -5861,6 +6514,400 @@ export class PilotCadOps implements CadOps {
     if (!sketch || params["profiles"] === undefined) return undefined;
     const profiles = acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]);
     return profiles ? { profiles } : undefined;
+  }
+
+  /** An amend of a surface tool, checked as the call checks it on the params the step will have: bodies and faces or
+   *  edges made before it, names no other body holds, a patch's sketch and picks. */
+  private surfaceAmendError(command: string, stepId: string, params: Record<string, unknown>, current: Record<string, unknown>, merged: Record<string, unknown>, comp: string): ErrorBase | null {
+    const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+    const changed = (k: string) => k in params && canonical(params[k] ?? null) !== canonical(current[k] ?? null);
+    const order = this.folded.steps.map((s) => s.stepId);
+    if (command === "surface.stitch" && changed("bodies")) {
+      const kept = keptMakers(current["bodies"], step.decided?.["bodies"]);
+      const refused = this.targetsError("amend", "/bodies", merged["bodies"], kept, comp) ?? this.madeAfterError(stepId, "/bodies", merged["bodies"], kept);
+      if (refused) return refused;
+    }
+    let bodyMaker: string | undefined;
+    let targetMaker: string | undefined;
+    if (command === "surface.match") {
+      if (changed("body") || changed("target")) {
+        const refused = this.matchBodiesError("amend", merged, comp);
+        if (refused) return refused;
+        for (const k of ["body", "target"] as const) {
+          const late = changed(k) ? this.madeAfterError(stepId, `/${k}`, merged[k]) : null;
+          if (late) return late;
+        }
+      }
+      const makerOf = (k: "body" | "target") => (changed(k) || typeof step.decided?.[k] !== "string" ? this.bodyMaker(String(merged[k])) : (step.decided[k] as string));
+      bodyMaker = makerOf("body");
+      targetMaker = makerOf("target");
+    }
+    if (command === "surface.unstitch" || command === "surface.reverse_normal" || command === "surface.fair") {
+      const kept = keptMakers([current["body"]], [step.decided?.["body"]]);
+      if (changed("body")) {
+        const refused = this.targetsError("amend", "/body", [merged["body"]], kept, comp) ?? this.madeAfterError(stepId, "/body", merged["body"], kept);
+        if (refused) return { ...refused, context: { ...refused.context, pointer: "/body" } };
+      }
+      bodyMaker = changed("body") ? this.bodyMaker(String(merged["body"])) : (typeof step.decided?.["body"] === "string" ? step.decided["body"] : this.bodyMaker(String(merged["body"])));
+    }
+    if (command === "surface.trim") {
+      for (const k of ["body", "with"]) {
+        if (!changed(k) || typeof merged[k] !== "string") continue;
+        const refused = this.targetsError("amend", `/${k}`, [merged[k]], undefined, comp) ?? this.madeAfterError(stepId, `/${k}`, merged[k], new Map());
+        if (refused) return { ...refused, context: { ...refused.context, pointer: `/${k}` } };
+      }
+    }
+    // A whole body a trim cuts with or an extension goes up to, named anew, is made before the step.
+    if (command === "surface.trim" || command === "surface.extend") {
+      const k = command === "surface.trim" ? "tool" : "up_to";
+      const named = changed(k) ? trimTool(merged[k]) : null;
+      const late = named && "body" in named ? this.madeAfterError(stepId, `/${k}/body`, named.body) : null;
+      if (late) return late;
+    }
+    // Each list of faces or edges the step names, read as the call reads it.
+    for (const { key, kind } of uniqueKeys(surfaceRefList({ command, params: merged }))) {
+      if (!changed(key)) continue;
+      const list = Array.isArray(merged[key]) ? (merged[key] as unknown[]) : [merged[key]];
+      const named = this.surfaceRefs("amend", `/${key}`, kind, list, comp);
+      if (!named.ok) return named.error;
+      // The step keeps its place in the log: it reads faces and edges built before it, never its own or a later step's.
+      const later = named.value.refs.findIndex((r) => order.indexOf(r.step) >= order.indexOf(stepId) || this.dependsOn(r.step, stepId));
+      if (later >= 0) return badParams("amend", `/${key}/${later}`, `a ${kind} of a step before ${stepId} that does not build on it`, named.value.refs[later]);
+      if ((command === "surface.offset" || command === "surface.extend" || command === "surface.ruled" || command === "surface.blend") && key !== "up_to" && new Set(named.value.makers).size > 1) return badParams("amend", `/${key}`, `${kind}s of one body`, merged[key]);
+      const off = bodyMaker === undefined || key !== "faces" ? -1 : named.value.makers.findIndex((m) => m !== bodyMaker);
+      if (off >= 0) return badParams("amend", `/faces/${off}`, `a face of ${String(merged["body"])}`, (merged["faces"] as unknown[])[off]);
+      const offEdge = targetMaker === undefined || key !== "edges" ? -1 : named.value.makers.findIndex((m) => m !== targetMaker);
+      if (offEdge >= 0) return badParams("amend", `/edges/${offEdge}`, `an edge of ${String(merged["target"])}`, (merged["edges"] as unknown[])[offEdge]);
+      if (command === "surface.match" && key === "faces" && new Set(named.value.refs.map((r) => `${r.step}\u0000${r.role}`)).size > 1) return badParams("amend", "/faces", "faces that name one face: match one face", merged["faces"]);
+    }
+    if ((command === "surface.fillet" || command === "surface.chamfer") && (changed("a") || changed("b"))) {
+      // A side whose body did not change stands as the step found it: at the head of the log a trim-both corner has
+      // sewn the other body into it, so it is not looked up there. A body named anew is, and is made before the step.
+      const held = new Set<string>();
+      for (const k of ["a", "b"] as const) {
+        const was = cornerSide(current[k]), now = cornerSide(merged[k]);
+        if (was && now && was.body === now.body) held.add(now.body);
+      }
+      const refused = this.cornerBodiesError("amend", merged, comp, held);
+      if (refused) return refused;
+      for (const k of ["a", "b"] as const) {
+        const now = cornerSide(merged[k]);
+        const late = now && !held.has(now.body) ? this.madeAfterError(stepId, `/${k}/body`, now.body) : null;
+        if (late) return late;
+      }
+    }
+    if (command === "surface.boundary" && ["sketch", "curves", "u", "v"].some(changed)) {
+      const refused = this.boundaryError("amend", merged, comp);
+      if (refused) return refused;
+    }
+    if (command === "surface.patch" && (changed("sketch") || changed("profiles")) && merged["edges"] === undefined) {
+      const sketch = String(merged["sketch"]);
+      const refused = this.sketchError(sketch, "surface.patch", comp) ?? this.profilePicksError("amend", sketch, merged["profiles"]);
+      if (refused) return refused;
+    }
+    const cornerUnnamed = (command === "surface.fillet" || command === "surface.chamfer") && (merged["trim"] ?? "both") !== "none";
+    if (params["name"] === null && !cornerUnnamed && !["surface.reverse_normal", "surface.fair", "surface.match", "surface.stitch", "surface.trim", "surface.extend", "surface.untrim"].includes(command)) return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+    if (changed("name") && typeof params["name"] === "string" && this.namesHeld(stepId).has(params["name"])) return badParams("amend", "/name", "a name no other body uses", params["name"]);
+    return null;
+  }
+
+  /** An unstitch, a reverse normal or a fair: `body` a body of the active component (a surface for a reverse), `faces`
+   *  faces on it named by role. A fair records its tolerance, the default read off the body now (upstream records its
+   *  expression the same way). */
+  private bodyFacesOp(id: "surface.unstitch" | "surface.reverse_normal" | "surface.fair", params: { body: string; faces?: EntityRef[]; name?: string } & Partial<SurfaceFairParams>, meta: Meta): Result<OpResult> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    const body = this.targetsError(id, "/body", [params.body]);
+    if (body) return fail({ ...body, context: { ...body.context, pointer: "/body" } });
+    const held = this.state.bodies.get(params.body)!;
+    if (id === "surface.reverse_normal" && this.replayer.measure(held.body).closed) return fail(badParams(id, "/body", "a surface body: a solid's faces face out (unstitch it into surfaces first)", params.body));
+    const p: Record<string, unknown> = { body: params.body };
+    if (params.faces !== undefined) {
+      const faces = this.surfaceRefs(id, "/faces", "face", params.faces);
+      if (!faces.ok) return faces;
+      const off = faces.value.makers.findIndex((m) => m !== held.maker);
+      if (off >= 0) return fail(badParams(id, `/faces/${off}`, `a face of ${params.body}`, params.faces[off]));
+      p["faces"] = faces.value.refs;
+    }
+    if (id === "surface.fair") {
+      for (const k of ["strength", "iterations", "keep_edges"] as const) if (params[k] !== undefined) p[k] = params[k];
+      p["tolerance"] = params.tolerance ?? defaultFairTolerance(this.replayer.measure(held.body).bbox);
+    }
+    if (id === "surface.unstitch") {
+      const name = params.name ?? this.freshBodyName();
+      const taken = this.namesHeld();
+      if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+      p["name"] = name;
+    }
+    return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+  }
+
+  /** An amend's faces and edges of a surface tool recorded by role, as the call records them. */
+  private surfaceRefsByRole(command: string, stepId: string, params: Record<string, unknown>): Record<string, unknown> {
+    let out = params;
+    for (const { key, kind } of uniqueKeys(surfaceRefList({ command, params }))) {
+      const single = !Array.isArray(params[key]);
+      const named = this.surfaceRefs("amend", `/${key}`, kind, single ? [params[key]] : (params[key] as unknown[]), this.stepComponentOf(stepId));
+      if (named.ok) out = { ...out, [key]: single ? named.value.refs[0] : named.value.refs };
+    }
+    return out;
+  }
+
+  /** A revolve's axis edge or face and its To face, each recorded by role as a surface tool's are (surfaceRefs), and an
+   *  axis's other sketch, checked as the call reads it: a sketch of the active component on the path. */
+  private revolveRefs(id: string, p: Record<string, unknown>, comp: string = this._activeComponent): Result<Record<string, unknown>> {
+    let out = p;
+    for (const { key, path, kind, ref } of revolveRefList(p)) {
+      const named = this.surfaceRefs(id, path, kind, [ref], comp);
+      if (!named.ok) return named;
+      out = { ...out, [key]: { [kind]: named.value.refs[0] } };
+    }
+    const axis = parseRevolveAxis(p["axis"]);
+    if (axis?.kind === "other") {
+      const other = this.state.sketches.get(axis.sketch);
+      const usable = this.state.steps.filter((s) => s.command === "sketch.create" && s.status === "ok" && !this.state.deletedSteps.has(s.stepId) && this.state.sketches.has(s.stepId)).map((s) => s.stepId);
+      if (!other) return fail(badParams(id, "/axis/sketch", `a sketch's sketch.create step id (${usable.join(", ") || "none"})`, axis.sketch));
+      if (other.component !== comp) return fail(badParams(id, "/axis/sketch", "a sketch in the active component: cross-component references wait for step A2", axis.sketch));
+      const line = other.model.curves.find((c) => c.id === axis.curve);
+      if (line?.type !== "line") return fail(badParams(id, "/axis/curve", `a line of sketch ${axis.sketch}`, axis.curve));
+    }
+    return { ok: true, value: out };
+  }
+
+  /** A boundary's sketches and curves, checked against the document: each sketch finished in `comp`, each curve one of
+   *  its own that is not construction geometry. */
+  /** surface.fillet and surface.chamfer: both bodies on the path in the active component, not both solids; `name` (trim
+   *  none) free; the bodies' makers recorded. */
+  private cornerOp(id: "surface.fillet" | "surface.chamfer", params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    const refused = this.cornerBodiesError(id, params);
+    if (refused) return fail(refused);
+    const p: Record<string, unknown> = {};
+    for (const k of KEYS[id]!) if (params[k] !== undefined && k !== "name") p[k] = params[k];
+    if (params["trim"] === "none") {
+      const name = typeof params["name"] === "string" ? params["name"] : this.freshBodyName();
+      const taken = this.namesHeld();
+      if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+      p["name"] = name;
+    }
+    return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+  }
+
+  /** surface.match: `body` a surface body and `target` another body, both on the path in the active component; the
+   *  faces one face of `body`, the edges `target`'s; the bodies' makers recorded. */
+  private matchOp(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "surface.match";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+    const refused = this.matchBodiesError(id, params);
+    if (refused) return fail(refused);
+    const body = this.state.bodies.get(String(params["body"]))!, target = this.state.bodies.get(String(params["target"]))!;
+    const p: Record<string, unknown> = { body: params["body"], target: params["target"] };
+    if (params["faces"] !== undefined) {
+      const faces = this.surfaceRefs(id, "/faces", "face", params["faces"] as unknown[]);
+      if (!faces.ok) return faces;
+      const off = faces.value.makers.findIndex((m) => m !== body.maker);
+      if (off >= 0) return fail(badParams(id, `/faces/${off}`, `a face of ${String(params["body"])}`, (params["faces"] as unknown[])[off]));
+      if (new Set(faces.value.refs.map((r) => `${r.step}\u0000${r.role}`)).size > 1) return fail(badParams(id, "/faces", "faces that name one face: match one face", params["faces"]));
+      p["faces"] = faces.value.refs;
+    }
+    const edges = this.surfaceRefs(id, "/edges", "edge", params["edges"] as unknown[]);
+    if (!edges.ok) return edges;
+    const off = edges.value.makers.findIndex((m) => m !== target.maker);
+    if (off >= 0) return fail(badParams(id, `/edges/${off}`, `an edge of ${String(params["target"])}`, (params["edges"] as unknown[])[off]));
+    p["edges"] = edges.value.refs;
+    // Upstream's default is g2, which this OCCT build cannot hold against a face (kernel faceFillOrder): the g1 a match
+    // takes instead is written into the step, so a later g2 would not change what an old log builds.
+    p["order"] = params["order"] ?? "g1";
+    return this.landTried(id, p, meta, this.surfaceBodiesDecision(id, p));
+  }
+
+  /** A match's bodies, checked against the document: both on the path in `comp`, `body` a surface. */
+  private matchBodiesError(id: string, p: Record<string, unknown>, comp: string = this._activeComponent): ErrorBase | null {
+    for (const k of ["body", "target"] as const) {
+      const b = this.state.bodies.get(String(p[k]));
+      if (!b) return badParams(id, `/${k}`, `a body on the path (${[...this.state.bodies.keys()].join(", ") || "no bodies"})`, p[k]);
+      if (b.component !== comp) return badParams(id, `/${k}`, "a body in the active component: cross-component references wait for step A2", p[k]);
+    }
+    if (this.replayer.measure(this.state.bodies.get(String(p["body"]))!.body).closed) return badParams(id, "/body", "a surface body: match rebuilds a surface body, and this one is closed", p["body"]);
+    return null;
+  }
+
+  /** A surface fillet's or chamfer's bodies, checked against the document. */
+  private cornerBodiesError(id: string, p: Record<string, unknown>, comp: string = this._activeComponent, held: ReadonlySet<string> = new Set()): ErrorBase | null {
+    const solid: boolean[] = [];
+    for (const k of ["a", "b"] as const) {
+      const side = cornerSide(p[k]);
+      // A side an amend keeps is checked by the step's replay, against the body as it stands there.
+      if (!side || held.has(side.body)) continue;
+      const b = this.state.bodies.get(side.body);
+      if (!b) return badParams(id, `/${k}/body`, `a body on the path (${[...this.state.bodies.keys()].join(", ") || "no bodies"})`, side.body);
+      if (b.component !== comp) return badParams(id, `/${k}/body`, "a body in the active component: cross-component references wait for step A2", side.body);
+      solid.push(this.replayer.measure(b.body).closed);
+    }
+    if (solid[0] && solid[1]) return badParams(id, "/b/body", "a surface body: a and b are both solids, and one of them must be a surface", cornerSide(p["b"])?.body);
+    return null;
+  }
+
+  private boundaryError(id: string, p: Record<string, unknown>, comp: string = this._activeComponent): ErrorBase | null {
+    const own = typeof p["sketch"] === "string" ? p["sketch"] : this.lastSketch(comp);
+    const check = (sketch: string | null, curves: unknown, pointer: string): ErrorBase | null => {
+      if (sketch === null) return disabled(id, "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish");
+      const unusable = this.sketchError(sketch, "surface.boundary", comp);
+      if (unusable) return { ...unusable, context: { ...unusable.context, pointer: `${pointer}/sketch` } };
+      const unknown = this.curvesError(id, sketch, curves);
+      return unknown ? { ...unknown, context: { ...unknown.context, pointer: `${pointer}${String(unknown.context?.["pointer"] ?? "")}` } } : null;
+    };
+    if (p["u"] === undefined) return check(own, p["curves"], "");
+    for (const k of ["u", "v"] as const) {
+      const entries = networkEntries(p[k], k);
+      if (typeof entries === "string") continue;
+      for (const [i, e] of entries.entries()) {
+        if (!("curves" in e)) continue;
+        const bad = check(e.sketch ?? own, e.curves, `/${k}/${i}`);
+        if (bad) return bad;
+      }
+    }
+    return null;
+  }
+
+  /** A body step tried first and refused when it would not build (as an emboss), else appended. */
+  /** A solid sweep's or loft's body name, checked as a revolve's: a new body (or a join with nothing to join) takes
+   *  `name` or the next free BodyN; a cut, an intersect or a join while the design has bodies makes none to name. */
+  private newSolidName(id: string, params: Record<string, unknown>): Result<string | undefined> {
+    const operation = params["operation"] ?? "new";
+    const targets = this.targetsError(id, "/targets", params["targets"]);
+    if (targets) return fail(targets);
+    if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return fail(disabled(id, `no body to ${operation}`, `${id} with operation new`));
+    if (operation === "intersect" && !params["targets"] && !this.hasSolidBody()) return fail(disabled(id, "no solid body to intersect: the design has only surface bodies", `surface.thicken, or ${id} with operation new`));
+    const makes = operation === "new" || (operation === "join" && !params["targets"] && !this.hasSolidBody());
+    if (params["name"] !== undefined && !makes) return fail(badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params["name"]));
+    const name = typeof params["name"] === "string" ? params["name"] : makes ? this.freshBodyName() : undefined;
+    const taken = this.namesHeld();
+    if (name !== undefined && taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+    return { ok: true, value: name };
+  }
+
+  /** A sweep's path curves its path sketch does not have, refused before anything lands. */
+  private pathError(id: string, sketch: string, path: unknown): ErrorBase | null {
+    const sk = this.state.sketches.get(sketch);
+    if (!sk || !Array.isArray(path)) return null;
+    const i = path.findIndex((c) => !sk.model.curves.some((x) => x.id === c));
+    if (i < 0) return null;
+    const have = sk.model.curves.map((x) => x.id);
+    return badParams(id, `/path/${i}`, `a curve of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"}${have.length > 20 ? ", …" : ""})`, path[i]);
+  }
+
+  /** A loft's sections, checked against the document: each sketch finished in `comp`, its picks and curves its own, a
+   *  point section's point one of its sketch's. */
+  private sectionsError(id: string, sections: unknown, comp: string = this._activeComponent): ErrorBase | null {
+    const list = loftSections({ sections });
+    if (!list) return null;
+    for (const [i, s] of list.entries()) {
+      const unusable = this.sketchError(s.sketch, id as "solid.loft", comp);
+      if (unusable) return { ...unusable, context: { ...unusable.context, pointer: `/sections/${i}/sketch` } };
+      const at = (e: ErrorBase | null) => (e ? { ...e, context: { ...e.context, pointer: `/sections/${i}${String(e.context?.["pointer"] ?? "")}` } } : null);
+      if ("point" in s) {
+        const sk = this.state.sketches.get(s.sketch)!;
+        if (!sk.model.points.some((x) => x.id === s.point)) return badParams(id, `/sections/${i}/point`, `a point of sketch ${s.sketch}`, s.point);
+        continue;
+      }
+      const bad = at(this.profilePicksError(id, s.sketch, s.profiles)) ?? at(this.curvesError(id, s.sketch, s.curves));
+      if (bad) return bad;
+    }
+    return null;
+  }
+
+  private landTried(id: string, p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
+    const stepId = this.mintStep();
+    const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
+    if ("error" in tried) return fail(tried.error);
+    return this.appendOp(id, p, meta, stepId, decided);
+  }
+
+  /**
+   * A surface tool's faces or edges (`kind`): each `{step, role}` (or `{step, index}`, recorded by its role) of a step
+   * whose roles are stable, on a body of the active component, each once; with the maker of the body each is on.
+   */
+  private surfaceRefs(id: string, pointer: string, kind: "face" | "edge", list: readonly unknown[], comp: string = this._activeComponent): Result<{ refs: EntityRef[]; makers: string[] }> {
+    const refs: EntityRef[] = [];
+    const makers: string[] = [];
+    for (const [i, raw] of list.entries()) {
+      const ref = raw as EntityRef;
+      const at = `${pointer}/${i}`;
+      const producer = this.state.steps.find((s) => s.stepId === ref.step);
+      if (!producer?.topology) return fail({ ...this.unknownProducer(ref), context: { pointer: at, ref } });
+      const unstable = positionalRoles(id, `${at}/step`, producer, kind, ref.step);
+      if (unstable) return fail(unstable);
+      const items = kind === "face" ? producer.topology.faces : producer.topology.edges;
+      const hit = items.find((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index));
+      if (!hit) return fail(unresolvedReference(ref, ref.step, items.map((x) => x.role)));
+      const numbered = numberedRole(id, at, hit.role, kind, ref.step);
+      if (numbered) return fail(numbered);
+      const named = { step: ref.step, role: hit.role };
+      if (this.refComponent(ref.step, kind, named) !== comp) return fail(badParams(id, at, `a ${kind} of a body in the active component: cross-component references wait for step A2`, raw));
+      if (refs.some((r) => r.step === named.step && r.role === named.role)) return fail(badParams(id, at, `each ${kind} once`, raw));
+      const part = producer.bodies?.find((b) => (kind === "face" ? b.topology.faces : b.topology.edges).some((x) => x.role === hit.role));
+      refs.push(named);
+      makers.push(part?.maker ?? this.state.makerOf.get(ref.step) ?? ref.step);
+    }
+    return ok({ refs, makers });
+  }
+
+  /** The makers of the bodies a stitch, an unstitch or a reverse normal names, for its entry (replay surfaceToolMakers): a
+   *  rename later leaves the step on the bodies it named. `kept`: names the step held, by maker (an amend). */
+  private surfaceBodiesDecision(command: string, params: Record<string, unknown>, kept?: ReadonlyMap<string, string>): Decided | undefined {
+    const makerOf = (n: unknown) => kept?.get(String(n)) ?? this.bodyMaker(String(n));
+    if (command === "surface.stitch") {
+      const list = Array.isArray(params["bodies"]) ? params["bodies"] : [];
+      const makers = list.map(makerOf);
+      return makers.length && makers.every((m) => m !== undefined) ? { bodies: makers as string[] } : undefined;
+    }
+    if (command === "surface.match") {
+      const out: Record<string, string> = {};
+      for (const k of ["body", "target"] as const) {
+        const m = makerOf(params[k]);
+        if (m) out[k] = m;
+      }
+      return Object.keys(out).length ? out : undefined;
+    }
+    if (command === "surface.unstitch" || command === "surface.reverse_normal" || command === "surface.fair") {
+      const maker = makerOf(params["body"]);
+      return maker ? { body: maker } : undefined;
+    }
+    // A surface fillet's or chamfer's two bodies.
+    if (command === "surface.fillet" || command === "surface.chamfer") {
+      const out: Record<string, string> = {};
+      for (const k of ["a", "b"] as const) {
+        const side = cornerSide(params[k]);
+        const m = side ? makerOf(side.body) : undefined;
+        if (m) out[k] = m;
+      }
+      return Object.keys(out).length ? out : undefined;
+    }
+    // A trim's body, its other surface and its cutting sheet; an extension's body to go up to (each by maker).
+    if (command === "surface.trim" || command === "surface.extend") {
+      const out: Record<string, string> = {};
+      const by = (k: string, v: unknown) => {
+        const m = typeof v === "string" ? makerOf(v) : undefined;
+        if (m) out[k] = m;
+      };
+      if (command === "surface.trim") {
+        by("body", params["body"]);
+        by("with", params["with"]);
+        const t = trimTool(params["tool"]);
+        if (t && "body" in t) by("tool", t.body);
+      } else {
+        const t = trimTool(params["up_to"]);
+        if (t && "body" in t) by("up_to", t.body);
+      }
+      return Object.keys(out).length ? out : undefined;
+    }
+    return undefined;
   }
 
   /** The step that made the body a thicken names, for its entry: replay reads the body that step built (thickenBinding),
@@ -5990,8 +7037,8 @@ export class PilotCadOps implements CadOps {
     const stepComp = this.stepComponentOf(stepId);
     if (stepRec && stepComp !== (stepRec.component ?? ROOT_COMPONENT)) {
       const scopeKeys = [
-        "operation", "targets", "target", "tools", "bodies", "face", "to", "edges",
-        "sketch", "path_sketch", "plane", "through_all", "through_all2", "refs", "entities",
+        "operation", "targets", "target", "tools", "bodies", "face", "to", "edges", "axis",
+        "sketch", "path_sketch", "sections", "plane", "through_all", "through_all2", "refs", "entities",
       ];
       const touchesMovedScope =
         scopeKeys.some((k) => k in params && canonical(params[k] ?? null) !== canonical(current[k] ?? null))
@@ -6092,12 +7139,20 @@ export class PilotCadOps implements CadOps {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
-    if (command === "solid.extrude" || command === "surface.extrude") {
+    if (SWEEPS.has(command) && ["path_sketch", "path"].some((k) => k in params)) {
+      const unusable = this.sketchError(String(merged["path_sketch"]), command as "solid.sweep", stepComp) ?? this.pathError("amend", String(merged["path_sketch"]), merged["path"]);
+      if (unusable) return unusable;
+    }
+    if (LOFTS.has(command) && "sections" in params) {
+      const unusable = this.sectionsError("amend", merged["sections"], stepComp);
+      if (unusable) return unusable;
+    }
+    if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.revolve" || command === "surface.revolve" || SWEEPS.has(command) || LOFTS.has(command)) {
       if ("sketch" in params) {
-        const unusable = this.sketchError(String(params["sketch"]), command, stepComp);
+        const unusable = this.sketchError(String(params["sketch"]), command as "solid.extrude", stepComp);
         if (unusable) return unusable;
       }
-      if (command === "surface.extrude" && ("curves" in params || "sketch" in params)) {
+      if ((command === "surface.extrude" || command === "surface.revolve" || command === "surface.sweep") && ("curves" in params || "sketch" in params)) {
         const unknown = this.curvesError("amend", String(merged["sketch"]), merged["curves"]);
         if (unknown) return unknown;
       }
@@ -6206,6 +7261,10 @@ export class PilotCadOps implements CadOps {
     if (IMPORT_COMMANDS.has(command) && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
       return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
+    if (SURFACE_TOOLS.has(command)) {
+      const refused = this.surfaceAmendError(command, stepId, params, current, merged, stepComp);
+      if (refused) return refused;
+    }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
     if (command === "sketch.constraint.fix" && params["fixed"] === null) return badParams("amend", "/fixed", "true or false: a fix records whether it fixed or unfixed", null);
     if (command === "sketch.construction" && params["value"] === null) return badParams("amend", "/value", "true or false: a construction switch records the value it set", null);
@@ -6289,7 +7348,7 @@ export class PilotCadOps implements CadOps {
     if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
     if (!NAMED_STEPS.has(producer.command)) {
-      return badParams(id, pointer, `edges of a solid.extrude, solid.fillet, solid.combine, solid.emboss, solid.engrave or solid.hole step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
+      return badParams(id, pointer, `edges of a ${[...NAMED_STEPS].join(", ")} step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
     }
     const hit = producer.topology.edges.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index));
     return hit ? numberedRole(id, pointer, hit.role, "edge", ref.step) : unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
@@ -6758,6 +7817,17 @@ export class PilotCadOps implements CadOps {
     return params;
   }
 
+  /** A surface fillet's or chamfer's name follows its trim, as an extrude's follows its operation: only trim none makes a
+   *  body to name, so an amend away from none drops the name, and one to none that names none gets a fresh one. */
+  private cornerAmendName(stepId: string, params: Record<string, unknown>): Record<string, unknown> {
+    if (params === null || typeof params !== "object" || Array.isArray(params) || "name" in params || !("trim" in params)) return params;
+    const current = this.folded.steps.find((s) => s.stepId === stepId)?.params ?? {};
+    const trim = params["trim"] ?? "both";
+    if (trim !== "none" && current["name"] !== undefined) return { ...params, name: null };
+    if (trim === "none" && current["name"] === undefined) return { ...params, name: this.freshBodyName() };
+    return params;
+  }
+
   /** `BodyN` with the smallest N no held name and no logged op has used (a retracted extrude may come back). */
   private freshBodyName(): string {
     const used = this.namesHeld();
@@ -6992,7 +8062,10 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
 }
 
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "file.import_mesh", "mesh.convert"]);
+// A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
+// roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
+// too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -7026,6 +8099,11 @@ function withSplitsSeen(decided: Decided | undefined, seen: readonly CurveSplit[
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */
+/** A loft's decision with the picks each section's profiles meant when the step landed (CadOps.loftDecision). */
+function withSectionProfiles(decided: Decided | undefined, picks: readonly (ProfilePick[] | null)[] | undefined): Decided | undefined {
+  return picks === undefined ? decided : { ...(decided ?? {}), section_profiles: picks };
+}
+
 function composeDecided(profiles: unknown, targets: unknown): Decided | undefined {
   if (profiles === undefined && targets === undefined) return undefined;
   return { ...(profiles !== undefined ? { profiles } : {}), ...(targets !== undefined ? { targets } : {}) };
@@ -7107,6 +8185,63 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
     body_name: "absent: give the new body's name as name",
     body_names: "absent: give the new body's name as name",
     participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",
+  },
+  "solid.revolve": {
+    face: "absent: a revolve turns a sketch's profiles (a body's flat face as the profile is not ported yet; sketch on the face and project its edges)",
+    face_body: "absent: a revolve turns a sketch's profiles (a body's flat face as the profile is not ported yet)",
+    fixed: "absent: a revolve turns a sketch's profiles (a body's flat face as the profile is not ported yet)",
+    new_component: "absent: the body goes in the active component (operation new_component is not ported)",
+    component_name: "absent: the body goes in the active component (operation new_component is not ported)",
+    keep_removed: "absent: a cut keeps no removed pieces as bodies (keep_removed is not ported)",
+    body_name: "absent: `name` names the body the revolve makes (a feature has no name of its own in NuoCAD)",
+  },
+  "surface.revolve": {
+    body_name: "absent: `name` names the surface body the revolve makes (a feature has no name of its own in NuoCAD)",
+  },
+  "surface.sweep": {
+    path_body: "absent: the path is a chain of path_sketch's curves (a chain of a body's edges as the path is not ported yet; project the edges into a sketch)",
+    path_edges: "absent: the path is a chain of path_sketch's curves (a chain of a body's edges as the path is not ported yet)",
+    twist: "absent: the curves keep their turn about the path (a twist along it is not ported yet)",
+    rails: "absent: guide rails are not ported yet",
+    rail_fit: "absent: guide rails are not ported yet",
+    body_name: "absent: `name` names the surface body the sweep makes (a feature has no name of its own in NuoCAD)",
+  },
+  "solid.loft": {
+    rails: "absent: guide rails are not ported yet (the loft runs ruled between two sections, smooth through more)",
+    rail_fit: "absent: guide rails are not ported yet",
+    centerline: "absent: a centerline is not ported yet",
+    connectors: "absent: connectors are not ported yet (the sections' vertices pair as the kernel pairs them)",
+    leave: "absent: end angles and strengths are not ported yet",
+    continuity: "absent: the loft only passes through its end sections (g0; tangent or curvature ends are not ported yet)",
+    new_component: "absent: the body goes in the active component (operation new_component is not ported)",
+    component_name: "absent: the body goes in the active component (operation new_component is not ported)",
+    keep_removed: "absent: a cut keeps no removed pieces as bodies (keep_removed is not ported)",
+    body_name: "absent: `name` names the body the loft makes (a feature has no name of its own in NuoCAD)",
+  },
+  "surface.loft": {
+    continuity: "absent: the loft only passes through its end sections (g0; tangent or curvature ends are not ported yet)",
+    crown: "absent: end crowns go with continuity above g0, which is not ported yet",
+    rails: "absent: guide rails are not ported yet",
+    rail_fit: "absent: guide rails are not ported yet",
+    connectors: "absent: connectors are not ported yet",
+    leave: "absent: end angles and strengths are not ported yet",
+    sampled_ends: "absent: ends above g0 are not ported yet",
+    body_name: "absent: `name` names the surface body the loft makes (a feature has no name of its own in NuoCAD)",
+  },
+  "surface.ruled": {
+    body: "absent: `edges` names the edges by reference ({step, role}), which says the body (upstream's body and points are picks)",
+  },
+  "surface.blend": {
+    body_name: "absent: `name` names the surface body the blend makes (a feature has no name of its own in NuoCAD)",
+  },
+  "surface.boundary": {
+    body_name: "absent: `name` names the surface body the boundary makes (a feature has no name of its own in NuoCAD)",
+  },
+  "surface.fillet": {
+    body_name: "absent: `name` names the body trim none makes (a feature has no name of its own in NuoCAD)",
+  },
+  "surface.chamfer": {
+    body_name: "absent: `name` names the body trim none makes (a feature has no name of its own in NuoCAD)",
   },
   "solid.hole": {
     far: "absent: a far-side counterbore or countersink seat is not ported yet",
@@ -7451,6 +8586,84 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         oneOf(id, p, "units", Object.keys(MESH_UNITS)) ??
         oneOf(id, p, "up", ["z", "y"])
       );
+    case "surface.stitch":
+    case "surface.unstitch":
+    case "surface.reverse_normal":
+    case "surface.fair":
+    case "surface.match":
+    case "surface.offset":
+    case "surface.patch": {
+      const bad = surfaceToolParamsError(id, p, { maxBodies: MAX_BODY_REFS, maxId: MAX_ID_CHARS, range: MODEL_RANGE_MM });
+      if (bad) return badParams(id, bad[0], bad[1], brief(bad[2]));
+      return id === "surface.patch" ? (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ?? pickShapeError(id, p["profiles"]) ?? repeatedIndex(id, p["profiles"]) : null;
+    }
+    case "surface.trim":
+    case "surface.untrim":
+    case "surface.extend": {
+      const bad = surfaceEditParamsError(id, p, { maxId: MAX_ID_CHARS, range: MODEL_RANGE_MM });
+      return bad ? badParams(id, bad[0], bad[1], brief(bad[2])) : null;
+    }
+    case "surface.ruled":
+    case "surface.blend":
+    case "surface.boundary":
+    case "surface.fillet":
+    case "surface.chamfer": {
+      const bad = surfaceShapeParamsError(id, p, { maxId: MAX_ID_CHARS, range: MODEL_RANGE_MM });
+      return bad ? badParams(id, bad[0], bad[1], brief(bad[2])) : null;
+    }
+    case "solid.revolve":
+    case "surface.revolve": {
+      // The sketch's picks as an extrude's (solid) or a surface extrude's (surface), then the axis, angles and To Object.
+      const picked =
+        optionalString(id, p, "sketch") ??
+        optionalString(id, p, "name") ??
+        (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ??
+        pickShapeError(id, p["profiles"]) ??
+        repeatedIndex(id, p["profiles"]) ??
+        (id === "surface.revolve" && p["curves"] !== undefined && !(Array.isArray(p["curves"]) && p["curves"].length > 0 && p["curves"].length <= MAX_CHAIN_CURVES && p["curves"].every((c) => typeof c === "string")) ? badParams(id, "/curves", `a non-empty list of at most ${MAX_CHAIN_CURVES} curve ids`, brief(p["curves"])) : null) ??
+        (Array.isArray(p["curves"]) && new Set(p["curves"]).size !== p["curves"].length ? badParams(id, "/curves", "each curve once", brief(p["curves"])) : null);
+      if (picked) return picked;
+      const bad = revolveParamsError(id, p);
+      if (bad) return badParams(id, bad[0], bad[1], brief(bad[2]));
+      if (id === "surface.revolve") return null;
+      return (
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
+        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null) ??
+        (p["touching"] === "separate" ? badParams(id, "/touching", "one_body: NuoCAD keeps a join's pieces in one body (upstream's separate, which makes each a body of its own, is not ported)", p["touching"]) : oneOf(id, p, "touching", ["one_body"]))
+      );
+    }
+    case "surface.sweep":
+    case "solid.loft":
+    case "surface.loft": {
+      // A sweep's picks as a revolve's, then its path and how the profile rides it; a loft's sections.
+      const sweep = SWEEPS.has(id);
+      const picked =
+        optionalString(id, p, "name") ??
+        (sweep ? (optionalString(id, p, "sketch") ?? (p["sketch"] === undefined ? badParams(id, "/sketch", "the sketch.create step id of the profile's sketch", undefined) : null)) : null) ??
+        (sweep && !(p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0)) ? badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"])) : null) ??
+        (sweep ? (pickShapeError(id, p["profiles"]) ?? repeatedIndex(id, p["profiles"])) : null) ??
+        (id === "surface.sweep" && p["curves"] !== undefined && !(Array.isArray(p["curves"]) && p["curves"].length > 0 && p["curves"].length <= MAX_CHAIN_CURVES && p["curves"].every((c) => typeof c === "string")) ? badParams(id, "/curves", `a non-empty list of at most ${MAX_CHAIN_CURVES} curve ids`, brief(p["curves"])) : null) ??
+        (Array.isArray(p["curves"]) && new Set(p["curves"]).size !== p["curves"].length ? badParams(id, "/curves", "each curve once", brief(p["curves"])) : null);
+      if (picked) return picked;
+      if (!sweep) {
+        const sections = Array.isArray(p["sections"]) ? p["sections"] : [];
+        for (const [i, s] of sections.entries()) {
+          const profiles = s !== null && typeof s === "object" ? (s as Record<string, unknown>)["profiles"] : undefined;
+          const shape = pickShapeError(id, profiles) ?? repeatedIndex(id, profiles);
+          if (shape) return badParams(id, `/sections/${i}${shape.context?.["pointer"] ?? "/profiles"}`, "a profile index (0, 1, …), {curves: [curve ids]} or {point: [x, y]}", brief(profiles));
+        }
+      }
+      const bad = sweep ? sweepParamsError(id as "solid.sweep" | "surface.sweep", p) : loftParamsError(id as "solid.loft" | "surface.loft", p);
+      if (bad) return badParams(id, bad[0], bad[1], brief(bad[2]));
+      if (id.startsWith("surface.")) return null;
+      return (
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
+        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null) ??
+        (p["touching"] === "separate" ? badParams(id, "/touching", "one_body: NuoCAD keeps a join's pieces in one body (upstream's separate, which makes each a body of its own, is not ported)", p["touching"]) : oneOf(id, p, "touching", ["one_body"]))
+      );
+    }
     case "solid.pipe": {
       const path = p["path"];
       return (
@@ -7999,7 +9212,7 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
-  const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "surface.extrude";
+  const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
   const picks = regions ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
   const refs = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
   const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
@@ -8146,4 +9359,203 @@ export function valueChanges(before: unknown, after: unknown, path = ""): { path
   };
   walk(before, after, path);
   return out;
+}
+
+/** The keys a surface tool's references sit under, each once, with their kind. */
+function uniqueKeys(list: readonly { key: string; kind: "face" | "edge" }[]): { key: string; kind: "face" | "edge" }[] {
+  const out: { key: string; kind: "face" | "edge" }[] = [];
+  for (const x of list) if (!out.some((y) => y.key === x.key)) out.push({ key: x.key, kind: x.kind });
+  return out;
+}
+
+/** surface.trim's params (upstream surface.trim). */
+export interface TrimParams {
+  body: string;
+  keep: [number, number, number] | [number, number, number][];
+  plane?: unknown;
+  tool?: { body: string } | EntityRef;
+  curves?: { sketch: string; curves?: string[]; direction?: "normal" | [number, number, number] };
+  with?: string;
+  keep_with?: [number, number, number] | [number, number, number][];
+  stitch?: boolean;
+  extend?: boolean;
+}
+
+/** surface.untrim's params (upstream surface.untrim). */
+export interface UntrimParams {
+  face: EntityRef;
+  holes?: "all" | EntityRef[];
+  outer?: boolean;
+  in_place?: boolean;
+  name?: string;
+}
+
+/** solid.revolve's params (upstream solid.revolve; src/ops/revolve.ts reads the axis and To Object). */
+export interface RevolveParams {
+  sketch?: string;
+  profiles?: unknown;
+  axis: unknown;
+  angle?: number;
+  angle2?: number;
+  direction?: "symmetric";
+  convention?: "sketch_normal";
+  to?: unknown;
+  operation?: "new" | "join" | "cut" | "intersect";
+  targets?: string[];
+  touching?: "one_body";
+  name?: string;
+}
+
+/** surface.revolve's params (upstream surface.revolve). */
+export interface SurfaceRevolveParams {
+  sketch?: string;
+  curves?: string[];
+  profiles?: unknown;
+  axis: unknown;
+  angle?: number;
+  angle2?: number;
+  symmetric?: boolean;
+  faced?: boolean;
+  whole_curves?: boolean;
+  stays_surface?: boolean;
+  name?: string;
+}
+
+/** surface.sweep's params (upstream surface.sweep). */
+export interface SurfaceSweepParams {
+  sketch: string;
+  curves?: string[];
+  profiles?: unknown;
+  path_sketch: string;
+  path: string[];
+  orientation?: "perpendicular" | "parallel" | [number, number, number];
+  scale?: number;
+  whole_curves?: boolean;
+  stays_surface?: boolean;
+  name?: string;
+}
+
+/** solid.loft's params (upstream solid.loft): sections {sketch, profiles?} or {sketch, point, tip?}. */
+export interface LoftParams {
+  sections: Record<string, unknown>[];
+  operation?: "new" | "join" | "cut" | "intersect";
+  targets?: string[];
+  touching?: "one_body";
+  name?: string;
+}
+
+/** surface.loft's params (upstream surface.loft): sections {sketch, curves?, profiles?}. */
+export interface SurfaceLoftParams {
+  sections: Record<string, unknown>[];
+  faced?: boolean;
+  stays_surface?: boolean;
+  name?: string;
+}
+
+/** surface.ruled's params (upstream surface.ruled; edges and face by reference). */
+export interface RuledParams {
+  edges: EntityRef[];
+  distance: number;
+  mode?: "normal" | "tangent" | "angle" | "direction";
+  angle?: number;
+  direction?: [number, number, number];
+  face?: EntityRef;
+  flip?: boolean;
+  corners?: "mitre" | "round";
+  far?: null[];
+  stays_surface?: boolean;
+  name?: string;
+}
+
+/** surface.blend's params (upstream surface.blend; each chain's edges by reference). */
+export interface BlendParams {
+  from: EntityRef[];
+  to: EntityRef[];
+  continuity?: ["g0" | "g1" | "g2", "g0" | "g1" | "g2"];
+  bulge?: [number, number];
+  align?: unknown;
+  seam?: [[number, number, number] | null, [number, number, number] | null];
+  stitch?: boolean;
+  name?: string;
+}
+
+/** One side of a surface fillet or chamfer: a body by name, and a point on it that picks the side kept. */
+export interface CornerSideParams {
+  body: string;
+  point: [number, number, number];
+}
+
+/** surface.fillet's params (upstream surface.fillet; `extend` is not ported). */
+export interface SurfaceFilletParams {
+  a: CornerSideParams;
+  b: CornerSideParams;
+  radius: number;
+  trim?: "both" | "first" | "none";
+  extend?: boolean;
+  name?: string;
+}
+
+/** surface.fair's params (upstream surface.fair; faces by reference, not by a point on them). */
+export interface SurfaceFairParams {
+  body: string;
+  faces?: EntityRef[];
+  strength?: number;
+  iterations?: number;
+  keep_edges?: boolean;
+  tolerance?: number;
+}
+
+/** surface.match's params (upstream surface.match; faces and edges by reference, not by points on them). */
+export interface SurfaceMatchParams {
+  body: string;
+  faces?: EntityRef[];
+  target: string;
+  edges: EntityRef[];
+  /** g1 only for now (upstream's default g2 is refused by name); recorded at landing. */
+  order?: "g1";
+}
+
+/** Upstream fair's default tolerance: a thousandth of the body's size (its box's diagonal), at least 1e-6 mm, to six
+ *  decimals as upstream writes it. */
+export function defaultFairTolerance(bbox: { readonly min: readonly number[]; readonly max: readonly number[] }): number {
+  const size = Math.hypot(bbox.max[0]! - bbox.min[0]!, bbox.max[1]! - bbox.min[1]!, bbox.max[2]! - bbox.min[2]!);
+  return Number(Math.max(size * 1e-3, 1e-6).toFixed(6));
+}
+
+/** surface.chamfer's params (upstream surface.chamfer; `extend` is not ported). */
+export interface SurfaceChamferParams {
+  a: CornerSideParams;
+  b: CornerSideParams;
+  distance: number;
+  distance2?: number;
+  angle?: number;
+  flip?: boolean;
+  trim?: "both" | "first" | "none";
+  extend?: boolean;
+  name?: string;
+}
+
+/** surface.boundary's params (upstream surface.boundary; a network's body edges are not ported). */
+export interface BoundaryParams {
+  sketch?: string;
+  curves?: string[];
+  continuity?: string | string[];
+  crown?: number;
+  samples?: number;
+  u?: (string | { sketch?: string; curves: string[] } | { point: [number, number, number] })[];
+  v?: (string | { sketch?: string; curves: string[] } | { point: [number, number, number] })[];
+  operation?: "new" | "join";
+  name?: string;
+}
+
+/** surface.extend's params (upstream surface.extend). */
+export interface ExtendParams {
+  edges: EntityRef[];
+  distance?: number;
+  mode?: "natural" | "tangent" | "curvature" | "law";
+  angle?: number;
+  up_to?: unknown;
+  extend_target?: boolean;
+  neighbours?: boolean;
+  stays_surface?: boolean;
 }

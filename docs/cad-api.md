@@ -164,8 +164,9 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
 its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
-reference geometry reads). A surface extrude and a thicken name theirs by role too (2026-12-07; the guide, §6), but no
-reference takes those roles yet (`BadParams`). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
+reference geometry reads). A surface extrude and a thicken name theirs by role too (2026-12-07; the guide, §6), and
+since 2026-12-20 a reference takes those roles and the roles of the surface tools, revolve, sweep and loft
+(`NAMED_STEPS` in `src/ops/cadops.ts`; slices T1 to T5 of `docs/plans/2026-12-07-surfaces.md`). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
 result face the role of the operand face it came from, qualified by the maker step of that face's body
 (`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
 those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
@@ -263,9 +264,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 146 params schemas, 419 of 565 fell
-back to a draft from the params doc (715 params were opaque and carry only a description; every draft
-validates as JSON Schema), 686,869 bytes of serialised tool definitions (665,393 earlier that day, with 128 params
++ 6 non-catalogue), 177 params schemas, 388 of 565 fell
+back to a draft from the params doc (613 params were opaque and carry only a description; every draft
+validates as JSON Schema), 717,518 bytes of serialised tool definitions (686,869 earlier that day, with 146 params
+schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
 schemas (A1); 657,678 earlier that day before the mesh
 import's schemas (`file.insert_mesh`, `file.stl_to_step`); 647,225 earlier that day before the
@@ -355,7 +357,11 @@ for a surface body), and readStep and writeStep (a STEP file's solids and surfac
 solids of one product, by OCCT's STEP reader and writer; a mesh body read and written as AP242 tessellated geometry;
 2026-12-20), with readStep's `part` frame (each body in its own part's frame) and writeStepAssembly (an assembly, each
 product written once and placed by its occurrences; 2026-12-20, the extensions plan's "STEP assemblies (after A1)"),
-and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20). Degrees and mm on
+and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20), and for slices T1 to T5 of the surfaces plan
+(2026-12-20) the surface tools stitch, unstitch, reverseFaces, offsetFaces (a surface body's faces), patchRegions,
+patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, surfaceCorner (surface fillet and
+chamfer), matchSurface and fairFaces, and revolveProfiles, revolveSheet, sweepSheet, loftProfiles and
+loftSheet. Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,

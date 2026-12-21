@@ -1,0 +1,20 @@
+{
+  "description": "A loft keeps the region a section picked by index (pre-landing review of the surfaces plan's slice T3): a sketch with a small square A and a larger square B, a top square over B, a loft and a surface loft whose first section picks profile 0 (B, the larger), an extrude of profile 0 beside them, then A drawn larger than B. The extrude, the loft and the surface loft stay on B: profiles are numbered by area, and each step recorded the curves of the region it picked when it landed. Then A's edit undone and redone.",
+  "calls": [
+    { "intent": "a sketch on XY with two squares", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Bottom" } } },
+    { "intent": "square A, 2 × 2 about the origin", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-1, -1], "p1": [1, 1] } } },
+    { "intent": "square B, 6 × 6 beside it", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [10, -3], "p1": [16, 3] } } },
+    { "intent": "done with the bottom", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a sketch 10 mm up for the top", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, 10], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] }, "name": "Top" } } },
+    { "intent": "the top square, 2 × 2 over B", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [12, -1], "p1": [14, 1] } } },
+    { "intent": "done with the top", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a loft from profile 0 of the bottom (B, the larger square) to the top", "call": { "op": "execute", "id": "solid.loft", "params": { "sections": [{ "sketch": "$0", "profiles": [0] }, { "sketch": "$4" }], "name": "Loft" } } },
+    { "intent": "a surface loft the same way", "call": { "op": "execute", "id": "surface.loft", "params": { "sections": [{ "sketch": "$0", "profiles": [0] }, { "sketch": "$4" }], "name": "Skin" } } },
+    { "intent": "an extrude of profile 0 beside them, 1 mm", "call": { "op": "execute", "id": "solid.extrude", "params": { "sketch": "$0", "profiles": [0], "distance": 1, "name": "Pad" } } },
+    { "intent": "the loft is a closed solid on B", "read": "inspect.measure", "params": { "body": "Loft" }, "expect": { "bodies": [{ "name": "Loft", "measures": { "closed": true, "faces": 6 } }] } },
+    { "intent": "A drawn 10 × 10, larger than B: profile 0 is A now", "call": { "op": "amend", "stepId": "$1", "params": { "p0": [-5, -5], "p1": [5, 5] } } },
+    { "intent": "the loft is still on B", "read": "inspect.measure", "params": { "body": "Loft" }, "expect": { "bodies": [{ "name": "Loft", "measures": { "closed": true, "faces": 6 } }] } },
+    { "intent": "A small again", "call": { "op": "undo" } },
+    { "intent": "and large again", "call": { "op": "redo" } }
+  ]
+}
