@@ -1,6 +1,6 @@
 # Plan: T3 Code UI stack, styling overhaul, and theme loader
 
-**Status:** approved 2026-12-21. All six decisions below were confirmed by the owner on 2026-12-21; ready for Stage T0.
+**Status:** built 2026-12-21 (Stages T0–T5 implemented on branch `feat/t3-ui-stack-and-themes`; decisions 1–6 confirmed 2026-12-21).
 
 ## Summary
 
@@ -185,6 +185,15 @@ and semantic token names (`--background`, `--card`, `--popover`, `--message-surf
 `--sidebar*`, `--text-2xs`), future chat integration only needs to adapt the React view components from
 `pingdotgg/t3code/apps/web/src/components/` onto NuoCAD's Zustand store and agent runtime (no CSS rewrite, no second
 component library, automatic theme parity across CAD chrome and chat).
+
+**Porting boundary when embedded chat lands into `src/ui/shell/SideDock.tsx`:**
+- **Take (MIT, drop-in compatible):** message timeline & rows (`data-workspace-area="conversation"`,
+  `data-chat-header`), markdown/code/math blocks (`--code-background`, `--message-surface`), collapsible tool-call
+  cards, TipTap prompt composer (adding `@tiptap/*` when chat lands), and `@pierre/diffs` (Apache-2.0) if diff/plan
+  review cards are wanted.
+- **Leave out:** `effect` / `@effect/atom-react`, `@tanstack/react-router`, `gt-react`, `@clerk/*`, proprietary
+  provider SDKs (`@anthropic-ai/claude-agent-sdk`, `@cursor/sdk`), LGPL-3.0 media packages (`heic-to`,
+  `@breezystack/lamejs`), and all T3 branding (`TRADEMARK.md`).
 
 ## Stages
 

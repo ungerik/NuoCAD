@@ -8,6 +8,7 @@ import { Browser } from "./shell/Browser";
 import { CommandLine } from "./shell/CommandLine";
 import { SBox } from "./shell/SBox";
 import { ReplayBar } from "./shell/ReplayBar";
+import { SideDock } from "./shell/SideDock";
 import { Timeline } from "./shell/Timeline";
 import { useStore } from "./store";
 import { Toolbar } from "./shell/Toolbar";
@@ -33,6 +34,7 @@ export function App() {
       <div className="main">
         <Browser />
         <Viewport />
+        <SideDock />
       </div>
       <CommandLine />
       {replaying ? <ReplayBar /> : <Timeline />}

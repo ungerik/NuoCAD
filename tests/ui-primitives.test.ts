@@ -4,8 +4,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+import { SideDock, useSideDock } from "../src/ui/shell/SideDock.js";
 import {
   Badge,
   Button,
@@ -28,6 +27,8 @@ import {
   TabsPanel,
   TabsTab,
 } from "../src/ui/components/ui/index.js";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -144,5 +145,25 @@ describe("Base UI primitives (Stage T2)", () => {
     const tabB = el.querySelectorAll<HTMLElement>('[data-slot="tabs-tab"]')[1];
     act(() => tabB?.click());
     expect(el.textContent).toContain("Panel B");
+  });
+
+  it("keeps SideDock hidden until opened, clamps width, and closes cleanly", () => {
+    useSideDock.setState({ open: false, content: null, width: 360, title: "Assistant" });
+    const el = render(createElement(SideDock));
+    expect(el.querySelector('[data-slot="side-dock"]')).toBeNull();
+
+    act(() => useSideDock.getState().setPanel({ title: "Agent Chat", content: createElement("div", null, "Hello CAD") }));
+    const dock = el.querySelector<HTMLElement>('[data-slot="side-dock"]');
+    expect(dock).not.toBeNull();
+    expect(dock?.textContent).toContain("Hello CAD");
+
+    act(() => useSideDock.getState().setWidth(9999));
+    expect(useSideDock.getState().width).toBe(560);
+    act(() => useSideDock.getState().setWidth(50));
+    expect(useSideDock.getState().width).toBe(260);
+
+    act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Close Agent Chat"]')?.click());
+    expect(el.querySelector('[data-slot="side-dock"]')).toBeNull();
+    useSideDock.setState({ open: false, content: null, width: 360, title: "Assistant" });
   });
 });
