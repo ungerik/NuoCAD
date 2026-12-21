@@ -1177,6 +1177,22 @@ expect "release: ... whose app bundles the visitor wording for what is not there
 # folding to false in vite build; why_new=compile-out strategy (Erik, 2026-12-21); seam=none; no_claim=runtime rendering.
 expect "release: ... and compiles out dev-only unported UI placeholders" 0 "" -- \
   bash "$S/lib/check-unported-bundle.sh" "$TMP/release/public/assets"
+# Value: protects=check-unported-bundle.sh fails non-zero when a dev-only sentinel leaks into a production JS bundle and
+# ignores CSS files where .unported-field legitimately lives; fails_when=the sentinel regex or --exclude='*.css' breaks;
+# why_new=check-unported-bundle.sh is new (2026-12-21); seam=none; no_claim=Vite DCE itself.
+mkdir -p "$TMP/unported-css-only" "$TMP/unported-js-leak"
+printf '.unported-field { display: inline-flex; }\n' > "$TMP/unported-css-only/index.css"
+printf 'export const ok = true;\n' > "$TMP/unported-css-only/index.js"
+expect "check-unported-bundle: ignores CSS selectors when JS assets are clean" 0 "" -- \
+  bash "$S/lib/check-unported-bundle.sh" "$TMP/unported-css-only"
+printf 'const tip = "Roll History Marker Here";\n' > "$TMP/unported-js-leak/index.js"
+expect "check-unported-bundle: fails when a dev-only sentinel leaks into a JS asset" 1 "SHOW_UNPORTED" -- \
+  bash "$S/lib/check-unported-bundle.sh" "$TMP/unported-js-leak"
+mkdir -p "$TMP/unported-empty"
+expect "check-unported-bundle: fails when the assets directory does not exist" 1 "assets directory not found" -- \
+  bash "$S/lib/check-unported-bundle.sh" "$TMP/unported-missing-dir"
+expect "check-unported-bundle: fails when no JS assets exist in the directory" 1 "no JS assets found" -- \
+  bash "$S/lib/check-unported-bundle.sh" "$TMP/unported-empty"
 # Value: protects=build-release.sh refuses a build the host would refuse or serve broken: a failed build, a missing
 # notice or favicon.ico, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
 # assets/ (either quote) or missing from the build, an index.html with no script, a tar over 100 MB;

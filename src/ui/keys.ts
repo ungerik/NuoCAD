@@ -285,7 +285,8 @@ function runsEverywhere(c: (typeof COMMANDS)[number]): boolean {
  *  a sketch (E, F) runs nothing, nor a sketch tool's in the model. */
 export function commandForKey(key: string, sketching: boolean, keysOnly = prefs().sketch_keys_only): (typeof COMMANDS)[number] | undefined {
   const k = key.toUpperCase();
-  const bound = COMMANDS.filter((c) => c.shortcut === k && (SHOW_UNPORTED || IMPLEMENTED.has(c.id)));
+  const bound = COMMANDS.filter((c) => c.shortcut === k);
   const mine = bound.find((c) => (c.tab === "SKETCH") === sketching);
-  return keysOnly ? (mine ?? bound.find(runsEverywhere)) : (mine ?? bound[0]);
+  const pick = keysOnly ? (mine ?? bound.find(runsEverywhere)) : (mine ?? bound[0]);
+  return pick && (SHOW_UNPORTED || IMPLEMENTED.has(pick.id)) ? pick : undefined;
 }

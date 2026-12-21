@@ -17,6 +17,7 @@ import { patternCall } from "../src/ui/dialogs/pattern.js";
 import { AppBar } from "../src/ui/shell/AppBar.js";
 import { Browser } from "../src/ui/shell/Browser.js";
 import { Menu } from "../src/ui/shell/Menu.js";
+import { SBox } from "../src/ui/shell/SBox.js";
 import { Timeline } from "../src/ui/shell/Timeline.js";
 import { Toolbar } from "../src/ui/shell/Toolbar.js";
 import { useStore } from "../src/ui/store.js";
@@ -283,9 +284,12 @@ describe("the wording for features not ported yet", () => {
       expect(prodCommands.searchCommands("", () => true, []).every((c) => prodCommands.IMPLEMENTED.has(c.id))).toBe(true);
       expect(prodCommands.searchCommands("shell", () => true, []).map((c) => c.id)).not.toContain("solid.shell");
 
-      // Unported keyboard shortcuts are ignored while implemented ones still resolve.
+      // Unported keyboard shortcuts are ignored while implemented ones still resolve, and a shortcut shared by an
+      // unported SOLID command (solid.move) and an implemented SKETCH command (sketch.move) never falls through in SOLID mode.
       const unportedWithKey = prodCommands.COMMANDS.find((c) => c.shortcut && !prodCommands.IMPLEMENTED.has(c.id) && !prodCommands.COMMANDS.some((o) => o.shortcut === c.shortcut && prodCommands.IMPLEMENTED.has(o.id)));
       if (unportedWithKey) expect(prodKeys.commandForKey(unportedWithKey.shortcut!, unportedWithKey.tab === "SKETCH", false)).toBeUndefined();
+      expect(prodKeys.commandForKey("m", false, false)).toBeUndefined();
+      expect(prodKeys.commandForKey("m", true, false)?.id).toBe("sketch.move");
       expect(prodKeys.commandForKey("e", false, false)?.id).toBe("solid.extrude");
 
       // Style & Display menus omit unported rows and orphan Graphics / Assistant headings.
@@ -341,6 +345,297 @@ describe("the wording for features not ported yet", () => {
       expect(el.querySelectorAll(".unported")).toHaveLength(0);
       act(() => root.unmount());
       el.remove();
+    } finally {
+      vi.doUnmock("../src/ui/unported.js");
+      vi.resetModules();
+    }
+  });
+
+  // Value: protects=Menu keyboard navigation skips unported items (ArrowDown/ArrowUp never lights them, Enter cannot
+  // invoke them) and clicking an unported item keeps the menu open while reporting status; fails_when=Menu's enabled
+  // filter drops !it.unported or click calls onClose/run for an unported row; why_new=unported MenuItem field is new
+  // (2026-12-21); seam=none; no_claim=pointer styling.
+  it("skips unported menu rows during keyboard navigation and keeps the menu open on click", () => {
+    const ranFillet = vi.fn();
+    const ranChamfer = vi.fn();
+    const ranMeasure = vi.fn();
+    const onClose = vi.fn();
+    const el = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(el);
+    act(() =>
+      root.render(
+        createElement(Menu, {
+          x: 0,
+          y: 0,
+          onClose,
+          items: [
+            { label: "Fillet", run: ranFillet },
+            { label: "Chamfer", unported: DEVELOPER_WORDING.control, run: ranChamfer },
+            { label: "Measure", run: ranMeasure },
+          ],
+        }),
+      ),
+    );
+    const menu = el.querySelector(".menu") as HTMLElement;
+    const key = (k: string) => act(() => void dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+
+    key("ArrowDown");
+    expect(document.getElementById(menu.getAttribute("aria-activedescendant")!)?.textContent).toContain("Fillet");
+    key("ArrowDown");
+    // Must jump past unported "Chamfer" straight to "Measure".
+    expect(document.getElementById(menu.getAttribute("aria-activedescendant")!)?.textContent).toContain("Measure");
+    key("ArrowUp");
+    expect(document.getElementById(menu.getAttribute("aria-activedescendant")!)?.textContent).toContain("Fillet");
+
+    const chamfer = [...el.querySelectorAll(".menu .row")].find((r) => r.textContent?.includes("Chamfer")) as HTMLElement;
+    expect(chamfer.classList.contains("unported")).toBe(true);
+    expect(chamfer.getAttribute("aria-disabled")).toBe("true");
+    // Hovering an unported row clears lit so Enter cannot activate it.
+    act(() => {
+      chamfer.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    expect(menu.getAttribute("aria-activedescendant")).toBeNull();
+    key("Enter");
+    expect(ranChamfer).not.toHaveBeenCalled();
+    expect(ranFillet).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Clicking an unported row reports status without closing the menu or calling run.
+    act(() => chamfer.click());
+    expect(useStore.getState().status?.text).toBe(`Chamfer: ${DEVELOPER_WORDING.control}`);
+    expect(ranChamfer).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    el.remove();
+  });
+
+  // Value: protects=all unported dialog controls (Combine New Component, Fillet Radius Type & Tangent Chain, Offset
+  // Instances, two-sided Extrude Extent Type 2, Sweep Follow Direction) and SketchPalette LineTypeRow (with an active
+  // sketch) are shown with feedback in dev and omitted in production, while SweepDialog preserves an existing
+  // directional sweep's Follow Direction option in production; fails_when=any dialog or LineTypeRow leaks an unported
+  // control in prod or SweepDialog drops a real d.direction; why_new=dev-only placeholder gating across dialogs and
+  // SketchPalette (2026-12-21); seam=vi.doMock of SHOW_UNPORTED=false; no_claim=Vite DCE.
+  it("gates Combine, Fillet, Offset, two-sided Extrude, Sweep Follow Direction, and open-sketch LineTypeRow by SHOW_UNPORTED", async () => {
+    await connected();
+    const el = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(el);
+
+    // Dev mode: Combine, Fillet, Offset, two-sided Extrude, and Sweep (without direction) all show unported controls.
+    const renderDlg = (dlg: Parameters<ReturnType<typeof useStore.getState>["openDialog"]>[0]) => {
+      act(() => {
+        useStore.getState().openDialog(dlg);
+        root.render(createElement(DialogDock));
+      });
+    };
+
+    renderDlg({ kind: "combine", target: null, tools: [], operation: "join", keepTools: false, active: "target" });
+    const combineField = el.querySelector(".dialog .unported-field.unported") as HTMLElement;
+    expect(combineField.getAttribute("title")).toBe(DEVELOPER_WORDING.combineNewComponent);
+    act(() => combineField.click());
+    expect(useStore.getState().status?.text).toBe(DEVELOPER_WORDING.combineNewComponent);
+
+    renderDlg({ kind: "fillet", edges: [], radius: "2 mm" });
+    const filletFields = [...el.querySelectorAll(".dialog .unported-field.unported")] as HTMLElement[];
+    expect(filletFields.map((f) => f.getAttribute("title"))).toEqual([DEVELOPER_WORDING.radiusTypes, DEVELOPER_WORDING.tangentChains]);
+
+    renderDlg({ kind: "offset", curves: [], mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: false });
+    expect(el.querySelector(".dialog .unported-field.unported")?.getAttribute("title")).toBe(DEVELOPER_WORDING.stackedOffsets);
+
+    renderDlg({ kind: "extrude", sketch: "s1", profiles: [], direction: "two", reverse: false, extent: "distance", distance: "10 mm", extent2: "distance", distance2: "5 mm", operation: "new" });
+    expect([...el.querySelectorAll(".dialog option")].map((o) => o.textContent)).toContain(`To Object ${DEVELOPER_WORDING.option}`);
+
+    renderDlg({ kind: "sweep", sketch: "s1", profiles: [], path: [], orientation: "perpendicular" });
+    const devSweepDir = [...el.querySelectorAll(".dialog option")].find((o) => o.getAttribute("value") === "direction") as HTMLOptionElement;
+    expect(devSweepDir.disabled).toBe(true);
+    expect(devSweepDir.textContent).toBe(`Follow Direction ${DEVELOPER_WORDING.option}`);
+
+    // Capture a real open-sketch snapshot from the runtime for the SHOW_UNPORTED=false SketchPalette check below.
+    await act(async () => {
+      useStore.getState().openDialog(null);
+      await useStore.getState().mutate({ op: "execute", id: "sketch.create", params: { plane: "XY" } }, "open sketch");
+    });
+    const openSketchSnap = useStore.getState().snapshot!;
+
+    act(() => root.unmount());
+    el.remove();
+
+    // Production mode (SHOW_UNPORTED = false).
+    vi.resetModules();
+    vi.doMock("../src/ui/unported.js", () => ({
+      SHOW_UNPORTED: false,
+      DEVELOPER_WORDING,
+      unported: () => DEVELOPER_WORDING,
+      setUnportedWording: () => {},
+    }));
+    try {
+      const [{ DialogDock: ProdDialogDock, SketchPalette: ProdSketchPalette }, { useStore: prodStore }] = await Promise.all([
+        import("../src/ui/dialogs/Dialogs.js"),
+        import("../src/ui/store.js"),
+      ]);
+      const prodEl = document.body.appendChild(document.createElement("div"));
+      const prodRoot = createRoot(prodEl);
+      const renderProdDlg = (dlg: Parameters<ReturnType<typeof prodStore.getState>["openDialog"]>[0]) => {
+        act(() => {
+          prodStore.getState().openDialog(dlg);
+          prodRoot.render(createElement(ProdDialogDock));
+        });
+      };
+
+      renderProdDlg({ kind: "combine", target: null, tools: [], operation: "join", keepTools: false, active: "target" });
+      expect(prodEl.querySelectorAll(".unported, .unported-field")).toHaveLength(0);
+
+      renderProdDlg({ kind: "fillet", edges: [], radius: "2 mm" });
+      expect(prodEl.querySelectorAll(".unported, .unported-field")).toHaveLength(0);
+
+      renderProdDlg({ kind: "offset", curves: [], mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: false });
+      expect(prodEl.querySelectorAll(".unported, .unported-field")).toHaveLength(0);
+
+      renderProdDlg({ kind: "extrude", sketch: "s1", profiles: [], direction: "two", reverse: false, extent: "distance", distance: "10 mm", extent2: "distance", distance2: "5 mm", operation: "new" });
+      expect([...prodEl.querySelectorAll(".dialog option")].map((o) => o.textContent)).not.toContain(`To Object ${DEVELOPER_WORDING.option}`);
+
+      // Sweep without direction omits Follow Direction; Sweep WITH an existing direction preserves it enabled.
+      renderProdDlg({ kind: "sweep", sketch: "s1", profiles: [], path: [], orientation: "perpendicular" });
+      expect([...prodEl.querySelectorAll(".dialog option")].find((o) => o.getAttribute("value") === "direction")).toBeUndefined();
+
+      renderProdDlg({ kind: "sweep", sketch: "s1", profiles: [], path: [], orientation: "direction", direction: [0, 0, 1] });
+      const prodSweepDir = [...prodEl.querySelectorAll(".dialog option")].find((o) => o.getAttribute("value") === "direction") as HTMLOptionElement;
+      expect(prodSweepDir).toBeDefined();
+      expect(prodSweepDir.disabled).toBe(false);
+      expect(prodSweepDir.textContent).toBe("Follow Direction (0, 0, 1)");
+
+      // Open-sketch SketchPalette LineTypeRow in production renders only Normal and Construction.
+      act(() => {
+        prodStore.getState().openDialog(null);
+        prodStore.setState({ snapshot: openSketchSnap });
+        prodRoot.render(createElement(ProdSketchPalette));
+      });
+      const lineBtns = [...prodEl.querySelectorAll(".linetype button")].map((b) => b.getAttribute("aria-label"));
+      expect(lineBtns).toEqual(["Normal", "Construction"]);
+      expect(prodEl.querySelectorAll(".unported")).toHaveLength(0);
+
+      act(() => prodRoot.unmount());
+      prodEl.remove();
+    } finally {
+      vi.doUnmock("../src/ui/unported.js");
+      vi.resetModules();
+    }
+  });
+
+  // Value: protects=SBox highlights unported commands in dev and omits them in prod; AppBar Help menu includes Keyboard
+  // Shortcuts in dev and omits it in prod; Timeline context menu includes Rename/Suppress/Roll History in dev and omits
+  // them in prod; Toolbar workspace card and SELECT/CONSTRUCT dropdowns carry .unported feedback in dev;
+  // fails_when=any shell menu or SBox leaks unported placeholders in prod or loses .unported in dev; why_new=dev-only
+  // placeholders across SBox, AppBar Help, Timeline context menu, and Toolbar (2026-12-21); seam=vi.doMock of
+  // SHOW_UNPORTED=false; no_claim=Vite DCE.
+  it("marks SBox, AppBar Help, Timeline context menu, and Toolbar dropdowns in dev and omits unported rows in prod", async () => {
+    await connected();
+    await useStore.getState().mutate({ op: "execute", id: "sketch.create", params: { plane: "XY" } }, "open sketch");
+    await useStore.getState().mutate({ op: "execute", id: "sketch.finish", params: {} }, "finish sketch");
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("toolbar") ? ({ x: 0, y: 0, left: 0, top: 0, width: 1920, height: 92, right: 1920, bottom: 92 } as DOMRect) : rect.call(this);
+    });
+
+    const el = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(el);
+    act(() => {
+      useStore.getState().openSBox({ x: 10, y: 10 });
+      root.render(createElement("div", null, createElement(AppBar), createElement(Toolbar), createElement(Timeline), createElement(SBox)));
+    });
+
+    // Dev SBox: includes unported rows with .unported and implemented rows without .unported.
+    const sboxRows = [...el.querySelectorAll(".sbox .row")];
+    expect(sboxRows.some((r) => r.classList.contains("unported"))).toBe(true);
+    expect(sboxRows.some((r) => !r.classList.contains("unported"))).toBe(true);
+    act(() => useStore.getState().openSBox(null));
+
+    // Dev Toolbar workspace card: tooltip, .unported caret, and click status.
+    const workspace = el.querySelector(".workspace") as HTMLElement;
+    expect(workspace.getAttribute("title")).toBe(DEVELOPER_WORDING.workspaces);
+    expect(workspace.querySelector(".unported")).not.toBeNull();
+    act(() => workspace.click());
+    expect(useStore.getState().status?.text).toBe(DEVELOPER_WORDING.workspaces);
+
+    // Dev Toolbar SELECT & CONSTRUCT dropdowns show unported menu rows.
+    const selectLabel = [...el.querySelectorAll(".panel .plabel")].find((b) => b.textContent?.includes("SELECT")) as HTMLButtonElement;
+    act(() => selectLabel.click());
+    expect([...el.querySelectorAll(".menu .row.unported")].some((r) => r.textContent?.includes("Faces"))).toBe(true);
+    act(() => selectLabel.click());
+
+    const constructLabel = [...el.querySelectorAll(".panel .plabel")].find((b) => b.textContent?.includes("CONSTRUCT")) as HTMLButtonElement;
+    act(() => constructLabel.click());
+    expect([...el.querySelectorAll(".menu .row.unported")].length).toBeGreaterThan(0);
+    act(() => constructLabel.click());
+
+    // Dev AppBar Help menu includes Keyboard Shortcuts with .unported.
+    const helpBtn = el.querySelector('.appbar button[title="Help"]') as HTMLButtonElement;
+    act(() => helpBtn.click());
+    const kbRow = [...el.querySelectorAll(".menu .row")].find((r) => r.textContent?.includes("Keyboard Shortcuts")) as HTMLElement;
+    expect(kbRow.classList.contains("unported")).toBe(true);
+    act(() => helpBtn.click());
+
+    // Dev Timeline feature context menu includes Rename, Suppress Features, Roll History Marker Here with .unported.
+    const tlItem = el.querySelector(".tlitem") as HTMLElement;
+    act(() => {
+      tlItem.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    });
+    const devTlUnported = [...el.querySelectorAll(".menu .row.unported")].map((r) => r.textContent);
+    expect(devTlUnported).toEqual(expect.arrayContaining(["Rename", "Suppress Features", "Roll History Marker Here"]));
+    const finishedSnap = useStore.getState().snapshot!;
+
+    act(() => root.unmount());
+    el.remove();
+
+    // Production mode (SHOW_UNPORTED = false).
+    vi.resetModules();
+    vi.doMock("../src/ui/unported.js", () => ({
+      SHOW_UNPORTED: false,
+      DEVELOPER_WORDING,
+      unported: () => DEVELOPER_WORDING,
+      setUnportedWording: () => {},
+    }));
+    try {
+      const [{ AppBar: ProdAppBar }, { Timeline: ProdTimeline }, { SBox: ProdSBox }, { useStore: prodStore }] = await Promise.all([
+        import("../src/ui/shell/AppBar.js"),
+        import("../src/ui/shell/Timeline.js"),
+        import("../src/ui/shell/SBox.js"),
+        import("../src/ui/store.js"),
+      ]);
+      const prodEl = document.body.appendChild(document.createElement("div"));
+      const prodRoot = createRoot(prodEl);
+      act(() => {
+        prodStore.setState({ snapshot: finishedSnap });
+        prodStore.getState().openSBox({ x: 10, y: 10 });
+        prodRoot.render(createElement("div", null, createElement(ProdAppBar), createElement(ProdTimeline), createElement(ProdSBox)));
+      });
+
+      // Prod SBox has rows, zero .unported.
+      expect(prodEl.querySelectorAll(".sbox .row").length).toBeGreaterThan(0);
+      expect(prodEl.querySelectorAll(".sbox .row.unported")).toHaveLength(0);
+      act(() => prodStore.getState().openSBox(null));
+
+      // Prod AppBar Help menu omits Keyboard Shortcuts.
+      const prodHelpBtn = prodEl.querySelector('.appbar button[title="Help"]') as HTMLButtonElement;
+      act(() => prodHelpBtn.click());
+      expect([...prodEl.querySelectorAll(".menu .row")].map((r) => r.textContent)).not.toContain("Keyboard Shortcuts");
+      expect(prodEl.querySelectorAll(".menu .row.unported")).toHaveLength(0);
+      act(() => prodHelpBtn.click());
+
+      // Prod Timeline context menu omits Rename, Suppress Features, Roll History Marker Here.
+      const prodTlItem = prodEl.querySelector(".tlitem") as HTMLElement;
+      act(() => {
+        prodTlItem.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+      });
+      const prodTlLabels = [...prodEl.querySelectorAll(".menu .row")].map((r) => r.textContent);
+      expect(prodTlLabels).toContain("Edit Sketch");
+      expect(prodTlLabels).not.toContain("Rename");
+      expect(prodTlLabels).not.toContain("Suppress Features");
+      expect(prodTlLabels).not.toContain("Roll History Marker Here");
+      expect(prodEl.querySelectorAll(".menu .row.unported")).toHaveLength(0);
+
+      act(() => prodRoot.unmount());
+      prodEl.remove();
     } finally {
       vi.doUnmock("../src/ui/unported.js");
       vi.resetModules();
