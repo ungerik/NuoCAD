@@ -144,7 +144,7 @@ export function tokenFor(c: DesktopComputeConfig, token: string, keptFor: string
 }
 
 /** Writes `text` to `file` whole or not at all, readable by this account only. */
-function writeWhole(file: string, text: string): void {
+export function writeWhole(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(tmp, text, { mode: 0o600 });

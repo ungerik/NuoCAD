@@ -54,6 +54,8 @@ import {
 import { errorText } from "../util/error";
 import { designName, documentGeneration, dropChanges, linksReplaced, markDocumentReplaced } from "./file";
 import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
+import type { DesktopSecrets } from "../electron/api.js";
+import { desktop } from "./desktop";
 import { appStorage, onStorageChanged } from "./prefs";
 import { endTool } from "./sketch/tools";
 import { REPLAYING, useStore } from "./store";
@@ -108,32 +110,124 @@ function readSettings(): StorageSettings {
   }
 }
 
+/** The desktop edition's keychain for the remembered credentials (src/electron/secrets.ts), or null in a browser. */
+function keychain(): DesktopSecrets | null {
+  return desktop()?.secrets ?? null;
+}
+
+/** What the Remember checkbox says: where remembered credentials go in this edition. */
+export function rememberLabel(): string {
+  return keychain() ? "Remember tokens in this computer's keychain" : "Remember tokens in browser storage";
+}
+
+/** The credentials of `s` as the keychain keeps them, or null when there are none. */
+function secretsText(s: StorageSettings): string | null {
+  const v = { githubToken: s.githubToken, dropboxToken: s.dropboxToken, gdriveToken: s.gdriveToken, onedriveToken: s.onedriveToken, s3AccessKeyId: s.s3.accessKeyId, s3SecretAccessKey: s.s3.secretAccessKey };
+  return Object.values(v).some(Boolean) ? JSON.stringify(v) : null;
+}
+
+/** `s` with the credentials the keychain kept, where `s` has none of its own (one typed meanwhile wins). */
+function withSecrets(s: StorageSettings, text: string): StorageSettings {
+  let p: Record<string, unknown>;
+  try {
+    p = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return s;
+  }
+  const pick = (own: string, k: string) => own || (typeof p[k] === "string" ? (p[k] as string).slice(0, 4096) : "");
+  return {
+    ...s,
+    githubToken: pick(s.githubToken, "githubToken"),
+    dropboxToken: pick(s.dropboxToken, "dropboxToken"),
+    gdriveToken: pick(s.gdriveToken, "gdriveToken"),
+    onedriveToken: pick(s.onedriveToken, "onedriveToken"),
+    s3: { ...s.s3, accessKeyId: pick(s.s3.accessKeyId, "s3AccessKeyId"), secretAccessKey: pick(s.s3.secretAccessKey, "s3SecretAccessKey") },
+  };
+}
+
+/** The text the keychain was last asked to keep (undefined: not asked yet this session). */
+let keptSecrets: string | null | undefined;
+/** The newest text to keep, while a keep is under way: the ones typed in between are skipped, never written late. */
+let pendingSecrets: { readonly text: string | null } | null = null;
+let keepingSecrets = false;
+
+/** Keeps `text` in the keychain (null: forgets it), one write at a time, the newest last. */
+function keepSecrets(box: DesktopSecrets, text: string | null): void {
+  pendingSecrets = { text };
+  if (keepingSecrets) return;
+  keepingSecrets = true;
+  void (async () => {
+    try {
+      while (pendingSecrets) {
+        const next = pendingSecrets.text;
+        pendingSecrets = null;
+        if (next === keptSecrets) continue;
+        keptSecrets = next;
+        try {
+          const state = await box.save(next);
+          if (state.problem) useStore.getState().say(state.problem, true);
+        } catch (e) {
+          useStore.getState().say(`The credentials could not be kept: ${errorText(e)}`, true);
+        }
+      }
+    } finally {
+      keepingSecrets = false;
+    }
+  })();
+}
+
 function persistSettings(s: StorageSettings): void {
+  const box = keychain();
+  // The desktop edition keeps remembered credentials in the keychain, so its localStorage never holds them.
+  if (box) keepSecrets(box, s.rememberCredentials ? secretsText(s) : null);
   try {
     const storage = appStorage();
     if (!storage) return;
-    // Only persist tokens / secret keys when the user explicitly opted in (`rememberCredentials: true`).
-    const toStore: StorageSettings = s.rememberCredentials
-      ? s
-      : {
-          rememberCredentials: false,
-          githubToken: "",
-          dropboxToken: "",
-          gdriveToken: "",
-          onedriveToken: "",
-          s3: {
-            endpoint: s.s3.endpoint,
-            bucket: s.s3.bucket,
-            region: s.s3.region,
-            accessKeyId: "",
-            secretAccessKey: "",
-            prefix: s.s3.prefix ?? "",
-          },
-        };
+    // Only persist tokens / secret keys when the user explicitly opted in (`rememberCredentials: true`), and in the
+    // browser only: the desktop edition's are in the keychain.
+    const toStore: StorageSettings =
+      s.rememberCredentials && !box
+        ? s
+        : {
+            rememberCredentials: s.rememberCredentials,
+            githubToken: "",
+            dropboxToken: "",
+            gdriveToken: "",
+            onedriveToken: "",
+            s3: {
+              endpoint: s.s3.endpoint,
+              bucket: s.s3.bucket,
+              region: s.s3.region,
+              accessKeyId: "",
+              secretAccessKey: "",
+              prefix: s.s3.prefix ?? "",
+            },
+          };
     storage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(toStore));
   } catch {
     // Ignore storage quota or disabled storage
   }
+}
+
+/** The desktop edition, at start and when the preferences storage changes: the credentials the keychain remembers come
+ *  back, and any an earlier build left in localStorage move to the keychain (persistSettings writes both). */
+export async function loadRememberedSecrets(): Promise<void> {
+  const box = keychain();
+  if (!box) return;
+  // Not remembered: nothing stays in the keychain or in localStorage (an earlier build may have left some there).
+  if (!useStorageUI.getState().settings.rememberCredentials) return persistSettings(useStorageUI.getState().settings);
+  let text: string | null = null;
+  try {
+    text = await box.load();
+  } catch {
+    // Nothing kept, or the keychain refused: the tokens are typed again.
+  }
+  const s = useStorageUI.getState().settings;
+  if (!s.rememberCredentials) return; // unticked meanwhile: forgotten
+  const merged = text ? withSecrets(s, text) : s;
+  if (text) keptSecrets = text;
+  useStorageUI.setState({ settings: merged });
+  persistSettings(merged);
 }
 
 export interface StorageUIState {
@@ -183,8 +277,13 @@ export const useStorageUI = create<StorageUIState>()((set, get) => ({
   },
 }));
 
-// Honor `configurePrefsStorage` (including `storage: null` for embedding hosts).
-onStorageChanged(() => useStorageUI.setState({ settings: readSettings() }));
+// Honor `configurePrefsStorage` (including `storage: null` for embedding hosts); the desktop edition's remembered
+// credentials come from its keychain.
+onStorageChanged(() => {
+  useStorageUI.setState({ settings: readSettings() });
+  void loadRememberedSecrets();
+});
+void loadRememberedSecrets();
 
 let registry: StorageRegistry | null = null;
 let githubSingleton: GitHubBackend | null = null;

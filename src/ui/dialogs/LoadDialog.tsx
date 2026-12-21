@@ -27,6 +27,7 @@ import {
   loadLocalDirectoryInBrowser,
   ONEDRIVE_BACKEND_ID,
   OPFS_BACKEND_ID,
+  rememberLabel,
   S3_BACKEND_ID,
   useStorageUI,
 } from "../storage";
@@ -331,7 +332,7 @@ export function LoadDialog() {
                   checked={settings.rememberCredentials}
                   onChange={(e) => updateSettings({ rememberCredentials: e.target.checked })}
                 />
-                <span>Remember tokens in browser storage</span>
+                <span>{rememberLabel()}</span>
               </label>
 
               {ghInspection ? (
@@ -406,7 +407,7 @@ export function LoadDialog() {
                   checked={settings.rememberCredentials}
                   onChange={(e) => updateSettings({ rememberCredentials: e.target.checked })}
                 />
-                <span>Remember tokens in browser storage</span>
+                <span>{rememberLabel()}</span>
               </label>
             </div>
           )}

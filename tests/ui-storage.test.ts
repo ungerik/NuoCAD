@@ -180,6 +180,55 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     }
   });
 
+  // The desktop edition remembers credentials in the system keychain through its preload (window.nuocadDesktop.secrets,
+  // src/electron/secrets.ts), never in localStorage: they come back at start, ones an earlier build left in
+  // localStorage move to the keychain, and unticking Remember forgets them there.
+  it("keeps remembered credentials in the desktop edition's keychain, never in its localStorage", async () => {
+    let kept: string | null = JSON.stringify({ dropboxToken: "dbx_kept", s3SecretAccessKey: "s3_kept" });
+    const saves: (string | null)[] = [];
+    const g = globalThis as { nuocadDesktop?: unknown };
+    g.nuocadDesktop = {
+      edition: "desktop",
+      secrets: {
+        load: async () => kept,
+        save: async (text: string | null) => (saves.push(text), (kept = text), { kept: text !== null, encrypted: true }),
+      },
+    };
+    const { loadRememberedSecrets, rememberLabel } = await import("../src/ui/storage.js");
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+    try {
+      expect(rememberLabel()).toBe("Remember tokens in this computer's keychain");
+      // An earlier build's localStorage with a token in it, and Remember on.
+      const host = memoryStorage();
+      host.map.set(STORAGE_SETTINGS_KEY, JSON.stringify({ rememberCredentials: true, githubToken: "ghp_left_behind", s3: { endpoint: "https://s3.test", bucket: "parts" } }));
+      configurePrefsStorage({ storage: host });
+      await loadRememberedSecrets();
+      await settle();
+      const s = useStorageUI.getState().settings;
+      expect([s.githubToken, s.dropboxToken, s.s3.secretAccessKey, s.s3.endpoint]).toEqual(["ghp_left_behind", "dbx_kept", "s3_kept", "https://s3.test"]);
+      // localStorage keeps the switch and the S3 place, no credential; the keychain has all three.
+      const stored = host.map.get(STORAGE_SETTINGS_KEY)!;
+      expect(JSON.parse(stored)).toMatchObject({ rememberCredentials: true, githubToken: "", dropboxToken: "", s3: { endpoint: "https://s3.test", secretAccessKey: "" } });
+      expect(JSON.parse(kept!)).toMatchObject({ githubToken: "ghp_left_behind", dropboxToken: "dbx_kept", s3SecretAccessKey: "s3_kept" });
+
+      // A token typed now goes to the keychain only.
+      useStorageUI.getState().updateSettings({ onedriveToken: "od_typed" });
+      await settle();
+      expect(JSON.parse(kept!)).toMatchObject({ onedriveToken: "od_typed" });
+      expect(host.map.get(STORAGE_SETTINGS_KEY)).not.toContain("od_typed");
+
+      // Unticking Remember forgets them in the keychain; they stay in memory for this session.
+      useStorageUI.getState().updateSettings({ rememberCredentials: false });
+      await settle();
+      expect([kept, saves.at(-1)]).toEqual([null, null]);
+      expect(useStorageUI.getState().settings.onedriveToken).toBe("od_typed");
+    } finally {
+      delete g.nuocadDesktop;
+      useStorageUI.setState({ settings: { ...useStorageUI.getState().settings, rememberCredentials: false, githubToken: "", dropboxToken: "", onedriveToken: "", s3: { ...useStorageUI.getState().settings.s3, accessKeyId: "", secretAccessKey: "" } } });
+    }
+    expect(rememberLabel()).toBe("Remember tokens in browser storage");
+  });
+
   it("blocks voice-note hotkey while SaveDialog or LoadDialog is open", () => {
     const listeners = new Map<string, Set<(e: unknown) => void>>();
     const prevAdd = globalThis.addEventListener;
@@ -291,6 +340,8 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(html).toContain("OneDrive");
     expect(html).toContain("S3-compatible");
     expect(html).toContain("Remember tokens in browser storage");
+    // The desktop edition's checkbox, as rememberLabel() words it there.
+    expect(html).toContain("Remember tokens in this computer's keychain");
   });
 
   // Value: protects=saveDesignToBackend, loadDesignFromBackend, Ctrl+S save-back via storageHooks, and open-design screenshot CRUD;

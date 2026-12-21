@@ -27,6 +27,10 @@ export const CHANNELS = {
   computeCancel: "nuocad:compute.cancel",
   /** renderer ⇄ main: Test Connection. */
   computeCheck: "nuocad:compute.check",
+  /** renderer ⇄ main: the storage credentials the page remembers (src/electron/secrets.ts), read back at start. */
+  secretsLoad: "nuocad:secrets.load",
+  /** renderer ⇄ main: keep (or, with null, forget) them in the keychain; answers where they are kept. */
+  secretsSave: "nuocad:secrets.save",
   /** main → renderer: a design the system asked the app to open (a `.nuocad` file opened with it, EL4). */
   openFile: "nuocad:open-file",
   /** main → renderer: the updates' state, at each change (EL5). */
@@ -113,6 +117,22 @@ export interface TokenState {
   readonly problem?: string;
 }
 
+/** Whether the main process keeps the storage credentials (secrets.ts), and how. */
+export interface SecretsState {
+  readonly kept: boolean;
+  /** The operating system's keychain encrypts them (safeStorage); false: a file only the user's account may read. */
+  readonly encrypted: boolean;
+  /** Keeping or forgetting them on disk failed: what to tell the user. */
+  readonly problem?: string;
+}
+
+/** The storage credentials the page remembers (GitHub, Dropbox, Google Drive, OneDrive tokens, S3 keys), as one text
+ *  the page writes and reads: kept in the keychain by the main process instead of the page's localStorage. */
+export interface DesktopSecrets {
+  load(): Promise<string | null>;
+  save(text: string | null): Promise<SecretsState>;
+}
+
 /** A running job's progress, as compute/types.ts Progress has it. */
 export type JobProgress = Progress;
 
@@ -183,6 +203,8 @@ export interface DesktopApi {
   onOpenFile(open: (file: GivenFile) => void): void;
   readonly updates: DesktopUpdates;
   readonly agent: DesktopAgent;
+  /** The storage credentials, in the keychain (absent in a preload older than this page). */
+  readonly secrets?: DesktopSecrets;
 }
 
 declare global {
