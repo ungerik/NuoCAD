@@ -52,7 +52,7 @@ import {
   type StorageErrorCode,
 } from "../storage/index";
 import { errorText } from "../util/error";
-import { designName, openNow, dropChanges, linksReplaced, markDocumentReplaced } from "./file";
+import { designName, openNow, dropChanges, linksReplaced } from "./file";
 import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
 import { appStorage, onStorageChanged } from "./prefs";
 import { endTool } from "./sketch/tools";

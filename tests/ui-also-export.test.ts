@@ -75,7 +75,7 @@ describe("Also save as in the app", () => {
     await block(["3mf", "stl"]);
     const b = browser();
     expect(await chooseAlsoSaveFolder()).toBe(true);
-    expect(said()?.text).toBe("Also save as writes into Parts at each Save, while this page is open");
+    expect(said()?.text).toBe("Each Save now also exports into Parts, while this page is open");
     expect(await saveDesign()).toBe(true);
     expect([...b.folder.keys()]).toEqual(["Bracket.stl", "Bracket.3mf"]);
     expect(b.designs).toHaveLength(2);
@@ -85,7 +85,7 @@ describe("Also save as in the app", () => {
       ["file.save_mesh", "Bracket.3mf", "3mf"],
     ]);
     expect(findEvidence(project, b.folder.get("Bracket.stl")!)).toHaveLength(1);
-    expect(said()?.text).toContain("also saved Bracket.stl, Bracket.3mf");
+    expect(said()?.text).toContain("also exported Bracket.stl, Bracket.3mf");
     expect(useStore.getState().doc.changed).toBeFalsy();
 
     await mutated({ op: "amend", stepId: useStore.getState().snapshot!.state.steps[3]!.stepId, params: { distance: 25 } }, "taller");
@@ -109,7 +109,7 @@ describe("Also save as in the app", () => {
     const project = lastSaved(b.designs);
     expect(evidenceOf(project).records.map((r) => [r.command, r.files[0]!.name, r.params])).toEqual([["file.export_step", "Bracket.step", { name: "Bracket", path: "Bracket.step" }]]);
     expect(findEvidence(project, b.folder.get("Bracket.step")!)).toHaveLength(1);
-    expect(said()).toMatchObject({ text: expect.stringContaining("also saved Bracket.step (with export records)"), error: false });
+    expect(said()).toMatchObject({ text: expect.stringContaining("also exported Bracket.step (with export records)"), error: false });
   });
 
   // Save As into the chosen folder: the file is known only after its picker, and the folder still holds it.
@@ -132,20 +132,20 @@ describe("Also save as in the app", () => {
     let b = browser("none");
     expect(await chooseAlsoSaveFolder()).toBe(false);
     expect(await saveDesign()).toBe(true);
-    expect(said()).toMatchObject({ text: expect.stringContaining("Also save as STL: not written, this browser gives a page no folder"), error: true });
+    expect(said()).toMatchObject({ text: expect.stringContaining("Export on save: STL not written, this browser gives a page no folder"), error: true });
     expect(b.designs).toHaveLength(1);
     expect(evidenceOf(lastSaved(b.designs)).records).toEqual([]);
 
     b = browser();
     expect(await saveDesign()).toBe(true);
-    expect(said()?.text).toContain("no folder to write in was chosen (File > Choose Folder for Also Save As…");
+    expect(said()?.text).toContain("no folder was chosen (choose the design's folder with File > Choose Folder for Export on Save…");
     expect(b.asked()).toBe(0);
 
     b = browser({ folder: OTHER, name: "Downloads" });
     expect(await chooseAlsoSaveFolder()).toBe(false);
-    expect(said()).toMatchObject({ text: "Also save as: Downloads does not hold Bracket.nuocad; choose the folder it is saved in", error: true });
+    expect(said()).toMatchObject({ text: "Export on save: Downloads does not contain Bracket.nuocad; choose the folder it is saved in", error: true });
     expect(await saveDesign()).toBe(true);
-    expect(said()?.text).toContain("no folder to write in was chosen");
+    expect(said()?.text).toContain("no folder was chosen");
     expect(b.folder.size).toBe(0);
 
     b = browser();
@@ -180,7 +180,7 @@ describe("Also save as in the app", () => {
     expect(await chooseAlsoSaveFolder()).toBe(true);
     expect(await saveDesign()).toBe(true);
     expect([...b.folder.keys()]).toEqual(["Bracket.stl"]);
-    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("also saved Bracket.stl (with export records); 3MF was not written to Bracket.3mf: disk full"), error: true }));
+    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("also exported Bracket.stl (with export records); 3MF was not written to Bracket.3mf: disk full"), error: true }));
     // Only the file written has a record: a record names a file that exists.
     expect(evidenceOf(lastSaved(b.designs)).records.map((r) => r.files[0]!.name)).toEqual(["Bracket.stl"]);
     expect(useStore.getState().doc.changed).toBeFalsy();
@@ -192,7 +192,7 @@ describe("Also save as in the app", () => {
       return { name: handle ? (handle as { name: string }).name : name, handle: handle ?? DESIGN };
     } });
     expect(await saveDesign()).toBe(true);
-    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("also saved Bracket.stl, Bracket.3mf; their export records were not written, the design file could not take them (the file is locked)"), error: true }));
+    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("also exported Bracket.stl, Bracket.3mf; their export records were not written, the design file could not take them (the file is locked)"), error: true }));
     expect([...b.folder.keys()]).toEqual(["Bracket.stl", "Bracket.3mf"]);
     expect(b.designs).toHaveLength(1);
 
@@ -208,12 +208,12 @@ describe("Also save as in the app", () => {
 
     b = failing({ save: async (name, bytes) => (b.designs.push(bytes), { name, handle: null }) });
     expect(await saveDesign()).toBe(true);
-    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("Also save as STL, 3MF: not written, the design was downloaded"), error: true }));
+    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("Export on save: STL, 3MF not written, the design was downloaded"), error: true }));
     expect(b.folder.size).toBe(0);
 
     b = failing({ holds: async () => { throw new Error("the folder is gone"); } });
     expect(await saveDesign()).toBe(true);
-    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("Also save as STL, 3MF: not written, the folder is gone"), error: true }));
+    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("Export on save: STL, 3MF not written, the folder is gone"), error: true }));
     expect(b.folder.size).toBe(0);
   });
 
@@ -225,7 +225,7 @@ describe("Also save as in the app", () => {
     const b = browser({ folder: OTHER, name: "Downloads" });
     expect(await chooseAlsoSaveFolder()).toBe(true);
     expect(await saveDesign(true)).toBe(true);
-    expect(said()).toMatchObject({ text: expect.stringContaining("the folder chosen, Downloads, does not hold Bracket.nuocad"), error: true });
+    expect(said()).toMatchObject({ text: expect.stringContaining("the chosen folder, Downloads, does not contain Bracket.nuocad"), error: true });
     expect(b.folder.size).toBe(0);
     expect(b.designs).toHaveLength(1);
   });
@@ -283,7 +283,7 @@ describe("Also save as in the app", () => {
       expect(await first).toBe(true);
       expect(evidenceOf(lastSaved(b.designs)).records.map((r) => r.rev)).toEqual([newer]);
       expect(findEvidence(lastSaved(b.designs), b.folder.get("Bracket.stl")!)).toHaveLength(1);
-      expect(said()?.text).toContain("Also save as: left to the Save that followed this one");
+      expect(said()?.text).toContain("Export on save: skipped, the Save that followed this one exports the files");
     } finally {
       useStore.setState({ read });
     }
@@ -316,7 +316,7 @@ describe("Also save as in the app", () => {
       expect(await first).toBe(true);
       expect([...b.folder.keys()]).toEqual(["Bracket.stl", "Bracket.3mf"]);
       expect(evidenceOf(lastSaved(b.designs)).records).toHaveLength(2);
-      expect(said()?.text).toContain("also saved Bracket.stl, Bracket.3mf (with export records)");
+      expect(said()?.text).toContain("also exported Bracket.stl, Bracket.3mf (with export records)");
     } finally {
       useStore.setState({ read });
     }
@@ -353,7 +353,7 @@ describe("Also save as in the app", () => {
       const doc = useStore.getState().doc;
       expect([doc.name, doc.handle, doc.savedRevision]).toEqual(["Copy", COPY, newer]);
       expect(b.folder.size).toBe(0);
-      expect(said()?.text).toContain("Also save as: left to the Save that followed this one");
+      expect(said()?.text).toContain("Export on save: skipped, the Save that followed this one exports the files");
     } finally {
       useStore.setState({ read });
     }
@@ -373,9 +373,9 @@ describe("Also save as in the app", () => {
       useStore.setState({ replay: null });
     }
     expect(b.folder.size).toBe(0);
-    expect(said()).toMatchObject({ text: expect.stringContaining("Also save as STL: not written, a replay is under way"), error: true });
+    expect(said()).toMatchObject({ text: expect.stringContaining("Export on save: STL not written, a replay is under way"), error: true });
     expect(FILE_MESSAGE.test(said()!.text)).toBe(true);
-    expect(FILE_MESSAGE.test("Also save as: Downloads does not hold Bracket.nuocad; choose the folder it is saved in")).toBe(true);
+    expect(FILE_MESSAGE.test("Export on save: Downloads does not contain Bracket.nuocad; choose the folder it is saved in")).toBe(true);
   });
 
   // The Design Properties checkboxes: ticking changes also_export through the same one step as the text fields; the
@@ -387,7 +387,7 @@ describe("Also save as in the app", () => {
     const ticked = { ...d, ...withAlso(d, "step", true) };
     const both = { ...ticked, ...withAlso(ticked, "stl", true) };
     expect(alsoExportChange(both)).toEqual(["stl", "step"]);
-    expect(appliedFields(appliedRecord(both))).toEqual([["Also save as", "stl, step"]]);
+    expect(appliedFields(appliedRecord(both))).toEqual([["Export on save", "stl, step"]]);
     useStore.getState().openProperties(both);
     await applyDesignProperties(both);
     expect(useStore.getState().snapshot!.state.metadata).toEqual({ also_export: ["stl", "step"] });
@@ -395,7 +395,7 @@ describe("Also save as in the app", () => {
     expect(again.also).toEqual(["stl", "step"]);
     const off = { ...again, ...withAlso(again, "stl", false), ...withAlso(again, "step", false) };
     expect(alsoExportChange({ ...off, also: [] })).toEqual([]);
-    expect(staleFields({ ...again, also: [] }, { also_export: ["3mf"] })).toEqual(["Also save as"]);
+    expect(staleFields({ ...again, also: [] }, { also_export: ["3mf"] })).toEqual(["Export on save"]);
     await applyDesignProperties({ ...again, also: [] });
     expect(useStore.getState().snapshot!.state.metadata).toBeUndefined();
   });
