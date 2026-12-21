@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Transport } from "../runtime/client.js";
 import { App } from "./App.js";
 import { attachAgentAccess } from "./agent/agent.js";
+import { pressPrefsButton } from "./dialogs/prefsPages.js";
 import { configurePrefsStorage, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
 import { ALL_THEME_CSS_PROPERTIES } from "./theme.js";
@@ -35,8 +36,8 @@ export interface MountedNuoCAD {
   /** Resolves once the connection attempt ended: the runtime answered its first snapshot, or it did not start, which
    *  the app shows with its reason (it does not reject). */
   readonly ready: Promise<void>;
-  /** Removes the app from the element and puts the theme properties, classes, data-theme and adopted theme CSS of the
-   *  page root back as they were before the mount. The runtime keeps running: the host owns it (and terminates a Worker
+  /** Removes the app from the element and puts the theme properties, data-theme and adopted theme CSS of the page root
+   *  back as they were before the mount (NuoCAD's `dark` class sits on its own `.nuocad-root`, never on the page's). The runtime keeps running: the host owns it (and terminates a Worker
    *  itself), and may mount NuoCAD on it again. */
   unmount(): void;
 }
@@ -63,7 +64,6 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   );
   const pageTheme = page.dataset["theme"];
   const pageThemeId = page.dataset["themeId"];
-  const pageHadDark = page.classList.contains("dark");
 
   // Register host themes and custom-theme storage before resolving theme defaults.
   const stopThemes = configureThemes({
@@ -106,6 +106,9 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       if (unmounted) return;
       unmounted = true;
       recorder.dispose();
+      // An open Preferences window ends with the session, keeping its changes: its Cancel snapshot belongs to this
+      // mount's storage and would otherwise be written into the storage of a later mount.
+      pressPrefsButton("ok");
       stopAgent();
       stopTheme();
       stopPrefs();
@@ -121,8 +124,6 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       else page.dataset["theme"] = pageTheme;
       if (pageThemeId === undefined) delete page.dataset["themeId"];
       else page.dataset["themeId"] = pageThemeId;
-      page.classList.toggle("dark", pageHadDark);
-      if (page.getAttribute("class") === "") page.removeAttribute("class");
       mounted = false;
     },
   };

@@ -28,9 +28,11 @@ export function App() {
   useEffect(() => installKeys(), []);
   useEffect(() => installVoice(), []);
   const replaying = useStore((s) => s.replay !== null);
+  // Tailwind's `dark:` variant and the dark tokens read `.dark` here, so an embedding page's own <html> class stays its.
+  const dark = useStore((s) => s.theme === "dark");
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   return (
-    <div ref={setRootEl} className="app nuocad-root">
+    <div ref={setRootEl} className={dark ? "app nuocad-root dark" : "app nuocad-root"}>
       <PortalContainerProvider value={rootEl}>
         <AppBar />
         <Toolbar />

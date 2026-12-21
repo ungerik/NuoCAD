@@ -43,6 +43,12 @@ function heldRuntime(): { transport: Transport; hello(h: Hello): void } {
   return { transport, hello: (h) => transport.onmessage?.({ data: h }) };
 }
 
+/** A Web Storage stand-in holding `initial`. */
+function mapStorage(initial: Record<string, string>): { data: Map<string, string>; getItem(k: string): string | null; setItem(k: string, v: string): void } {
+  const data = new Map(Object.entries(initial));
+  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
+}
+
 const live: MountedNuoCAD[] = [];
 
 /** mountNuoCAD into a fresh element, unmounted after the test. */
@@ -232,7 +238,7 @@ describe("mountNuoCAD", () => {
     }
   });
 
-  it("mounts host themes by non-slug ID, adopts sanitized CSS, and restores root class/data-theme-id/CSS on unmount", () => {
+  it("mounts host themes by non-slug ID, adopts sanitized CSS, and restores root class/data-theme-id/CSS on unmount", async () => {
     const page = document.documentElement;
     try {
       page.removeAttribute("class");
@@ -251,7 +257,9 @@ describe("mountNuoCAD", () => {
       });
       expect(page.dataset["themeId"]).toBe("com.wingwright.studio");
       expect(page.dataset["theme"]).toBe("dark");
-      expect(page.classList.contains("dark")).toBe(true);
+      // NuoCAD's dark class is on its own root, not the page's <html> (an embedding host's dark mode).
+      expect(page.classList.contains("dark")).toBe(false);
+      await vi.waitFor(() => expect(document.querySelector(".app.nuocad-root")?.classList.contains("dark")).toBe(true));
       expect(findTheme("com.wingwright.studio")?.source).toBe("host");
       const adoptedRules = () =>
         document.adoptedStyleSheets.flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join("\n");
@@ -270,6 +278,94 @@ describe("mountNuoCAD", () => {
       page.removeAttribute("class");
       delete page.dataset["theme"];
       delete page.dataset["themeId"];
+    }
+  });
+
+  // Value: protects=an embedding host's own dark mode: NuoCAD never sets, clears or restores the `dark` class of the
+  // page's <html> (its own goes on .nuocad-root), so a host toggling it while NuoCAD is mounted keeps its choice after
+  // unmount; fails_when=applyTheme toggles `dark` on documentElement or unmount puts back the mount-time class;
+  // why_new=review finding (native, Codex): the earlier test asserted the <html> class; seam=none.
+  it("leaves the host page's <html> dark class to the host", async () => {
+    const page = document.documentElement;
+    try {
+      page.classList.add("dark");
+      const runtime = heldRuntime().transport;
+      const m = mount(runtime, "light");
+      expect(page.classList.contains("dark")).toBe(true);
+      await vi.waitFor(() => expect(document.querySelector(".app.nuocad-root")).not.toBeNull());
+      expect(document.querySelector(".app.nuocad-root")!.classList.contains("dark")).toBe(false);
+      page.classList.remove("dark");
+      m.unmount();
+      expect(page.classList.contains("dark")).toBe(false);
+    } finally {
+      page.removeAttribute("class");
+      page.removeAttribute("style");
+      delete page.dataset["theme"];
+      delete page.dataset["themeId"];
+    }
+  });
+
+  // Value: protects=an open Preferences window ends with its mount, so pressing Cancel after a remount on other
+  // storage writes nothing of the earlier session (its preferences or its themes) into the new storage;
+  // fails_when=unmount leaves the window and its Cancel snapshot alive; why_new=review finding (Codex); seam=none.
+  it("ends an open Preferences window on unmount, so a later Cancel leaves the next mount's storage alone", async () => {
+    const { pressPrefsButton, openPreferences, usePrefsWindow } = await import("../src/ui/dialogs/prefsPages.js");
+    const { prefs, setPref, STORAGE_KEY } = await import("../src/ui/prefs.js");
+    const { serializeThemeFile } = await import("../src/ui/theme/importers.js");
+    const { THEMES_STORAGE_KEY, findTheme: find } = await import("../src/ui/theme/registry.js");
+    const earlier = { id: "from-a", label: "From A", appearance: "dark" as const, colors: createVividThemeColors("dark", "#111827", "#38bdf8") };
+    const a = mapStorage({
+      [STORAGE_KEY]: JSON.stringify({ preferences: { theme: "light" } }),
+      [THEMES_STORAGE_KEY]: JSON.stringify([serializeThemeFile(earlier)]),
+    });
+    const b = mapStorage({});
+    const runtime = heldRuntime().transport;
+    const first = mount(runtime, undefined, { preferences: { storage: a } });
+    openPreferences("Appearance");
+    setPref("theme", "dark");
+    first.unmount();
+    expect(usePrefsWindow.getState().open).toBe(false);
+    mount(runtime, undefined, { preferences: { storage: b } });
+    pressPrefsButton("cancel");
+    expect(prefs().theme).toBe("dark");
+    expect(b.data.get(STORAGE_KEY) ?? "").not.toContain("light");
+    expect(b.data.has(THEMES_STORAGE_KEY)).toBe(false);
+    expect(find("from-a")).toBeNull();
+  });
+
+  // Value: protects=with Theme = System and both System palettes set, an OS light/dark change re-applies the matching
+  // palette in a mounted app, and unmount stops listening; fails_when=followThemePreference drops its media listener or
+  // reads theme_id instead of the slot, or unmount leaves the listener; why_new=coverage gap (System slots were tested
+  // through resolvedThemeId only); seam=matchMedia (the OS setting, stubbed with a controllable change listener).
+  it("re-applies the System palette when the OS appearance changes, and stops listening on unmount", async () => {
+    let osDark = true;
+    const listeners = new Set<() => void>();
+    const scheme = {
+      media: "(prefers-color-scheme: dark)",
+      get matches() {
+        return osDark;
+      },
+      addEventListener: (_type: string, fn: () => void) => void listeners.add(fn),
+      removeEventListener: (_type: string, fn: () => void) => void listeners.delete(fn),
+    };
+    const other = (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+    vi.stubGlobal("matchMedia", (query: string) => (query === scheme.media ? scheme : other(query)));
+    try {
+      const m = mount(heldRuntime().transport, undefined, {
+        preferences: { storage: null, defaults: { theme: "system", theme_id_light: "grove", theme_id_dark: "ocean" } },
+      });
+      expect(useStore.getState().theme).toBe("dark");
+      expect(useStore.getState().themeId).toBe("ocean");
+      expect(listeners.size).toBeGreaterThan(0);
+      osDark = false;
+      for (const fn of [...listeners]) fn();
+      expect(useStore.getState().theme).toBe("light");
+      expect(useStore.getState().themeId).toBe("grove");
+      expect(document.documentElement.dataset["themeId"]).toBe("grove");
+      m.unmount();
+      expect(listeners.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

@@ -235,6 +235,65 @@ export function themeCssWithoutDeclarations(css: string, drop: (candidate: strin
   return kept;
 }
 
+// The declarations an imported (untrusted) theme's CSS may make: how things look, never where they are, whether they
+// show, or what takes the pointer. Kept: colours (`color`, `accent-color`, `caret-color`, `scrollbar-color`, SVG `fill`,
+// `stroke` and the like), backgrounds, borders (colour, style, width, radius), outlines, `box-shadow`, `text-shadow`,
+// font family, weight, style and features, `letter-spacing`, `word-spacing`, `text-transform`, text decoration, and
+// custom properties (`--*`, which the app's own rules read). Dropped, with every other property: layout and size
+// (`display`, `width`, `margin`, `font-size`, `line-height`, ...), `visibility`, `opacity`, `position`, `inset`,
+// `z-index`, `pointer-events`, `transform`, `clip`/`clip-path`, `mask`, `filter`, `content`, animations and
+// transitions, `cursor`. So `body { display: none !important }` hides nothing, and nothing covers the host page or the
+// controls that would undo the theme. Rules with no place in a scoped theme (`@page`) are dropped whole.
+const COSMETIC_PROPERTIES: readonly RegExp[] = [
+  /^--/,
+  /^(?:color|accent-color|caret-color|scrollbar-color|fill|fill-opacity|stroke|stroke-opacity|stop-color|stop-opacity|flood-color|lighting-color)$/,
+  /^background(?:-(?:color|image|position(?:-[xy])?|size|repeat(?:-[xy])?|origin|clip|attachment|blend-mode))?$/,
+  /^border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?(?:-(?:color|style|width))?$/,
+  /^border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius$/,
+  /^outline(?:-(?:color|style|width|offset))?$/,
+  /^(?:box-shadow|text-shadow|letter-spacing|word-spacing|text-transform)$/,
+  /^font-(?:family|weight|style|stretch|kerning|optical-sizing|feature-settings|variation-settings|synthesis(?:-[a-z-]+)?|variant(?:-[a-z-]+)?)$/,
+  /^text-decoration(?:-(?:color|line|style|thickness|skip-ink))?$/,
+  /^text-underline-(?:offset|position)$/,
+];
+
+function isCosmeticThemeProperty(property: string): boolean {
+  const p = property.trim().toLowerCase();
+  return COSMETIC_PROPERTIES.some((re) => re.test(p));
+}
+
+/** Removes every non-cosmetic declaration (COSMETIC_PROPERTIES) from the style rules under `parent`, in nested group
+ *  rules and keyframes too, and drops `@page` rules. `@font-face` and `@property` keep their descriptors: they define a
+ *  font or a custom property and place nothing. */
+function keepCosmeticDeclarations(parent: RuleParent): void {
+  for (let i = parent.cssRules.length - 1; i >= 0; i -= 1) {
+    const rule = parent.cssRules[i];
+    if (!rule) continue;
+    if (typeof CSSPageRule !== "undefined" && rule instanceof CSSPageRule) {
+      parent.deleteRule(i);
+      continue;
+    }
+    if (typeof CSSFontFaceRule !== "undefined" && rule instanceof CSSFontFaceRule) continue;
+    if ("style" in rule && rule.style instanceof CSSStyleDeclaration) {
+      for (let j = rule.style.length - 1; j >= 0; j -= 1) {
+        const property = rule.style.item(j);
+        if (!isCosmeticThemeProperty(property)) rule.style.removeProperty(property);
+      }
+    }
+    if (typeof CSSKeyframesRule !== "undefined" && rule instanceof CSSKeyframesRule) {
+      for (const frame of rule.cssRules) {
+        if (!("style" in frame) || !(frame.style instanceof CSSStyleDeclaration)) continue;
+        for (let j = frame.style.length - 1; j >= 0; j -= 1) {
+          const property = frame.style.item(j);
+          if (!isCosmeticThemeProperty(property)) frame.style.removeProperty(property);
+        }
+      }
+    } else if ("cssRules" in rule && "deleteRule" in rule) {
+      keepCosmeticDeclarations(rule as CSSRule & RuleParent);
+    }
+  }
+}
+
 let themeSheet: CSSStyleSheet | null = null;
 let appliedCss = "";
 
@@ -324,14 +383,19 @@ function stripFetches(parent: RuleParent): void {
 
 /** Applies sanitized optional theme CSS via an adopted stylesheet, scoped strictly to `.nuocad-root` so imported
  *  theme rules cannot restyle or hide an embedding host's DOM outside NuoCAD. Sanitizes a detached sheet before
- *  adopting it so unstripped rules never appear on the live document. */
-export function applyThemeCss(css: string | undefined): void {
+ *  adopting it so unstripped rules never appear on the live document. Every theme's CSS loses remote fetches and is
+ *  scoped; only `trusted` CSS (a host theme's, given by the embedding page through mountNuoCAD, which owns the page
+ *  anyway) keeps non-cosmetic declarations. Anything else, an imported theme's CSS first of all, keeps only the
+ *  cosmetic declarations COSMETIC_PROPERTIES lists. */
+export function applyThemeCss(css: string | undefined, options: { readonly trusted?: boolean } = {}): void {
   if (typeof document === "undefined" || typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) {
     return;
   }
   const raw = css ?? "";
   const next = raw.length > THEME_CSS_MAX_LENGTH ? "" : raw;
-  if (next === appliedCss) return;
+  const trusted = options.trusted === true;
+  const key = next ? `${trusted ? "trusted" : "untrusted"}:${next}` : "";
+  if (key === appliedCss) return;
   if (!next) {
     detachThemeCss();
     return;
@@ -348,6 +412,7 @@ export function applyThemeCss(css: string | undefined): void {
     });
     staged.replaceSync(scopedText);
     stripFetches(staged);
+    if (!trusted) keepCosmeticDeclarations(staged);
   } catch {
     detachThemeCss();
     return;
@@ -356,7 +421,7 @@ export function applyThemeCss(css: string | undefined): void {
   const remaining = prev ? document.adoptedStyleSheets.filter((s) => s !== prev) : [...document.adoptedStyleSheets];
   document.adoptedStyleSheets = [...remaining, staged];
   themeSheet = staged;
-  appliedCss = next;
+  appliedCss = key;
 }
 
 /** Removes the adopted theme stylesheet cleanly on unmount (mount.tsx). */

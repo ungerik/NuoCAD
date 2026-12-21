@@ -15,8 +15,9 @@
 @import "./viewport.css";
 @import "./dialogs.css";
 
-@custom-variant dark (&:is(.dark, .dark *));
-@custom-variant light (&:not(.dark, .dark *));
+/* NuoCAD's own root carries `dark` (App.tsx), never the page's <html>: an embedding host's dark mode stays its own. */
+@custom-variant dark (&:is(.nuocad-root.dark, .nuocad-root.dark *));
+@custom-variant light (&:not(.nuocad-root.dark, .nuocad-root.dark *));
 
 @theme inline {
   /* Dense CAD & tool-chrome typography tokens (matches T3 Code's apps/web/src/index.css). */
@@ -255,7 +256,6 @@
   --color-toolbar-control-hover: var(--toolbar-control-hover);
 }
 
-.dark .nuocad-root,
 [data-theme="dark"] .nuocad-root,
 .nuocad-root.dark {
   --background: var(--app-theme-canvas, #141519);

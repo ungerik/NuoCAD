@@ -183,6 +183,18 @@ describe("where preferences are kept", () => {
   // fails_when=voice.ts still reads or writes the page's localStorage, or does not reload when the storage changes, so
   // a host's storage (or storage: null) is bypassed for the bindings; why_new=coverage audit (no test drove voice.ts
   // through a configured storage); seam=none; no_claim=the Voice Notes panel's capture of a key.
+  // Value: protects=a stored theme id that is not one (spaces, a number) is refused and falls back alone: theme_id to
+  // the default palette, theme_id_light to none, while a valid theme_id_dark is kept; fails_when=the theme id checks
+  // are dropped (an invalid id reaches findTheme and the select) or one bad field resets the others; why_new=coverage
+  // gap: the theme id fields' checks were untested; seam=configurePrefsStorage.
+  it("refuses a stored invalid theme id and keeps a valid one", () => {
+    const stored = JSON.stringify({ preferences: { theme_id: "bad id", theme_id_light: 7, theme_id_dark: "ocean" } });
+    configurePrefsStorage({ storage: memoryStorage({ [STORAGE_KEY]: stored }) });
+    expect(prefs().theme_id).toBe(DEFAULT_PREFS.theme_id);
+    expect(prefs().theme_id_light).toBeNull();
+    expect(prefs().theme_id_dark).toBe("ocean");
+  });
+
   it("keeps the voice note bindings in the same storage as the preferences", () => {
     const bound = { key: { code: "KeyJ", mode: "toggle" as const }, mouse: { button: null, mode: "hold" as const } };
     const s = memoryStorage({ "nuocad.voice": JSON.stringify(bound) });

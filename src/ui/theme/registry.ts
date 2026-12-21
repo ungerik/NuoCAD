@@ -3,7 +3,7 @@
 
 import { create } from "zustand";
 import type { PrefsStorage } from "../prefs.js";
-import { parseThemeFile, serializeThemeFile } from "./importers.js";
+import { parseThemeFile, sameThemeFile, serializeThemeFile } from "./importers.js";
 import {
   BUILT_IN_THEMES,
   DEFAULT_THEME_ID,
@@ -18,11 +18,14 @@ export const THEMES_STORAGE_KEY = "nuocad.themes";
 interface ThemeRegistryState {
   readonly hostThemes: readonly ThemeDefinition[];
   readonly customThemes: readonly ThemeDefinition[];
+  /** Why the last change to the custom themes was not saved (it lasts until the page is closed), or null once saved. */
+  readonly saveError: string | null;
 }
 
 export const useThemeRegistry = create<ThemeRegistryState>()(() => ({
   hostThemes: [],
   customThemes: [],
+  saveError: null,
 }));
 
 let activeStorage: PrefsStorage | null = null;
@@ -32,9 +35,20 @@ let registryEpoch = 0;
 // Last raw JSON string successfully read from or written to persistent storage (matching prefs.ts's `written` tracking)
 // so QuotaExceededError/read-only storage never drops in-memory themes, while external tab writes still merge cleanly.
 let lastKnownRaw: string | null = null;
+// Whether the stored collection was read once in this storage session: until it was, a write would put this tab's few
+// themes over every theme saved there, so changes stay in memory.
+let storageRead = false;
+// This tab's changes that are not saved yet (a failed write, or storage not read): a theme, or null for one removed.
+// They are laid over every list read from storage until a write succeeds, so another tab's update does not drop them.
+const pending = new Map<string, ThemeDefinition | null>();
 // In-memory custom themes held across consecutive `storage: null` mounts (matching prefs.ts's `held` semantics).
 let heldCustomThemes: ThemeDefinition[] = [];
 const otherTabThemeListeners = new Set<(before: readonly ThemeDefinition[], after: readonly ThemeDefinition[]) => void>();
+
+const NOT_READ =
+  "The saved themes could not be read, so this change was not saved: it lasts until the page is closed.";
+const NOT_SAVED =
+  "The themes could not be saved (the browser's storage is full or not available): this change lasts until the page is closed.";
 
 /** Returns the current registry session epoch (incremented on every `configureThemes` mount/unmount). */
 export function getThemeRegistryEpoch(): number {
@@ -56,35 +70,38 @@ export function snapshotCustomThemes(): readonly ThemeDefinition[] {
   return [...useThemeRegistry.getState().customThemes];
 }
 
+/** Whether two lists hold the same themes by id, compared as stored theme files (sameThemeFile), in any order. */
+export function sameThemeLists(a: readonly ThemeDefinition[], b: readonly ThemeDefinition[]): boolean {
+  if (a.length !== b.length) return false;
+  const byId = new Map(b.map((t) => [t.id, t] as const));
+  return a.every((t) => sameThemeFile(t, byId.get(t.id)));
+}
+
 /** Restores custom themes to a previous snapshot (used by Preferences Cancel rollback). No-ops without touching storage
- *  or subscribers when custom themes did not change locally; when rolling back local changes, preserves any concurrent
- *  peer-tab additions present in storage. */
+ *  or subscribers when custom themes did not change locally. Puts back only what this tab changed since the snapshot,
+ *  and of that only the themes the latest stored list still has as this tab left them: a theme another tab added,
+ *  replaced or removed meanwhile keeps that tab's version. */
 export function restoreCustomThemes(snapshot: readonly ThemeDefinition[]): void {
   const cached = useThemeRegistry.getState().customThemes;
-  if (JSON.stringify(snapshot) === JSON.stringify(cached)) return;
-  const s = storage();
-  const external = readLatestIfExternalChange(s, cached);
-  let next: ThemeDefinition[];
-  if (external === cached) {
-    next = [...snapshot];
-  } else {
-    // Merge only the local delta (cached -> snapshot) onto the latest external storage list.
-    const snapById = new Map(snapshot.map((t) => [t.id, t] as const));
-    const cachedById = new Map(cached.map((t) => [t.id, t] as const));
-    const merged = new Map(external.map((t) => [t.id, t] as const));
-    // Re-add or revert any theme that existed in snapshot and was deleted or edited locally.
-    for (const [id, theme] of snapById) {
-      const local = cachedById.get(id);
-      if (!local || JSON.stringify(local) !== JSON.stringify(theme)) merged.set(id, theme);
-    }
-    // Remove any theme that was added locally since the snapshot.
-    for (const id of cachedById.keys()) {
-      if (!snapById.has(id)) merged.delete(id);
-    }
-    next = [...merged.values()];
+  if (sameThemeLists(snapshot, cached)) return;
+  const current = readLatestIfExternalChange(storage(), cached);
+  const snapById = new Map(snapshot.map((t) => [t.id, t] as const));
+  const cachedById = new Map(cached.map((t) => [t.id, t] as const));
+  const merged = new Map(current.map((t) => [t.id, t] as const));
+  for (const id of new Set([...snapById.keys(), ...cachedById.keys()])) {
+    const before = snapById.get(id);
+    const local = cachedById.get(id);
+    if (sameThemeFile(before, local)) continue;
+    if (!sameThemeFile(merged.get(id), local)) continue;
+    if (before) merged.set(id, before);
+    else merged.delete(id);
+    pending.set(id, before ?? null);
   }
-  useThemeRegistry.setState({ customThemes: next });
-  saveCustomThemesToStorage(next);
+  const order = new Map(snapshot.map((t, i) => [t.id, i] as const));
+  const next = [...merged.values()].sort(
+    (a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+  );
+  commit(next);
 }
 
 function defaultStorage(): PrefsStorage | null {
@@ -119,11 +136,21 @@ function parseStoredCustomThemes(raw: string | null): ThemeDefinition[] {
   }
 }
 
-function loadCustomThemesFromStorage(s: PrefsStorage | null): ThemeDefinition[] {
-  if (!s) {
-    lastKnownRaw = null;
-    return [];
+/** `stored` with this tab's unsaved changes laid over it. */
+function withPending(stored: ThemeDefinition[]): ThemeDefinition[] {
+  if (pending.size === 0) return stored;
+  const merged = new Map(stored.map((t) => [t.id, t] as const));
+  for (const [id, theme] of pending) {
+    if (theme) merged.set(id, theme);
+    else merged.delete(id);
   }
+  return [...merged.values()];
+}
+
+function loadCustomThemesFromStorage(s: PrefsStorage | null): ThemeDefinition[] {
+  lastKnownRaw = null;
+  storageRead = false;
+  if (!s) return [];
   let raw: string | null = null;
   try {
     raw = s.getItem(THEMES_STORAGE_KEY);
@@ -131,12 +158,13 @@ function loadCustomThemesFromStorage(s: PrefsStorage | null): ThemeDefinition[] 
     return [];
   }
   lastKnownRaw = raw;
-  return parseStoredCustomThemes(raw);
+  storageRead = true;
+  return withPending(parseStoredCustomThemes(raw));
 }
 
-/** Re-reads storage only when its raw value differs from `lastKnownRaw` (an external tab wrote to it).
- *  When storage is unchanged or a prior `setItem` failed (e.g. QuotaExceededError), returns `cached` so in-memory
- *  themes are never silently dropped. */
+/** Re-reads storage only when its raw value differs from `lastKnownRaw` (an external tab wrote to it), or when it was
+ *  not read yet in this session. When storage is unchanged or cannot be read, returns `cached` so in-memory themes are
+ *  never silently dropped; a list read from storage keeps this tab's unsaved changes. */
 function readLatestIfExternalChange(
   s: PrefsStorage | null,
   cached: readonly ThemeDefinition[],
@@ -148,26 +176,39 @@ function readLatestIfExternalChange(
   } catch {
     return cached;
   }
-  if (raw === lastKnownRaw) return cached;
+  if (storageRead && raw === lastKnownRaw) return cached;
+  storageRead = true;
   lastKnownRaw = raw;
-  const external = parseStoredCustomThemes(raw);
+  const external = withPending(parseStoredCustomThemes(raw));
   for (const fn of otherTabThemeListeners) fn(cached, external);
   return external;
 }
 
-function saveCustomThemesToStorage(themes: readonly ThemeDefinition[]): void {
+/** Writes `themes` (or holds them, with no storage); returns why they were not saved, or null. */
+function saveCustomThemesToStorage(themes: readonly ThemeDefinition[]): string | null {
   const s = storage();
   if (!s) {
     heldCustomThemes = [...themes];
-    return;
+    pending.clear();
+    return null;
   }
+  if (!storageRead) return NOT_READ;
   const serialized = JSON.stringify(themes.map(serializeThemeFile));
   try {
     s.setItem(THEMES_STORAGE_KEY, serialized);
-    lastKnownRaw = serialized;
   } catch {
-    // Ignore quota or privacy-mode storage errors; keep lastKnownRaw untouched so in-memory themes are preserved.
+    // Quota or privacy-mode storage errors: lastKnownRaw stays, and `pending` keeps the change over later reads.
+    return NOT_SAVED;
   }
+  lastKnownRaw = serialized;
+  pending.clear();
+  return null;
+}
+
+/** Makes `next` the custom themes and saves them, showing in the registry's `saveError` whether that worked. */
+function commit(next: readonly ThemeDefinition[]): void {
+  const saveError = saveCustomThemesToStorage(next);
+  useThemeRegistry.setState({ customThemes: next, saveError });
 }
 
 function watchThemeStorage(s: PrefsStorage | null, onUpdate: () => void): () => void {
@@ -203,30 +244,37 @@ export function configureThemes(options: {
     activeStorage = options.storage ?? null;
     storageConfigured = true;
   }
+  pending.clear();
   const currentStorage = storage();
   const hostThemes = (options.hostThemes ?? []).map((t) => ({ ...t, source: "host" as const }));
   const customThemes = currentStorage ? loadCustomThemesFromStorage(currentStorage) : [...heldCustomThemes];
-  useThemeRegistry.setState({ hostThemes, customThemes });
+  useThemeRegistry.setState({ hostThemes, customThemes, saveError: null });
   const unwatch = watchThemeStorage(currentStorage, () => {
     const s = storage();
+    if (!s) return;
     const before = useThemeRegistry.getState().customThemes;
-    const after = s ? loadCustomThemesFromStorage(s) : [...heldCustomThemes];
-    useThemeRegistry.setState({ customThemes: after });
-    for (const fn of otherTabThemeListeners) fn(before, after);
+    const after = readLatestIfExternalChange(s, before);
+    if (after !== before) useThemeRegistry.setState({ customThemes: after });
   });
   return () => {
     registryEpoch += 1;
     unwatch();
     activeStorage = prevStorage;
     storageConfigured = prevConfigured;
-    // Never touch browser localStorage when unmounting a host session that supplied its own storage (null or custom).
-    const nextCustom =
-      explicitStorage && !prevConfigured
-        ? []
-        : prevConfigured && prevStorage === null
-          ? [...heldCustomThemes]
-          : loadCustomThemesFromStorage(storage());
-    useThemeRegistry.setState({ hostThemes: prevHostThemes, customThemes: nextCustom });
+    pending.clear();
+    // Never touch browser localStorage when unmounting a host session that supplied its own storage (null or custom):
+    // the page's own storage is read afresh at its next use instead.
+    let nextCustom: ThemeDefinition[];
+    if (explicitStorage && !prevConfigured) {
+      nextCustom = [];
+      lastKnownRaw = null;
+      storageRead = false;
+    } else if (prevConfigured && prevStorage === null) {
+      nextCustom = [...heldCustomThemes];
+    } else {
+      nextCustom = loadCustomThemesFromStorage(storage());
+    }
+    useThemeRegistry.setState({ hostThemes: prevHostThemes, customThemes: nextCustom, saveError: null });
   };
 }
 
@@ -251,43 +299,42 @@ export function findTheme(id: string): ThemeDefinition | null {
   return listThemes().find((t) => t.id === id) ?? null;
 }
 
-/** Installs or replaces a custom theme and persists it. Re-reads persistent storage before mutating so concurrent tabs
- *  do not clobber each other's themes. Disambiguates IDs colliding with built-in or active host themes against reserved,
- *  host, and existing custom IDs so an imported theme never shadows a host theme or overwrites an unrelated custom one. */
+/** Installs an imported custom theme and persists it. Re-reads persistent storage before mutating so concurrent tabs
+ *  do not clobber each other's themes. An import never replaces another theme: an id a built-in or active host theme
+ *  has becomes `<id>-custom` (then `-custom-2`, ...), and an id a different custom theme has gets `-2`, `-3`, ...
+ *  (importers derive ids from names, so "Blue Sky" and "Blue + Sky" share one). Importing a theme identical to an
+ *  installed one returns that one and changes nothing. */
 export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
   const { hostThemes, customThemes: cached } = useThemeRegistry.getState();
-  const s = storage();
-  const current = readLatestIfExternalChange(s, cached);
+  const current = readLatestIfExternalChange(storage(), cached);
   const blocked = new Set<string>([...RESERVED_THEME_IDS, ...hostThemes.map((t) => t.id)]);
-  let id = theme.id;
-  if (blocked.has(id)) {
-    const taken = new Set<string>([...blocked, ...current.map((t) => t.id)]);
-    const withSuffix = (suffix: string) => `${id.slice(0, Math.max(1, 64 - suffix.length))}${suffix}`;
-    let candidate = withSuffix("-custom");
-    let n = 2;
-    while (taken.has(candidate)) {
-      candidate = withSuffix(`-custom-${n++}`);
-    }
-    id = candidate;
+  const byId = new Map(current.map((t) => [t.id, t] as const));
+  const base = theme.id;
+  const stem = blocked.has(base) ? "-custom" : "";
+  const withSuffix = (suffix: string) => `${base.slice(0, Math.max(1, 64 - suffix.length))}${suffix}`;
+  for (let n = 1; ; n += 1) {
+    const id = n === 1 ? (stem ? withSuffix(stem) : base) : withSuffix(`${stem}-${n}`);
+    if (blocked.has(id)) continue;
+    const normalized: ThemeDefinition = { ...theme, id, source: "custom" };
+    const existing = byId.get(id);
+    if (existing && sameThemeFile(existing, normalized)) return existing;
+    if (existing) continue;
+    pending.set(id, normalized);
+    commit([...current, normalized]);
+    return normalized;
   }
-  const normalized: ThemeDefinition = { ...theme, id, source: "custom" };
-  const next = [...current.filter((t) => t.id !== normalized.id), normalized];
-  useThemeRegistry.setState({ customThemes: next });
-  saveCustomThemesToStorage(next);
-  return normalized;
 }
 
 /** Removes a user-imported custom theme by id, re-reading persistent storage if another tab updated it.
  *  Built-in and host themes cannot be removed. */
 export function removeCustomTheme(id: string): boolean {
   const cached = useThemeRegistry.getState().customThemes;
-  const s = storage();
-  const current = readLatestIfExternalChange(s, cached);
+  const current = readLatestIfExternalChange(storage(), cached);
   const next = current.filter((t) => t.id !== id);
   const removed = next.length !== current.length || cached.some((t) => t.id === id);
   if (!removed) return false;
-  useThemeRegistry.setState({ customThemes: next });
-  saveCustomThemesToStorage(next);
+  pending.set(id, null);
+  commit(next);
   return true;
 }
 

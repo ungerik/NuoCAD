@@ -54,7 +54,7 @@ function viewportElement(gl: THREE.WebGLRenderer): HTMLElement | null {
   return gl.domElement.closest(".viewport") ?? gl.domElement.parentElement;
 }
 
-/** The viewport's background (styles.css .viewport: a gradient from --viewport_top to --viewport_bottom). */
+/** The viewport's background (src/ui/styles/viewport.css .viewport: a gradient from --viewport_top to --viewport_bottom). */
 function paintBackground(ctx: CanvasRenderingContext2D, el: HTMLElement | null, w: number, h: number): void {
   const css = el ? getComputedStyle(el) : null;
   const top = css?.getPropertyValue("--viewport_top").trim() || "#2b2d31";

@@ -144,7 +144,9 @@ export const ALL_THEME_CSS_PROPERTIES: readonly string[] = [
   ]),
 ];
 
-/** Applies both UI theme variables (`--app-theme-*`) and harmonized CAD tokens to `document.documentElement`. */
+/** Applies both UI theme variables (`--app-theme-*`) and harmonized CAD tokens to `document.documentElement`. The
+ *  `dark` class that Tailwind's `dark:` variant reads goes on NuoCAD's own `.nuocad-root` (App.tsx, from the store's
+ *  theme), never on the page's `<html>`, whose dark mode belongs to an embedding host. */
 export function applyTheme(name: ThemeName, themeId: string = DEFAULT_THEME_ID): ResolvedTheme {
   const resolved = resolveActiveTheme(themeId, name);
   const cad = resolveCadTokens(resolved.appearance, resolved.colors, resolved.theme.cad);
@@ -153,9 +155,9 @@ export function applyTheme(name: ThemeName, themeId: string = DEFAULT_THEME_ID):
   for (const [k, v] of rootThemeCssVariables(resolved.colors)) root.style.setProperty(k, v);
   root.dataset["theme"] = resolved.appearance;
   root.dataset["themeId"] = resolved.theme.id;
-  root.classList.toggle("dark", resolved.appearance === "dark");
   root.style.colorScheme = resolved.appearance;
   root.style.accentColor = cad.accent;
-  applyThemeCss(resolved.theme.css);
+  // A host's theme CSS is the host's own (trusted); an imported theme's keeps only cosmetic declarations.
+  applyThemeCss(resolved.theme.css, { trusted: resolved.theme.source === "host" });
   return resolved;
 }

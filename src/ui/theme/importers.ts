@@ -5,13 +5,11 @@
 import {
   createVividThemeColors,
   parseThemeColor,
-  parseThemeRgbColor,
   readableThemeColorOn,
-  themeColorToOpaqueHex,
+  themeColorToHex,
   themeOklchToRgb,
   themeRelativeLuminance,
   toCanonicalThemeColor,
-  type ThemeRgbColor,
 } from "./colors.js";
 import { themeCssLoadsRemoteFiles } from "./cssSanitizer.js";
 import { getStandardThemeColors, RESERVED_THEME_IDS } from "./palettes.js";
@@ -56,7 +54,19 @@ export function themeIdFromName(name: string): string {
     .slice(0, 48);
   if (slug && !RESERVED_THEME_IDS.has(slug)) return slug;
   if (slug) return `${slug.slice(0, 41)}-custom`;
-  return "custom-theme";
+  // A name with no ASCII letters or digits ("Тёмная", "夜") gets an id from a hash of the name, so two such names do
+  // not share one id.
+  return `theme-${nameHash(name.trim().normalize("NFC"))}`;
+}
+
+/** A short stable hash of `text` (32-bit FNV-1a, base 36). */
+function nameHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
 }
 
 function parseColorOverrides(raw: unknown): { ok: true; overrides: ThemeColorOverrides } | { ok: false; error: string } {
@@ -73,20 +83,25 @@ function parseColorOverrides(raw: unknown): { ok: true; overrides: ThemeColorOve
 
 function parseCadOverrides(
   raw: unknown,
-  canvasRgb: ThemeRgbColor,
 ): { ok: true; cad: CadTokenOverrides | undefined } | { ok: false; error: string } {
   if (raw === undefined) return { ok: true, cad: undefined };
   if (!isRecord(raw)) return { ok: false, error: "Theme `cad` overrides must be a JSON object." };
   const cad: Record<string, string> = {};
   for (const [key, val] of Object.entries(raw)) {
     if (!CAD_KEY_SET.has(key)) continue;
-    // Composite translucent CAD overrides against the theme's own canvas color so imported themes match host themes.
-    const hex = typeof val === "string" ? themeColorToOpaqueHex(val, canvasRgb) : null;
+    // A translucent override keeps its alpha (`#rrggbbaa`): resolveCadTokens (src/ui/theme.ts) composites it over the
+    // canvas of the appearance shown, which differs between a theme's light and dark variants.
+    const hex = typeof val === "string" ? themeColorToHex(val) : null;
     if (!hex) return { ok: false, error: `Invalid CSS color for CAD token "${key}".` };
     cad[key] = hex;
   }
   return { ok: true, cad: Object.keys(cad).length > 0 ? (cad as CadTokenOverrides) : undefined };
 }
+
+/** The most syntax entries kept per appearance, and the longest token name: a theme file may be 1 MB, and the syntax
+ *  block is stored with the theme and parsed again at every load. */
+const SYNTAX_MAX_ENTRIES = 256;
+const SYNTAX_TOKEN_MAX_LENGTH = 128;
 
 function parseSyntax(raw: unknown): ThemeDefinition["syntax"] {
   if (!isRecord(raw)) return undefined;
@@ -95,15 +110,20 @@ function parseSyntax(raw: unknown): ThemeDefinition["syntax"] {
     const block = raw[appearance];
     if (!isRecord(block)) continue;
     const entries: Record<string, ThemeSyntax[string]> = {};
+    let kept = 0;
     for (const [token, val] of Object.entries(block)) {
-      if (!isRecord(val)) continue;
+      if (kept >= SYNTAX_MAX_ENTRIES) break;
+      if (!isRecord(val) || token.length > SYNTAX_TOKEN_MAX_LENGTH) continue;
       const entry: { color?: string; font_style?: "italic" | "normal"; font_weight?: 400 | 700 } = {};
       if (typeof val["color"] === "string" && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(val["color"])) {
         entry.color = val["color"];
       }
       if (val["font_style"] === "italic" || val["font_style"] === "normal") entry.font_style = val["font_style"];
       if (val["font_weight"] === 400 || val["font_weight"] === 700) entry.font_weight = val["font_weight"];
-      if (Object.keys(entry).length > 0) entries[token] = entry;
+      if (Object.keys(entry).length > 0) {
+        entries[token] = entry;
+        kept += 1;
+      }
     }
     if (Object.keys(entries).length > 0) syntax[appearance] = entries;
   }
@@ -164,11 +184,7 @@ export function parseThemeFile(raw: unknown): ThemeImportResult {
     if (raw["css"].trim()) css = raw["css"];
   }
 
-  const canvasRgb = parseThemeRgbColor(
-    colors.canvas,
-    appearance === "dark" ? { r: 20, g: 22, b: 27 } : { r: 247, g: 248, b: 250 },
-  );
-  const parsedCad = parseCadOverrides(raw["cad"], canvasRgb);
+  const parsedCad = parseCadOverrides(raw["cad"]);
   if (!parsedCad.ok) return parsedCad;
   const syntax = parseSyntax(raw["syntax"]);
 
@@ -389,6 +405,26 @@ export function importThemeJson(text: string, fallbackName?: string): ThemeImpor
     if (looksVsCode) return parseVsCodeThemeFile(parsed, fallbackName);
   }
   return parseThemeFile(parsed);
+}
+
+/** The canonical text of a theme: serialized, parsed again and serialized, which is the form a theme takes once it is
+ *  stored and read back (parsing completes and canonicalizes its colours). Two themes are the same when their keys are,
+ *  whichever of them came from storage. */
+const themeKeys = new WeakMap<ThemeDefinition, string>();
+export function themeFileKey(theme: ThemeDefinition): string {
+  const known = themeKeys.get(theme);
+  if (known !== undefined) return known;
+  const parsed = parseThemeFile(serializeThemeFile(theme));
+  const key = JSON.stringify(serializeThemeFile(parsed.ok ? { ...parsed.theme, id: theme.id } : theme));
+  themeKeys.set(theme, key);
+  return key;
+}
+
+/** Whether `a` and `b` are the same theme file (both absent counts as the same). */
+export function sameThemeFile(a: ThemeDefinition | undefined, b: ThemeDefinition | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return themeFileKey(a) === themeFileKey(b);
 }
 
 /** Serializes any ThemeDefinition into a T3 Code v1 compatible JSON theme file. */

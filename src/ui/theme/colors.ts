@@ -138,7 +138,8 @@ function parseAlpha(raw: string | undefined): number | null {
 function parseAngle(raw: string): number | null {
   const s = raw.trim().toLowerCase();
   if (s === "none") return 0;
-  const m = /^([+-]?(?:\d+\.?\d*|\.\d+))(deg|rad|grad|turn)?$/.exec(s);
+  // One way to match each number (no overlapping digit repetitions), so a long malformed angle fails in linear time.
+  const m = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(deg|rad|grad|turn)?$/.exec(s);
   if (!m) return null;
   const n = Number.parseFloat(m[1]!);
   if (!Number.isFinite(n)) return null;
@@ -183,9 +184,13 @@ function splitColorArgs(body: string): { readonly channels: readonly [string, st
   return { channels: [channels[0]!, channels[1]!, channels[2]!], alphaRaw: a };
 }
 
+/** The longest colour string parsed: the longest literal colour (`oklch(0.123456 0.123456 123.456 / 0.1234)`, or an
+ *  rgba() with percentages) is well under it, and a theme file of up to 1 MB never reaches the regexes with more. */
+const THEME_COLOR_MAX_LENGTH = 128;
+
 /** Parses literal CSS colors: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), oklch(), transparent. */
 export function parseThemeColor(value: unknown): ParsedThemeColor | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string" || value.length > THEME_COLOR_MAX_LENGTH) return null;
   const input = value.trim();
   if (!input) return null;
   const lower = input.toLowerCase();
@@ -351,12 +356,15 @@ export function readableThemeForeground(surface: ThemeRgbColor): string {
   return themeRgbToThemeColor(lightContrast >= darkContrast ? THEME_LIGHT_FOREGROUND : THEME_DARK_FOREGROUND);
 }
 
+/** `color` when it reads on `surface` with at least `minContrast`, else an opaque colour of its hue that does. A
+ *  translucent `color` is measured as it shows: composited over `surface` (a VS Code `#ffffff00` is invisible). */
 export function readableThemeColorOn(color: string, surface: string, minContrast: number): string {
   const parsedColor = parseThemeColor(color);
   const parsedSurface = parseThemeColor(surface);
   if (!parsedColor || !parsedSurface) return color;
   const surfaceRgb = themeOklchToRgb(parsedSurface.color);
-  if (themeContrastRatio(themeOklchToRgb(parsedColor.color), surfaceRgb) >= minContrast) return color;
+  const shown = mixThemeRgbColors(surfaceRgb, themeOklchToRgb(parsedColor.color), parsedColor.alpha);
+  if (themeContrastRatio(shown, surfaceRgb) >= minContrast) return color;
   const direction = themeRelativeLuminance(surfaceRgb) < 0.179 ? "lighter" : "darker";
   const solved = solveOklchLightness(parsedColor.color, [surfaceRgb], minContrast, direction);
   return themeRgbToHexColor(themeOklchToRgb(solved));

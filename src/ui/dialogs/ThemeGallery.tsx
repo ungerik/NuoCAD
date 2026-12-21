@@ -35,6 +35,8 @@ export function ThemeGallery() {
   // Subscribe to registry changes and active store themeId so imported/removed themes and OS system-slot toggles
   // update active indicators immediately.
   useThemeRegistry();
+  // A change the registry could not save (storage full, or the saved themes unreadable) shows where import errors do.
+  const saveError = useThemeRegistry((s) => s.saveError);
   const activeAppearance = useStore((s) => s.theme);
   useStore((s) => s.themeId);
   const prefs = usePrefs((s) => s.prefs);
@@ -216,9 +218,9 @@ export function ThemeGallery() {
         <span className="text-2xs text-muted-foreground">Supports T3 Code v1 &amp; VS Code theme JSON</span>
       </div>
 
-      {importError && (
+      {(importError ?? saveError) && (
         <div role="alert" className="rounded-md border border-error/40 bg-error-surface px-2.5 py-1.5 text-xs text-error-foreground">
-          {importError}
+          {importError ?? saveError}
         </div>
       )}
     </div>

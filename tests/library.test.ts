@@ -437,7 +437,7 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
   });
 
   // Value: protects=the stylesheet `nuocad/ui/style.css` exports: the package build extracts it only when the UI
-  // entry's imports reach src/ui/styles.css, which is why this change moved that import from main.tsx into App.tsx;
+  // entry's imports reach src/ui/styles/index.css, which is why this change moved that import from main.tsx into App.tsx;
   // fails_when=the import goes back to the app's entry main.tsx (the app still looks right, the package build emits no
   // style.css and a host's `import "nuocad/ui/style.css"` fails); why_new=the move is new, and only
   // scripts/package-check.sh (release tags, network) would notice; seam=none; no_claim=what the stylesheet styles.

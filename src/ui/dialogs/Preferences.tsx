@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Input } from "../components/ui/index.js";
 import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
-import { useCadTokens } from "../theme/hooks";
+import { selectAppearance, useCadTokens } from "../theme/hooks";
 import { themeSupportsAppearance } from "../theme/palettes";
 import { findTheme, listThemes, useThemeRegistry } from "../theme/registry";
 import { ComputePage } from "./ComputePage";
@@ -53,7 +53,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
           <span className="plabel">{row.label}</span>
           <div className="pseg" role="radiogroup" aria-label={row.label}>
             {row.options.map((o) => (
-              <button key={o.value} role="radio" aria-checked={p[row.setting] === o.value} className={p[row.setting] === o.value ? "on" : ""} onClick={() => setPref(row.setting, o.value as never)}>
+              <button key={o.value} role="radio" aria-checked={p[row.setting] === o.value} className={p[row.setting] === o.value ? "on" : ""} onClick={() => (row.setting === "theme" ? selectAppearance(o.value as Prefs["theme"]) : setPref(row.setting, o.value as never))}>
                 {o.label}
                 {o.sub && <small>{o.sub}</small>}
               </button>

@@ -9,7 +9,8 @@
 import { create } from "zustand";
 import { computeSettings, resetComputeSettings, restoreComputeSettings, type ComputeSettings } from "../compute";
 import { desktop } from "../desktop";
-import { onOtherTabThemes, restoreCustomThemes, snapshotCustomThemes } from "../theme/registry";
+import { sameThemeFile } from "../theme/importers";
+import { onOtherTabThemes, restoreCustomThemes, sameThemeLists, snapshotCustomThemes } from "../theme/registry";
 import type { ThemeDefinition } from "../theme/types";
 import { useVoice } from "../voice";
 import { ARCBALL_SENSITIVITY, chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
@@ -390,13 +391,14 @@ onOtherTabThemes((before, after) => {
   const w = usePrefsWindow.getState();
   if (!w.open || w.customThemes === null) return;
   // Merge only the peer tab's (before -> after) delta into the open snapshot so uncommitted local deletes/imports still
-  // roll back cleanly on Cancel (matching onOtherTab above).
+  // roll back cleanly on Cancel (matching onOtherTab above). Themes compare as stored theme files: a theme read back
+  // from storage has its colours canonicalized, which is no change.
   const beforeById = new Map(before.map((t) => [t.id, t] as const));
   const afterById = new Map(after.map((t) => [t.id, t] as const));
   const nextSnap = new Map(w.customThemes.map((t) => [t.id, t] as const));
   for (const [id, theme] of afterById) {
     const prev = beforeById.get(id);
-    if (!prev || JSON.stringify(prev) !== JSON.stringify(theme)) nextSnap.set(id, theme);
+    if (!sameThemeFile(prev, theme)) nextSnap.set(id, theme);
   }
   for (const id of beforeById.keys()) {
     if (!afterById.has(id)) nextSnap.delete(id);
@@ -418,7 +420,7 @@ export function applyPending(s: PrefsWindowState = usePrefsWindow.getState()): b
     s.snapshot !== null &&
     (!samePrefs(s.snapshot, prefs()) ||
       (s.compute !== null && JSON.stringify(s.compute) !== JSON.stringify(computeSettings())) ||
-      (s.customThemes !== null && JSON.stringify(s.customThemes) !== JSON.stringify(snapshotCustomThemes())))
+      (s.customThemes !== null && !sameThemeLists(s.customThemes, snapshotCustomThemes())))
   );
 }
 
@@ -433,9 +435,7 @@ export function pressPrefsButton(button: WindowButton): void {
     case "ok":
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
     case "cancel":
-      if (s.customThemes !== null && JSON.stringify(s.customThemes) !== JSON.stringify(snapshotCustomThemes())) {
-        restoreCustomThemes(s.customThemes);
-      }
+      if (s.customThemes !== null) restoreCustomThemes(s.customThemes);
       if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
       if (s.compute) restoreComputeSettings(s.compute);
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
