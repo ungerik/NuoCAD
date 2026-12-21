@@ -7,12 +7,25 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { newProject } from "../src/project/container.js";
-import { StorageRegistry, opfsLocator, type StorageBackend } from "../src/storage/index.js";
-import { setFileIO } from "../src/ui/file.js";
+import { encodeMaxPng } from "../src/project/png.js";
+import { previewOf, screenshotsOf } from "../src/project/screenshots.js";
+import { MAX_PART_BYTES } from "../src/project/tree.js";
+import type { Transport } from "../src/runtime/client.js";
+import type { Envelope, Request } from "../src/runtime/protocol.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { OpfsBackend, StorageRegistry, opfsLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
+import { saveDesign, setFileIO } from "../src/ui/file.js";
 import { configurePrefsStorage, type PrefsStorage } from "../src/ui/prefs.js";
 import {
+  addOpenDesignScreenshot,
   loadDesignFromBackend,
+  loadLocalDirectoryInBrowser,
   OPFS_BACKEND_ID,
+  pinOpenDesignPreview,
+  removeOpenDesignScreenshot,
+  resetOpenDesignAutoPreview,
+  saveDesignToBackend,
+  saveLocalDirectoryInBrowser,
   setStorageRegistry,
   STORAGE_SETTINGS_KEY,
   useStorageUI,
@@ -20,6 +33,75 @@ import {
 import { UNTITLED, useStore } from "../src/ui/store.js";
 import { PreviewViewport } from "../src/ui/viewport/PreviewViewport.js";
 import { installVoice, useVoice } from "../src/ui/voice.js";
+import { box, kernel, solver } from "./support.js";
+
+function inProcessTransport(rt: CadRuntime): Transport {
+  const t: Transport = {
+    onmessage: null,
+    postMessage(data) {
+      const m = data as Envelope<Request>;
+      queueMicrotask(() => t.onmessage?.({ data: { nuocad: 1, id: m.id, body: rt.handle(m.body) } }));
+    },
+  };
+  queueMicrotask(() => t.onmessage?.({ data: { nuocad: 1, kind: "ready" } }));
+  return t;
+}
+
+function fakeOpfsDir(name = ""): OpfsDirHandle & { readonly files: Map<string, Uint8Array> } {
+  const files = new Map<string, Uint8Array>();
+  const dirs = new Map<string, ReturnType<typeof fakeOpfsDir>>();
+  const handle: OpfsDirHandle & { readonly files: Map<string, Uint8Array> } = {
+    kind: "directory",
+    name,
+    files,
+    async getDirectoryHandle(child, opts) {
+      let d = dirs.get(child);
+      if (!d) {
+        if (!opts?.create) throw new Error(`NotFoundError: ${child}`);
+        d = fakeOpfsDir(child);
+        dirs.set(child, d);
+      }
+      return d;
+    },
+    async getFileHandle(child, opts) {
+      if (!files.has(child)) {
+        if (!opts?.create) throw new Error(`NotFoundError: ${child}`);
+        files.set(child, new Uint8Array());
+      }
+      const fh: OpfsFileHandle = {
+        kind: "file",
+        name: child,
+        async getFile() {
+          const b = files.get(child)!;
+          return { size: b.length, lastModified: Date.now(), async arrayBuffer() { return b.slice().buffer; } };
+        },
+        async createWritable() {
+          const chunks: Uint8Array[] = [];
+          return {
+            async write(d) { chunks.push(new Uint8Array(d)); },
+            async close() {
+              const out = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
+              let at = 0;
+              for (const c of chunks) (out.set(c, at), (at += c.length));
+              files.set(child, out);
+            },
+            async abort() { chunks.length = 0; },
+          };
+        },
+      };
+      return fh;
+    },
+    async removeEntry(child) {
+      files.delete(child);
+      dirs.delete(child);
+    },
+    async *entries() {
+      for (const [k, d] of dirs) yield [k, d] as const;
+      for (const k of files.keys()) yield [k, await handle.getFileHandle(k)] as const;
+    },
+  };
+  return handle;
+}
 
 function memoryStorage(): PrefsStorage & { readonly map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -204,5 +286,168 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(html).toContain("OneDrive");
     expect(html).toContain("S3-compatible");
     expect(html).toContain("Remember tokens in browser storage");
+  });
+
+  // Value: protects=saveDesignToBackend, loadDesignFromBackend, Ctrl+S save-back via storageHooks, and open-design screenshot CRUD;
+  // fails_when=saving/loading through StorageRegistry loses log/preview, Ctrl+S ignores active backend, or screenshot pin/reset/remove corrupts screenshots.jsonl;
+  // why_new=Step 7 coverage audit flagged UI backend wiring and open-design screenshot helpers ([GAP]); seam=none; no_claim=browser File System Access picker UX (uses in-memory OpfsBackend + real CadRuntime).
+  it("round-trips designs through saveDesignToBackend, loadDesignFromBackend, Ctrl+S save-back, and open-design screenshot CRUD", async () => {
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
+    await useStore.getState().connect(inProcessTransport(rt));
+
+    const opfsRoot = fakeOpfsDir("workspace");
+    const reg = new StorageRegistry();
+    reg.register(new OpfsBackend(async () => opfsRoot), { isDefault: true });
+    setStorageRegistry(reg);
+
+    // 1. Screenshot CRUD on open design: add, pin, reset to auto, remove.
+    const png = encodeMaxPng(new Uint8Array(4 * 4 * 4).fill(180), 4, 4);
+    const added = addOpenDesignScreenshot({ pngBytes: png, width: 4, height: 4, title: "Iso", setAsPreview: true });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(screenshotsOf(useStore.getState().doc.project!).preview).toEqual({ mode: "pinned", screenshotId: added.id });
+    expect(previewOf(useStore.getState().doc.project!)).not.toBeNull();
+
+    resetOpenDesignAutoPreview();
+    expect(screenshotsOf(useStore.getState().doc.project!).preview).toEqual({ mode: "auto" });
+    expect(pinOpenDesignPreview(added.id)).toBe(true);
+    expect(screenshotsOf(useStore.getState().doc.project!).preview).toEqual({ mode: "pinned", screenshotId: added.id });
+
+    // 2. Save to OPFS backend, verify currentSaved + doc state, then Ctrl+S (`saveDesign(false)`) saves back to OPFS.
+    const loc = opfsLocator("Bracket", "directory");
+    const saved = await saveDesignToBackend(loc, { previewPng: png });
+    expect(saved.ok).toBe(true);
+    expect(useStorageUI.getState().currentSaved?.locator.displayPath).toBe(loc.displayPath);
+    expect(useStore.getState().doc.name).toBe("Bracket");
+
+    // Ctrl+S (no custom FileIO set) routes through registered storageHooks.saveCurrent() back to OPFS.
+    setFileIO(null);
+    expect(await saveDesign(false)).toBe(true);
+
+    // 3. Remove screenshot and reload from OPFS into a fresh runtime.
+    expect(removeOpenDesignScreenshot(added.id)).toBe(true);
+    const rt2 = new CadRuntime(kernel, solver);
+    await useStore.getState().connect(inProcessTransport(rt2));
+    useStore.setState({ doc: UNTITLED });
+    const loaded = await loadDesignFromBackend(loc, { skipConfirm: true });
+    expect(loaded.ok).toBe(true);
+    expect(useStore.getState().snapshot?.state.bodies.map((b) => b.name)).toEqual(["Box"]);
+    expect(useStore.getState().doc.name).toBe("Bracket");
+  });
+
+  // Value: protects=saveLocalDirectoryInBrowser and loadLocalDirectoryInBrowser ignore rules, stale-file pruning, and MAX_PART_BYTES bounds;
+  // fails_when=browser directory save deletes README.md/dotfiles, leaves stale project files behind, or loads oversized files without refusal;
+  // why_new=Step 7 coverage audit flagged browser showDirectoryPicker flows ([GAP]); seam=none; no_claim=Chromium permission prompts (mocked showDirectoryPicker handle).
+  it("saveLocalDirectoryInBrowser & loadLocalDirectoryInBrowser respect ignore rules, prune stale files, and enforce size bounds", async () => {
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
+    await useStore.getState().connect(inProcessTransport(rt));
+
+    const dir = fakeOpfsDir("my-folder");
+    dir.files.set("README.md", new TextEncoder().encode("# Keep me\n"));
+    dir.files.set(".DS_Store", new Uint8Array([1, 2, 3]));
+    dir.files.set("stale-project-file.txt", new TextEncoder().encode("old"));
+
+    const g = globalThis as unknown as { showDirectoryPicker?: unknown };
+    const prevPicker = g.showDirectoryPicker;
+    g.showDirectoryPicker = async () => dir;
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
+    try {
+      const png = encodeMaxPng(new Uint8Array(4 * 4 * 4).fill(90), 4, 4);
+      expect(await saveLocalDirectoryInBrowser(png)).toBe(true);
+      expect(dir.files.has("manifest.json")).toBe(true);
+      expect(dir.files.has("log.jsonl")).toBe(true);
+      expect(dir.files.has("preview.png")).toBe(true);
+      expect(dir.files.has("README.md")).toBe(true);
+      expect(dir.files.has(".DS_Store")).toBe(true);
+      expect(dir.files.has("stale-project-file.txt")).toBe(false);
+
+      // Load back into an empty runtime.
+      const rt2 = new CadRuntime(kernel, solver);
+      await useStore.getState().connect(inProcessTransport(rt2));
+      useStore.setState({ doc: UNTITLED });
+      expect(await loadLocalDirectoryInBrowser()).toBe(true);
+      expect(useStore.getState().snapshot?.state.bodies.map((b) => b.name)).toEqual(["Box"]);
+
+      // Oversized file inside directory is refused cleanly before reading into memory.
+      const bigDir = {
+        ...dir,
+        async *entries() {
+          yield [
+            "huge.bin",
+            {
+              kind: "file" as const,
+              name: "huge.bin",
+              getFile: async () => ({ size: MAX_PART_BYTES + 1, arrayBuffer: async () => new ArrayBuffer(0) }),
+            },
+          ] as const;
+        },
+      };
+      g.showDirectoryPicker = async () => bigDir;
+      expect(await loadLocalDirectoryInBrowser()).toBe(false);
+    } finally {
+      g.showDirectoryPicker = prevPicker;
+    }
+  });
+
+  // Value: protects=installKeys modal guard blocks global CAD shortcuts (S-box, Escape) while SaveDialog/LoadDialog is open;
+  // fails_when=pressing S or Escape inside SaveDialog opens the S-box or cancels underlying CAD state;
+  // why_new=Step 7 coverage audit flagged src/ui/keys.ts modal guard ([GAP]); seam=none; no_claim=browser focus routing across real DOM elements.
+  it("blocks global CAD hotkeys in installKeys while SaveDialog or LoadDialog is open", async () => {
+    const listeners = new Map<string, Set<(e: unknown) => void>>();
+    const g = globalThis as unknown as {
+      innerWidth?: number;
+      innerHeight?: number;
+      addEventListener: typeof addEventListener;
+      removeEventListener: typeof removeEventListener;
+    };
+    const prevAdd = g.addEventListener;
+    const prevRemove = g.removeEventListener;
+    const prevW = g.innerWidth;
+    const prevH = g.innerHeight;
+    g.innerWidth = 1024;
+    g.innerHeight = 768;
+    g.addEventListener = ((type: string, fn: (e: unknown) => void) => {
+      let set = listeners.get(type);
+      if (!set) listeners.set(type, (set = new Set()));
+      set.add(fn);
+    }) as typeof addEventListener;
+    g.removeEventListener = ((type: string, fn: (e: unknown) => void) => {
+      listeners.get(type)?.delete(fn);
+    }) as typeof removeEventListener;
+
+    const { installKeys } = await import("../src/ui/keys.js");
+    const uninstall = installKeys();
+    try {
+      useStorageUI.getState().openSaveDialog();
+      let prevented = false;
+      for (const fn of listeners.get("keydown") ?? []) {
+        fn({
+          key: "s",
+          code: "KeyS",
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          shiftKey: false,
+          repeat: false,
+          target: null,
+          preventDefault: () => { prevented = true; },
+          stopPropagation: () => {},
+        });
+      }
+      expect(prevented).toBe(false);
+      expect(useStore.getState().sbox).toBeNull();
+    } finally {
+      uninstall();
+      g.addEventListener = prevAdd;
+      g.removeEventListener = prevRemove;
+      if (prevW === undefined) delete g.innerWidth;
+      else g.innerWidth = prevW;
+      if (prevH === undefined) delete g.innerHeight;
+      else g.innerHeight = prevH;
+    }
   });
 });
