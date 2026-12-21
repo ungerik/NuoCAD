@@ -75,7 +75,7 @@ export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): bo
 }
 /** Which design is open (AppState.designs): a Save that returns after another took its place must not name that one (two
  *  Saves of the same design leave it as it is). */
-const openNow = (): number => useStore.getState().designs;
+export const openNow = (): number => useStore.getState().designs;
 
 // A voice note under way belongs to the design that closed, whoever opened the other one.
 onDesignLeft(dropVoice);
@@ -333,7 +333,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
 /** Another design in place of the open one (Open, Take over, New Design): its linked files looked at (src/ui/links.ts),
  *  a notice naming those changed, gone or not checked (none for a design without links); nothing is read in. The
  *  handles kept for the design that closed and never saved go (pruning's rules 3 and 4). */
-function linksReplaced(log: string): void {
+export function linksReplaced(log: string): void {
   void noticeLinksOnOpen();
   void pruneLinkHandles(log);
 }
@@ -365,6 +365,7 @@ export async function openHandedOver(project: Project, name: string): Promise<re
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
   if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), null;
+  getStorageHooks()?.clearCurrent();
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();
   linksReplaced(project.log);

@@ -947,12 +947,14 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
       await expect(backend.load(loc)).rejects.toMatchObject({ code: "BadFormat" });
       fs.unlinkSync(path.join(dir, "loop"));
 
-      // 2. Stale non-ignored file is cleaned up even when `previous` is omitted, while ignored files stay.
-      fs.writeFileSync(path.join(dir, "stale.txt"), "old");
+      // 2. Stale managed project file is cleaned up even when `previous` is omitted, while unrelated user files and ignored files stay.
+      fs.writeFileSync(path.join(dir, "evidence.jsonl"), '{"id":"old"}\n');
+      fs.writeFileSync(path.join(dir, "notes.txt"), "user notes must not be deleted");
       fs.writeFileSync(path.join(dir, "README.md"), "# Keep me\n");
       fs.writeFileSync(path.join(dir, ".DS_Store"), "keep");
       await backend.save(loc, p1);
-      expect(fs.existsSync(path.join(dir, "stale.txt"))).toBe(false);
+      expect(fs.existsSync(path.join(dir, "evidence.jsonl"))).toBe(false);
+      expect(fs.existsSync(path.join(dir, "notes.txt"))).toBe(true);
       expect(fs.existsSync(path.join(dir, "README.md"))).toBe(true);
       expect(fs.existsSync(path.join(dir, ".DS_Store"))).toBe(true);
 
@@ -997,13 +999,16 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
     await expect(opfs.save(dirLoc, proj, { previous: { revisionToken: "wrong-token" } })).rejects.toMatchObject({ code: "Conflict" });
     await opfs.save(dirLoc, proj, { previous: { revisionToken: "wrong-token" }, force: true });
 
-    // Stale file cleanup without previous.entryDigests.
+    // Stale managed file cleanup without previous.entryDigests (while unrelated user files are preserved).
     const extraFiles = new Map(proj.files);
-    extraFiles.set("extra.txt", new TextEncoder().encode("stale"));
+    extraFiles.set("evidence.jsonl", new TextEncoder().encode('{"id":"old"}\n'));
+    extraFiles.set("notes.txt", new TextEncoder().encode("keep me"));
     await opfs.save(dirLoc, { ...proj, files: extraFiles });
-    expect((await opfs.load(dirLoc)).project.files.has("extra.txt")).toBe(true);
+    expect((await opfs.load(dirLoc)).project.files.has("evidence.jsonl")).toBe(true);
     await opfs.save(dirLoc, proj); // no previous passed
-    expect((await opfs.load(dirLoc)).project.files.has("extra.txt")).toBe(false);
+    const afterPrune = await opfs.load(dirLoc);
+    expect(afterPrune.project.files.has("evidence.jsonl")).toBe(false);
+    expect(afterPrune.project.files.has("notes.txt")).toBe(true);
     expect(saved.revisionToken).toBeDefined();
   });
 
@@ -1250,6 +1255,118 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
     } finally {
       process.stderr.write = origWrite;
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("hardens symlink confinement, git flag injection, ignore regex safety, screenshots asset validation, GitHub slashed branches, Dropbox 409, and S3 XML", async () => {
+    const tmp = makeTempDir("nuocad-sec-");
+    const outside = makeTempDir("nuocad-sec-out-");
+    try {
+      // 1. MCP file.save refuses leaf symlink directory pointing outside root.
+      fs.symlinkSync(outside, path.join(tmp, "linkdir"));
+      const rt = new CadRuntime(kernel, solver);
+      box(rt.ops);
+      const handlers = nodeFileHandlers({ root: tmp });
+      const ctx = toolContext(rt);
+      const escapedLink = await handlers["file.save"]!({ path: "linkdir", format: "directory" }, ctx);
+      expect(escapedLink.error).toMatchObject({ code: "BadParams" });
+      expect(fs.readdirSync(outside)).toEqual([]);
+
+      // 2. LocalFsBackend refuses symlink escape on readSibling, readPreview, and broken symlink write.
+      const backend = new LocalFsBackend({ root: tmp });
+      const secretFile = path.join(outside, "secret.txt");
+      fs.writeFileSync(secretFile, "top-secret");
+      const projDir = path.join(tmp, "proj");
+      await backend.save(localLocator(projDir, "directory"), sampleProject(true));
+      fs.symlinkSync(secretFile, path.join(tmp, "escape.stl"));
+      await expect(backend.readSibling(localLocator(projDir, "directory"), "escape.stl")).rejects.toMatchObject({ code: "Forbidden" });
+      fs.rmSync(path.join(projDir, PREVIEW_FILE));
+      fs.symlinkSync(secretFile, path.join(projDir, PREVIEW_FILE));
+      expect(await backend.readPreview(localLocator(projDir, "directory"))).toBeNull();
+      fs.symlinkSync(path.join(outside, "nonexistent"), path.join(tmp, "broken-dir"));
+      await expect(backend.save(localLocator(path.join(tmp, "broken-dir"), "directory"), sampleProject(false))).rejects.toMatchObject({
+        code: "Forbidden",
+      });
+
+      // 3. LocalGitBackend rejects leading-dash flag injection & .git subpath.
+      const git = new LocalGitBackend();
+      await expect(git.createBranch({ repoPath: tmp }, "--evil", "main")).rejects.toMatchObject({ code: "BadFormat" });
+      await expect(git.push(tmp, "--upload-pack=id", "main")).rejects.toMatchObject({ code: "BadFormat" });
+      await expect(git.pull(tmp, "origin", "--evil")).rejects.toMatchObject({ code: "BadFormat" });
+      await expect(
+        git.loadAt(localGitLocator({ repoPath: tmp, subpath: "" }, "directory"), "--exec=id"),
+      ).rejects.toMatchObject({ code: "BadFormat" });
+      await expect(
+        git.load(localGitLocator({ repoPath: tmp, subpath: ".git/hooks" }, "directory")),
+      ).rejects.toMatchObject({ code: "BadFormat" });
+
+      // 4. .nuocad-ignore handles invalid character ranges without throwing and collapses pathological globs safely.
+      const matcher = createIgnoreMatcher({
+        ignoreFileText: "[z-a]\n[\\]\n**/**/**/**/**/**/**/**/**/foo\n*.stl\n",
+      });
+      expect(matcher.ignores("part.stl")).toBe(true);
+      expect(matcher.ignores("a/b/c/d/e/f/g/h/i/j/k/bar")).toBe(false);
+
+      // 5. screenshots.jsonl rejects crafted non-assets/ paths so removeScreenshot cannot delete evidence.jsonl.
+      const crafted = sampleProject(false);
+      const craftedFiles = new Map(crafted.files);
+      craftedFiles.set("evidence.jsonl", new TextEncoder().encode('{"id":"ev1"}\n'));
+      craftedFiles.set(
+        "screenshots.jsonl",
+        new TextEncoder().encode(
+          JSON.stringify({ kind: "nuocad-screenshots", schema: 1, preview: { mode: "auto" } }) +
+            "\n" +
+            JSON.stringify({ id: "s_evil", at: "2026-12-21T00:00:00Z", rev: 1, asset: "evidence.jsonl", mime: "image/png", width: 1, height: 1, source: "viewport" }) +
+            "\n",
+        ),
+      );
+      const parsedShots = screenshotsOf({ ...crafted, files: craftedFiles });
+      expect(parsedShots.screenshots).toEqual([]);
+      expect(parsedShots.warnings.length).toBeGreaterThan(0);
+
+      // 6. GitHubBackend preserves slashes in branch names and throws TooLarge on truncated trees.
+      const seenPaths: string[] = [];
+      const gh = new GitHubBackend({
+        getToken: () => "tok",
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          seenPaths.push(url.pathname);
+          if (url.pathname === "/repos/alice/cad") {
+            return new Response(JSON.stringify({ default_branch: "feat/v2" }), { status: 200 });
+          }
+          if (url.pathname === "/repos/alice/cad/git/trees/feat/v2") {
+            return new Response(JSON.stringify({ tree: [], truncated: true }), { status: 200 });
+          }
+          return new Response("not found", { status: 404 });
+        },
+      });
+      await expect(gh.inspectRepo({ owner: "alice", repo: "cad", branch: "feat/v2" })).rejects.toMatchObject({ code: "TooLarge" });
+      expect(seenPaths).toContain("/repos/alice/cad/git/trees/feat/v2");
+
+      // 7. Dropbox 409 path/not_found -> NotFound and insufficient_space -> TooLarge.
+      const dbxNotFound = new DropboxBackend({
+        getToken: () => "tok",
+        fetch: async () => new Response(JSON.stringify({ error_summary: "path/not_found/..." }), { status: 409 }),
+      });
+      await expect(dbxNotFound.load(dropboxLocator("/missing.nuocad"))).rejects.toMatchObject({ code: "NotFound" });
+
+      const dbxSpace = new DropboxBackend({
+        getToken: () => "tok",
+        fetch: async () => new Response(JSON.stringify({ error_summary: "path/insufficient_space/." }), { status: 409 }),
+      });
+      await expect(dbxSpace.save(dropboxLocator("/full.nuocad"), sampleProject(false))).rejects.toMatchObject({ code: "TooLarge" });
+
+      // 8. S3 rejects `..` keys and decodes XML entities without double-unescaping `&amp;lt;`.
+      const s3 = new S3Backend({
+        getConfig: () => ({ endpoint: "https://s3.example.com", bucket: "b", region: "auto", accessKeyId: "k", secretAccessKey: "s" }),
+      });
+      await expect(s3.load(s3Locator("../escape.nuocad", "b"))).rejects.toMatchObject({ code: "BadFormat" });
+      expect(parseListObjectsXml("<ListBucketResult><Contents><Key>a&amp;lt;b.nuocad</Key></Contents></ListBucketResult>")).toEqual([
+        { key: "a&lt;b.nuocad" },
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
     }
   });
 });

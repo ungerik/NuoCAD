@@ -11,6 +11,7 @@
 // screenshot never advances the construction log revision.
 
 import { assetName, MAX_ENTRIES, MAX_PART_BYTES, PREVIEW_FILE, PROJECT_FORMAT, type Project } from "./container.js";
+import { ASSET_PATTERN } from "./tree.js";
 import { recompressPngMax } from "./png.js";
 import { isRecord } from "../util/json.js";
 
@@ -159,7 +160,7 @@ function parseScreenshot(v: unknown): ProjectScreenshot | null {
   if (!isRecord(v)) return null;
   if (typeof v["id"] !== "string" || !v["id"]) return null;
   if (!Number.isInteger(v["rev"]) || (v["rev"] as number) < 0) return null;
-  if (typeof v["at"] !== "string" || typeof v["asset"] !== "string" || typeof v["mime"] !== "string") return null;
+  if (typeof v["at"] !== "string" || typeof v["asset"] !== "string" || !ASSET_PATTERN.test(v["asset"]) || typeof v["mime"] !== "string") return null;
   if (!Number.isInteger(v["width"]) || (v["width"] as number) <= 0 || !Number.isInteger(v["height"]) || (v["height"] as number) <= 0) return null;
   const source = v["source"];
   if (source !== "viewport" && source !== "headless" && source !== "agent" && source !== "imported") return null;

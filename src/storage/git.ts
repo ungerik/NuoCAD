@@ -24,6 +24,7 @@ import {
   MAX_ENTRIES,
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
+  pathError,
   PREVIEW_FILE,
   PROJECT_EXTENSION,
   ProjectBoundsError,
@@ -49,6 +50,49 @@ import {
 const execFileAsync = promisify(execFile);
 
 export const LOCAL_GIT_BACKEND_ID = "local-git";
+const MAX_IGNORE_BYTES = 64 * 1024;
+
+function assertSafeGitArg(value: string, label: string): void {
+  if (!value || value.startsWith("-") || /[\0\r\n]/.test(value)) {
+    throw new StorageError("BadFormat", `invalid ${label} ${JSON.stringify(value)}`);
+  }
+}
+
+function isInsideDir(root: string, candidate: string): boolean {
+  const rel = path.relative(root, candidate);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+function assertRepoRelPath(repoReal: string, rel: string): string {
+  const err = pathError(rel);
+  if (err) throw new StorageError("BadFormat", `invalid repository path ${JSON.stringify(rel)}: ${err}`);
+  if (rel.split("/").some((s) => s === ".git")) {
+    throw new StorageError("Forbidden", `cannot write into .git metadata: ${JSON.stringify(rel)}`);
+  }
+  const abs = path.resolve(repoReal, ...rel.split("/"));
+  if (!isInsideDir(repoReal, abs)) throw new StorageError("Forbidden", `${rel} escapes repository`);
+  let cur = repoReal;
+  for (const seg of rel.split("/")) {
+    cur = path.join(cur, seg);
+    let lst: fs.Stats;
+    try {
+      lst = fs.lstatSync(cur);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") break;
+      throw e;
+    }
+    if (lst.isSymbolicLink()) {
+      let realTarget: string;
+      try {
+        realTarget = fs.realpathSync(cur);
+      } catch {
+        throw new StorageError("Forbidden", `${rel}: broken symbolic link`);
+      }
+      if (!isInsideDir(repoReal, realTarget)) throw new StorageError("Forbidden", `${rel}: symbolic link escapes repository`);
+    }
+  }
+  return abs;
+}
 
 export interface LocalGitParams {
   readonly repoPath: string;
@@ -84,7 +128,10 @@ function parseParams(locator: ProjectLocator): LocalGitParams {
   if (typeof repoPath !== "string" || !repoPath) throw new StorageError("BadFormat", "local-git locator is missing repoPath");
   if (typeof subpath !== "string") throw new StorageError("BadFormat", "local-git locator is missing subpath");
   const clean = normalizeSubpath(subpath);
-  if (clean.split("/").some((s) => s === "..")) throw new StorageError("BadFormat", `invalid subpath ${JSON.stringify(subpath)}`);
+  if (clean && clean.split("/").some((s) => s === ".." || s === "." || s === ".git")) {
+    throw new StorageError("BadFormat", `invalid subpath ${JSON.stringify(subpath)}`);
+  }
+  if (typeof branch === "string" && branch) assertSafeGitArg(branch, "branch");
   return { repoPath: path.resolve(repoPath), subpath: clean, ...(typeof branch === "string" && branch ? { branch } : {}) };
 }
 
@@ -149,7 +196,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
     const p = parseParams(locator);
     fs.mkdirSync(p.repoPath, { recursive: true });
     if (!fs.existsSync(path.join(p.repoPath, ".git"))) {
-      await this.gitText(p.repoPath, ["init", "-b", options?.initialBranch ?? p.branch ?? "main"]);
+      const initBranch = options?.initialBranch ?? p.branch ?? "main";
+      assertSafeGitArg(initBranch, "initialBranch");
+      await this.gitText(p.repoPath, ["init", "-b", initBranch]);
     }
     const templateFiles = defaultRepoTemplate({
       name: locator.displayName,
@@ -168,18 +217,22 @@ export class LocalGitBackend implements VersionedStorageBackend {
 
   async load(locator: ProjectLocator): Promise<LoadedProject> {
     const p = parseParams(locator);
-    const target = p.subpath ? path.join(p.repoPath, ...p.subpath.split("/")) : p.repoPath;
+    const repoReal = fs.realpathSync(p.repoPath);
+    const target = p.subpath ? path.join(repoReal, ...p.subpath.split("/")) : repoReal;
     if (!fs.existsSync(target)) throw new StorageError("NotFound", `${target} does not exist`);
-    const st = fs.statSync(target);
+    const targetReal = fs.realpathSync(target);
+    if (!isInsideDir(repoReal, targetReal)) throw new StorageError("Forbidden", `${p.subpath} escapes repository`);
+    const st = fs.statSync(targetReal);
     const head = (await this.headSha(p.repoPath)) ?? undefined;
 
     if (st.isDirectory()) {
-      const loaded = loadDirectory(target, { ...locator, encoding: "directory" });
+      const loaded = loadDirectory(targetReal, { ...locator, encoding: "directory" });
       return { ...loaded, revisionToken: head ?? loaded.revisionToken };
     }
 
     if (!st.isFile()) throw new StorageError("BadFormat", `${target} is neither a directory nor a file`);
-    const bytes = new Uint8Array(fs.readFileSync(target));
+    if (st.size > MAX_PART_BYTES) throw new StorageError("TooLarge", `${target} exceeds ${MAX_PART_BYTES} bytes`);
+    const bytes = new Uint8Array(fs.readFileSync(targetReal));
     const read = readProject(bytes);
     if (!read.ok) throw new StorageError("BadFormat", `${target}: ${read.error.code}: ${read.error.what}`);
     return {
@@ -192,7 +245,8 @@ export class LocalGitBackend implements VersionedStorageBackend {
 
   async loadAt(locator: ProjectLocator, ref: string): Promise<LoadedProject> {
     const p = parseParams(locator);
-    const commitSha = await this.gitText(p.repoPath, ["rev-parse", "--verify", `${ref}^{commit}`]);
+    assertSafeGitArg(ref, "ref");
+    const commitSha = await this.gitText(p.repoPath, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
     if (locator.encoding === "zip") {
       if (!p.subpath) throw new StorageError("BadFormat", "zip project requires a file path in subpath");
       const bytes = await this.gitBytes(p.repoPath, ["show", `${commitSha}:${p.subpath}`]);
@@ -225,7 +279,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
       const size = Number(meta[3]);
       const rel = line.slice(tab + 1);
       if (rel === NUOCAD_IGNORE_FILE) {
-        ignoreSha = sha;
+        if (size <= MAX_IGNORE_BYTES) ignoreSha = sha;
         continue;
       }
       treeEntries.push({ rel, sha, size });
@@ -272,12 +326,14 @@ export class LocalGitBackend implements VersionedStorageBackend {
       });
     }
 
-    const target = p.subpath ? path.join(p.repoPath, ...p.subpath.split("/")) : p.repoPath;
+    const repoReal = fs.realpathSync(p.repoPath);
+    const target = p.subpath ? path.join(repoReal, ...p.subpath.split("/")) : repoReal;
     const stagePaths: string[] = [];
     let digests: ReadonlyMap<string, string>;
 
     if (locator.encoding === "zip") {
       if (!p.subpath) throw new StorageError("BadFormat", "zip project in Git requires a filename in subpath (e.g. part.nuocad)");
+      const safeTarget = assertRepoRelPath(repoReal, p.subpath);
       let bytes: Uint8Array;
       try {
         bytes = writeProject(project, undefined, { includeSessions });
@@ -285,8 +341,8 @@ export class LocalGitBackend implements VersionedStorageBackend {
         if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
         throw new StorageError("IO", errorText(e), { cause: e });
       }
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, bytes);
+      fs.mkdirSync(path.dirname(safeTarget), { recursive: true });
+      fs.writeFileSync(safeTarget, bytes);
       stagePaths.push(p.subpath);
       digests = entryDigests(projectToEntries(project, undefined, { includeSessions }));
     } else {
@@ -294,24 +350,31 @@ export class LocalGitBackend implements VersionedStorageBackend {
       const diff = diffEntries(options?.previous?.entryDigests, entries);
       // LocalGitBackend already validated Git HEAD concurrency above; pass only entryDigests (not the Git commit SHA)
       // to saveDirectory so it doesn't compare a Git SHA against an mtime:size token.
-      saveDirectory(target, { ...locator, encoding: "directory" }, project, {
-        ...options,
-        previous: options?.previous?.entryDigests ? { entryDigests: options.previous.entryDigests } : undefined,
-        force: true,
-        includeSessions,
-        templateFiles: undefined,
-        alsoExports: undefined,
-      });
+      const savedDir = saveDirectory(
+        target,
+        { ...locator, encoding: "directory" },
+        project,
+        {
+          ...options,
+          previous: options?.previous?.entryDigests ? { entryDigests: options.previous.entryDigests } : undefined,
+          force: true,
+          includeSessions,
+          templateFiles: undefined,
+          alsoExports: undefined,
+        },
+        repoReal,
+      );
       const prefix = p.subpath ? `${p.subpath}/` : "";
       for (const rel of entries.keys()) stagePaths.push(`${prefix}${rel}`);
       for (const rel of diff.removed) stagePaths.push(`${prefix}${rel}`);
+      for (const rel of savedDir.removedPaths ?? []) stagePaths.push(`${prefix}${rel}`);
       digests = diff.digests;
     }
 
     // Write & stage optional template files at repo root.
     if (options?.templateFiles) {
       for (const [rel, bytes] of options.templateFiles) {
-        const abs = path.join(p.repoPath, ...rel.split("/"));
+        const abs = assertRepoRelPath(repoReal, rel);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
         fs.writeFileSync(abs, bytes);
         stagePaths.push(rel);
@@ -323,8 +386,11 @@ export class LocalGitBackend implements VersionedStorageBackend {
       const exportDirRel = locator.encoding === "zip" ? path.posix.dirname(p.subpath) : p.subpath;
       const exportPrefix = exportDirRel && exportDirRel !== "." ? `${exportDirRel}/` : "";
       for (const exp of options.alsoExports) {
+        if (!exp.name || exp.name.includes("/") || exp.name.includes("\\") || exp.name === "." || exp.name === "..") {
+          throw new StorageError("BadFormat", `invalid export filename ${JSON.stringify(exp.name)}`);
+        }
         const rel = `${exportPrefix}${exp.name}`;
-        const abs = path.join(p.repoPath, ...rel.split("/"));
+        const abs = assertRepoRelPath(repoReal, rel);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
         fs.writeFileSync(abs, exp.bytes);
         stagePaths.push(rel);
@@ -371,14 +437,22 @@ export class LocalGitBackend implements VersionedStorageBackend {
 
   async readPreview(locator: ProjectLocator): Promise<Uint8Array | null> {
     const p = parseParams(locator);
-    const target = p.subpath ? path.join(p.repoPath, ...p.subpath.split("/")) : p.repoPath;
     try {
-      const st = fs.statSync(target);
+      const repoReal = fs.realpathSync(p.repoPath);
+      const target = p.subpath ? path.join(repoReal, ...p.subpath.split("/")) : repoReal;
+      const targetReal = fs.realpathSync(target);
+      if (!isInsideDir(repoReal, targetReal)) return null;
+      const st = fs.statSync(targetReal);
       if (st.isDirectory()) {
-        const previewPath = path.join(target, PREVIEW_FILE);
-        return fs.existsSync(previewPath) ? new Uint8Array(fs.readFileSync(previewPath)) : null;
+        const previewPath = path.join(targetReal, PREVIEW_FILE);
+        if (!fs.existsSync(previewPath)) return null;
+        const previewReal = fs.realpathSync(previewPath);
+        if (!isInsideDir(targetReal, previewReal)) return null;
+        const pst = fs.statSync(previewReal);
+        if (!pst.isFile() || pst.size > MAX_PART_BYTES) return null;
+        return new Uint8Array(fs.readFileSync(previewReal));
       }
-      if (st.isFile()) return readZipPreview(new Uint8Array(fs.readFileSync(target)));
+      if (st.isFile() && st.size <= MAX_PART_BYTES) return readZipPreview(new Uint8Array(fs.readFileSync(targetReal)));
       return null;
     } catch {
       return null;
@@ -449,6 +523,8 @@ export class LocalGitBackend implements VersionedStorageBackend {
   async createBranch(scope: Readonly<Record<string, unknown>>, name: string, fromRef: string): Promise<void> {
     const repoPath = typeof scope["repoPath"] === "string" ? path.resolve(scope["repoPath"]) : null;
     if (!repoPath) throw new StorageError("BadFormat", "createBranch requires scope.repoPath");
+    assertSafeGitArg(name, "branch name");
+    assertSafeGitArg(fromRef, "fromRef");
     await this.gitText(repoPath, ["checkout", "-b", name, fromRef]);
   }
 
@@ -465,13 +541,17 @@ export class LocalGitBackend implements VersionedStorageBackend {
   }
 
   async push(repoPath: string, remote = "origin", branch?: string): Promise<void> {
+    assertSafeGitArg(remote, "remote");
     const b = branch ?? (await this.currentBranch(repoPath));
+    if (b) assertSafeGitArg(b, "branch");
     const args = b ? ["push", remote, b] : ["push", remote];
     await this.gitText(path.resolve(repoPath), args);
   }
 
   async pull(repoPath: string, remote = "origin", branch?: string): Promise<void> {
+    assertSafeGitArg(remote, "remote");
     const b = branch ?? (await this.currentBranch(repoPath));
+    if (b) assertSafeGitArg(b, "branch");
     const args = b ? ["pull", "--ff-only", remote, b] : ["pull", "--ff-only", remote];
     await this.gitText(path.resolve(repoPath), args);
   }

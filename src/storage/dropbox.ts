@@ -90,6 +90,28 @@ function dropboxApiArg(obj: unknown): string {
   return JSON.stringify(obj).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/** Maps Dropbox HTTP 409 JSON `error_summary` responses to semantic `StorageError` codes. */
+async function throwDropboxError(res: Response, context: string): Promise<never> {
+  if (res.status !== 409) await throwHttpError(res, context);
+  let summary = "";
+  try {
+    const text = await res.text();
+    try {
+      const parsed = JSON.parse(text) as { error_summary?: unknown };
+      summary = typeof parsed.error_summary === "string" ? parsed.error_summary : text;
+    } catch {
+      summary = text;
+    }
+  } catch {
+    summary = "";
+  }
+  const detail = summary ? `: ${summary.slice(0, 240)}` : "";
+  if (summary.includes("not_found")) throw new StorageError("NotFound", `${context}: HTTP 409${detail}`);
+  if (summary.includes("insufficient_space")) throw new StorageError("TooLarge", `${context}: HTTP 409${detail}`);
+  if (summary.includes("conflict")) throw new StorageError("Conflict", `${context}: HTTP 409${detail}`);
+  throw new StorageError("IO", `${context}: HTTP 409${detail}`);
+}
+
 export class DropboxBackend implements StorageBackend {
   readonly id = DROPBOX_BACKEND_ID;
   readonly label = "Dropbox";
@@ -136,7 +158,7 @@ export class DropboxBackend implements StorageBackend {
       body: JSON.stringify({ path: folder === "/" ? "" : folder, recursive: Boolean(scope?.["recursive"]) }),
       signal,
     });
-    if (!res.ok) await throwHttpError(res, "Dropbox list_folder");
+    if (!res.ok) await throwDropboxError(res, "Dropbox list_folder");
     const data = (await res.json()) as {
       entries: Array<{ ".tag": string; name: string; path_display?: string; path_lower?: string; client_modified?: string; size?: number; rev?: string }>;
     };
@@ -163,7 +185,7 @@ export class DropboxBackend implements StorageBackend {
       headers: { Authorization: `Bearer ${tok}`, "Dropbox-API-Arg": dropboxApiArg({ path: pathStr }) },
       signal,
     });
-    if (!res.ok) await throwHttpError(res, `Dropbox download ${pathStr}`);
+    if (!res.ok) await throwDropboxError(res, `Dropbox download ${pathStr}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.length > MAX_PART_BYTES) throw new StorageError("TooLarge", `${pathStr} exceeds ${MAX_PART_BYTES} bytes`);
     const read = readProject(bytes);
@@ -214,7 +236,7 @@ export class DropboxBackend implements StorageBackend {
         body: bytes as BodyInit,
         signal,
       });
-      if (!res.ok) await throwHttpError(res, `Dropbox upload ${pathStr}`);
+      if (!res.ok) await throwDropboxError(res, `Dropbox upload ${pathStr}`);
       const meta = (await res.json()) as { rev?: string };
       rev = meta.rev;
     } else {
@@ -262,7 +284,7 @@ export class DropboxBackend implements StorageBackend {
       body: first as BodyInit,
       signal,
     });
-    if (!startRes.ok) await throwHttpError(startRes, "Dropbox upload_session/start");
+    if (!startRes.ok) await throwDropboxError(startRes, "Dropbox upload_session/start");
     const { session_id: sessionId } = (await startRes.json()) as { session_id: string };
 
     let offset = first.length;
@@ -280,7 +302,7 @@ export class DropboxBackend implements StorageBackend {
           body: next as BodyInit,
           signal,
         });
-        if (!appRes.ok) await throwHttpError(appRes, "Dropbox upload_session/append_v2");
+        if (!appRes.ok) await throwDropboxError(appRes, "Dropbox upload_session/append_v2");
       } else {
         const finRes = await safeFetch(this.fetchFn, `${this.contentBase}/2/files/upload_session/finish`, {
           method: "POST",
@@ -295,7 +317,7 @@ export class DropboxBackend implements StorageBackend {
           body: next as BodyInit,
           signal,
         });
-        if (!finRes.ok) await throwHttpError(finRes, "Dropbox upload_session/finish");
+        if (!finRes.ok) await throwDropboxError(finRes, "Dropbox upload_session/finish");
         const meta = (await finRes.json()) as { rev?: string };
         return meta.rev;
       }

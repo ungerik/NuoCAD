@@ -232,17 +232,18 @@ export function SaveDialog() {
       if (tab === GITHUB_BACKEND_ID) {
         const stem = (name.trim() || "design").replace(/\.nuocad$/i, "");
         const subTrimmed = ghSubdir.trim().replace(/^\/+|\/+$/g, "");
+        if (ghPlacement === "subdir" && !subTrimmed) {
+          return setError("Enter a subdirectory path.");
+        }
         const cleanSub =
           ghPlacement === "root"
             ? ghFormat === "zip"
               ? `${stem}.nuocad`
               : ""
             : ghFormat === "zip"
-              ? subTrimmed
-                ? subTrimmed.toLowerCase().endsWith(".nuocad")
-                  ? subTrimmed
-                  : `${subTrimmed}/${stem}.nuocad`
-                : `${stem}.nuocad`
+              ? subTrimmed.toLowerCase().endsWith(".nuocad")
+                ? subTrimmed
+                : `${subTrimmed}/${stem}.nuocad`
               : subTrimmed;
         if (ghMode === "new") {
           const repoName = ghNewRepoName.trim();

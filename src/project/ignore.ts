@@ -77,14 +77,21 @@ export function parseIgnoreFile(text: string): string[] {
   return out;
 }
 
+const MAX_IGNORE_BYTES = 64 * 1024;
+const MAX_IGNORE_RULES = 2_000;
+const MAX_WILDCARDS_PER_RULE = 20;
+
 /** Builds an ignore matcher from optional `.nuocad-ignore` file text and/or extra patterns. Dotfiles and system hidden
  *  files are always ignored; `includeDefaults` (default true) includes `DEFAULT_IGNORE_PATTERNS` before user patterns so
  *  a `.nuocad-ignore` negation (`!README.md`) can override a default template pattern if desired. */
 export function createIgnoreMatcher(options?: { readonly ignoreFileText?: string | null; readonly patterns?: readonly string[]; readonly includeDefaults?: boolean }): IgnoreMatcher {
   const rawPatterns: string[] = [];
   if (options?.includeDefaults !== false) rawPatterns.push(...DEFAULT_IGNORE_PATTERNS);
-  if (options?.ignoreFileText) rawPatterns.push(...parseIgnoreFile(options.ignoreFileText));
-  if (options?.patterns) rawPatterns.push(...options.patterns);
+  if (options?.ignoreFileText) {
+    const bounded = options.ignoreFileText.length > MAX_IGNORE_BYTES ? options.ignoreFileText.slice(0, MAX_IGNORE_BYTES) : options.ignoreFileText;
+    rawPatterns.push(...parseIgnoreFile(bounded).slice(0, MAX_IGNORE_RULES));
+  }
+  if (options?.patterns) rawPatterns.push(...options.patterns.slice(0, MAX_IGNORE_RULES));
   const rules = rawPatterns.map(compileRule).filter((r): r is CompiledRule => r !== null);
 
   return {
@@ -144,9 +151,21 @@ function compileRule(raw: string): CompiledRule | null {
   }
   const hasSlash = pat.includes("/");
   const basenameOnly = !anchored && !hasSlash;
-  const regexSrc = globToRegex(pat);
-  const re = new RegExp(`^${regexSrc}$`);
-  return { negate, dirOnly, basenameOnly, re };
+  // Collapse redundant adjacent wildcards to avoid catastrophic ReDoS backtracking on untrusted `.nuocad-ignore` files.
+  const collapsed = pat.replace(/(?:\*\*\/)+/g, "**/").replace(/\*{3,}/g, "**");
+  let wildcards = 0;
+  for (let i = 0; i < collapsed.length; i++) {
+    if (collapsed[i] === "*" || collapsed[i] === "?") wildcards++;
+  }
+  if (wildcards > MAX_WILDCARDS_PER_RULE) return null;
+  const regexSrc = globToRegex(collapsed);
+  try {
+    const re = new RegExp(`^${regexSrc}$`);
+    return { negate, dirOnly, basenameOnly, re };
+  } catch {
+    // Malformed character classes (e.g. `[z-a]` or `[\]`) are skipped safely instead of crashing load/save.
+    return null;
+  }
 }
 
 function globToRegex(glob: string): string {

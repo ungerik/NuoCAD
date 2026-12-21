@@ -100,13 +100,20 @@ export class OneDriveBackend implements StorageBackend {
     if (typeof itemId === "string" && itemId) return `${this.apiBase}/me/drive/items/${encodeURIComponent(itemId)}`;
     const p = locator.params["path"];
     if (typeof p !== "string" || !p) throw new StorageError("BadFormat", "OneDrive locator requires path or itemId");
-    const encoded = p.split("/").map(encodeURIComponent).join("/");
+    const clean = p.replace(/^\/+|\/+$/g, "");
+    if (!clean || clean.split("/").some((s) => s === ".." || s === ".")) {
+      throw new StorageError("BadFormat", `invalid OneDrive path ${JSON.stringify(p)}`);
+    }
+    const encoded = clean.split("/").map(encodeURIComponent).join("/");
     return `${this.apiBase}${this.rootSegment}:/${encoded}:`;
   }
 
   async list(scope?: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<readonly ProjectSummary[]> {
     const tok = await this.token();
     const folder = typeof scope?.["path"] === "string" ? scope["path"].replace(/^\/+|\/+$/g, "") : "";
+    if (folder && folder.split("/").some((s) => s === ".." || s === ".")) {
+      throw new StorageError("BadFormat", `invalid OneDrive folder ${JSON.stringify(folder)}`);
+    }
     const url = folder
       ? `${this.apiBase}${this.rootSegment}:/${folder.split("/").map(encodeURIComponent).join("/")}:/children`
       : `${this.apiBase}${this.rootSegment}/children`;
@@ -196,6 +203,8 @@ export class OneDriveBackend implements StorageBackend {
           if (cur.eTag && cur.eTag !== options.previous.revisionToken) {
             throw new StorageError("Conflict", `${locator.displayPath} changed in OneDrive since it was loaded`, { remoteRevision: cur.eTag });
           }
+        } else if (checkRes.status !== 404) {
+          await throwHttpError(checkRes, `OneDrive metadata ${locator.displayPath}`);
         }
       }
       const sessRes = await safeFetch(this.fetchFn, `${base}/createUploadSession`, {
