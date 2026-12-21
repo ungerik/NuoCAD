@@ -354,8 +354,20 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   closed wall's seam `seam:<role>`, and an open edge its wall's role with `bottom` (the start plane), `top` (the far plane)
   or `end` (a chain's end), sorted and joined with `|`; `#2`, `#3`… in position order where a role repeats (an
   ellipse's quarters are `side:e1` to `side:e1#4`). A thicken's skin on the side a surface face R's normal points to
-  keeps R, the other skin is `opposite:R`, and the wall on an open edge E is `wall:E`. No reference takes these roles
-  yet (`BadParams`).
+  keeps R, the other skin is `opposite:R`, and the wall on an open edge E is `wall:E`. Since 2026-12-20 a reference
+  takes these roles (below).
+- **Roles the surface tools, revolve, sweep and loft expose** (2026-12-20, slices T1 to T5 of
+  `docs/plans/2026-12-07-surfaces.md`; `src/kernel/types.ts`): a stitched face keeps its role qualified by the step
+  that made it (`<step>:side:l1`); an offset face keeps the role of the face it is the offset of; a patch of sketch
+  regions is `patch` (`patch#2`…) with edges `patch|side:<curveId>`; an edge an unstitch opens is `open:<face>` on each
+  side, as is an open edge of an imported shell (`open:f1`, `open:f1#2`); a trim's cut edge is `trim:<face>`, an
+  extension's strip `extend:<edge>`, an untrim's rebuilt edge `untrim:<face>`; a revolve's, sweep's or loft's faces are
+  `side:<curveId>` (along a path of several curves numbered by position, `side:c1#2`), `start` and `end`, a full turn's
+  seam edges `seam:<face>`, and a sheet's open edges `<face>|start`, `<face>|end` and `<face>|rim` (`rim#2`…); a ruled
+  strip is `ruled(<edge>)`, a blend `blend`, a boundary patch `boundary` with edges `boundary|side:<curveId>` or
+  `boundary|u1`, a surface fillet's round `blend(<a's face>|<b's face>)` and a surface chamfer's bevel
+  `chamfer(<a's face>|<b's face>)`; a fair keeps every role. Faces and edges of these steps, and of a surface extrude
+  and a thicken, are references as an extrude's are (`NAMED_STEPS` in `src/ops/cadops.ts`).
 - **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
   source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
   `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner whose
@@ -566,7 +578,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 |---|---|---|---|
 | `Sketch` | `sketch.create` … `sketch.finish`, `sketch.project`, `sketch.include_3d`, `sketch.intersect` (`sketch.rs`, `sketch_project.rs`, `edit.rs`) | none (solver) | `op sketch.create` plus child ops per entity command; solved at `sketch.finish` |
 | `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, through_all, to, to_offset, distance2, through_all2, taper, taper2, operation, targets}` |
-| `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolve`) | `op solid.revolve {sketch, axis, angle, angle2, operation}` |
+| `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolveProfiles`: OCCT's `BRepPrimAPI_MakeRevol`, the axis read again on every replay) + `boolean` for join/cut/intersect | `op solid.revolve {sketch, profiles, axis, angle, angle2, direction: symmetric, to, operation, targets, touching, name}` (surfaces plan, slice T3) |
 | `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}` |
 | `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges, distance, distance2 | angle}` |
 | `Box` | `solid.box` (`features.rs`) | `box_solid` (`primitive`) | `op solid.box` |
@@ -578,7 +590,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {features | bodies, plane, combine}` |
 | `Hole` | `solid.hole` (`features.rs`, `schema/hole.rs`) | `revolve` tool + `boolean cut` | `op solid.hole {position \| sketch+points, diameter \| clearance+fit+head \| thread, depth \| to, type: simple\|drilled\|counterbore\|countersink, …}`; face roles `bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`, `csink:wall`, `point:<id>:…` |
 | `Thread` | `solid.thread` (`features.rs`) | cosmetic or modelled (`sweep` + `boolean`) | `op solid.thread` |
-| `Loft` | `solid.loft` (`features.rs`) | `loft` (`loft`) | `op solid.loft {sections: [sketch refs], ruled}` |
+| `Loft` | `solid.loft` (`features.rs`) | `loft` (`loftProfiles`: OCCT's `BRepOffsetAPI_ThruSections`, ruled between two sections, smooth through more, a sketch point as an apex) + `boolean` | `op solid.loft {sections, operation, targets, touching, name}` (surfaces plan, slice T3) |
 | `Sweep` | `solid.sweep`, `solid.pipe`, `solid.coil` via `Pipe`/`Coil` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweepPath`: OCCT's `BRepOffsetAPI_MakePipeShell` along a `SpacePath`) | `op solid.sweep {sketch, profiles, path_sketch, path, orientation, operation, targets, name}` (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`); `twist`, `scale` and `rails` refused |
 | `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`) | `op solid.shell {faces: refs, thickness}` |
 | `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
@@ -614,29 +626,29 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `MeshReduce` | `mesh.reduce` (`mesh.rs`) | not mapped yet (in scope since 2026-12-04) | `op mesh.reduce` |
 | `BodyTransfer` | `component.move_bodies`, `component.extract`, component paste and move commands (`component_transfer.rs`, `component_extract.rs`, `component_move_features.rs`, `clipboard.rs`) | not mapped yet (in scope since 2026-12-04) | the step's component changes (extensions plan step C1, components) |
 | `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
-| `Patch` | `surface.patch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.patch` |
-| `Stitch` | `surface.stitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.stitch` |
+| `Patch` | `surface.patch` (`surface.rs`) | `patchRegions` (sketch regions, a flat face each) and `patchEdges` (a closed loop of a body's edges: its plane where the loop lies in one, else OCCT's filling, `points` as constraints) | `op surface.patch {sketch, profiles \| edges, continuity, points, crown, name}` (surfaces plan, slice T1) |
+| `Stitch` | `surface.stitch` (`surface.rs`) | `stitch`: OCCT's `BRepBuilderAPI_Sewing`, a shell that closes made a solid by `ShapeFix_Solid` | `op surface.stitch {bodies, tolerance, allow_open, name}`: the first body keeps its name and maker (surfaces plan, slice T1) |
 | `Thicken` | `surface.thicken` (`surface.rs`) | `thicken`: OCCT offset by join, a wall on each open edge (a plane where the edge and its offset lie in one, else a ruled loft), sewn and closed; not `MakeThickSolidBySimple`, which is wrong at a sharp crease | `op surface.thicken {bodies: [one], thickness, symmetric, operation: new, name}`: the surface stays, the solid is a new body (surfaces plan, step S2); the entry records the step that made the surface (`decided.bodies`), so a rename keeps the thicken (owner, 2026-12-10; upstream reads the name) |
 | `SurfaceExtrude` | `surface.extrude` (`surface.rs`) | `extrudeSheet`: one OCCT prism per chain of curves, walls only, turned to face the curve's direction crossed with the normal | `op surface.extrude {sketch, curves, profiles, distance, extent, direction, name}` (surfaces plan, step S1) |
-| `Unstitch` | `surface.unstitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.unstitch` |
-| `ReverseNormal` | `surface.reverse_normal` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.reverse_normal` |
-| `SurfaceUntrim` | `surface.untrim` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.untrim` |
-| `SurfaceRevolve` | `surface.revolve` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.revolve` |
-| `SurfaceSweep` | `surface.sweep` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.sweep` |
-| `SurfaceLoft` | `surface.loft` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.loft` |
-| `SurfaceOffset` | `surface.offset` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.offset` |
+| `Unstitch` | `surface.unstitch` (`surface.rs`) | `unstitch`: each face taken out copied, a sheet per face, into one new body (decision "One body per step" of the surfaces plan) | `op surface.unstitch {body, faces, name}` (surfaces plan, slice T1) |
+| `ReverseNormal` | `surface.reverse_normal` (`surface.rs`) | `reverseFaces` (a solid refused) | `op surface.reverse_normal {body, faces}` (surfaces plan, slice T1) |
+| `SurfaceUntrim` | `surface.untrim` (`surface.rs`) | `untrim`: the face rebuilt on its surface from the loops it keeps (`ShapeFix_Face`) | `op surface.untrim {face, holes, outer, in_place, name}` (surfaces plan, slice T2) |
+| `SurfaceRevolve` | `surface.revolve` (`surface.rs`) | `revolveSheet`: OCCT's `BRepPrimAPI_MakeRevol` on the curves, a face per curve | `op surface.revolve {sketch, curves, profiles, axis, angle, angle2, faced, stays_surface, name}` (surfaces plan, slice T3) |
+| `SurfaceSweep` | `surface.sweep` (`surface.rs`) | `sweepSheet`: OCCT's `BRepOffsetAPI_MakePipeShell`, as `solid.sweep` | `op surface.sweep {sketch, curves, profiles, path_sketch, path, orientation, scale, stays_surface, name}` (surfaces plan, slice T3) |
+| `SurfaceLoft` | `surface.loft` (`surface.rs`) | `loftSheet`: OCCT's `BRepOffsetAPI_ThruSections` through one chain per section | `op surface.loft {sections, faced, stays_surface, name}` (surfaces plan, slice T3) |
+| `SurfaceOffset` | `surface.offset` (`surface.rs`) | `offsetFaces`: the faces offset along their normals into a new body, or a solid between them and the copy | `op surface.offset {faces, distance, chain, tolerance, stays_surface, name}` (surfaces plan, slice T1) |
 | `SurfaceMidsurface` | `surface.midsurface` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.midsurface` |
-| `SurfaceRuled` | `surface.ruled` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.ruled` |
-| `SurfaceExtend` | `surface.extend` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.extend` |
-| `SurfaceBlend` | `surface.blend` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.blend` |
-| `SurfaceBoundary` | `surface.boundary` (`surface_boundary.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.boundary` |
-| `SurfaceNetwork` | `surface.boundary` with `u` and `v` (`surface_boundary.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.boundary` |
-| `SurfaceMatch` | `surface.match` (`surface_match.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.match` |
-| `SurfaceFair` | `surface.fair` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.fair` |
+| `SurfaceRuled` | `surface.ruled` (`surface.rs`) | `ruled`: a strip of rulings per edge, sewn and mitred at sharp corners; ring and cone strips lofted ruled (`ThruSections`) | `op surface.ruled {edges, distance, mode, angle, direction, face, flip, corners, stays_surface, name}` (surfaces plan, slice T4) |
+| `SurfaceExtend` | `surface.extend` (`surface.rs`) | `extend`: the face grown in its parameter box, or a strip fitted to the surface's derivatives (tangent, curvature) or ruled at an angle (law); up to a body cut by it | `op surface.extend {edges, distance \| up_to, mode, angle, neighbours, stays_surface}` (surfaces plan, slice T2) |
+| `SurfaceBlend` | `surface.blend` (`surface.rs`) | `blend`: OCCT's `BRepOffsetAPI_MakeFilling` over the loop of both chains, the faces beside them as supports, Hermite points across the gap; a flat loop beside flat faces its exact plane | `op surface.blend {from, to, continuity, seam, stitch, name}` (surfaces plan, slice T4; g2 against a face refused) |
+| `SurfaceBoundary` | `surface.boundary` (`surface_boundary.rs`) | `boundaryLoop`: the loop's flat face, or a two-curve bridge crowned through OCCT's filling | `op surface.boundary {sketch, curves, continuity, crown, samples, name}` (surfaces plan, slice T4) |
+| `SurfaceNetwork` | `surface.boundary` with `u` and `v` (`surface_boundary.rs`) | `boundaryNetwork`: the u-curves lofted (`ThruSections`), or with `v` the four outer curves filled through the inner ones | `op surface.boundary {u, v, name}` (surfaces plan, slice T4) |
+| `SurfaceMatch` | `surface.match` (`surface_match.rs`) | `matchSurface`: upstream's search over 25 crownings of OCCT's filling, the one nearest the original kept | `op surface.match {body, faces, target, edges, order}` (surfaces plan, slice T5; order g1 only) |
+| `SurfaceFair` | `surface.fair` (`surface.rs`) | `fairFaces`: upstream's thin-plate fairing (`src/kernel/fair.ts`) on the face's own B-spline poles, topology and roles kept | `op surface.fair {body, faces, strength, iterations, keep_edges, tolerance}` (surfaces plan, slice T5) |
 | `SurfaceMorph` | `surface.morph` (`surface_morph.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.morph` |
-| `SurfaceTrim` | `surface.trim` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.trim` |
-| `SurfaceFillet` | `surface.fillet` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.fillet` |
-| `SurfaceChamfer` | `surface.chamfer` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.chamfer` |
+| `SurfaceTrim` | `surface.trim` (`surface.rs`) | `trim`: OCCT's `BRepAlgoAPI_Splitter`, the pieces `keep` picks kept | `op surface.trim {body, keep, plane \| tool \| curves \| with, keep_with, stitch}` (surfaces plan, slice T2) |
+| `SurfaceFillet` | `surface.fillet` (`surface.rs`) | `surfaceCorner` (a round): each side cut by the other (`BRepAlgoAPI_Splitter`), the kept pieces sewn, every seam rounded by `BRepFilletAPI_MakeFillet` | `op surface.fillet {a, b, radius, trim, name}` (surfaces plan, slice T4) |
+| `SurfaceChamfer` | `surface.chamfer` (`surface.rs`) | `surfaceCorner` (a bevel), as the fillet, by `BRepFilletAPI_MakeChamfer` | `op surface.chamfer {a, b, distance, distance2 \| angle, flip, trim, name}` (surfaces plan, slice T4) |
 | `LivingHinge` | `solid.living_hinge` (`living_hinge.rs`) | not mapped yet (in scope since 2026-12-18) | `op solid.living_hinge` |
 | `SurfaceRebuild` | `surface.rebuild` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-18) | `op surface.rebuild` |
 
@@ -1148,7 +1160,7 @@ as an implementation commitment.
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
-| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13), the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), and `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13), the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), and `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), and `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md); landed ahead of the rest: STL and 3MF export (`file.save_mesh`, 2026-12-16), STEP export and import (`file.export_step`, `file.insert_step`, 2026-12-20), and STL, OBJ, PLY, 3MF and glTF import as mesh bodies (`file.insert_mesh`, 2026-12-20) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |
@@ -1157,7 +1169,8 @@ as an implementation commitment.
 
 The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
 hangs NuoCAD's own work on them: spline curves, its step S1, landed 2026-11-18 with ellipses and Curvature; loft of
-milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1), and mirror,
-revolve and combine follow (K2, K3; combine landed 2026-12-13); upstream's component tree and placements came in with its
+milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1; upstream's `solid.loft`
+landed 2026-12-20, the point-list loft is still to come), and mirror, revolve and combine follow (K2, K3; combine
+landed 2026-12-13, revolve 2026-12-20); upstream's component tree and placements came in with its
 steps C1 (2026-12-18) and A1 (2026-12-20), mirroring as upstream's `component.mirror` in place of the mirrored
 placements first planned (its decision 46).

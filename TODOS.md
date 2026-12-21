@@ -39,7 +39,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   commits of "Sketch-tool UI commits triaged at 578451de".
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
-  the extensions plan (loft, `solid.mirror` and revolve; extrude, fillet and the booleans exist: `solid.combine` and
+  the extensions plan (`solid.mirror` and the point-list loft; `solid.loft` and `solid.revolve` landed 2026-12-20 with
+  slice T3 of the surfaces plan; extrude, fillet and the booleans exist: `solid.combine` and
   the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); K4 (`solid.hole`, landed
   2026-12-18 with both face-point and sketch-point placement); the extrude extents above; M2 (`MeshBody`,
   `MeshSurface`), which also touches `src/runtime/protocol.ts`. M4 (mesh export, `file.save_mesh`) is done for STL
@@ -99,14 +100,41 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies), M3 (mesh import) and M5 (tessellated STEP, `file.stl_to_step`) are done (2026-12-20, below); M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built. A3 (linked files) is planned (2026-12-20, decisions 54 to 57, section "Linked files (A3)"): A3a, linked STEP files with Update Links, faces matched by geometry when a file changes and the copy kept when the file is gone, is built (2026-12-20, "A3a as built"); A3b, linked designs with parameter values, waits for A2 and its own planning.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies), M3 (mesh import) and M5 (tessellated STEP, `file.stl_to_step`) are done (2026-12-20, below); M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. A2 (references across components) was designed 2026-12-20 with the owner's decisions 61 to 63; its part that needs no placements (reads and named writes across components, `component.delete` keeping the steps other components use) was built 2026-12-20, with the STEP case (a part in another component built on an import's faces; `tests/step-cross-component.test.ts`). The frame mapping, the occurrence path and the resolved transforms were built after A1, 2026-12-20 (the plan's "Frames, as upstream at `b01cd951`"). Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built. A3 (linked files) is planned (2026-12-20, decisions 54 to 57, section "Linked files (A3)"): A3a, linked STEP files with Update Links, faces matched by geometry when a file changes and the copy kept when the file is gone, is built (2026-12-20, "A3a as built"); A3b, linked designs with parameter values, is planned in full (decisions 64 to 67, decided 2026-12-20), not yet built.
 - **Holes: what K4 left (2026-12-18):** `solid.hole` refuses `modeled: true` and `ease_out` (waiting on `solid.thread`), `far` (far-side counterbore/countersink seats), `bridge` (3D-print counterbore bridge layers), `references` (edge/vertex offset placement) and `measure_from` (`position` vs `entry_face`). Expression strings for hole dimensions wait on parameters (P1).
-- **Occurrences: what A1 left (2026-12-20):** a 3D point picked on a placement away from the design's origin reaches a command in world coordinates, where the command reads it in the active component's frame: a sketch on a face and every pick by reference are right, a typed or picked 3D point in a placed component (a canvas's corners, an emboss handle's drag) is offset by the placement (convert world to the active placement in the UI before such a call). `component.move_bodies` and `.move_features` refuse to move geometry between components that stand in different places, or out of one placed more than once (moving the geometry with its placement is not ported, nor are `move_bodies`' `component_path`/`from_path` params). `component.paste_new` refuses a component holding a `component.move_bodies` or `.move_features` step (the copy waits for A2's references across components), and `component.mirror` refuses `follow: false` (every mirror follows its source). The Move dialog takes typed values; upstream drags a gizmo. Every placement action in the browser runs a registry command, so none waits for agent parity. The overlap, clearance and gap checks and the requirements see every placement (a further one by its world name, "Block (Bracket:2)", its whole occurrence path for a nested part); a side of `exclude_pairs` or of an intended contact names a body, not an occurrence, and a requirement names a body and holds over all its placements (one placement cannot be named). STEP assemblies (built 2026-12-20, the plan's "STEP assemblies (after A1)") leave: colours, the occurrences' names from the file (NuoCAD numbers them), MAPPED_ITEM placements (such a file comes in flat, with a warning), upstream's rigid group around an import, and a product with both bodies and components, which the export writes as a part of its own name inside it (XCAF). Not started: `occurrence.align`, `.drag`, `.enable`, `.bom_type`, `component.copy_bodies`, Capture Position (`capture: false`), `until_contact`, joints.
+- **Occurrences: what A1 left (2026-12-20):** a 3D point picked on a placement away from the design's origin reaches a command in world coordinates, where the command reads it in the active component's frame: a sketch on a face and every pick by reference are right, a typed or picked 3D point in a placed component (a canvas's corners, an emboss handle's drag) is offset by the placement (convert world to the active placement in the UI before such a call). `component.move_bodies` and `.move_features` refuse to move geometry between components that stand in different places, or out of one placed more than once (moving the geometry with its placement is not ported, nor are `move_bodies`' `component_path`/`from_path` params). `component.paste_new` copies moved work as upstream (Paste New of moved work, steps PN1 to PN6 of the extensions plan, built 2026-12-21) and leaves: an extrude up to a face or corner made outside is brought into the copy only within one frame (upstream moves its To pick by the frame change; across frames it is frozen), upstream's `solid.move` cases (NuoCAD has no `solid.move`), and upstream's Paste from another design and into an existing component (`component.paste_new` takes neither), and `component.mirror` refuses `follow: false` (every mirror follows its source). The Move dialog takes typed values; upstream drags a gizmo. Every placement action in the browser runs a registry command, so none waits for agent parity. The overlap, clearance and gap checks and the requirements see every placement (a further one by its world name, "Block (Bracket:2)", its whole occurrence path for a nested part); a side of `exclude_pairs` or of an intended contact names a body, not an occurrence, and a requirement names a body and holds over all its placements (one placement cannot be named). STEP assemblies (built 2026-12-20, the plan's "STEP assemblies (after A1)") leave: colours, the occurrences' names from the file (NuoCAD numbers them), MAPPED_ITEM placements (such a file comes in flat, with a warning), upstream's rigid group around an import, and a product with both bodies and components, which the export writes as a part of its own name inside it (XCAF). Not started: `occurrence.align`, `.drag`, `.enable`, `.bom_type`, `component.copy_bodies`, Capture Position (`capture: false`), `until_contact`, joints.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
+
+## P2 — References across components into a placed component: what the frame mapping leaves
+
+- **What:** step A2's frame mapping, occurrence path and recorded frames are built (2026-12-20, "Frames, as upstream at
+  `b01cd951`" in `docs/plans/2026-11-18-extensions-mesh-assemblies.md`). Left: upstream's `author_path` (the reader's own
+  placement taken from the activated occurrence when the reader's part is placed more than once; NuoCAD reads from
+  the reader's first placement, so a frozen frame of a part placed twice is taken at its first placement), a canvas's
+  face picked by a point and a hole's direction inferred at a point (both look only at the step's own component's
+  bodies, as before), and A1's typed or picked 3D points in a placed component (see "Occurrences: what A1 left": a UI
+  conversion, not the picks the frame mapping resolves).
+- **Why:** upstream's author placement is session state (the activated occurrence) that NuoCAD's steps do not record.
+- **Depends on:** nothing.
+
+## P2 — References across components: what the 2026-12-20 review left
+
+- **What:** non-blocking findings of the pre-landing review of step A2's first part (references across components,
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decisions 61 to 63), each to reproduce and fix or confirm:
+  (1) the app does not show the kept-steps warning of Delete Component (`deleteComponent` in `src/ui/actions.ts`; an
+  agent gets it in the result: parity the wrong way round); (2) Hole, and Emboss or Engrave without a face, are enabled
+  in a component with no body when another component has one, but the call the dialog sends is refused ("no body to
+  drill"): send the picked body as `targets` or scope the disabled reason; (3) a hole that stops at a point on another
+  component's body records the point, not the face (`holeDirectionAt` still filters by component); (4) moving a kept
+  step (one in a deleted component) with `component.move_features` succeeds and does nothing: refuse it; (5) a
+  delete's `users` can also count components that only use steps an earlier delete kept; (6) `usedFromOutside` does
+  quadratic work per delete per replay.
+- **Why:** each gives a silently wrong or confusing result; none loses geometry.
+- **Depends on:** nothing.
 
 ## P2 — STEP: what the 2026-12-20 port left
 
@@ -253,8 +281,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Done (2026-12-07):** S1 and S2 (`surface.extrude`, `surface.thicken`; its join, cut and intersect 2026-12-13,
   after the booleans landed). **Left of S1:** a
   surface's faces and edges in `model.faces` / `model.edges` wait for those commands' own ports (none exists yet); STEP
-  export writes a surface body as a named surface model (2026-12-20). Fillet edges, sketches on a face and projections take roles of extrude, fillet and combine steps
-  only, so a surface's or a thickened body's roles cannot be referenced yet. One body per thicken; `bodies` with several waits
+  export writes a surface body as a named surface model (2026-12-20). Fillet edges, sketches on a face and projections
+  took roles of extrude, fillet and combine steps only until T1 (2026-12-20), which made a surface's and a thickened
+  body's roles referenceable. One body per thicken; `bodies` with several waits
   for a decision on how the new bodies are named. Upstream's STL and 3MF write a surface's mesh, while NuoCAD's print
   tessellation refuses it: an open question for the owner once export is ported.
 - **Open from the S1/S2 review (2026-12-08):** Thicken refuses a ring whose outline and hole grow into each other;
@@ -266,7 +295,98 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   dialogs are.
 - **Found at `0d753a90` (2026-12-13):** upstream sweeps a whole spline or ellipse into one wall (8521e0c81a, #27717);
   NuoCAD gives an ellipse four walls (`side:e1` to `side:e1#4`) and a spline one per span, so porting it renames those
-  walls. A boolean's message for a surface operand names Thicken only, until Surface › Trim and Stitch are ported.
+  walls. A boolean's message for a surface operand names Thicken only, until Surface › Trim is ported (a join's names
+  Stitch since T1).
+- **Done (2026-12-20), slice T1 (the import tools; S3 to S6 were reordered into slices T1 to T5):** `surface.stitch`,
+  `surface.unstitch`, `surface.reverse_normal`, `surface.offset` and `surface.patch`, faces and edges named
+  `{step, role}`; the roles of every surface step are referenceable now (`NAMED_STEPS`). **Left:**
+  - OCCT's filling fits a g1 patch on a square loop with a dip at the rim and a point fill with a sharp spot near
+    its point, where upstream's fill_loop fits a fair grid; Thicken of such a fill is slow (half a minute) and its
+    volume off. Porting fill_loop would fix both.
+  - The surface tools have no dialogs yet (double-clicking one in the timeline says it is not ported).
+- **Done (2026-12-20), slice T2:** `surface.trim` (plane, tool, curves, mutual with stitch), `surface.untrim` (holes,
+  outer, in place) and `surface.extend` (natural, tangent, curvature, law; by distance, up to a plane, face, whole body or
+  the bounds). **Left:**
+  - Extend cuts the grown face where it meets its target, so a target already meeting the face is refused outside law
+    mode; upstream cuts only the extension. A trimmed edge of a curved face extends in law mode only.
+  - Up to a whole body smaller than the edge, the nearest face that passes the surface by stops the whole extension;
+    upstream stops each part at the face it meets first.
+  - `up_to: "each_other"`, `extend_target`, a mutual trim's `extend` and the curves' `face_normal` direction are refused
+    as not ported (the last needs OCCT's normal projection, missing from NuoCAD's build).
+  - A face reference reads a point its step recorded on the face; after a trim cut that point away it names no face
+    (pick the face on the trim step instead). Binding a face to the piece a trim left would need face history.
+- **Done (2026-12-20), slice T3:** `solid.revolve`, `surface.revolve`, `surface.sweep`, `solid.loft`, `surface.loft`;
+  `solid.sweep` is the 3D sketches plan's (#82), kept over T3's own port on the rebase. **Left:**
+  - On main's `solid.sweep`, what T3's port had: `scale` (an end scale, a linear law; refused by name), `touching`, and
+    the refusal of a path that bends tighter than the profile reaches from it (`tooTight`): main's lands such a sweep,
+    a solid that crosses itself (a disc of radius 1 round a bend of radius 0.5 measures closed, at π²/4).
+  - No dialogs yet for revolve, loft and the surface sweep and loft (main's Sweep dialog is `solid.sweep`'s).
+  - Not ported, refused by name: twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
+    a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
+    connectors, `leave`, continuity above g0 and crown (a fitted loft), `sampled_ends`, angle and scale expressions,
+    construction axes, cone or torus face axes, `new_component`, `keep_removed`.
+  - A path whose line meets an arc at a corner is swept with OCCT's transformed transition (its mitre fails there);
+    upstream mitres the corner.
+  - Profiles swept or lofted apart become one body; upstream makes one per region.
+  - A sweep along a path of several curves names its faces per profile curve, numbered by position (`side:c1#2`), not
+    by the path curve each runs along.
+  - Slow in OCCT, found building the demos: Thicken of a surface revolved from a 3-point arc takes about 20 s (from a
+    line, under 0.1 s), and a sweep scaled along a path of a line, an arc and a line, joined to a lofted body, takes
+    about 15 s to rebuild. The demos use a line and an unscaled handle; why the offset and the scale law are slow there
+    is not looked into.
+- **Done (2026-12-20), slice T4:** `surface.ruled`, `surface.blend`, `surface.boundary` (loop and network),
+  `surface.fillet`, `surface.chamfer`. **Left:**
+  - Not ported, refused by name: ruled round corners and far handles, a mitre between a curved strip and one ruled
+    another way; blend `bulge`, `align`, g3, closed chains, a stitch onto a solid; a boundary crown on three or four
+    curves, a network's body edges (continuity, strength) and `join`; a surface fillet's or chamfer's `extend`;
+    expressions for every length and angle.
+  - A blend is OCCT's filling with Hermite points across the gap, not upstream's exact bridge: its shape between the
+    chains differs from upstream's where the faces beside them curve.
+  - Ruled ring and cone strips come out as B-splines of the exact shape; upstream makes planes and cones.
+  - `surface.fillet` and `surface.chamfer` with `trim: none` make one body holding every round; upstream makes one per
+    seam.
+  - No dialogs yet for the T4 commands.
+- **Done (2026-12-20), slice T5 (surface quality), in part:** `surface.fair` and `surface.match`. **Left:**
+  - g2 and g3 against a face: this OCCT build's filling throws on G2 (its order is read as 3), so `surface.match`
+    takes g1 only (upstream's default is g2), and g2 sides beside a face are refused in `surface.blend`,
+    `surface.patch` and a crowned `surface.boundary`. A newer OCCT build, or a G2 constraint of NuoCAD's own, would
+    lift it.
+  - `surface.fair` refuses periodic B-spline faces, and leaves a trimmed face's edges where they were (OCCT's edge
+    tolerance widened) where upstream rebuilds them on the moved surface.
+  - `surface.match` keeps its far side to OCCT's filling tolerance (micrometres), not round-off, and runs the filling
+    25 times (about 1.5 s).
+  - Not ported: `surface.morph` (needs a B-rep modifier this OCCT build lacks), `surface.offset_curve` (needs 3D curves
+    in sketches), `surface.midsurface` and `surface.midsurface_analyze` (a slice of their own). Reasons in the plan,
+    "What T5 found".
+  - A solid lofted through three circles takes about 5 s to build and measure; not looked into.
+  - No dialogs yet for fair and match.
+  - The timeline shows a law extension with the plain extend icon: upstream's `extend_law` drawing is under its brand
+    licence and not vendored, so it waits for a drawing of NuoCAD's own.
+- **Found in the ship review of slices T1 to T5 (2026-12-20), not fixed:** none of these fails a test or builds a
+  wrong shape that reports ok; each is worth a look when its command is next touched.
+  - Trim, boundary and loft curves don't follow a split of the sketch curve they name; a split leaves the step on the
+    old curve id.
+  - Untested state-matrix cells: retract and rebind of a reference to a surface tool's role and to a revolve's role.
+  - A WASM trap inside `surfaceCornerShapes` and `pipeSweep` is swallowed (the caller sees a plain refusal), and
+    `surface.match` keeps building its other crownings after one.
+  - Loft walls are named `face:<k>` when the first section is a point, a circle or a mismatched chain, and an arch
+    gets two start caps of the same role; a sweep of open and closed curves together names the closed one's seam
+    `side:c1|rim`.
+  - A revolve amend accepts references to later steps; a patch amend doesn't convert continuity entries named by
+    index; replay doesn't check an extend's `mode`; `surface.boundary` ignores `samples`.
+  - Mesh bodies reach the new surface operations through direct casts rather than `brep()`, so a mesh operand fails
+    with OCCT's error, not a refusal by name.
+  - OCCT handles leak in several surface kernel paths (temporaries not freed on the error path).
+  - `measure().closed` now reads a sewn shell's closure, not only a solid's; callers that read it as "is a solid"
+    should be checked.
+  - `surface.match`: a far side that should leave along a tangent may leave the wrong way round (not reproduced);
+    match and fair run on the main thread and can stall the app for a second or more.
+  - `revolveSpan` with `angle2` is untested against upstream's numbers, and the revolve roles are not in the
+    references docs.
+  - Tests: the icons test passes when an ICON entry is missing and reads icon folders by paths relative to the
+    working directory; the match tangent check assumes evenly spaced samples; a Value comment in
+    `tests/surface-shape.test.ts` sits above the wrong test; the groove test is slow; no session amends a surface
+    fillet's `trim`; `component.move_features` clash guards are untested.
 
 ## P1 — Clearance, interference and requirements checked on replay (the plan)
 
@@ -327,8 +447,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
-  integrate face by face, each by its own rule. No test sweeps or pipes in a placed (non-root) component yet: a
-  component's frame is the identity until step A1, so such a test could not tell it from the root.
+  integrate face by face, each by its own rule. (Sweeps and pipes in a placed, non-root component, and across
+  components, are tested since step A2's frame mapping: `tests/cross-component-frames.test.ts`.)
 - **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
   the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
   way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is

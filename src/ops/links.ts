@@ -8,7 +8,7 @@
 // sections and outlines (kernel/types.ts); the projection onto the plane is plain geometry here.
 
 import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
-import { conflictKey, type EntityRef } from "../log/document.js";
+import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/document.js";
 import { addLink, breakLink, geometryPresent, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
@@ -28,14 +28,18 @@ export function isLinkCommand(c: string): c is LinkCommand {
   return Object.hasOwn(LINK_KINDS, c);
 }
 
-/** A reference as a step's `refs` names it (upstream RefForm, with NuoCAD's step references for model geometry). */
+/** A reference as a step's `refs` names it (upstream RefForm, with NuoCAD's step references for model geometry). `path`
+ *  (upstream's `path` beside a model or sketch reference, LinkPlacement.source): the occurrence ids from the design down
+ *  to the placement of the source's component it is read at; absent, its first placement. */
 export type LinkRef =
   | { readonly kind: "origin" }
   | { readonly kind: "axis"; readonly axis: "X" | "Y" | "Z" }
   | { readonly kind: "plane"; readonly plane: "XY" | "XZ" | "YZ" }
-  | { readonly kind: "edge" | "face" | "vertex"; readonly ref: EntityRef }
-  | { readonly kind: "body"; readonly ref: EntityRef }
-  | { readonly kind: "sketch"; readonly sketch: string; readonly curve?: string; readonly point?: string };
+  | { readonly kind: "edge" | "face" | "vertex"; readonly ref: EntityRef; readonly path?: readonly string[] }
+  | { readonly kind: "body"; readonly ref: EntityRef; readonly path?: readonly string[] }
+  | { readonly kind: "sketch"; readonly sketch: string; readonly curve?: string; readonly point?: string; readonly path?: readonly string[] };
+
+const PATH_FORM = `\`path\`: 1 to ${MAX_REF_PATH} occurrence ids from the design down to the placement to read`;
 
 const AXES = ["X", "Y", "Z"] as const;
 const PLANES = ["XY", "XZ", "YZ"] as const;
@@ -63,24 +67,26 @@ export function parseLinkRef(v: unknown): LinkRef | string {
   const o = v as Record<string, unknown>;
   const keys = Object.keys(o);
   const only = (...ks: string[]) => keys.every((k) => ks.includes(k));
+  if ("path" in o && !isRefPath(o["path"])) return PATH_FORM;
+  const path = isRefPath(o["path"]) ? { path: [...o["path"]] } : {};
   for (const kind of ["edge", "face", "vertex"] as const) {
     if (kind in o) {
-      if (!only(kind)) return `{${kind}: {step, role}} and nothing else`;
-      return isStepRef(o[kind]) ? { kind, ref: o[kind] as EntityRef } : `{${kind}: {step, role}}: the step that built the body and the ${kind}'s role (or index)`;
+      if (!only(kind, "path")) return `{${kind}: {step, role}, path?} and nothing else`;
+      return isStepRef(o[kind]) ? { kind, ref: o[kind] as EntityRef, ...path } : `{${kind}: {step, role}}: the step that built the body and the ${kind}'s role (or index)`;
     }
   }
   if ("sketch" in o) {
-    if (!only("sketch", "curve", "point")) return "{sketch, curve} or {sketch, point}";
+    if (!only("sketch", "curve", "point", "path")) return "{sketch, curve, path?} or {sketch, point, path?}";
     if (typeof o["sketch"] !== "string" || !o["sketch"]) return "`sketch`: a sketch's sketch.create step id or its name";
     const curve = o["curve"], point = o["point"];
     if ((curve === undefined) === (point === undefined)) return "a sketch reference needs `curve` or `point`";
     if (curve !== undefined && (typeof curve !== "string" || !curve)) return "`curve`: a curve id of that sketch";
     if (point !== undefined && (typeof point !== "string" || !point)) return "`point`: a point id of that sketch";
-    return { kind: "sketch", sketch: o["sketch"], ...(curve !== undefined ? { curve: curve as string } : { point: point as string }) };
+    return { kind: "sketch", sketch: o["sketch"], ...(curve !== undefined ? { curve: curve as string } : { point: point as string }), ...path };
   }
   if ("body" in o) {
-    if (!only("body")) return "{body: {step}} and nothing else";
-    return isStepRef(o["body"], true) ? { kind: "body", ref: o["body"] as EntityRef } : "{body: {step}}: a step that built the body";
+    if (!only("body", "path")) return "{body: {step}, path?} and nothing else";
+    return isStepRef(o["body"], true) ? { kind: "body", ref: o["body"] as EntityRef, ...path } : "{body: {step}}: a step that built the body";
   }
   if ("axis" in o) {
     const a = typeof o["axis"] === "string" ? o["axis"].toUpperCase() : "";
@@ -147,6 +153,8 @@ function parseOperand(v: unknown): LinkRef | string {
   const r = parseLinkRef(v);
   if (typeof r === "string") return r;
   if (r.kind !== "edge" && r.kind !== "vertex" && r.kind !== "axis") return "{edge: {step, role}}, {vertex: {step, role}} or {axis: \"X\" | \"Y\" | \"Z\"}";
+  // A placement (`path`) is a Project's, Intersect's and Include 3D's: a constraint's operand reads its first.
+  if ("path" in r && r.path) return "{edge: {step, role}} or {vertex: {step, role}} without a `path` (a constraint's model operand reads the first placement; project it to read another)";
   return r;
 }
 
@@ -272,9 +280,9 @@ export function rebound(r: LinkRef, to: EntityRef): LinkRef {
   switch (r.kind) {
     case "edge":
     case "face":
-    case "vertex": return { kind: r.kind, ref: to };
-    case "body": return { kind: "body", ref: { step: to.step } };
-    case "sketch": return r.curve !== undefined ? { kind: "sketch", sketch: to.step, curve: to.role ?? r.curve } : { kind: "sketch", sketch: to.step, point: to.role ?? r.point! };
+    case "vertex": return { kind: r.kind, ref: to, ...pathOf(r) };
+    case "body": return { kind: "body", ref: { step: to.step }, ...pathOf(r) };
+    case "sketch": return r.curve !== undefined ? { kind: "sketch", sketch: to.step, curve: to.role ?? r.curve, ...pathOf(r) } : { kind: "sketch", sketch: to.step, point: to.role ?? r.point!, ...pathOf(r) };
     default: return r;
   }
 }
@@ -285,12 +293,17 @@ export function refJson(r: LinkRef): unknown {
     case "origin": return "origin";
     case "axis": return { axis: r.axis };
     case "plane": return { plane: r.plane };
-    case "edge": return { edge: { ...r.ref } };
-    case "face": return { face: { ...r.ref } };
-    case "vertex": return { vertex: { ...r.ref } };
-    case "body": return { body: { step: r.ref.step } };
-    case "sketch": return r.curve !== undefined ? { sketch: r.sketch, curve: r.curve } : { sketch: r.sketch, point: r.point };
+    case "edge": return { edge: { ...r.ref }, ...pathOf(r) };
+    case "face": return { face: { ...r.ref }, ...pathOf(r) };
+    case "vertex": return { vertex: { ...r.ref }, ...pathOf(r) };
+    case "body": return { body: { step: r.ref.step }, ...pathOf(r) };
+    case "sketch": return r.curve !== undefined ? { sketch: r.sketch, curve: r.curve, ...pathOf(r) } : { sketch: r.sketch, point: r.point, ...pathOf(r) };
   }
+}
+
+/** `{path}` of a reference that names a placement, else nothing: what a copy of the reference carries. */
+function pathOf(r: LinkRef): { path?: string[] } {
+  return "path" in r && r.path ? { path: [...r.path] } : {};
 }
 
 /** Short description for messages (upstream LinkSource::describe). */

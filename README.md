@@ -107,7 +107,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
-  (`solid.combine` and the extrude's join, cut and intersect), fillet, holes (`solid.hole`: simple,
+  (`solid.combine` and the extrude's join, cut and intersect), fillet, revolve and loft (`solid.revolve`, `solid.loft`),
+  holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, cosmetic tapped
   threads, and sketch-point placement), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
@@ -130,6 +131,12 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   `w = 80`, in the extrude's, fillet's, hole's, thicken's and sketch dimension's values, in extension steps and in the
   registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…).
+- **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
+  [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)): zero-thickness surface bodies
+  (`surface.extrude`, `surface.revolve`, `surface.sweep`, `surface.loft`) and `surface.thicken`, which makes a solid of
+  one; the tools for open shells, an imported STEP shell included (stitch into a solid, unstitch, reverse normal,
+  offset, patch, trim, untrim, extend); ruled, blend and boundary surfaces, surface fillet and chamfer; and fair and
+  match.
 - **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
@@ -181,9 +188,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
-  patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
-  ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
+- **Broader 3D solid modelling**: chamfer, shell, patterns and construction geometry. Of the surface commands,
+  `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
+  [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md).
 - **Assemblies, part libraries & mesh primitives**: references across components,
   part libraries, linked STEP files and linked designs with parameter values, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
@@ -191,7 +198,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: nine scripted demos that together show every construction command but the plan-scan ones (SVG and
+- **Feature demos**: fifteen scripted demos that together show every construction command but the plan-scan ones (SVG and
   DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the

@@ -310,7 +310,7 @@ describe("solid.sweep under later edits (pre-landing review findings)", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     const cut = must(ops.solid.sweep({ sketch: "Section", path_sketch: "Path", path: [l.created!.curves![0]!], operation: "cut" }, meta(ops, "a groove"))).feature!;
     const other = must(ops.component.create({ name: "Other", parent: "root" }, meta(ops, "other"))).component!;
-    no(ops.component.moveFeatures({ features: [section, path, cut], component: other }, meta(ops, "split the groove")), "across components");
+    no(ops.component.moveFeatures({ features: [section, path, cut], component: other }, meta(ops, "split the groove")), "it works on without naming it");
   });
 });
 

@@ -1,0 +1,21 @@
+{
+  "title": "Trimming and extending surfaces",
+  "group": "Surface modeling",
+  "order": 7.6,
+  "description": "A corner bracket cut from two sheets, the way surfaces from another program are fitted together: a floor with a hole patched from a sketch and a bent wall swept across it. Trim cuts each by the other at once and stitches the two kept parts into one corner, Extend adds a lip to the floor's far edge leaning up 15°, and Untrim closes the hole again. Last, the wall is edited taller and the trim, the stitch and the lip follow.",
+  "calls": [
+    {"intent": "a sketch on XY for the floor", "say": "Create Sketch on XY. The floor starts as a rectangle on the ground plane.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Base"}}},
+    {"intent": "the floor's outline, 20 × 10", "say": "2-Point Rectangle: the floor is 20 mm wide and 10 mm deep.", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-10, 0], "p1": [10, 10]}}},
+    {"intent": "a hole in the floor", "say": "Center Diameter Circle: a 4 mm hole in the right half.", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [5, 5], "radius": 2}}},
+    {"intent": "done with the floor", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the floor patched flat", "say": "Patch fills the rectangle around the hole with a flat sheet, named Floor.", "call": {"op": "execute", "id": "surface.patch", "params": {"profiles": [0], "name": "Floor"}}},
+    {"intent": "a sketch on XY for the wall", "say": "Create Sketch on XY again for the wall's footprint.", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Bend"}}},
+    {"intent": "the wall's bent line", "say": "Line: the wall runs across the floor and bends away at its back.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [0, 10], [5, 15]]}}},
+    {"intent": "done with the wall", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the bent wall, 10 mm each way", "say": "Surface Extrude sweeps the line 10 mm up and 10 mm down into a wall of two faces that cuts right through the floor.", "call": {"op": "execute", "id": "surface.extrude", "params": {"curves": ["$6.created.curves.0", "$6.created.curves.1"], "distance": 20, "extent": "symmetric", "name": "Wall"}}},
+    {"intent": "floor and wall trimmed by each other and stitched", "say": "Trim cuts the floor by the wall and the wall by the floor at once. A point on each says which side stays: the floor's right half and the wall above it. Stitch sews the two into one corner.", "call": {"op": "execute", "id": "surface.trim", "params": {"body": "Floor", "with": "Wall", "keep": [7, 6, 0], "keep_with": [0, 6, 6], "stitch": true}}},
+    {"intent": "a lip on the floor's far edge", "say": "Extend grows the floor's far edge by 5 mm as a strip leaning up 15°: a lip.", "call": {"op": "execute", "id": "surface.extend", "params": {"edges": [{"step": "$4", "role": "patch|side:l2"}], "distance": 5, "mode": "law", "angle": 15}}},
+    {"intent": "the hole closed again", "say": "Untrim removes the hole from the floor's face: the floor is whole again, in place.", "call": {"op": "execute", "id": "surface.untrim", "params": {"face": {"step": "$9", "role": "$9.faces.0.role"}, "in_place": true}}},
+    {"intent": "a taller wall", "say": "Editing the Surface Extrude makes the wall 30 mm tall. The trim, the stitch, the lip and the untrim follow, because each named what it picked by its role.", "call": {"op": "amend", "stepId": "$8", "params": {"distance": 30}}}
+  ]
+}

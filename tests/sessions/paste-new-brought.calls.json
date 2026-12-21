@@ -1,0 +1,23 @@
+{
+  "description": "Paste New of moved work, step PN5 (\"Paste New of moved work, as upstream\" in docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 68; upstream plan_external_features, try_bring_external_feature, compute_frame_delta and prepare_brought_feature, component_clone_external.rs 218-934 at b01cd951): a component Lid with a 40 by 30 plate, moved to x 50; from the root a hole drilled at the root's (70, 15, 5), the plate's (20, 15, 5), and a slot cut from a root sketch on a plane at the plate's top. Paste New of the lid brings both into the copy as its own steps, in the lid's copy: the hole at the lid's own position, the slot's sketch with its plane made explicit and moved into the lid's frame, the cut narrowed to the copy's plate; frozen_bodies and notices both empty. The original hole widened, the copy staying; undo and redo of the amend. The lid placed a second time, and a second copy of the first placement: the frame change is refused for a component placed more than once (as upstream), so the hole and the slot are frozen into the copy's snapshot instead, with upstream's fold notice.",
+  "calls": [
+    { "intent": "a lid", "call": { "op": "execute", "id": "component.create", "params": { "name": "Lid" } } },
+    { "intent": "the plate's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PlateSketch" } } },
+    { "intent": "40 by 30", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 5 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 5, "name": "Plate" } } },
+    { "intent": "the lid 50 mm along x", "call": { "op": "execute", "id": "occurrence.move", "params": { "occurrence": "Lid:1", "translate": [50, 0, 0], "move_grounded": true } } },
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "a hole from the root at the plate's (20, 15)", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [70, 15, 5], "diameter": 4, "targets": ["Plate"] } } },
+    { "intent": "a slot's outline on a root plane at the plate's top", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, 5], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] }, "name": "SlotSketch" } } },
+    { "intent": "the slot", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [75, 4], "p1": [85, 8] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the slot cut down through the plate from the root", "call": { "op": "solid.extrude", "params": { "sketch": "$8", "distance": 5, "direction": "negative", "operation": "cut", "targets": ["Plate"] } } },
+    { "intent": "an independent copy of the lid: the root's hole and slot brought in as its own steps", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "Lid", "translate": [0, 60, 0] } } },
+    { "intent": "the original hole wider; the copy's stays", "call": { "op": "amend", "stepId": "$7", "params": { "diameter": 6 } } },
+    { "intent": "not wider", "call": { "op": "undo" } },
+    { "intent": "wider again", "call": { "op": "redo" } },
+    { "intent": "a second lid", "call": { "op": "execute", "id": "occurrence.copy", "params": { "component": "Lid", "translate": [0, 120, 0] } } },
+    { "intent": "a second copy of the first lid: placed twice, its hole and slot frozen into the snapshot instead", "call": { "op": "execute", "id": "component.paste_new", "params": { "occurrence": "Lid:1", "translate": [0, -60, 0] } } }
+  ]
+}

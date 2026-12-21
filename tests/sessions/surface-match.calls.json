@@ -1,0 +1,169 @@
+{
+  "description": "surface.match (docs/plans/2026-12-07-surfaces.md slice T5, upstream at b01cd951, its sheet and cylinder from matchsurf_tests.rs): a wall of radius 10 ending on the X axis and a skirt of radius 11 starting a millimetre out from there, both 30 high; the skirt matched to the wall's straight end edge at g1 (recorded as the step's order), undone and redone. Refused: g2 (this OCCT build's filling holds no curvature along a face's edge) and a target that is the body itself.",
+  "calls": [
+    {
+      "intent": "a sketch for the wall, ending on the X axis's arc",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Wall arc"
+        }
+      }
+    },
+    {
+      "intent": "an arc of radius 10",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.arc.center_point",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "start": [
+            6.967067093,
+            -7.173560909
+          ],
+          "sweep": 45.83662361
+        }
+      }
+    },
+    {
+      "intent": "done with the arc",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the wall, ending on the X axis, 30 high",
+      "call": {
+        "op": "execute",
+        "id": "surface.extrude",
+        "params": {
+          "curves": [
+            "$1.created.curves.0"
+          ],
+          "distance": 30,
+          "name": "Wall"
+        }
+      }
+    },
+    {
+      "intent": "a sketch for the skirt, a millimetre out from the wall's end's arc",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Skirt arc"
+        }
+      }
+    },
+    {
+      "intent": "an arc of radius 11",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.arc.center_point",
+        "params": {
+          "center": [
+            0,
+            0
+          ],
+          "start": [
+            11.0,
+            0.0
+          ],
+          "sweep": 34.377467708
+        }
+      }
+    },
+    {
+      "intent": "done with the arc",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the skirt, a millimetre out from the wall's end, 30 high",
+      "call": {
+        "op": "execute",
+        "id": "surface.extrude",
+        "params": {
+          "curves": [
+            "$5.created.curves.0"
+          ],
+          "distance": 30,
+          "name": "Skirt"
+        }
+      }
+    },
+    {
+      "intent": "match the skirt to the wall's end: its near side moves onto the wall's edge and leaves along the wall's tangent plane, its far side stays",
+      "call": {
+        "op": "execute",
+        "id": "surface.match",
+        "params": {
+          "body": "Skirt",
+          "target": "Wall",
+          "edges": [
+            {
+              "step": "$3",
+              "role": "end|side:a1#2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the skirt as it was",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "matched again",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "g2 is not supported yet: this OCCT build's filling holds no curvature along a face's edge",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "surface.match",
+        "params": {
+          "body": "Skirt",
+          "target": "Wall",
+          "edges": [
+            {
+              "step": "$3",
+              "role": "end|side:a1#2"
+            }
+          ],
+          "order": "g2"
+        }
+      }
+    },
+    {
+      "intent": "a sheet is not matched to itself",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "surface.match",
+        "params": {
+          "body": "Skirt",
+          "target": "Skirt",
+          "edges": [
+            {
+              "step": "$3",
+              "role": "end|side:a1#2"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

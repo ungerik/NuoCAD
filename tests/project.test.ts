@@ -158,7 +158,7 @@ describe("the log file", () => {
     expect(refusal(text(lines.slice(1)))).toEqual([LOG_CODES.header, 1]);
     expect(refusal(text([JSON.stringify({ kind: "header", schema: LOG_SCHEMA + 1 }), ...lines.slice(1)]))).toEqual([LOG_CODES.newer, 1]);
     expect(refusal(text([...lines.slice(0, 2), "not json", ...lines.slice(2)]))).toEqual([LOG_CODES.line, 3]);
-    expect(refusal(withRecord(1, (r) => (r.entry["command"] = "solid.loft")))).toEqual([LOG_CODES.command, 2]);
+    expect(refusal(withRecord(1, (r) => (r.entry["command"] = "solid.not_a_command")))).toEqual([LOG_CODES.command, 2]);
     expect(refusal(withRecord(2, (r) => (r.entry["kind"] = "branch")))).toEqual([LOG_CODES.entry, 3]);
     expect(refusal(withRecord(2, (r) => delete r.entry["intent"]))).toEqual([LOG_CODES.entry, 3]);
     const last = lines.length - 1; // the undo
@@ -309,7 +309,7 @@ describe("the runtime's log, open and new", () => {
     const before = built(rt.ops);
     const fresh = rt.handle({ kind: "new" });
     expect(fresh.kind === "snapshot" && fresh.snapshot.state.revision).toBe(0);
-    const refused = rt.handle({ kind: "open", log: saved.log.replace('"solid.extrude"', '"solid.loft"') });
+    const refused = rt.handle({ kind: "open", log: saved.log.replace('"solid.extrude"', '"solid.not_a_command"') });
     expect(refused.kind === "opened" && !refused.ok && refused.error.context["code"]).toBe(LOG_CODES.command);
     expect(rt.ops.getState().revision).toBe(0);
     const opened = rt.handle({ kind: "open", log: saved.log });

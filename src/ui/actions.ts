@@ -22,7 +22,6 @@ import { REPLAYING, useStore, type EdgePick, type Sel } from "./store";
 import { linkKey, openUpdateLinks } from "./links";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
 import { reloadOnHotUpdate } from "./hot";
-import { ownerOfComponent } from "./shell/features";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
@@ -72,21 +71,18 @@ function linkedStepOf(selection: readonly Sel[]): string | null {
   const snap = useStore.getState().snapshot;
   for (const x of selection) {
     if (x.kind !== "component" || !snap) continue;
-    const owner = ownerOfComponent(snap, x.id);
-    const step = owner ? snap.steps.find((st) => st.stepId === owner) : undefined;
+    const create = snap.steps.find((s) => s.stepId === x.id && s.command === "component.create" && !s.retracted);
+    const step = create?.owner ? snap.steps.find((st) => st.stepId === create.owner) : undefined;
     if (step?.command === "file.insert_step" && !step.retracted && typeof step.params["link"] === "object" && step.params["link"] !== null) return step.stepId;
   }
   return null;
 }
 
-/** Deletes a child component: component.delete, or, for a component an import generated (a STEP file's), a retract of
- *  the file.insert_step that made it, which takes its bodies along as one unit (a generated step refuses a change of its
- *  own). */
+/** Deletes a child component with component.delete. A component an import made (a STEP file's) goes with the import, or
+ *  stays in the history with it while another component builds on its bodies (decision 63 of
+ *  docs/plans/2026-11-18-extensions-mesh-assemblies.md); the warning names who still uses it. */
 export async function deleteComponent(id: string, label: string): Promise<void> {
-  const s = useStore.getState();
-  const owner = s.snapshot ? ownerOfComponent(s.snapshot, id) : null;
-  if (owner) await s.mutate({ op: "retract", stepId: owner }, `delete ${label}`);
-  else await s.mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
+  await useStore.getState().mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
 }
 
 /** Reads occurrence.properties and announces the summary in the status bar. */
@@ -166,37 +162,31 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.sketches.length ? null : "there is no sketch to export";
     case "sketch.edit":
       return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
-    case "solid.fillet": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      return s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ? null : "no body to fillet yet";
-    }
-    case "solid.combine": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const inComp = s.snapshot?.bodies.filter((b) => b.placement === undefined && (b.component ?? ROOT_COMPONENT) === comp).length ?? 0;
-      return inComp >= 2 ? null : "combine needs two bodies";
-    }
+    // A fillet, combine, emboss, engrave or hole may name a body, face or sketch of any component (step A2, decision 62
+    // of docs/plans/2026-11-18-extensions-mesh-assemblies.md), so the design's bodies and sketches enable them. A
+    // further placement of a body (step A1) is not a body of its own to combine.
+    case "solid.fillet":
+      return s.snapshot?.bodies.length ? null : "no body to fillet yet";
+    case "solid.combine":
+      return (s.snapshot?.bodies.filter((b) => b.placement === undefined).length ?? 0) >= 2 ? null : "combine needs two bodies";
+    case "solid.remove":
+      return sketching ? "finish the open sketch first" : s.snapshot?.bodies.length ? null : "there is no body to remove";
     case "solid.emboss": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const hasBody = s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ?? false;
-      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
-      return !hasBody ? "no body to emboss yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to emboss";
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
+      return !s.snapshot?.bodies.length ? "no body to emboss yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to emboss";
     }
     case "solid.engrave": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const hasBody = s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ?? false;
-      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
-      return !hasBody ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
+      return !s.snapshot?.bodies.length ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
     }
+    // A pipe's path and a sweep's profile and path may be sketches of any component (step A2), as an engrave's.
     case "solid.pipe":
     case "solid.sweep": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return hasSk || state.activeSketch ? null : id === "solid.pipe" ? "there is no finished sketch with a path for the pipe" : "there is no finished sketch with a profile and a path to sweep";
     }
-    case "solid.hole": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      return s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ? null : "no body to drill yet";
-    }
+    case "solid.hole":
+      return s.snapshot?.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":
@@ -659,6 +649,14 @@ export async function start(id: string): Promise<void> {
       const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
       if (!target || target === ROOT_COMPONENT) return s.say("Delete Component: select a child component first", true);
       await deleteComponent(target, "component");
+      return;
+    }
+    case "solid.remove": {
+      // Remove (upstream's SOLID › MODIFY and the body menu): the selected bodies leave the design from here on in the
+      // history; Delete of the step brings them back.
+      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      if (!bodies.length) return s.say("Remove: select one or more bodies first", true);
+      await s.mutate({ op: "execute", id: "solid.remove", params: { bodies } }, `remove ${bodies.join(", ")}`);
       return;
     }
     case "component.from_bodies": {

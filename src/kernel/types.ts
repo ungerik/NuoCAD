@@ -3,6 +3,7 @@
 // type leaks through this interface: a Body is opaque to everything above the kernel adapter.
 
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
+import type { FairOptions, FairReport } from "./fair.js";
 
 export type { Frame, Vec2, Vec3 };
 
@@ -96,9 +97,9 @@ export interface FaceGeometry {
   readonly loops: readonly (readonly EdgeCurve[])[];
 }
 
-/** A body's measures. A surface body (open edges: `closed` false) encloses no volume: its `volume_mm3` and
- *  `center_of_mass` are null, as upstream's measure leaves them out for a body that is not closed (inspect.rs
- *  measure_sheet). */
+/** A body's measures. A surface body (open edges, or a closed shell that is not a solid: `closed` false) encloses no
+ *  volume: its `volume_mm3` and `center_of_mass` are null, as upstream's measure leaves them out for a body that is not
+ *  closed (inspect.rs measure_sheet). A stitch that closes makes a solid, so `closed` reads the solid, not the shell. */
 export interface Measures {
   readonly closed: boolean;
   readonly volume_mm3: number | null;
@@ -269,6 +270,109 @@ export interface PlanarAxis {
   readonly direction: Vec2;
 }
 
+/** A body with the roles of its faces and edges, as a surface tool takes it: the tool carries the roles over to what it
+ *  makes (a face keeps its role through a stitch, an unstitch, a reverse or an offset; an edge its role while it stays
+ *  where it was). */
+export interface NamedBody {
+  readonly body: Body;
+  readonly topology: Topology;
+}
+
+/** How a patch meets the faces beside its loop across one edge (upstream's continuity words): `g0` touching, `g1` along
+ *  their tangent planes, `g2` their curvature too. OCCT's filling builds up to `g2`; `g3` and `g4` are refused. */
+export type PatchContinuity = "g0" | "g1" | "g2";
+
+/** A loop of edges a patch fills: a point on each edge (its midpoint) with how the patch meets the face beside it. */
+export interface PatchEdge {
+  readonly at: Vec3;
+  readonly continuity: PatchContinuity;
+}
+
+/** What a trim cuts a surface with (upstream SplitTool): a plane; a whole bounded sheet (another body as it is); a face's
+ *  surface, extended past the face (its periodic directions whole, its unbounded ones well past both bodies); or sketch
+ *  chains swept along `along` through the surface (the sketch's normal by default). */
+export type TrimTool =
+  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
+  | { readonly kind: "sheet"; readonly body: Body }
+  | { readonly kind: "surface"; readonly body: Body; readonly face: number }
+  | { readonly kind: "curves"; readonly chains: readonly SegmentChain[]; readonly frame: Frame; readonly along: Vec3 };
+
+/** What a trim keeps (upstream TrimKeep): with one point, the side of the cut it lies on (for a plane every piece on that
+ *  side, connected or not; for any other tool the piece it lies on); with several, the pieces they lie on. */
+export type TrimKeep = { readonly side: Vec3 } | { readonly regions: readonly Vec3[] };
+
+/** How an extension continues a surface past an edge (upstream ExtendMode): `natural` the surface itself, `tangent` along
+ *  its tangent plane (G1), `curvature` keeping its curvature too (G2), `law` a ruled strip off the edges at an angle. */
+export type ExtendMode = "natural" | "tangent" | "curvature" | "law";
+
+/** How far an extension goes (upstream ExtendLimit): a distance across the surface, up to a tool (a plane, a face's
+ *  surface, a whole body), or back to the surface's own bounds. */
+export type ExtendLimit = { readonly distance: number } | { readonly upTo: TrimTool } | { readonly bounds: true };
+
+export interface ExtendOptions {
+  /** A law strip's angle to the surface, radians (0: tangent to it). */
+  readonly angle: number;
+  readonly neighbours: boolean;
+  readonly solid: boolean;
+}
+
+/** How a ruled surface's rulings leave its edges (upstream RuledMode): along the normal of the face beside each edge,
+ *  continuing that face (square to the edge, away from it), at `angle` radians from `reference` (else the face's normal)
+ *  turned away from the face, or along a fixed `direction`. */
+export type RuledMode =
+  | { readonly kind: "normal" }
+  | { readonly kind: "tangent" }
+  | { readonly kind: "angle"; readonly angle: number; readonly reference: Vec3 | null }
+  | { readonly kind: "direction"; readonly direction: Vec3 };
+
+export interface RuledOptions {
+  /** How far each ruling reaches (mm, above 0). */
+  readonly distance: number;
+  readonly mode: RuledMode;
+  /** The face the directions come from, by index on the body, where it borders an edge; else the face beside the most
+   *  picked edges, carried on to the faces meeting it smoothly. */
+  readonly face: number | null;
+  /** The rulings turned round (the other side). */
+  readonly flip: boolean;
+  /** A result whose shells close becomes a solid (upstream stays_surface false). */
+  readonly solid: boolean;
+}
+
+/** One side of a blend (upstream surface_blend's from and to): a chain of a body's edges, each given by its midpoint, how
+ *  the blend meets the faces beside them, and a point its stations start from (the chain's end nearer it). */
+export interface BlendSide {
+  readonly source: NamedBody;
+  readonly edges: readonly Vec3[];
+  readonly continuity: PatchContinuity;
+  readonly seam: Vec3 | null;
+}
+
+/** One side of a surface fillet or chamfer (upstream surface_fillet's a and b): a body, and a point on it that picks
+ *  what is kept: on a surface, the side of the other the point lies on; on a solid, the face the point lies on (the
+ *  solid itself never changes). */
+export interface CornerSide {
+  readonly source: NamedBody;
+  /** The body's name, for refusals. */
+  readonly name: string;
+  readonly keep: Vec3;
+}
+
+/** What a surface corner builds along the seam: an exact rolling-ball round, or a flat bevel (`distance` along the
+ *  reference surface, `distance2` or `angle` (radians) for the other side; the reference is the surface whose normal at
+ *  the seam's middle points most up, +Z, or most down with `flip`). */
+export type CornerShape =
+  | { readonly kind: "fillet"; readonly radius: number }
+  | { readonly kind: "chamfer"; readonly distance: number; readonly distance2: number | null; readonly angle: number | null; readonly flip: boolean };
+
+/** What a surface corner keeps (upstream FilletTrim): both cut back and sewn to the round, the first only, or neither. */
+export type CornerTrim = "both" | "first" | "none";
+
+/** One curve of a boundary surface's network (upstream NetworkCurve): a chain of a sketch's curves on its frame, or a
+ *  point a side collapses to. `label` names it in the result's edge roles and in refusals (`u1`, `v2`…). */
+export type NetworkCurve =
+  | { readonly frame: Frame; readonly chain: SegmentChain; readonly label: string }
+  | { readonly point: Vec3; readonly label: string };
+
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
@@ -282,6 +386,25 @@ export class KernelFailure extends Error {
 /** A chain of profile segments end to end, each from the previous one's `to`: closed when its last `to` is its first
  *  `from` (a circle alone is one), else open. */
 export type SegmentChain = readonly ProfileSegment[];
+
+/** Where a revolve runs: `start` degrees round from the sketch plane, then `sweep` degrees (negative: the other way); or
+ *  from the sketch plane until it reaches a point (upstream To Object: the point's angle round the axis from the profile)
+ *  or the first half of a plane through the axis that it meets. */
+export type RevolveSpan =
+  | { readonly start: number; readonly sweep: number }
+  | { readonly toPoint: Vec3 }
+  | { readonly toPlane: { readonly origin: Vec3; readonly normal: Vec3 } };
+
+/** How a sweep carries its profile along the path (upstream SweepOrientation): square to the path and turning with it,
+ *  parallel as drawn (moving without turning), or square to it with its turn about the path fixed by a direction; `scale`
+ *  the profile's scale at the path's end, linear along it (1 by default). */
+export interface SweepOptions {
+  readonly orientation: "perpendicular" | "parallel" | Vec3;
+  readonly scale?: number;
+}
+
+/** A section of a loft: a profile on a frame, or a point it closes at (an apex, first or last). */
+export type LoftSection = { readonly frame: Frame; readonly profile: Profile } | { readonly point: Vec3 };
 
 /** The shortest distance between two bodies (or chosen faces of each), with a closest point on each: `from` on the first,
  *  `to` on the second. `inner`: one solid lies inside the other (OCCT's inner solution), so they overlap at distance 0. */
@@ -387,6 +510,97 @@ export interface GeometryKernel {
    *  open edge E is `wall:E`; edges are named by their two faces, a seam `seam:<face role>`. Refused for a body that is closed already, and when the result would not close (an offset
    *  that reaches a face's radius of curvature collapses it). */
   thicken(body: Body, thickness: number, symmetric: boolean, roles: Topology): { body: Body; topology: Topology };
+  /** Surface bodies sewn along edges that coincide within `tolerance` mm (upstream stitch; 0: the bodies' size × 1e-6 +
+   *  1e-6): one body, a solid when its shells close (OCCT BRepBuilderAPI_Sewing, then a solid made of each closed shell and
+   *  turned outward). Faces keep their roles (`parts`' topologies, already told apart by the caller); an edge sewn between
+   *  two faces is named by them, an edge left open keeps its role. `open` counts the result's open edges. */
+  stitch(parts: readonly NamedBody[], tolerance: number): { body: Body; topology: Topology; open: number };
+  /** A body's faces taken apart (upstream unstitch): the faces listed (by index; every face for "all") taken out into
+   *  one surface body, each face a sheet of its own in it (owner, 2026-12-20: one body per step, where upstream makes one
+   *  per face), and the faces left one surface body (null when none is left). A solid comes apart into surfaces. Faces
+   *  and edges keep their roles, but only an edge already open in the source keeps its name: an edge the cut opens is
+   *  named `open:<face>` on each side, so the two bodies never share an edge's role. */
+  unstitch(source: NamedBody, faces: readonly number[] | "all"): { taken: { body: Body; topology: Topology }; rest: { body: Body; topology: Topology } | null };
+  /** A surface body with the listed faces turned over (upstream reverse_faces): their normals point the other way. A
+   *  solid is refused (its faces face out). Roles are kept. */
+  reverseFaces(source: NamedBody, faces: readonly number[] | "all"): { body: Body; topology: Topology };
+  /** The listed faces of a body offset by `distance` mm along their normals into a new surface body (upstream
+   *  offset_surface; 0 copies them): each face its exact offset, neighbours joined where their offsets meet within
+   *  `tolerance` mm. `chain`: each listed face's smooth chain of faces (neighbours meeting it tangent) with it. An offset
+   *  that would fold a curved face over (past its radius of curvature) is refused. Each face keeps the role of the face it
+   *  is the offset of; edges are named by their faces, an open one `open:<face>`. `solid`: a result whose shells close
+   *  becomes a solid (upstream stays_surface false); otherwise it stays a surface. */
+  offsetFaces(source: NamedBody, faces: readonly number[], distance: number, tolerance: number, chain: boolean, solid: boolean): { body: Body; topology: Topology };
+  /** Sketch regions filled with their plane (upstream patch_region): one flat face per region, all in one body (owner,
+   *  2026-12-20: one body per step, where upstream makes one per region), each `patch` (`patch#2`… in position order),
+   *  their edges named `patch|side:<curveId>` after the sketch curve each lies on. */
+  patchRegions(profiles: readonly Profile[], frame: Frame): { body: Body; topology: Topology };
+  /** A closed loop of edges filled with one face (upstream patch_edges): the loop's edges are found on `sources` (the
+   *  named body first, then the other surface bodies the loop may run across) by a point on each; the face is the plane
+   *  where the loop lies in one, else a smooth surface (OCCT BRepOffsetAPI_MakeFilling) meeting each face beside the loop
+   *  as `edges` ask, through `points`, with `crown` (−0.9…3: the middle made fuller by crown × the loop's size × 16 s(1−s)
+   *  t(1−t) over the loop's box, as upstream's fill_loop; OCCT's filling is made to pass through those points). The face
+   *  is `patch`; its edges `patch|<role of the edge filled>`. */
+  patchEdges(sources: readonly NamedBody[], edges: readonly PatchEdge[], points: readonly Vec3[], crown: number): { body: Body; topology: Topology };
+  /** A surface body cut by `tool` and only what `keep` picks kept (upstream trim_keep). The cut must cross the body; a
+   *  point to keep must lie on it, off the cut. Each piece keeps the role of the face it was cut from (`#2`… for a
+   *  second piece of one face, in position order); an edge along the cut is `trim:<face>`, the others keep their roles.
+   *  A solid is refused (Trim cuts sheets). */
+  trim(source: NamedBody, tool: TrimTool, keep: TrimKeep): { body: Body; topology: Topology };
+  /** Face `face` of a body with holes taken away (upstream untrim): the inner loops with an edge through a point of
+   *  `holes` (each point on one), or every one; `outer` also gives the face its surface's whole span back (a free-form
+   *  surface's own bounds, an analytic surface's span of the face). `inPlace`: the face replaced in the body (a surface
+   *  body only), else the face alone as a new surface body. The face keeps its role; a new boundary edge is
+   *  `untrim:<face>`. Refused when there is nothing to take away. */
+  untrim(source: NamedBody, face: number, holes: readonly Vec3[] | "all", outer: boolean, inPlace: boolean): { body: Body; topology: Topology };
+  /** A surface body grown past open edges (upstream extend_surface), each given by its midpoint: in `natural`, `tangent`
+   *  and `curvature` mode each edge's face continued across it, `limit` far (a distance across the surface, up to a
+   *  tool, or the surface's bounds); in `law` mode a ruled strip off the edges at `angle` radians to the surface
+   *  (positive toward the side its normal points to). `neighbours` (a planar face's straight edges): the edges beside a
+   *  moved edge lengthened to meet it, else the extension's sides square to it. Faces keep their roles (an extended face
+   *  grows under its own role); a strip of its own is `extend:<edge>`. `solid`: a result whose shells close becomes a
+   *  solid (upstream stays_surface false). */
+  extend(source: NamedBody, edges: readonly Vec3[], mode: ExtendMode, limit: ExtendLimit, options: ExtendOptions): { body: Body; topology: Topology };
+  /** A strip hanging off a chain of the body's edges (upstream ruled_surface), each edge given by its midpoint, open or
+   *  closed: one strip per edge, ruled by straight lines `distance` long in the direction `mode` sets. A straight edge
+   *  with one ruling all along is a plane, mitred at a sharp corner of the chain (its far edge extended or cut back to
+   *  meet its neighbour's); an arc whose rulings keep their angle to its axis a cylinder, cone or plane ring; any other
+   *  edge the ruled surface to a far curve fitted through the rulings' ends. Strips are named `ruled(<edge>)`. */
+  ruled(source: NamedBody, edges: readonly Vec3[], options: RuledOptions): { body: Body; topology: Topology };
+  /** A surface spanning two open chains of edges (upstream surface_blend): a sheet bounded by both chains and the two
+   *  straight lines that join their ends (start to start, unless a seam says otherwise, the pairing that does not twist),
+   *  meeting the faces beside each chain as its continuity asks. A loop in one plane met at g0, or at g1 and up along faces
+   *  in that plane, is that plane exactly. The face is `blend`; the chain edges `blend|<face beside>`. */
+  blend(from: BlendSide, to: BlendSide): { body: Body; topology: Topology };
+  /** A boundary patch through a loop of one sketch's curves (upstream surface.boundary's loop): two curves are the sides
+   *  of a bridge (the straight lines joining their ends close it), three or four run round the loop end to end. The patch
+   *  is the loop's flat face in the sketch's plane, facing along its normal; with `crown` (two curves only) its middle
+   *  bows along the normal, leaving each curve along the plane as its continuity asks (g0: touching it only). The face is `boundary`, its edges on the curves
+   *  `boundary|side:<curve>`. */
+  boundaryLoop(frame: Frame, sides: readonly { readonly chain: SegmentChain; readonly label: string; readonly continuity: PatchContinuity }[], crown: number): { body: Body; topology: Topology };
+  /** A surface through a network of curves (upstream boundary_surface): `u` alone lofted through; with `v`, crossing
+   *  every u-curve, the surface through all of them (two each way a Coons patch on the four, more a surface also passing
+   *  through the inner ones). A pair that misses by more than 0.01 mm is refused, by name. */
+  boundaryNetwork(u: readonly NetworkCurve[], v: readonly NetworkCurve[]): { body: Body; topology: Topology };
+  /** A round or bevel where two bodies meet (upstream surface_fillet and surface_chamfer): each surface is cut where the
+   *  other meets it, the kept pieces (CornerSide.keep) are sewn, and every seam between them rounded or bevelled. What
+   *  comes back follows `trim`: both, one body of both surfaces and the rounds; first, or with a solid on either side,
+   *  the surface cut back and sewn to the rounds; none, the rounds alone (rounds that do not meet, pieces of one body). A round is
+   *  `blend(<a's face>|<b's face>)`, a bevel `chamfer(…)`. Not both solids; a seam where the ball or bevel does not fit
+   *  is refused, named by a point on it. */
+  surfaceCorner(a: CornerSide, b: CornerSide, shape: CornerShape, trim: CornerTrim): { body: Body; topology: Topology };
+  /** Face `face` of surface body `source` rebuilt (upstream match_surface) so its side nearest the chain of `target`'s
+   *  edges (`edges`, their middles) lies on that chain and meets the target's face there at `order` (g1 or g2), while
+   *  the side opposite keeps its edges and meets the face it was at g1. Of the bridges between the two (each end's crown
+   *  tried), the one that strays least from the original surface is kept. The body becomes that one face, named as the
+   *  face was, turned to face the way the target does at the seam. */
+  matchSurface(source: NamedBody, face: number, target: NamedBody, edges: readonly Vec3[], order: PatchContinuity): { body: Body; topology: Topology };
+  /** The B-spline faces `faces` (indices in face order, or every face) faired in place (upstream fair_faces): each face's
+   *  interior control points move to lower its thin-plate energy while its boundary rows (and with keepEdges the rows
+   *  next to them) stay bit for bit, no control point further than the tolerance. The body keeps every face, edge and
+   *  vertex and their names; only the surfaces under the faces change. A face that is not a B-spline is refused by
+   *  index; one whose held rows are its whole net is left as it is. */
+  fairFaces(source: NamedBody, faces: readonly number[] | "all", options: FairOptions): { body: Body; topology: Topology; report: FairReport };
   /** How many edges bound a face on one side only (upstream open_edge_count): a body with any is a surface body. A
    *  face's periodic seam is used twice and is not open. */
   openEdges(body: Body): number;
@@ -442,6 +656,30 @@ export interface GeometryKernel {
    *  axis; a piece on the axis grows no face. Faces: `side:<curveId>` for the face each section piece turns, `start` and
    *  `end` for the caps of a turn short of 360. */
   revolve(section: ProfileLoop, frame: Frame, axis: PlanarAxis, angle: number): { body: Body; topology: Topology };
+  /** Profiles on `frame` turned about an axis in its plane into a solid (upstream solid.revolve, the sketch_normal
+   *  convention): the turn's positive sense carries the first profile's centre toward +frame.normal, it starts `span.start`
+   *  degrees round from the sketch plane and runs `span.sweep` degrees (a negative sweep turns the other way; 0 < |sweep|
+   *  ≤ 360). The profiles lie on one side of the axis (a piece may lie on it). Faces: `side:<curveId>` for the face each
+   *  profile piece turns, `start` and `end` for the caps of a turn short of 360. */
+  revolveProfiles(profiles: readonly Profile[], frame: Frame, axis: PlanarAxis, span: RevolveSpan): { body: Body; topology: Topology };
+  /** Chains of sketch curves on `frame` turned about an axis in its plane into a surface body (upstream surface.revolve):
+   *  each chain turns toward +frame.normal from its point farthest from the axis, `span` as revolveProfiles. `faced`: each
+   *  face faces as Surface Extrude's would (the curve's direction crossed with the sketch normal); otherwise along OCCT's
+   *  own normal. `solid`: a turn whose shells close becomes a solid. Faces `side:<curveId>`; an open edge `<face>|start`,
+   *  `<face>|end` (the turn's ends) or `<face>|rim` (the circle a chain's end turns). */
+  revolveSheet(chains: readonly SegmentChain[], frame: Frame, axis: PlanarAxis, span: RevolveSpan, options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
+  /** Chains of sketch curves on `frame` swept along `path` into a surface body (upstream surface.sweep), carried along
+   *  the path as `options` says, sharp corners mitred; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>`; open edges `<face>|start`, `|end`,
+   *  `|rim`; a closed chain's seams `seam:<face>`. */
+  sweepSheet(chains: readonly SegmentChain[], frame: Frame, path: PlanarPath, options: SweepOptions & { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
+  /** A solid lofted through profiles in order (upstream solid.loft): ruled between two sections, smooth through three
+   *  or more, closing at a point section; each hole lofted through its sections and cut. Faces `side:<curveId>` (by
+   *  the first section's curves), `start`, `end`. */
+  loftProfiles(sections: readonly LoftSection[]): { body: Body; topology: Topology };
+  /** A surface lofted through chains of curves (upstream surface.loft), ruled between two, smooth through more; all
+   *  open or all closed; `faced` and `solid` as revolveSheet's. Faces `side:<curveId>` by the first section's curves;
+   *  open edges `<face>|start`, `|end`, `|rim`; a closed loft's seam `seam:<face>`. */
+  loftSheet(sections: readonly { readonly frame: Frame; readonly chain: SegmentChain }[], options: { faced: boolean; solid: boolean }): { body: Body; topology: Topology };
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the

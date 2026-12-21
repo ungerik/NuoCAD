@@ -1,0 +1,41 @@
+{
+  "description": "References across components (step A2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, the part that needs no placements, decisions 62 and 63): a motor in a component of its own (a housing and a loose connector, standing in for a STEP import); a bracket in the root sketched on the housing's top face, with a projected edge of it; the housing filleted from the root (its body stays in Motor); a root plate cut by a hole made in Motor that names it; the housing made taller, the bracket rising with it; moving the bracket's extrude to another component without its sketch; component.delete of Motor keeping the steps the root still uses (the housing, the hole) and deleting the connector; the housing amended through the history after the delete; undo and redo.",
+  "calls": [
+    { "intent": "a component for the motor", "call": { "op": "execute", "id": "component.create", "params": { "name": "Motor" } } },
+    { "intent": "the housing's footprint", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "HousingSketch" } } },
+    { "intent": "a 40 mm square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the housing, 30 mm tall", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 30, "name": "Housing" } } },
+    { "intent": "the connector's footprint", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "ConnectorSketch" } } },
+    { "intent": "a small square beside the housing", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [60, 0], "p1": [70, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the connector", "call": { "op": "solid.extrude", "params": { "sketch": "$5", "distance": 5, "name": "Connector" } } },
+
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "the bracket, sketched on the housing's top face", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" } }, "name": "BracketSketch" } } },
+    { "intent": "the bracket's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [5, 5], "p1": [35, 15] } } },
+    { "intent": "the housing's top edge on the far side, projected as a guide", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "edge": { "step": "$4", "role": "side:l3|top" } }] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the bracket, 4 mm thick", "call": { "op": "solid.extrude", "params": { "sketch": "$10", "distance": 4, "name": "Bracket", "profiles": [0] } } },
+    { "intent": "round the housing's vertical edges from the root: the housing stays in Motor", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$4", "role": "side:l1|side:l2" }, { "step": "$4", "role": "side:l3|side:l4" }], "radius": 3 } } },
+
+    { "intent": "a root plate beside the motor", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PlateSketch" } } },
+    { "intent": "the plate's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-10, 50], "p1": [80, 80] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate", "call": { "op": "solid.extrude", "params": { "sketch": "$16", "distance": 3, "name": "Plate" } } },
+    { "intent": "into the motor's component again", "call": { "op": "execute", "id": "component.activate", "params": { "component": "Motor" } } },
+    { "intent": "a hole made in Motor through the root plate, which it names", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [75, 65, 3], "diameter": 4, "depth": 3, "targets": ["Plate"] } } },
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+
+    { "intent": "a taller housing: the bracket on its top face rises with it", "call": { "op": "amend", "stepId": "$4", "params": { "distance": 45 } } },
+    { "intent": "a component for the bracket", "call": { "op": "execute", "id": "component.create", "params": { "name": "BracketPart", "activate": false } } },
+    { "intent": "move the bracket's extrude there without its sketch", "call": { "op": "execute", "id": "component.move_features", "params": { "features": ["$14"], "component": "BracketPart" } } },
+
+    { "intent": "delete Motor: the housing and the hole stay in the history, the connector goes", "call": { "op": "execute", "id": "component.delete", "params": { "component": "Motor" } } },
+    { "intent": "the housing made taller again, through the history", "call": { "op": "amend", "stepId": "$4", "params": { "distance": 50 } } },
+    { "intent": "undo that", "call": { "op": "undo" } },
+    { "intent": "undo the delete", "call": { "op": "undo" } },
+    { "intent": "redo the delete", "call": { "op": "redo" } },
+    { "intent": "redo the taller housing: the bracket rises after the delete", "call": { "op": "redo" } }
+  ]
+}
