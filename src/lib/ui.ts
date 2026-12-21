@@ -6,4 +6,5 @@
 
 export { mountNuoCAD, type MountedNuoCAD, type MountOptions } from "../ui/mount.js";
 export type { ThemeName } from "../ui/themeName.js";
+export type { CadTokenOverrides, ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeFile } from "../ui/theme/types.js";
 export type { Prefs, PrefsOptions, PrefsStorage } from "../ui/prefs.js";

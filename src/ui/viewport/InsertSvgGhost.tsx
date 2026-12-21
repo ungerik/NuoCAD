@@ -5,13 +5,14 @@ import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { useInsertGhost } from "../dialogs/insertSvg";
 import { useStore } from "../store";
-import { THEMES } from "../theme";
+import { activeCadTokens } from "../theme";
 import { disposeLine, lineSegments } from "./lines";
 import { toWorld } from "./scene";
 
 export function InsertSvgGhost() {
   const ghost = useInsertGhost((x) => x.ghost);
   const theme = useStore((s) => s.theme);
+  const themeId = useStore((s) => s.themeId);
   const invalidate = useThree((s) => s.invalidate);
   const line = useMemo(() => {
     if (!ghost || !ghost.polylines.length) return null;
@@ -23,10 +24,10 @@ export function InsertSvgGhost() {
       }
     }
     if (!pos.length) return null;
-    const l = lineSegments(pos, { color: THEMES[theme].preview_sketch, width: 1.5, opacity: 0.85, depthTest: false });
+    const l = lineSegments(pos, { color: activeCadTokens(theme, themeId).preview_sketch, width: 1.5, opacity: 0.85, depthTest: false });
     l.renderOrder = 9;
     return l;
-  }, [ghost, theme]);
+  }, [ghost, theme, themeId]);
   useEffect(() => {
     invalidate();
     return () => {

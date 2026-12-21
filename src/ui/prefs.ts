@@ -18,6 +18,8 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
+import { isThemeId } from "./theme/importers.js";
+import { DEFAULT_THEME_ID } from "./theme/palettes.js";
 
 /** The key the app keeps the preferences under (prefs.rs STORAGE_KEY is `solidcraft.prefs`). */
 export const STORAGE_KEY = "nuocad.prefs";
@@ -49,6 +51,8 @@ export type Rgb = readonly [number, number, number];
 
 export interface Prefs {
   readonly theme: ThemePref;
+  /** Active UI theme id (built-in, host-provided, or custom imported). Default `"nuocad"`. */
+  readonly theme_id: string;
   readonly length_decimals: number;
   readonly angle_decimals: number;
   readonly sketch_tracking_guides: boolean;
@@ -146,6 +150,7 @@ interface Field<T> {
 /** Every stored field, its default and page (prefs.rs preference_settings!; the defaults are upstream's). */
 export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   theme: { default: "dark", page: "Appearance", check: oneOf("dark", "light", "system") },
+  theme_id: { default: DEFAULT_THEME_ID, page: "Appearance", check: isThemeId },
   length_decimals: { default: 2, page: "Design", check: wholeIn(0, 6) },
   angle_decimals: { default: 1, page: "Design", check: wholeIn(0, 6) },
   sketch_tracking_guides: { default: true, page: "Sketch", check: bool },

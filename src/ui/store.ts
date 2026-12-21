@@ -17,7 +17,7 @@ import type { History } from "../ops/player";
 import type { TrackEvent } from "./track";
 import type { Project } from "../project/container";
 import { label } from "./commands";
-import { applyTheme } from "./theme";
+import { applyTheme, DEFAULT_THEME_ID } from "./theme";
 import type { ThemeName } from "./themeName";
 import type { PatternDialogState } from "./dialogs/pattern";
 import type { SketchMoveDialogState } from "./dialogs/sketchMove";
@@ -394,6 +394,7 @@ export interface AppState {
   /** What the shown preview or preview error answers (previewKey): a dialog commits only what it has seen previewed. */
   readonly previewFor: string | null;
   readonly theme: ThemeName;
+  readonly themeId: string;
   readonly tab: "SOLID" | "SKETCH";
   readonly selection: readonly Sel[];
   readonly hover: Sel | null;
@@ -456,7 +457,7 @@ export interface AppState {
   requestPreview(call: OpCall | null): void;
   /** A mutation tried on a copy of the design, for a tool that needs to know what it would do (never committed). */
   dryRun(call: OpCall): Promise<Response | null>;
-  setTheme(t: ThemeName): void;
+  setTheme(t: ThemeName, themeId?: string): void;
   select(sel: Sel | null, mode?: "replace" | "toggle"): void;
   setHover(sel: Sel | null): void;
   setTool(tool: string | null): void;
@@ -671,6 +672,7 @@ export const useStore = create<AppState>()((set, get) => {
     previewError: null,
     previewFor: null,
     theme: "dark",
+    themeId: DEFAULT_THEME_ID,
     tab: "SOLID",
     selection: [],
     hover: null,
@@ -787,9 +789,10 @@ export const useStore = create<AppState>()((set, get) => {
       }
     },
 
-    setTheme(t) {
-      applyTheme(t);
-      set({ theme: t });
+    setTheme(t, themeId) {
+      const nextId = themeId ?? get().themeId;
+      const resolved = applyTheme(t, nextId);
+      set({ theme: resolved.appearance, themeId: resolved.theme.id });
     },
 
     select(sel, mode = "replace") {

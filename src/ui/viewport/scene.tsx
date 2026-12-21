@@ -9,7 +9,7 @@ import type { DisplayTessellation, Frame } from "../../kernel/types";
 import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
-import { FIXED, THEMES, type Tokens } from "../theme";
+import { activeCadTokens, FIXED, type Tokens } from "../theme";
 import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize } from "./camera";
 import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith } from "./lines";
 import { candidatesOf, silhouetteSegments } from "./silhouette";
@@ -52,7 +52,9 @@ function untrack(m: THREE.Material): void {
 }
 
 function useTokens(): Tokens {
-  return THEMES[useStore((s) => s.theme)];
+  const theme = useStore((s) => s.theme);
+  const themeId = useStore((s) => s.themeId);
+  return activeCadTokens(theme, themeId);
 }
 
 /** Re-renders a component whenever the camera moves (for camera-dependent geometry), and keeps lights aimed. */
