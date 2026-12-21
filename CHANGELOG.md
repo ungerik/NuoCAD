@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Help › MCP Tutorial, and MCP easy to find in Preferences (2026-12-21)
+
+Connecting an agent (Claude Code, Codex, Antigravity or any MCP client) to NuoCAD now has a guide inside the app,
+written for the edition it runs in. This is not a port iteration, so it names no solidcraft commit.
+
+- **Help › MCP Tutorial:** a window with the steps for this edition. The web edition covers the local bridge, pairing
+  this tab and enabling agent access. The desktop edition covers its built-in listener, and has no pairing steps. A
+  status card at the top shows the live state (listening, linked, paired, or another program on the port), and the
+  commands to copy carry this window's own endpoint and port. Download HTML saves the same page as a standalone file.
+  The tutorial is written once in `docs/mcp-tutorial.md`, and `scripts/gen-mcp-tutorial.ts` builds it into the app
+  (`--check` keeps it current).
+- **Preferences › Compute & MCP:** the Compute page is renamed so a search for "MCP" finds it. Its MCP & Agent access
+  section shows the bridge address and pairing once, says whether an agent can connect, and opens the tutorial.
+  The agent port in the desktop edition is applied when Enter is pressed, and an invalid port reverts. The hints the
+  MCP tools and the debug page give about agent access name the new path; other messages, such as the compute errors,
+  still say Preferences › Compute.
+- **Fixed:** behind an open modal window (Preferences, Demos, About, the tutorial) the voice key and the bound mouse
+  button no longer start a voice note, and a note already running still stops. The tutorial's copied commands quote
+  the endpoint URL as one shell word, and its install command includes the MCP SDK the plugin needs.
+
 ## Unreleased: the desktop edition (Electron, steps EL1 to EL6) (2026-12-20)
 
 Steps **EL1** to **EL6** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
