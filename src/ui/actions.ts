@@ -156,6 +156,8 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.bodies.length ? null : "no body to fillet yet";
     case "solid.combine":
       return (s.snapshot?.bodies.filter((b) => b.placement === undefined).length ?? 0) >= 2 ? null : "combine needs two bodies";
+    case "solid.remove":
+      return sketching ? "finish the open sketch first" : s.snapshot?.bodies.length ? null : "there is no body to remove";
     case "solid.emboss": {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return !s.snapshot?.bodies.length ? "no body to emboss yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to emboss";
@@ -619,6 +621,14 @@ export async function start(id: string): Promise<void> {
       const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
       if (!target || target === ROOT_COMPONENT) return s.say("Delete Component: select a child component first", true);
       await deleteComponent(target, "component");
+      return;
+    }
+    case "solid.remove": {
+      // Remove (upstream's SOLID › MODIFY and the body menu): the selected bodies leave the design from here on in the
+      // history; Delete of the step brings them back.
+      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      if (!bodies.length) return s.say("Remove: select one or more bodies first", true);
+      await s.mutate({ op: "execute", id: "solid.remove", params: { bodies } }, `remove ${bodies.join(", ")}`);
       return;
     }
     case "component.from_bodies": {

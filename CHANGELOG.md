@@ -62,6 +62,16 @@ STEP case is built on X1 and X2.
   its bodies but not add one (refused, naming the body: undo the delete first). The app's Delete on that
   component sends `component.delete` (it retracted the import, which left the part a conflict); `ownerOfComponent` is
   gone. The delete is still refused where an owner also generated steps outside the tree.
+- **`solid.remove`** (step PN1 of Paste New of moved work, decision 68; upstream `crates/engine/src/cmd/features_more.rs`
+  88 and 1178, `crates/doc/src/eval_more.rs` 151): a step that takes the named bodies out of the design at its place
+  in the history, as a combine takes its tools; undo, retract or Delete of the step brings them back. Each body is
+  recorded by the step that made it (`decided.bodies`), so renaming the body keeps the remove, and a body of any
+  component may be named while the step stays in its own (decision 62). An empty list and an unknown body are refused
+  in upstream's words ("`bodies` must list bodies", "no body `<b>`"); a later step that used a body the remove now
+  takes fails naming the remove. The browser's body menu has Remove (upstream `context_menu.rs` 1795), for the row or
+  every selected body, and SOLID › MODIFY › Remove removes the selected bodies; upstream's Remove dialog is not ported.
+  Paste New needs it for the removals of moved bodies (PN2 onward). `tests/solid-remove.test.ts`, session
+  `tests/sessions/solid-remove`.
 - **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
   and repeated placements, each recorded frame, `path`, the combine refusal, pipes and sweeps across components),
   `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the

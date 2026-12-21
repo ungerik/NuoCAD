@@ -195,6 +195,11 @@ export function Browser() {
     for (const d of dests) {
       items.push({ label: `Move to ${d.name}`, icon: "component", run: () => void s.mutate({ op: "execute", id: "component.move_bodies", params: { bodies: [bodyName], component: d.id } }, `move ${bodyName} to ${d.name}`) });
     }
+    // Remove (upstream context_menu.rs 1795): a step that takes the body, or every selected body when this row is one of
+    // them, out of the design from here on in the history.
+    const picked = selection.flatMap((x) => (x.kind === "body" ? [x.body] : []));
+    const bodies = picked.includes(bodyName) ? [...new Set(picked)] : [bodyName];
+    items.push({ label: "Remove", icon: "delete", run: () => void s.mutate({ op: "execute", id: "solid.remove", params: { bodies } }, `remove ${bodies.join(", ")}`) });
     return items;
   };
 
@@ -789,6 +794,7 @@ export async function editFeature(step: string): Promise<void> {
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
   if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);
+  if (params.command === "solid.remove") return s.say("Edit Feature: Remove has no dialog; Delete it to have the bodies back (an agent amends its bodies)", true);
   if (params.command === "mesh.convert") return s.say("Edit Feature: Convert Mesh has no dialog; Delete it to have the mesh body back (an agent amends its tolerance)", true);
   if (params.command === "file.import_mesh" || params.command === "file.insert_mesh") return s.say("Edit Feature: an imported mesh is its file's, read with the unit and gap it was inserted with; Insert Mesh again for other values (an agent amends the import's units or gap)", true);
   void start(params.command);

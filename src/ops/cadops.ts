@@ -882,6 +882,7 @@ const KEYS = {
   "solid.extrude": ["sketch", "distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
+  "solid.remove": ["bodies"],
   "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "face", "offset_x", "offset_y", "angle"],
   "solid.hole": [
     "position", "from_position", "sketch", "points", "flip", "single", "direction",
@@ -1436,6 +1437,23 @@ export class PilotCadOps implements CadOps {
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.keep_tools !== undefined) p["keep_tools"] = params.keep_tools;
         return this.appendOp("solid.combine", p, meta, this.mintStep(), this.combineDecision(p));
+      }),
+    /**
+     * Upstream solid.remove (features_more.rs 88, eval_more.rs 151): the named bodies leave the design from this step on
+     * in the history, as a combine's tools do; undo, retract or Delete of the step brings them back. A body of any
+     * component may be named (A2, decision 62 of the extensions plan); the step stays in the active component. Bodies
+     * are named as they are now and recorded by the step that made each, so a rename does not move the step.
+     */
+    remove: (params: { bodies: string[] }, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.remove", params, meta, () => {
+        const id = "solid.remove";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const refused = this.removeBodiesError(id, params.bodies);
+        if (refused) return fail(refused);
+        const p: Record<string, unknown> = { bodies: [...params.bodies] };
+        return this.appendOp(id, p, meta, this.mintStep(), this.removeDecision(p));
       }),
     /**
      * Upstream solid.emboss: closed profiles of a sketch (a logo, text, a plate outline) raised `depth` from the sketch's
@@ -3934,6 +3952,7 @@ export class PilotCadOps implements CadOps {
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
       case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
+      case "solid.remove": return this.solid.remove(params as { bodies: string[] }, meta);
       case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
       case "solid.engrave": return this.solid.engrave(params as unknown as EngraveParams, meta);
       case "solid.hole": return this.solid.hole(params as unknown as HoleParams, meta);
@@ -4416,6 +4435,9 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
+      } else if (s.command === "solid.remove" && Array.isArray(s.params["bodies"])) {
+        // The bodies it removes, by the makers it recorded: a body renamed since it landed shows its name now.
+        bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
       } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
@@ -5650,6 +5672,8 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.combine":
         return changed("target") || changed("tools") ? this.combineDecision(merged, step, params) : step.decided;
+      case "solid.remove":
+        return changed("bodies") ? this.removeDecision(merged, step) : step.decided;
       case "solid.emboss": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
@@ -6117,6 +6141,10 @@ export class PilotCadOps implements CadOps {
       const refused = this.combineBodiesError("amend", merged, step, params)
         ?? ("target" in params && params["target"] !== current["target"] ? this.madeAfterError(stepId, "/target", merged["target"]) : null)
         ?? ("tools" in params ? this.madeAfterError(stepId, "/tools", merged["tools"], keptMakers(current["tools"], step.decided?.["tools"])) : null);
+      if (refused) return refused;
+    }
+    if (command === "solid.remove" && "bodies" in params && canonical(params["bodies"]) !== canonical(current["bodies"])) {
+      const refused = this.removeBodiesError("amend", merged["bodies"] as unknown[], this.folded.steps.find((s) => s.stepId === stepId)!);
       if (refused) return refused;
     }
     if (command === "surface.thicken") {
@@ -6616,6 +6644,33 @@ export class PilotCadOps implements CadOps {
       if (new Set(known).size !== known.length) return badParams(id, "/tools", "each body once", tools);
     }
     return null;
+  }
+
+  /** A remove's bodies: each a body of the design (any component, decision 62), refused as upstream's fn remove refuses
+   *  it ("no body `<b>`"). On amend (`step`), a name the step already held passes through its recorded maker, even if
+   *  that body has been renamed or a later step consumed it since; a new name must be a body made before the step. */
+  private removeBodiesError(id: string, bodies: readonly unknown[], step?: FoldedStep): ErrorBase | null {
+    const kept = step ? keptMakers(step.params["bodies"], step.decided?.["bodies"]) : undefined;
+    const names = [...this.state.bodies.keys()].join(", ") || "none";
+    for (const [i, b] of bodies.entries()) {
+      const n = String(b);
+      if (kept?.has(n)) continue;
+      if (!this.knownBody(id, n)) return badParams(id, `/bodies/${i}`, `a body of the design (no body \`${clip(n)}\`; bodies: ${clip(names)})`, b);
+    }
+    if (step) {
+      const makers = bodies.map((b) => kept?.get(String(b)) ?? this.bodyMaker(String(b))).filter((m): m is string => typeof m === "string");
+      if (new Set(makers).size !== makers.length) return badParams(id, "/bodies", "each body once", bodies);
+      return this.madeAfterError(step.stepId, "/bodies", bodies, kept);
+    }
+    return null;
+  }
+
+  /** What a remove's bodies mean, recorded when it lands: the step that made each (a rename does not move them). On
+   *  amend, a name the step already held keeps its recorded maker. */
+  private removeDecision(params: Record<string, unknown>, step?: FoldedStep): Decided | undefined {
+    const kept = step ? keptMakers(step.params["bodies"], step.decided?.["bodies"]) : undefined;
+    const bodies = (Array.isArray(params["bodies"]) ? params["bodies"] : []).map((b) => kept?.get(String(b)) ?? this.bodyMaker(String(b)));
+    return bodies.length && bodies.every((b) => typeof b === "string") ? { bodies } : undefined;
   }
 
   /** What a combine's bodies mean, recorded when it lands: the step that made each (a rename does not move them). On
@@ -7246,6 +7301,15 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         ((tools as string[]).includes(p["target"] as string) ? badParams(id, "/tools", "bodies other than the target: a body cannot be its own tool", tools) : null) ??
         oneOf(id, p, "operation", ["join", "cut", "intersect"]) ??
         (p["keep_tools"] === undefined || typeof p["keep_tools"] === "boolean" ? null : badParams(id, "/keep_tools", "true or false", p["keep_tools"]))
+      );
+    }
+    case "solid.remove": {
+      // Upstream fn remove (features_more.rs 1178): `bodies` must list bodies.
+      const bodies = p["bodies"];
+      if (!Array.isArray(bodies) || !bodies.length) return badParams(id, "/bodies", `a list of 1 to ${MAX_BODY_REFS} body names: \`bodies\` must list bodies`, brief(bodies));
+      return (
+        (bodies.length <= MAX_BODY_REFS && bodies.every((b) => typeof b === "string" && b.length > 0 && b.length <= MAX_ID_CHARS) ? null : badParams(id, "/bodies", `a list of 1 to ${MAX_BODY_REFS} body names`, brief(bodies))) ??
+        (new Set(bodies).size === bodies.length ? null : badParams(id, "/bodies", "each body once", bodies))
       );
     }
     case "solid.emboss":

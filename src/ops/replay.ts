@@ -897,6 +897,7 @@ export class Replayer {
         return withComp((p["operation"] === undefined || p["operation"] === "new") && !throughAll(p) && p["through_all2"] !== true ? [...own, ...movesAffecting(step, folded, refs), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
       }
       case "solid.combine":
+      case "solid.remove":
         return withComp(bodyStepsBefore(step, folded));
       case "solid.emboss":
       case "solid.engrave": {
@@ -1659,6 +1660,23 @@ export class Replayer {
             ...(warnings.length ? { warning: warnings.join("; ") } : {}),
           };
         });
+      }
+      case "solid.remove": {
+        // Upstream Remove (eval_more.rs 151): the named bodies leave the design at the step, as a combine's tools do. Each
+        // body is the one its maker (the step the remove recorded when it landed) made, whatever it is called now, in any
+        // component (A2, decision 62 of the extensions plan); the step stays in its own component.
+        const bodies = Array.isArray(p["bodies"]) ? p["bodies"] : [];
+        if (!bodies.length) return stepFailed(base, "no bodies to remove");
+        const makers = step.decided?.["bodies"];
+        const gone: ResolvedBody[] = [];
+        for (const [i, b] of bodies.entries()) {
+          const r = this.namedBody(ctx, Array.isArray(makers) && typeof makers[i] === "string" ? makers[i] : undefined, b, step.stepId);
+          if ("error" in r) return stepFailed(base, `body ${i + 1}: ${r.error}`);
+          if (gone.some((x) => x.maker === r.maker)) return stepFailed(base, `body ${r.name} is listed twice`);
+          gone.push(r);
+        }
+        const key = hash([step.stepId, gone.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        return this.buildBodies(step, ctx, key, gone.map((b) => b.name), () => ({ changes: gone.map((b) => ({ name: b.name, maker: b.maker, body: null })) }));
       }
       case "solid.emboss":
         return this.emboss(step, folded, ctx, noSketch);
@@ -4818,14 +4836,14 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
 
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
-  if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") return true;
+  if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") return true;
   if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
@@ -5078,7 +5096,11 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
     const bound = thickenBinding(s) ?? thickenMaker(s, folded);
     if (bound !== null) steps.push(bound);
   }
-  if (s.command === "component.move_bodies") makers.push(...makerList(s.decided?.["bodies"]));
+  if (s.command === "component.move_bodies" || s.command === "solid.remove") {
+    const recorded = makerList(s.decided?.["bodies"]);
+    if (recorded.length || s.command === "component.move_bodies") makers.push(...recorded);
+    else for (const n of Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]) : []) bodyNamed(n);
+  }
   return { steps, makers };
 }
 
@@ -5224,6 +5246,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.extrude": "Extrude",
   "solid.fillet": "Fillet",
   "solid.combine": "Combine",
+  "solid.remove": "Remove",
   "solid.emboss": "Emboss",
   "solid.engrave": "Engrave",
   "solid.hole": "Hole",
