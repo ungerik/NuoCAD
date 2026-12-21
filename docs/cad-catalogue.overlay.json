@@ -4796,12 +4796,16 @@
       "supportedVariants": [
         "component or occurrence (and path): the source placement",
         "parent (default: the source placement's)",
-        "in_place, parent_path, translate as occurrence.copy"
+        "in_place, parent_path, translate as occurrence.copy",
+        "moved work (step PN2 of Paste New of moved work, as upstream): each step copied where it stands now (no component.move_features is copied); a component.move_bodies between two components of the copy copied with both ends in it; a body made in the copy and moved out removed in the copy where it left (a solid.remove, intent `<body> External Remove`), or at the copy's end when it is outside for another reason (`Assigned-out bodies`)",
+        "result: `notices` (always present) lists, as code retains_external, what the copy still uses outside, in upstream's words; `frozen_bodies` (empty until PN3)"
       ],
       "rejectedModes": [
         "materials and styles (not ported)",
         "a component holding an extension step that lies outside the copy",
-        "a component whose history contains component.move_bodies or component.move_features (waits for step A2)"
+        "a body made outside the component and moved into it, as component.from_bodies makes (upstream copies it as frozen geometry: step PN3)",
+        "a body that left the component and came back (step PN4)",
+        "a copy whose step would change or remove a body outside the copy (upstream: \"copy would modify a source body; external destructive dependencies are not supported\", \"copy would remove a source body outside its independent history\")"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4885,7 +4889,52 @@
           }
         }
       },
-      "resultSchema": null,
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "component",
+          "occurrence",
+          "placements",
+          "frozen_bodies",
+          "notices",
+          "evaluation"
+        ],
+        "properties": {
+          "frozen_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the bodies copied as frozen geometry, their features left with the original (upstream PasteNewResult.frozen_bodies; empty until step PN3)"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "what"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "entities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "description": "the entry's notices, then one `retains_external` per reference the copy keeps outside itself, in upstream's words (\"<step> retains external exact face attachment to <body> (producer <step>)\", \"… retains an external sketch reference to <sketch>\", \"… retains external linked body <body>\", \"… retains external feature reference <step>\"); `entities`: the copy's step and the step outside"
+          }
+        }
+      },
       "authored": true
     },
     "component.physical_override": {

@@ -137,7 +137,9 @@ rules over that diff: `profiles_changed` (the regions changed although no curve 
 `not_fully_constrained` on `sketch.finish`, `steps_broke` (a later step that built no longer does; it counts every such
 step, past the 20 that `steps` lists), and `requirement_failed`, `requirement_unknown` and `requirement_conflict` (a
 requirement, passing before or new, that now fails, cannot be checked, or names a body or face the design no longer
-has; 2026-12-18). A notice never refuses and never changes `evaluation.status`; a preview carries
+has; 2026-12-18). `component.paste_new` always carries `notices`, and adds one `retains_external` per reference its copy
+keeps outside itself, in upstream's words (`PasteNewResult.notices`; `entities`: the copy's step and the step outside;
+step PN2 of the extensions plan's Paste New of moved work, 2026-12-21). A notice never refuses and never changes `evaluation.status`; a preview carries
 neither field, and a retry repeats the first answer's. A change report that fails to compute is left out, and the
 result's first warning says so; the entry has landed either way.
 

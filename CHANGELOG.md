@@ -72,6 +72,23 @@ STEP case is built on X1 and X2.
   every selected body, and SOLID › MODIFY › Remove removes the selected bodies; upstream's Remove dialog is not ported.
   Paste New needs it for the removals of moved bodies (PN2 onward). `tests/solid-remove.test.ts`, session
   `tests/sessions/solid-remove`.
+- **`component.paste_new` copies moved work** (step PN2 of Paste New of moved work; upstream
+  `crates/engine/src/cmd/component_clone.rs` 816, 1083, 1507, 1670-1830, 2001-2004, 2177 and
+  `component_clone_external.rs` 477): each step is copied where it stands now, so no `component.move_features` is
+  copied; a `component.move_bodies` between two components of the copy is copied with both ends in it; a body made in
+  the copy and moved out of it is removed in the copy at the move's place (a `solid.remove`, intent
+  `<body> External Remove`, in the copy of the component it left), and one outside for another reason at the copy's end
+  (`Assigned-out bodies`). A copy whose step would change or remove a body outside it is refused whole in upstream's
+  words ("copy would modify a source body; external destructive dependencies are not supported", "copy would remove a
+  source body outside its independent history"), where a fillet made in one component on another's body used to fail
+  with the kernel's error and a cut would have changed the original twice. A body made outside the component and moved
+  in (`component.from_bodies`) and a body that left and came back are refused, naming the body and the move, until PN3
+  and PN4: lifting A1's refusal alone (738f45e3) let the copy take the original body into itself. The reply carries
+  `frozen_bodies` (empty until PN3) and always `notices`, with one `retains_external` per reference the copy keeps
+  outside, in upstream's words ("`<step>` retains external exact face attachment to `<body>` (producer `<step>`)", "…
+  an external sketch reference to …", "… external linked body …", "… external feature reference …"); upstream's
+  notices are plain strings, NuoCAD's are its notice objects with the sentence as `what`.
+  `src/ops/pastenew.ts`, `tests/paste-new-moved.test.ts`, session `tests/sessions/paste-new-moved` (new).
 - **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
   and repeated placements, each recorded frame, `path`, the combine refusal, pipes and sweeps across components),
   `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
@@ -80,7 +97,7 @@ STEP case is built on X1 and X2.
   `tests/step-cross-component.test.ts` (the STEP case), `tests/components.test.ts` rewritten where it expected the
   refusals, and the STEP tests without their `component.activate` of the import's component. **Sessions:**
   `tests/sessions/cross-component`, `tests/sessions/cross-component-frames` (the frame mapping), `tests/sessions/cross-component-pipes` (a pipe and a
-  sweep of another component's sketches) and
+  sweep of another component's sketches), `tests/sessions/solid-remove`, `tests/sessions/paste-new-moved` and
   `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
   its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
   activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.

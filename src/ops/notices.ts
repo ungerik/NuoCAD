@@ -9,7 +9,10 @@ import { CHANGED_LIMIT, requirementChanges, stepChanges } from "./changed.js";
 import type { Replayer, ReplayState } from "./replay.js";
 
 export interface Notice {
-  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke" | "requirement_failed" | "requirement_unknown" | "requirement_conflict";
+  /** `retains_external`: component.paste_new's copy still uses something outside itself (cadops.ts pasteNewComponent,
+   *  src/ops/pastenew.ts retainedOf; upstream PasteNewResult.notices, in its words); `entities` names the copy's step
+   *  and the step outside. */
+  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke" | "requirement_failed" | "requirement_unknown" | "requirement_conflict" | "retains_external";
   readonly what: string;
   /** What it points at; at most CHANGED_LIMIT, the rest counted in `entities_omitted`. */
   readonly entities?: string[];
