@@ -370,7 +370,9 @@ export class LocalGitBackend implements VersionedStorageBackend {
       digests = entryDigests(projectToEntries(project, undefined, { includeSessions }));
     } else {
       if (p.subpath) assertRepoRelPath(repoReal, p.subpath);
+      const prefix = p.subpath ? `${p.subpath}/` : "";
       const entries = projectToEntries(project, undefined, { includeSessions, maxPngCompression: true });
+      for (const rel of entries.keys()) assertRepoRelPath(repoReal, `${prefix}${rel}`);
       const diff = diffEntries(options?.previous?.entryDigests, entries);
       // LocalGitBackend already validated Git HEAD concurrency above; pass only entryDigests (not the Git commit SHA)
       // to saveDirectory so it doesn't compare a Git SHA against an mtime:size token.
@@ -388,7 +390,6 @@ export class LocalGitBackend implements VersionedStorageBackend {
         },
         repoReal,
       );
-      const prefix = p.subpath ? `${p.subpath}/` : "";
       for (const rel of entries.keys()) stagePaths.push(`${prefix}${rel}`);
       for (const rel of diff.removed) stagePaths.push(`${prefix}${rel}`);
       for (const rel of savedDir.removedPaths ?? []) stagePaths.push(`${prefix}${rel}`);

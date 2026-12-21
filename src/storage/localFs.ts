@@ -557,10 +557,13 @@ export function saveDirectory(
   };
 }
 
-/** Refuses writing through any existing symlink (including broken symlinks) pointing outside `rootReal`. */
+/** Refuses writing into `.git` metadata or through any existing symlink (including broken symlinks) escaping `rootReal`. */
 function assertConfinedWritePath(rootReal: string, rel: string): void {
   const err = pathError(rel);
   if (err) throw new StorageError("BadFormat", `invalid path ${JSON.stringify(rel)}: ${err}`);
+  if (rel.split("/").some((s) => s.toLowerCase() === ".git")) {
+    throw new StorageError("Forbidden", `${rel}: cannot write into .git metadata`);
+  }
   const finalResolved = path.resolve(rootReal, ...rel.split("/"));
   if (!isBelowOrEqual(rootReal, finalResolved)) {
     throw new StorageError("Forbidden", `${rel}: path escapes project directory`);
@@ -584,6 +587,9 @@ function assertConfinedWritePath(rootReal: string, rel: string): void {
       }
       if (!isBelowOrEqual(rootReal, realTarget)) {
         throw new StorageError("Forbidden", `${rel}: symbolic link escapes project directory`);
+      }
+      if (path.relative(rootReal, realTarget).split(path.sep).some((s) => s.toLowerCase() === ".git")) {
+        throw new StorageError("Forbidden", `${rel}: symbolic link targets .git metadata`);
       }
     }
   }
