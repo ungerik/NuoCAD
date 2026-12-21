@@ -6,7 +6,13 @@
 //   `THEMES.dark` and `THEMES.light` keep the exact baseline values for deterministic headless rendering.
 
 import generated from "./generated/theme-tokens.json";
-import { mixThemeRgbColors, parseThemeRgbColor, themeColorToHex, themeRgbToHexColor } from "./theme/colors.js";
+import {
+  mixThemeRgbColors,
+  parseThemeRgbColor,
+  readableThemeForeground,
+  themeColorToOpaqueHex,
+  themeRgbToHexColor,
+} from "./theme/colors.js";
 import { applyThemeCss } from "./theme/cssSanitizer.js";
 import { APP_THEME_VARIABLES, DEFAULT_THEME_ID } from "./theme/palettes.js";
 import { resolveActiveTheme, type ResolvedTheme } from "./theme/registry.js";
@@ -54,9 +60,22 @@ export const FIXED = {
   handle_case: LIGHT.icons.marker_halo,
 } as const;
 
+/** Namespaced `--app-theme-*` variables written onto `document.documentElement` by `applyTheme()` so an embedding
+ *  host's generic `:root` Tailwind/shadcn tokens (`--background`, `--primary`, etc.) are never clobbered; `.nuocad-root`
+ *  maps those generic tokens from `--app-theme-*` inside NuoCAD's subtree only (Decision 5). */
+export function rootThemeCssVariables(c: ThemeColors): [name: string, value: string][] {
+  const vars: [string, string][] = THEME_COLOR_ROLES.map((role) => [APP_THEME_VARIABLES[role], c[role]]);
+  vars.push([
+    "--app-theme-destructive-foreground",
+    readableThemeForeground(parseThemeRgbColor(c.error, { r: 220, g: 38, b: 38 })),
+  ]);
+  return vars;
+}
+
 /** Maps T3 Code's 61 UI roles onto both `--app-theme-*` and NuoCAD's Tailwind v4 semantic CSS variables. */
 export function uiThemeCssVariables(c: ThemeColors): [name: string, value: string][] {
-  const vars: [string, string][] = THEME_COLOR_ROLES.map((role) => [APP_THEME_VARIABLES[role], c[role]]);
+  const destructiveFg = readableThemeForeground(parseThemeRgbColor(c.error, { r: 220, g: 38, b: 38 }));
+  const vars = rootThemeCssVariables(c);
   vars.push(
     ["--background", c.canvas],
     ["--foreground", c.text],
@@ -73,7 +92,7 @@ export function uiThemeCssVariables(c: ThemeColors): [name: string, value: strin
     ["--ui-accent", c.accentSurface],
     ["--ui-accent-foreground", c.accentSurfaceForeground],
     ["--destructive", c.error],
-    ["--destructive-foreground", c.accentForeground],
+    ["--destructive-foreground", destructiveFg],
     ["--ui-border", c.border],
     ["--ui-input", c.input],
     ["--ring", c.focus],
@@ -121,13 +140,21 @@ export function resolveCadTokens(
   cadOverrides?: CadTokenOverrides,
 ): Tokens {
   const base = THEMES[appearance];
-  const hex = (v: string, fallback: string) => themeColorToHex(v) ?? fallback;
   const canvasRgb = parseThemeRgbColor(colors.canvas, appearance === "dark" ? { r: 20, g: 22, b: 27 } : { r: 247, g: 248, b: 250 });
+  const hex = (v: string, fallback: string) => themeColorToOpaqueHex(v, canvasRgb) ?? fallback;
   const baseTopRgb = parseThemeRgbColor(base.viewport_top, canvasRgb);
   const baseBotRgb = parseThemeRgbColor(base.viewport_bottom, canvasRgb);
   // Subtle 22% blend keeps CAD shading readable while making custom themes feel cohesive in the 3D viewport.
   const viewportTop = themeRgbToHexColor(mixThemeRgbColors(baseTopRgb, canvasRgb, 0.22));
   const viewportBottom = themeRgbToHexColor(mixThemeRgbColors(baseBotRgb, canvasRgb, 0.22));
+  const safeCadOverrides: Record<string, string> = {};
+  if (cadOverrides) {
+    for (const [k, v] of Object.entries(cadOverrides)) {
+      if (typeof v !== "string") continue;
+      const converted = themeColorToOpaqueHex(v, canvasRgb);
+      if (converted) safeCadOverrides[k] = converted;
+    }
+  }
 
   return {
     ...base,
@@ -149,7 +176,7 @@ export function resolveCadTokens(
     subheading_bg: hex(colors.muted, base.subheading_bg),
     viewport_top: viewportTop,
     viewport_bottom: viewportBottom,
-    ...(cadOverrides ?? {}),
+    ...(safeCadOverrides as CadTokenOverrides),
   };
 }
 
@@ -171,19 +198,19 @@ export const ALL_THEME_CSS_PROPERTIES: readonly string[] = [
   ...new Set([
     ...cssVariables(THEMES.dark).map(([k]) => k),
     ...cssVariables(THEMES.light).map(([k]) => k),
-    ...uiThemeCssVariables(resolveActiveTheme(DEFAULT_THEME_ID, "dark").colors).map(([k]) => k),
+    ...rootThemeCssVariables(resolveActiveTheme(DEFAULT_THEME_ID, "dark").colors).map(([k]) => k),
     "color-scheme",
     "accent-color",
   ]),
 ];
 
-/** Applies both UI theme variables and harmonized CAD tokens to `document.documentElement`. */
+/** Applies both UI theme variables (`--app-theme-*`) and harmonized CAD tokens to `document.documentElement`. */
 export function applyTheme(name: ThemeName, themeId: string = DEFAULT_THEME_ID): ResolvedTheme {
   const resolved = resolveActiveTheme(themeId, name);
   const cad = resolveCadTokens(resolved.appearance, resolved.colors, resolved.theme.cad);
   const root = document.documentElement;
   for (const [k, v] of cssVariables(cad)) root.style.setProperty(k, v);
-  for (const [k, v] of uiThemeCssVariables(resolved.colors)) root.style.setProperty(k, v);
+  for (const [k, v] of rootThemeCssVariables(resolved.colors)) root.style.setProperty(k, v);
   root.dataset["theme"] = resolved.appearance;
   root.dataset["themeId"] = resolved.theme.id;
   root.classList.toggle("dark", resolved.appearance === "dark");

@@ -19,7 +19,8 @@ import { canvasAssets, useMissingAssets } from "../canvasActions";
 import { coverFaces, decalCover, type Cover } from "../decalCover";
 import { followCorners, localImageBytes, MAX_TEXTURE_SIDE, TextureBook, useCanvasGhost, type TextureEntry } from "../canvases";
 import { useStore } from "../store";
-import { activeCadTokens, FIXED } from "../theme";
+import { FIXED } from "../theme";
+import { useCadTokens } from "../theme/hooks";
 import { disposeLine, lineSegments } from "./lines";
 import { useViewSettings } from "./viewSettings";
 
@@ -179,8 +180,6 @@ export function CanvasImages() {
 }
 
 function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEntry<THREE.Texture> | undefined; placeholder: THREE.Texture | null }) {
-  const theme = useStore((s) => s.theme);
-  const themeId = useStore((s) => s.themeId);
   const map = entry?.state === "ready" ? entry.texture : entry?.state === "missing" ? placeholder : null;
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
@@ -217,14 +216,15 @@ function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEn
     material.opacity = item.opacity;
     material.needsUpdate = true;
   }, [material, map, item.opacity]);
+  const cadTokens = useCadTokens();
   const outline = useMemo(() => {
     if (!item.outline) return null;
     const [a, b, c, d] = item.corners;
     const pos = [a, b, b, c, c, d, d, a].flat();
-    const l = item.outline === "selected" ? lineSegments(pos, { color: FIXED.sel_edge, width: 2, depthTest: false }) : lineSegments(pos, { color: activeCadTokens(theme, themeId).accent, width: 1.5, depthTest: false });
+    const l = item.outline === "selected" ? lineSegments(pos, { color: FIXED.sel_edge, width: 2, depthTest: false }) : lineSegments(pos, { color: cadTokens.accent, width: 1.5, depthTest: false });
     l.renderOrder = 9;
     return l;
-  }, [item.corners, item.outline, theme, themeId]);
+  }, [item.corners, item.outline, cadTokens.accent]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
   useEffect(() => () => void (outline && disposeLine(outline)), [outline]);

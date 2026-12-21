@@ -122,6 +122,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       if (pageThemeId === undefined) delete page.dataset["themeId"];
       else page.dataset["themeId"] = pageThemeId;
       page.classList.toggle("dark", pageHadDark);
+      if (page.getAttribute("class") === "") page.removeAttribute("class");
       mounted = false;
     },
   };
@@ -132,35 +133,52 @@ export function resolvedTheme(pref: ThemePref, systemDark: boolean | null): Them
   return pref === "system" ? (systemDark === false ? "light" : "dark") : pref;
 }
 
+/** Resolves the effective theme id for the current preferences and resolved appearance. */
+export function resolvedThemeId(
+  p: { readonly theme: ThemePref; readonly theme_id: string; readonly theme_id_light: string | null; readonly theme_id_dark: string | null },
+  appearance: ThemeName,
+): string {
+  if (p.theme === "system") {
+    return (appearance === "light" ? p.theme_id_light : p.theme_id_dark) ?? p.theme_id;
+  }
+  return p.theme_id;
+}
+
 /** Applies the Theme & Theme ID preferences now and whenever they, installed themes, or OS dark-mode changes. */
 function followThemePreference(): () => void {
   const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
-  const apply = () => {
+  const apply = (force = false) => {
     const p = usePrefs.getState().prefs;
     const appearance = resolvedTheme(p.theme, media ? media.matches : null);
+    const id = resolvedThemeId(p, appearance);
     const st = useStore.getState();
     if (
+      force ||
       st.theme !== appearance ||
-      st.themeId !== p.theme_id ||
+      st.themeId !== id ||
       document.documentElement.dataset["theme"] !== appearance ||
-      document.documentElement.dataset["themeId"] !== p.theme_id
+      document.documentElement.dataset["themeId"] !== id
     ) {
-      st.setTheme(appearance, p.theme_id);
+      st.setTheme(appearance, id);
     }
   };
   apply();
   const stopPrefs = usePrefs.subscribe((s, before) => {
-    if (s.prefs.theme !== before.prefs.theme || s.prefs.theme_id !== before.prefs.theme_id) apply();
+    if (
+      s.prefs.theme !== before.prefs.theme ||
+      s.prefs.theme_id !== before.prefs.theme_id ||
+      s.prefs.theme_id_light !== before.prefs.theme_id_light ||
+      s.prefs.theme_id_dark !== before.prefs.theme_id_dark
+    ) {
+      apply();
+    }
   });
-  const stopRegistry = useThemeRegistry.subscribe(() => {
-    const p = usePrefs.getState().prefs;
-    const appearance = resolvedTheme(p.theme, media ? media.matches : null);
-    useStore.getState().setTheme(appearance, p.theme_id);
-  });
-  media?.addEventListener?.("change", apply);
+  const stopRegistry = useThemeRegistry.subscribe(() => apply(true));
+  const onMediaChange = () => apply();
+  media?.addEventListener?.("change", onMediaChange);
   return () => {
     stopPrefs();
     stopRegistry();
-    media?.removeEventListener?.("change", apply);
+    media?.removeEventListener?.("change", onMediaChange);
   };
 }

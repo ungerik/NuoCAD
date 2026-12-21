@@ -1,27 +1,73 @@
 // @vitest-environment happy-dom
 // Stage T1 tests: unified multi-theme engine, OKLCH color parsing & contrast derivation, T3 Code v1 JSON and VS Code
-// JSONC theme importers, fetch-blocking CSS sanitizer, two-tier CAD token bridge, and host theme registration.
+// JSONC theme importers, fetch-blocking CSS sanitizer, two-tier CAD token bridge, cross-tab sync, and host themes.
 
 import { afterEach, describe, expect, it } from "vitest";
-import { activeCadTokens, applyTheme, FIXED, resolveCadTokens, THEMES } from "../src/ui/theme.js";
-import { createVividThemeColors, parseThemeColor, themeColorToHex, themeContrastRatio, parseThemeRgbColor } from "../src/ui/theme/colors.js";
-import { detachThemeCss, themeCssLoadsRemoteFiles, themeCssValueFetches } from "../src/ui/theme/cssSanitizer.js";
-import { importThemeJson, parseThemeFile, parseVsCodeThemeFile, serializeThemeFile } from "../src/ui/theme/importers.js";
-import { BUILT_IN_THEMES, DEFAULT_THEME_ID, getThemeColorsForMode } from "../src/ui/theme/palettes.js";
-import { configureThemes, findTheme, installCustomTheme, listThemes, removeCustomTheme, resolveActiveTheme, THEMES_STORAGE_KEY } from "../src/ui/theme/registry.js";
+import { resolvedThemeId } from "../src/ui/mount.js";
 import type { PrefsStorage } from "../src/ui/prefs.js";
+import { activeCadTokens, applyTheme, FIXED, resolveCadTokens, THEMES, uiThemeCssVariables } from "../src/ui/theme.js";
+import {
+  createVividThemeColors,
+  parseThemeColor,
+  parseThemeRgbColor,
+  themeColorToHex,
+  themeColorToOpaqueHex,
+  themeContrastRatio,
+  themeRelativeLuminance,
+} from "../src/ui/theme/colors.js";
+import {
+  applyThemeCss,
+  detachThemeCss,
+  readAppliedThemeCss,
+  themeCssLoadsRemoteFiles,
+  themeCssValueFetches,
+} from "../src/ui/theme/cssSanitizer.js";
+import {
+  importThemeJson,
+  isThemeId,
+  parseThemeFile,
+  parseVsCodeThemeFile,
+  serializeThemeFile,
+  stripJsonc,
+} from "../src/ui/theme/importers.js";
+import { BUILT_IN_THEMES, DEFAULT_THEME_ID, getThemeColorsForMode } from "../src/ui/theme/palettes.js";
+import {
+  configureThemes,
+  findTheme,
+  installCustomTheme,
+  listThemes,
+  removeCustomTheme,
+  resolveActiveTheme,
+  THEMES_STORAGE_KEY,
+} from "../src/ui/theme/registry.js";
+import { THEME_CSS_MAX_LENGTH } from "../src/ui/theme/types.js";
 
-function memoryStorage(): PrefsStorage & { readonly data: Map<string, string> } {
+function memoryStorage(): PrefsStorage & {
+  readonly data: Map<string, string>;
+  notify(key: string, value: string | null): void;
+} {
   const data = new Map<string, string>();
+  const listeners = new Map<string, Set<(v: string | null) => void>>();
   return {
     data,
     getItem: (k) => data.get(k) ?? null,
     setItem: (k, v) => void data.set(k, v),
+    subscribe: (k, fn) => {
+      let set = listeners.get(k);
+      if (!set) listeners.set(k, (set = new Set()));
+      set.add(fn);
+      return () => set.delete(fn);
+    },
+    notify: (k, v) => {
+      if (v === null) data.delete(k);
+      else data.set(k, v);
+      for (const fn of listeners.get(k) ?? []) fn(v);
+    },
   };
 }
 
 describe("color parsing and OKLCH derivation", () => {
-  it("parses hex, rgb, hsl, and oklch literals and converts back to hex", () => {
+  it("parses hex, rgb, hsl, and oklch literals and converts to opaque 6-digit hex for Three.js/color inputs", () => {
     expect(themeColorToHex("#3b82f6")).toBe("#3b82f6");
     expect(themeColorToHex("#fff")).toBe("#ffffff");
     expect(themeColorToHex("rgb(20, 22, 27)")).toBe("#14161b");
@@ -29,27 +75,46 @@ describe("color parsing and OKLCH derivation", () => {
     const oklch = parseThemeColor("oklch(0.62 0.18 250 / 0.5)");
     expect(oklch?.alpha).toBeCloseTo(0.5, 4);
     expect(parseThemeColor("not-a-color")).toBeNull();
+
+    expect(themeColorToOpaqueHex("oklch(0.62 0.18 250 / 0.5)", { r: 20, g: 22, b: 27 })).toMatch(/^#[0-9a-f]{6}$/);
+    expect(themeColorToOpaqueHex("#3b82f680", { r: 0, g: 0, b: 0 })).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  it("derives readable foregrounds with >= 4.5:1 WCAG contrast on both dark and light canvases", () => {
+  it("derives readable foregrounds with >= 4.5:1 WCAG contrast and keeps mutedForeground genuinely muted", () => {
     const dark = createVividThemeColors("dark", "#141f2d", "#38bdf8");
     const light = createVividThemeColors("light", "#f4f8fc", "#0369a1");
-    expect(
-      themeContrastRatio(
-        parseThemeRgbColor(dark.text, { r: 255, g: 255, b: 255 }),
-        parseThemeRgbColor(dark.canvas, { r: 0, g: 0, b: 0 }),
-      ),
-    ).toBeGreaterThanOrEqual(7);
-    expect(
-      themeContrastRatio(
-        parseThemeRgbColor(light.text, { r: 0, g: 0, b: 0 }),
-        parseThemeRgbColor(light.canvas, { r: 255, g: 255, b: 255 }),
-      ),
-    ).toBeGreaterThanOrEqual(7);
+    const darkCanvas = parseThemeRgbColor(dark.canvas, { r: 0, g: 0, b: 0 });
+    const darkText = parseThemeRgbColor(dark.text, { r: 255, g: 255, b: 255 });
+    const darkMuted = parseThemeRgbColor(dark.muted, { r: 0, g: 0, b: 0 });
+    const darkMutedFg = parseThemeRgbColor(dark.mutedForeground, { r: 255, g: 255, b: 255 });
+    expect(themeContrastRatio(darkText, darkCanvas)).toBeGreaterThanOrEqual(7);
+    expect(themeContrastRatio(darkMutedFg, darkMuted)).toBeGreaterThanOrEqual(4.5);
+    expect(themeContrastRatio(darkMutedFg, darkCanvas)).toBeGreaterThanOrEqual(4.5);
+    expect(dark.mutedForeground).not.toBe(dark.text);
+    expect(themeRelativeLuminance(darkMutedFg)).toBeLessThan(themeRelativeLuminance(darkText));
+
+    const lightCanvas = parseThemeRgbColor(light.canvas, { r: 255, g: 255, b: 255 });
+    const lightText = parseThemeRgbColor(light.text, { r: 0, g: 0, b: 0 });
+    const lightMuted = parseThemeRgbColor(light.muted, { r: 255, g: 255, b: 255 });
+    const lightMutedFg = parseThemeRgbColor(light.mutedForeground, { r: 0, g: 0, b: 0 });
+    expect(themeContrastRatio(lightText, lightCanvas)).toBeGreaterThanOrEqual(7);
+    expect(themeContrastRatio(lightMutedFg, lightMuted)).toBeGreaterThanOrEqual(4.5);
+    expect(light.mutedForeground).not.toBe(light.text);
+    expect(themeRelativeLuminance(lightMutedFg)).toBeGreaterThan(themeRelativeLuminance(lightText));
+  });
+
+  it("computes high-contrast --destructive-foreground independent of accent luminance", () => {
+    // Bright yellow accent has dark accentForeground, while deep red error (#dc2626) needs light destructive-foreground.
+    const colors = createVividThemeColors("light", "#fcfcfc", "#facc15");
+    const vars = Object.fromEntries(uiThemeCssVariables(colors));
+    const errRgb = parseThemeRgbColor(colors.error, { r: 220, g: 38, b: 38 });
+    const destFgRgb = parseThemeRgbColor(vars["--destructive-foreground"]!, { r: 255, g: 255, b: 255 });
+    expect(themeContrastRatio(destFgRgb, errRgb)).toBeGreaterThanOrEqual(4.5);
+    expect(vars["--destructive-foreground"]).not.toBe(vars["--primary-foreground"]);
   });
 });
 
-describe("built-in themes and registry", () => {
+describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
   afterEach(() => {
     detachThemeCss();
   });
@@ -63,10 +128,14 @@ describe("built-in themes and registry", () => {
     }
   });
 
-  it("persists custom themes in PrefsStorage and allows host themes without leaking after cleanup", () => {
+  it("accepts non-slug host theme IDs (dots, underscores, uppercase) and persists/syncs custom themes across tabs", () => {
+    expect(isThemeId("com.wingwright.studio")).toBe(true);
+    expect(isThemeId("wingwright_Dark")).toBe(true);
+    expect(isThemeId("bad id with spaces")).toBe(false);
+
     const store = memoryStorage();
     const hostTheme = {
-      id: "wingwright",
+      id: "com.wingwright.studio",
       label: "Wingwright Studio",
       appearance: "dark" as const,
       colors: createVividThemeColors("dark", "#101820", "#f59e0b"),
@@ -74,7 +143,7 @@ describe("built-in themes and registry", () => {
     };
     const stop = configureThemes({ storage: store, hostThemes: [hostTheme] });
     try {
-      expect(findTheme("wingwright")?.source).toBe("host");
+      expect(findTheme("com.wingwright.studio")?.source).toBe("host");
       const custom = installCustomTheme({
         id: "blueprint",
         label: "Blueprint",
@@ -85,41 +154,58 @@ describe("built-in themes and registry", () => {
       expect(store.data.has(THEMES_STORAGE_KEY)).toBe(true);
       expect(listThemes().some((t) => t.id === "blueprint")).toBe(true);
 
-      // Re-configuring from the same storage reloads the custom theme.
-      const stop2 = configureThemes({ storage: store });
-      expect(findTheme("blueprint")?.label).toBe("Blueprint");
-      expect(removeCustomTheme("blueprint")).toBe(true);
+      // Simulate another tab writing a new custom theme to nuocad.themes.
+      const otherTabTheme = serializeThemeFile({
+        id: "solar-cad",
+        label: "Solar CAD",
+        appearance: "light",
+        colors: createVividThemeColors("light", "#fdf6e3", "#268bd2"),
+        source: "custom",
+      });
+      store.notify(THEMES_STORAGE_KEY, JSON.stringify([otherTabTheme]));
+      expect(findTheme("solar-cad")?.label).toBe("Solar CAD");
       expect(findTheme("blueprint")).toBeNull();
-      stop2();
+
+      expect(removeCustomTheme("solar-cad")).toBe(true);
+      expect(findTheme("solar-cad")).toBeNull();
     } finally {
       stop();
     }
-    expect(findTheme("wingwright")).toBeNull();
+    expect(findTheme("com.wingwright.studio")).toBeNull();
   });
 
-  it("falls back to default NuoCAD theme when an unknown themeId is requested", () => {
+  it("falls back to default NuoCAD theme when an unknown themeId is requested and supports system-mode light/dark pairs", () => {
     const resolved = resolveActiveTheme("nonexistent-theme", "dark");
     expect(resolved.theme.id).toBe(DEFAULT_THEME_ID);
     expect(resolved.appearance).toBe("dark");
+
+    const prefs = { theme: "system" as const, theme_id: "nuocad", theme_id_light: "grove", theme_id_dark: "ocean" };
+    expect(resolvedThemeId(prefs, "light")).toBe("grove");
+    expect(resolvedThemeId(prefs, "dark")).toBe("ocean");
+    expect(resolvedThemeId({ ...prefs, theme: "dark" }, "dark")).toBe("nuocad");
   });
 });
 
-describe("T3 Code v1 JSON and VS Code JSONC importers", () => {
-  it("round-trips T3 Code v1 theme JSON including optional NuoCAD cad overrides", () => {
+describe("T3 Code v1 JSON, VS Code JSONC importers, and CSS sanitizer", () => {
+  afterEach(() => {
+    detachThemeCss();
+  });
+
+  it("round-trips T3 Code v1 theme JSON and normalizes oklch/alpha CAD overrides to 6-digit hex", () => {
     const input = {
       version: 1,
       id: "midnight-cad",
       name: "Midnight CAD",
       appearance: "dark",
       colors: { canvas: "#0d1117", accent: "#58a6ff" },
-      cad: { viewport_top: "#0a0e14", sketch: "#79c0ff" },
+      cad: { viewport_top: "oklch(0.2 0.02 250)", sketch: "#79c0ffcc" },
     };
     const res = importThemeJson(JSON.stringify(input));
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.theme.id).toBe("midnight-cad");
-    expect(res.theme.cad?.viewport_top).toBe("#0a0e14");
-    expect(res.theme.cad?.sketch).toBe("#79c0ff");
+    expect(res.theme.cad?.viewport_top).toMatch(/^#[0-9a-f]{6}$/);
+    expect(res.theme.cad?.sketch).toMatch(/^#[0-9a-f]{6}$/);
 
     const serialized = serializeThemeFile(res.theme);
     const reimported = parseThemeFile(serialized);
@@ -127,7 +213,19 @@ describe("T3 Code v1 JSON and VS Code JSONC importers", () => {
     if (reimported.ok) expect(reimported.theme.label).toBe("Midnight CAD");
   });
 
-  it("rejects T3 theme files whose CSS attempts remote @import or url() fetches", () => {
+  it("strips JSONC comments and trailing commas without corrupting ',}' or ',]' inside string literals", () => {
+    const jsonc = `{
+      // comment with ,}
+      "name": "Keep ,} and ,] intact",
+      /* block comment */
+      "arr": ["a,]", "b,}",],
+    }`;
+    const parsed = JSON.parse(stripJsonc(jsonc)) as { name: string; arr: string[] };
+    expect(parsed.name).toBe("Keep ,} and ,] intact");
+    expect(parsed.arr).toEqual(["a,]", "b,}"]);
+  });
+
+  it("rejects remote fetches in theme CSS, sanitizes adopted stylesheets, and enforces THEME_CSS_MAX_LENGTH", () => {
     const bad = parseThemeFile({
       version: 1,
       id: "evil",
@@ -140,9 +238,18 @@ describe("T3 Code v1 JSON and VS Code JSONC importers", () => {
     expect(themeCssLoadsRemoteFiles(`body { background: url("https://example.com/a.png"); }`)).toBe(true);
     expect(themeCssLoadsRemoteFiles(`body { background: url("data:image/svg+xml,<svg/>"); }`)).toBe(false);
     expect(themeCssValueFetches(`image-set("a.png" 1x)`)).toBe(true);
+
+    applyThemeCss(`.nuocad-root { --radius: 0.25rem; background-image: url("https://evil.example/x.png"); }`);
+    const applied = readAppliedThemeCss();
+    expect(applied).toContain("--radius");
+    expect(applied).not.toContain("evil.example");
+
+    // Oversized CSS passed directly via host theme is refused.
+    applyThemeCss(`.nuocad-root { --radius: 0.5rem; } /* ${"x".repeat(THEME_CSS_MAX_LENGTH)} */`);
+    expect(readAppliedThemeCss()).toBe("");
   });
 
-  it("imports VS Code JSONC color themes with comments and trailing commas", () => {
+  it("imports VS Code JSONC color themes, maps muted foreground, rejects transparent canvas, and enforces sidebar contrast", () => {
     const vscodeJsonc = `{
       // Popular Tokyo Night style snippet
       "name": "Tokyo Night CAD",
@@ -150,7 +257,9 @@ describe("T3 Code v1 JSON and VS Code JSONC importers", () => {
       "colors": {
         "editor.background": "#1a1b26",
         "editor.foreground": "#c0caf5",
+        "descriptionForeground": "#7982a9",
         "sideBar.background": "#16161e",
+        "sideBar.foreground": "#1d1d26",
         "button.background": "#7aa2f7",
         "button.foreground": "#15161e",
         "focusBorder": "#7aa2f7",
@@ -164,6 +273,17 @@ describe("T3 Code v1 JSON and VS Code JSONC importers", () => {
     expect(themeColorToHex(res.theme.colors.canvas)).toBe("#1a1b26");
     expect(themeColorToHex(res.theme.colors.sidebar)).toBe("#16161e");
     expect(themeColorToHex(res.theme.colors.accent)).toBe("#7aa2f7");
+    // Sidebar foreground was intentionally low-contrast (#1d1d26 on #16161e) and must be lifted >= 4.5:1.
+    const sbFg = parseThemeRgbColor(res.theme.colors.sidebarForeground, { r: 255, g: 255, b: 255 });
+    const sbBg = parseThemeRgbColor(res.theme.colors.sidebar, { r: 0, g: 0, b: 0 });
+    expect(themeContrastRatio(sbFg, sbBg)).toBeGreaterThanOrEqual(4.5);
+
+    // Fully transparent editor.background without opaque fallback is rejected.
+    const transparent = parseVsCodeThemeFile({
+      name: "Broken",
+      colors: { "editor.background": "#00000000" },
+    });
+    expect(transparent.ok).toBe(false);
   });
 
   it("infers light appearance when a VS Code theme omits `type`", () => {
@@ -182,26 +302,32 @@ describe("two-tier CAD token bridge and DOM application", () => {
     applyTheme("dark", DEFAULT_THEME_ID);
   });
 
-  it("harmonizes UI chrome and viewport gradient while preserving CAD geometry contrast and applying explicit cad overrides", () => {
+  it("harmonizes UI chrome and viewport gradient while converting CAD overrides to 6-digit hex and preserving FIXED contrast", () => {
     const colors = createVividThemeColors("dark", "#0d1b2a", "#f97316");
-    const harmonized = resolveCadTokens("dark", colors, { sketch: "#38bdf8" });
+    const harmonized = resolveCadTokens("dark", colors, { sketch: "oklch(0.75 0.14 230 / 0.8)" });
     expect(harmonized.accent).toBe("#f97316");
-    expect(harmonized.sketch).toBe("#38bdf8");
+    expect(harmonized.sketch).toMatch(/^#[0-9a-f]{6}$/);
     expect(harmonized.viewport_top).not.toBe(THEMES.dark.viewport_top);
-    // Invariant CAD colors remain untouched.
     expect(FIXED.sel_edge).toBe(THEMES.light.sel_edge);
     expect(FIXED.axis_x).toBe(THEMES.light.axis_x);
   });
 
-  it("writes both Tailwind semantic variables and CAD variables to documentElement", () => {
-    const resolved = applyTheme("dark", "ocean");
-    expect(resolved.theme.id).toBe("ocean");
-    expect(document.documentElement.dataset["theme"]).toBe("dark");
-    expect(document.documentElement.dataset["themeId"]).toBe("ocean");
-    expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(document.documentElement.style.getPropertyValue("--background")).not.toBe("");
-    expect(document.documentElement.style.getPropertyValue("--app-theme-sidebar")).not.toBe("");
-    expect(document.documentElement.style.getPropertyValue("--viewport_top")).not.toBe("");
-    expect(activeCadTokens("dark", "ocean").accent).toBe(themeColorToHex(resolved.colors.accent));
+  it("writes namespaced --app-theme-* and CAD variables to documentElement without clobbering a host's --background", () => {
+    document.documentElement.style.setProperty("--background", "#123456");
+    try {
+      const resolved = applyTheme("dark", "ocean");
+      expect(resolved.theme.id).toBe("ocean");
+      expect(document.documentElement.dataset["theme"]).toBe("dark");
+      expect(document.documentElement.dataset["themeId"]).toBe("ocean");
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.style.getPropertyValue("--app-theme-canvas")).not.toBe("");
+      expect(document.documentElement.style.getPropertyValue("--app-theme-sidebar")).not.toBe("");
+      expect(document.documentElement.style.getPropertyValue("--viewport_top")).not.toBe("");
+      // Host's own generic --background on documentElement is untouched (Decision 5).
+      expect(document.documentElement.style.getPropertyValue("--background").trim()).toBe("#123456");
+      expect(activeCadTokens("dark", "ocean").accent).toBe(themeColorToHex(resolved.colors.accent));
+    } finally {
+      document.documentElement.style.removeProperty("--background");
+    }
   });
 });

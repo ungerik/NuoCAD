@@ -283,6 +283,10 @@ export function getThemeModes(theme: ThemeDefinition): readonly ThemeAppearance[
   return (["dark", "light"] as const).filter((m) => getThemeColorsForMode(theme, m) !== null);
 }
 
+export function themeSupportsAppearance(theme: ThemeDefinition, mode: ThemeAppearance): boolean {
+  return getThemeColorsForMode(theme, mode) !== null;
+}
+
 /** T3 Code's `--app-theme-*` CSS variables mapped from each role. */
 export const APP_THEME_VARIABLES: Readonly<Record<ThemeColorRole, string>> = {
   canvas: "--app-theme-canvas",

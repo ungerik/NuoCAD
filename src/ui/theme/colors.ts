@@ -171,6 +171,18 @@ function hslToRgb(h: number, s: number, l: number): ThemeRgbColor {
   return { r: (r + m) * 255, g: (g + m) * 255, b: (b + m) * 255 };
 }
 
+function splitColorArgs(body: string): { readonly channels: readonly [string, string, string]; readonly alphaRaw: string | undefined } | null {
+  if (body.includes(",")) {
+    const parts = body.split(",").map((p) => p.trim());
+    if (parts.length !== 3 && parts.length !== 4) return null;
+    return { channels: [parts[0]!, parts[1]!, parts[2]!], alphaRaw: parts[3] };
+  }
+  const [channelsPart, a] = body.split("/");
+  const channels = (channelsPart ?? "").trim().split(/\s+/).filter(Boolean);
+  if (channels.length !== 3) return null;
+  return { channels: [channels[0]!, channels[1]!, channels[2]!], alphaRaw: a };
+}
+
 /** Parses literal CSS colors: #rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl(), hsla(), oklch(), transparent. */
 export function parseThemeColor(value: unknown): ParsedThemeColor | null {
   if (typeof value !== "string") return null;
@@ -221,49 +233,29 @@ export function parseThemeColor(value: unknown): ParsedThemeColor | null {
   }
 
   if (fn === "rgb" || fn === "rgba") {
-    let channels: string[];
-    let alphaRaw: string | undefined;
-    if (body.includes(",")) {
-      const parts = body.split(",").map((p) => p.trim());
-      if (parts.length !== 3 && parts.length !== 4) return null;
-      channels = parts.slice(0, 3);
-      alphaRaw = parts[3];
-    } else {
-      const [channelsPart, a] = body.split("/");
-      channels = (channelsPart ?? "").trim().split(/\s+/).filter(Boolean);
-      if (channels.length !== 3) return null;
-      alphaRaw = a;
-    }
+    const split = splitColorArgs(body);
+    if (!split) return null;
+    const { channels, alphaRaw } = split;
     const parseCh = (s: string) => {
       if (s.toLowerCase() === "none") return 0;
       if (s.endsWith("%")) return (Number.parseFloat(s) / 100) * 255;
       return Number.parseFloat(s);
     };
-    const r = parseCh(channels[0]!);
-    const g = parseCh(channels[1]!);
-    const b = parseCh(channels[2]!);
+    const r = parseCh(channels[0]);
+    const g = parseCh(channels[1]);
+    const b = parseCh(channels[2]);
     const alpha = parseAlpha(alphaRaw);
     if (![r, g, b].every(Number.isFinite) || alpha === null) return null;
     return { color: themeRgbToOklch({ r: clamp(r, 0, 255), g: clamp(g, 0, 255), b: clamp(b, 0, 255) }), alpha };
   }
 
   if (fn === "hsl" || fn === "hsla") {
-    let channels: string[];
-    let alphaRaw: string | undefined;
-    if (body.includes(",")) {
-      const parts = body.split(",").map((p) => p.trim());
-      if (parts.length !== 3 && parts.length !== 4) return null;
-      channels = parts.slice(0, 3);
-      alphaRaw = parts[3];
-    } else {
-      const [channelsPart, a] = body.split("/");
-      channels = (channelsPart ?? "").trim().split(/\s+/).filter(Boolean);
-      if (channels.length !== 3) return null;
-      alphaRaw = a;
-    }
-    const h = parseAngle(channels[0]!);
-    const s = channels[1]!.endsWith("%") ? Number.parseFloat(channels[1]!) / 100 : Number.parseFloat(channels[1]!);
-    const l = channels[2]!.endsWith("%") ? Number.parseFloat(channels[2]!) / 100 : Number.parseFloat(channels[2]!);
+    const split = splitColorArgs(body);
+    if (!split) return null;
+    const { channels, alphaRaw } = split;
+    const h = parseAngle(channels[0]);
+    const s = channels[1].endsWith("%") ? Number.parseFloat(channels[1]) / 100 : Number.parseFloat(channels[1]);
+    const l = channels[2].endsWith("%") ? Number.parseFloat(channels[2]) / 100 : Number.parseFloat(channels[2]);
     const alpha = parseAlpha(alphaRaw);
     if (h === null || !Number.isFinite(s) || !Number.isFinite(l) || alpha === null) return null;
     return { color: themeRgbToOklch(hslToRgb(h, clamp(s, 0, 1), clamp(l, 0, 1))), alpha };
@@ -287,6 +279,17 @@ export function themeColorToHex(value: string): string | null {
   const opaque = themeRgbToHexColor(themeOklchToRgb(parsed.color));
   if (parsed.alpha >= 1) return opaque;
   return `${opaque}${Math.round(parsed.alpha * 255).toString(16).padStart(2, "0")}`;
+}
+
+/** Converts any CSS theme color to a strictly opaque 6-digit `#rrggbb` hex string (compositing alpha over `backdrop`
+ *  when present) so Three.js `Color` and `<input type="color">` always receive a valid value. */
+export function themeColorToOpaqueHex(value: string, backdrop?: ThemeRgbColor): string | null {
+  const parsed = parseThemeColor(value);
+  if (!parsed) return null;
+  const rgb = themeOklchToRgb(parsed.color);
+  if (parsed.alpha >= 1) return themeRgbToHexColor(rgb);
+  const bg = backdrop ?? { r: 0, g: 0, b: 0 };
+  return themeRgbToHexColor(mixThemeRgbColors(bg, rgb, parsed.alpha));
 }
 
 export function parseThemeRgbColor(value: string, fallback: ThemeRgbColor): ThemeRgbColor {
@@ -443,7 +446,9 @@ export function createVividThemeColors(
     secondary: themeOklchToThemeColor(secondary),
     secondaryForeground: fgOn(secondaryRgb),
     muted: themeOklchToThemeColor(muted),
-    mutedForeground: fgOn(mutedRgb),
+    mutedForeground: themeOklchToThemeColor(
+      solveOklchLightness(textMuted, [mutedRgb, canvasRgb], 4.5, dark ? "lighter" : "darker"),
+    ),
     placeholder: themeOklchToThemeColor(textMuted),
     secondaryLabel: themeOklchToThemeColor(textMuted),
     iconMuted: themeOklchToThemeColor(textMuted),

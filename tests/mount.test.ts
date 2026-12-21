@@ -16,12 +16,18 @@ import { kernel, solver } from "./support.js";
 let mountNuoCAD: typeof import("../src/ui/mount.js").mountNuoCAD;
 let useStore: typeof import("../src/ui/store.js").useStore;
 let recorder: typeof import("../src/ui/track.js").recorder;
+let createVividThemeColors: typeof import("../src/ui/theme/colors.js").createVividThemeColors;
+let readAppliedThemeCss: typeof import("../src/ui/theme/cssSanitizer.js").readAppliedThemeCss;
+let findTheme: typeof import("../src/ui/theme/registry.js").findTheme;
 
 beforeEach(async () => {
   vi.resetModules();
   ({ mountNuoCAD } = await import("../src/ui/mount.js"));
   ({ useStore } = await import("../src/ui/store.js"));
   ({ recorder } = await import("../src/ui/track.js"));
+  ({ createVividThemeColors } = await import("../src/ui/theme/colors.js"));
+  ({ readAppliedThemeCss } = await import("../src/ui/theme/cssSanitizer.js"));
+  ({ findTheme } = await import("../src/ui/theme/registry.js"));
 });
 
 /** A worker stand-in whose hello waits for `hello()`; requests are answered by a fresh CadRuntime on a later tick. */
@@ -42,10 +48,10 @@ function heldRuntime(): { transport: Transport; hello(h: Hello): void } {
 const live: MountedNuoCAD[] = [];
 
 /** mountNuoCAD into a fresh element, unmounted after the test. */
-function mount(runtime: Transport, theme?: MountOptions["theme"]): MountedNuoCAD {
+function mount(runtime: Transport, theme?: MountOptions["theme"], extra?: Partial<MountOptions>): MountedNuoCAD {
   const element = document.createElement("div");
   document.body.append(element);
-  const m = mountNuoCAD(element, theme ? { runtime, theme } : { runtime });
+  const m = mountNuoCAD(element, { runtime, ...(theme ? { theme } : {}), ...extra });
   live.push(m);
   return m;
 }
@@ -210,15 +216,60 @@ describe("mountNuoCAD", () => {
       expect(page.style.getPropertyValue("margin")).toBe("3px");
       expect(page.style.getPropertyValue("padding")).toBe("1px");
       expect(page.dataset["theme"]).toBe("host");
-      // A page that had neither gets neither back.
+      // A page that had neither gets neither back (no empty style="" or class="" left behind).
       page.removeAttribute("style");
+      page.removeAttribute("class");
       delete page.dataset["theme"];
+      delete page.dataset["themeId"];
       mount(runtime).unmount();
       expect(page.hasAttribute("style")).toBe(false);
+      expect(page.hasAttribute("class")).toBe(false);
       expect("theme" in page.dataset).toBe(false);
+      expect("themeId" in page.dataset).toBe(false);
     } finally {
       page.removeAttribute("style");
+      page.removeAttribute("class");
       delete page.dataset["theme"];
+      delete page.dataset["themeId"];
+    }
+  });
+
+  it("mounts host themes by non-slug ID, adopts sanitized CSS, and restores root class/data-theme-id/CSS on unmount", () => {
+    const page = document.documentElement;
+    try {
+      page.removeAttribute("class");
+      page.style.setProperty("--background", "#abcdef");
+      const hostTheme = {
+        id: "com.wingwright.studio",
+        label: "Wingwright Studio",
+        appearance: "dark" as const,
+        colors: createVividThemeColors("dark", "#101820", "#f59e0b"),
+        css: ".nuocad-root { --radius: 0.375rem; }",
+      };
+      const runtime = heldRuntime().transport;
+      const m = mount(runtime, "com.wingwright.studio", {
+        themes: [hostTheme],
+        preferences: { storage: null },
+      });
+      expect(page.dataset["themeId"]).toBe("com.wingwright.studio");
+      expect(page.dataset["theme"]).toBe("dark");
+      expect(page.classList.contains("dark")).toBe(true);
+      expect(findTheme("com.wingwright.studio")?.source).toBe("host");
+      expect(readAppliedThemeCss()).toContain("--radius");
+      // Host's own generic --background stays untouched while mounted.
+      expect(page.style.getPropertyValue("--background").trim()).toBe("#abcdef");
+
+      m.unmount();
+      expect(page.hasAttribute("class")).toBe(false);
+      expect("themeId" in page.dataset).toBe(false);
+      expect(findTheme("com.wingwright.studio")).toBeNull();
+      expect(readAppliedThemeCss()).toBe("");
+      expect(page.style.getPropertyValue("--background").trim()).toBe("#abcdef");
+    } finally {
+      page.removeAttribute("style");
+      page.removeAttribute("class");
+      delete page.dataset["theme"];
+      delete page.dataset["themeId"];
     }
   });
 

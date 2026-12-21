@@ -9,7 +9,7 @@ import type { Vec2 } from "../../kernel/types";
 import { useThree } from "@react-three/fiber";
 import { escapeTwice } from "../actions";
 import { useStore } from "../store";
-import { activeCadTokens } from "../theme";
+import { useCadTokens } from "../theme/hooks";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { disposeMaterial, lineMaterial, segmentsWith, type LineStyle } from "../viewport/lines";
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -126,6 +126,7 @@ export function ToolPreview() {
   const cmd = useStore((s) => s.tool);
   const theme = useStore((s) => s.theme);
   const themeId = useStore((s) => s.themeId);
+  const tok = useCadTokens();
   useStore((s) => s.snapshot);
   const st = useTool(useShallow(previewState(cmd)));
   const lineType = useDrawingLineType();
@@ -143,10 +144,10 @@ export function ToolPreview() {
   const lines = useMemo(() => {
     if (!sk || !cmd) return [];
     // Another tool or theme: the materials of the last one go.
-    const tok = activeCadTokens(theme, themeId);
-    if (mats.current.key !== `${cmd}|${theme}|${themeId}`) {
+    const matKey = `${cmd}|${theme}|${themeId}|${tok.rubber_band}|${tok.preview_sketch}|${tok.error}`;
+    if (mats.current.key !== matKey) {
       mats.current.byStyle.forEach(disposeMaterial);
-      mats.current = { key: `${cmd}|${theme}|${themeId}`, byStyle: new Map() };
+      mats.current = { key: matKey, byStyle: new Map() };
     }
     const byStyle = mats.current.byStyle;
     const lineSegments = (positions: number[], style: LineStyle) => {
@@ -206,7 +207,7 @@ export function ToolPreview() {
     }
     for (const l of out) l.renderOrder = 10;
     return out;
-  }, [sk, model, cmd, st, theme, themeId, lineType]);
+  }, [sk, model, cmd, st, theme, themeId, tok, lineType]);
   useEffect(() => {
     // Nothing drawn before or now (a tool with no preview): no frame to render.
     if (lines.length || drawn.current) invalidate();

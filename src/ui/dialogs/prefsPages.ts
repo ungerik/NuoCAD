@@ -24,6 +24,7 @@ export type Row =
   | { readonly kind: "scale"; readonly setting: "dimension_text_scale" | "arcball_sensitivity"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number; readonly enabledBy?: BoolKey; readonly format?: (v: number) => string }
   | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
   | { readonly kind: "themes"; readonly setting: "theme_id"; readonly label: string; readonly help?: string }
+  | { readonly kind: "theme_slot"; readonly setting: "theme_id_light" | "theme_id_dark"; readonly appearance: "light" | "dark"; readonly label: string; readonly help?: string }
   | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void }
   /** NuoCAD's Compute page (ComputePage.tsx), drawn whole; `keywords` are what a search finds it by. */
   | { readonly kind: "compute"; readonly label: string; readonly keywords: readonly string[] };
@@ -62,6 +63,8 @@ export const PAGES: readonly Page[] = [
         rows: [
           { kind: "choice", setting: "theme", label: "Theme", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] },
           { kind: "themes", setting: "theme_id", label: "Color palette", help: "Built-in themes or imported T3 Code v1 and VS Code JSON themes." },
+          { kind: "theme_slot", setting: "theme_id_light", appearance: "light", label: "System light palette", help: "Optional palette used when Theme is System and the OS is in light mode." },
+          { kind: "theme_slot", setting: "theme_id_dark", appearance: "dark", label: "System dark palette", help: "Optional palette used when Theme is System and the OS is in dark mode." },
         ],
       },
     ],

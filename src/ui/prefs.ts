@@ -53,6 +53,10 @@ export interface Prefs {
   readonly theme: ThemePref;
   /** Active UI theme id (built-in, host-provided, or custom imported). Default `"nuocad"`. */
   readonly theme_id: string;
+  /** Optional light-mode palette override when `theme === "system"` (`null` follows `theme_id`). */
+  readonly theme_id_light: string | null;
+  /** Optional dark-mode palette override when `theme === "system"` (`null` follows `theme_id`). */
+  readonly theme_id_dark: string | null;
   readonly length_decimals: number;
   readonly angle_decimals: number;
   readonly sketch_tracking_guides: boolean;
@@ -147,10 +151,14 @@ interface Field<T> {
   readonly check: Check<T>;
 }
 
+const themeIdOrNull: Check<string | null> = (v): v is string | null => v === null || isThemeId(v);
+
 /** Every stored field, its default and page (prefs.rs preference_settings!; the defaults are upstream's). */
 export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   theme: { default: "dark", page: "Appearance", check: oneOf("dark", "light", "system") },
   theme_id: { default: DEFAULT_THEME_ID, page: "Appearance", check: isThemeId },
+  theme_id_light: { default: null, page: "Appearance", check: themeIdOrNull },
+  theme_id_dark: { default: null, page: "Appearance", check: themeIdOrNull },
   length_decimals: { default: 2, page: "Design", check: wholeIn(0, 6) },
   angle_decimals: { default: 1, page: "Design", check: wholeIn(0, 6) },
   sketch_tracking_guides: { default: true, page: "Sketch", check: bool },

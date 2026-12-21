@@ -2,6 +2,8 @@
 // at 76143fe6955ccdf69291a425d65910d0c06019c3 (MIT License; see NOTICE and ATTRIBUTION.md).
 // Sanitizes optional custom theme CSS so imported theme files cannot fetch remote URLs or @import external sheets.
 
+import { THEME_CSS_MAX_LENGTH } from "./types.js";
+
 const FETCHES_BY_STRING = /image-set\(|\bsrc\(/i;
 const URL_NOT_LOCAL = /url\((?![ \t\n\f\r]*["']?(?:data:|#))/i;
 const ESCAPE = String.raw`\\(?:(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{1,5}(?![0-9a-fA-F]))(?:\r\n|[\n\r\f])?|\r\n|[^0-9a-fA-F])`;
@@ -99,10 +101,16 @@ function pendingLonghands(style: CSSStyleDeclaration): string[] {
 
 function parsedStyles(text: string): CSSStyleDeclaration[] {
   const styles: CSSStyleDeclaration[] = [];
-  const collect = (rules: CSSRuleList) => {
-    for (const rule of rules) {
-      if ("style" in rule && rule.style instanceof CSSStyleDeclaration) styles.push(rule.style);
-      if ("cssRules" in rule && rule.cssRules instanceof CSSRuleList) collect(rule.cssRules);
+  const collect = (rules: ArrayLike<CSSRule>) => {
+    for (let i = 0; i < rules.length; i += 1) {
+      const rule = rules[i];
+      if (!rule) continue;
+      if ("style" in rule && typeof CSSStyleDeclaration !== "undefined" && rule.style instanceof CSSStyleDeclaration) {
+        styles.push(rule.style);
+      }
+      if ("cssRules" in rule && rule.cssRules && typeof (rule.cssRules as ArrayLike<CSSRule>).length === "number") {
+        collect(rule.cssRules as ArrayLike<CSSRule>);
+      }
     }
   };
   const sheet = new CSSStyleSheet();
@@ -169,7 +177,8 @@ export function applyThemeCss(css: string | undefined): void {
   if (typeof document === "undefined" || typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) {
     return;
   }
-  const next = css ?? "";
+  const raw = css ?? "";
+  const next = raw.length > THEME_CSS_MAX_LENGTH ? "" : raw;
   if (next === appliedCss) return;
   if (!next) {
     if (themeSheet) themeSheet.replaceSync("");

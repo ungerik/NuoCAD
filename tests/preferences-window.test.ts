@@ -252,21 +252,24 @@ describe("Preferences in the mounted app", () => {
   // Value: protects=unmount taking the preferences' storage watcher with it; fails_when=a host's subscribe() is never
   // unsubscribed, so other tabs' writes keep reaching an app that is gone; why_new=review finding; seam=mountNuoCAD.
   it("stops watching the host's storage when unmounted", async () => {
-    let listening = 0;
+    const watched: string[] = [];
     const s: PrefsStorage = {
       getItem: () => null,
       setItem: () => {},
-      subscribe() {
-        listening++;
-        return () => void listening--;
+      subscribe(key) {
+        watched.push(key);
+        return () => {
+          const idx = watched.indexOf(key);
+          if (idx >= 0) watched.splice(idx, 1);
+        };
       },
     };
     const el = document.body.appendChild(document.createElement("div"));
     const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: s } });
     await m.ready;
-    expect(listening).toBe(1);
+    expect(watched.sort()).toEqual(["nuocad.prefs", "nuocad.themes"]);
     m.unmount();
-    expect(listening).toBe(0);
+    expect(watched).toEqual([]);
   });
   // Value: protects=the window being modal for the keyboard and over menus: while it is open every other part of the
   // app is inert (no Tab or Shift+Tab into it, no button pressed behind it), an open menu closes when it opens, and the

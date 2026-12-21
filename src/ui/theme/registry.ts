@@ -77,6 +77,25 @@ function saveCustomThemesToStorage(themes: readonly ThemeDefinition[]): void {
   }
 }
 
+function watchThemeStorage(s: PrefsStorage | null, onUpdate: () => void): () => void {
+  if (!s) return () => {};
+  if (s.subscribe) {
+    try {
+      return s.subscribe(THEMES_STORAGE_KEY, () => onUpdate());
+    } catch {
+      return () => {};
+    }
+  }
+  const w = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
+  if (!w.addEventListener || !w.removeEventListener) return () => {};
+  const on = (e: Event) => {
+    const se = e as StorageEvent;
+    if (se.key === THEMES_STORAGE_KEY && se.storageArea === s) onUpdate();
+  };
+  w.addEventListener("storage", on);
+  return () => w.removeEventListener!("storage", on);
+}
+
 /** Configures custom theme persistence and optional host themes (called from mountNuoCAD). */
 export function configureThemes(options: {
   readonly storage?: PrefsStorage | null;
@@ -88,10 +107,15 @@ export function configureThemes(options: {
     activeStorage = options.storage;
     storageConfigured = true;
   }
+  const currentStorage = storage();
   const hostThemes = (options.hostThemes ?? []).map((t) => ({ ...t, source: "host" as const }));
-  const customThemes = loadCustomThemesFromStorage(storage());
+  const customThemes = loadCustomThemesFromStorage(currentStorage);
   useThemeRegistry.setState({ hostThemes, customThemes });
+  const unwatch = watchThemeStorage(currentStorage, () => {
+    useThemeRegistry.setState({ customThemes: loadCustomThemesFromStorage(storage()) });
+  });
   return () => {
+    unwatch();
     activeStorage = prevStorage;
     storageConfigured = prevConfigured;
     useThemeRegistry.setState({ hostThemes: [], customThemes: loadCustomThemesFromStorage(storage()) });

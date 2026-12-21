@@ -5,7 +5,8 @@
 import {
   createVividThemeColors,
   parseThemeColor,
-  parseThemeRgbColor,
+  readableThemeColorOn,
+  themeColorToOpaqueHex,
   themeOklchToRgb,
   themeRelativeLuminance,
   toCanonicalThemeColor,
@@ -40,7 +41,7 @@ export function isThemeAppearance(v: unknown): v is ThemeAppearance {
 }
 
 export function isThemeId(v: unknown): v is string {
-  return typeof v === "string" && /^[a-z0-9](?:[a-z0-9-]{0,47})$/.test(v);
+  return typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(v);
 }
 
 export function themeIdFromName(name: string): string {
@@ -74,9 +75,9 @@ function parseCadOverrides(raw: unknown): { ok: true; cad: CadTokenOverrides | u
   const cad: Record<string, string> = {};
   for (const [key, val] of Object.entries(raw)) {
     if (!CAD_KEY_SET.has(key)) continue;
-    const canonical = toCanonicalThemeColor(val);
-    if (!canonical) return { ok: false, error: `Invalid CSS color for CAD token "${key}".` };
-    cad[key] = typeof val === "string" ? val.trim() : canonical;
+    const hex = typeof val === "string" ? themeColorToOpaqueHex(val) : null;
+    if (!hex) return { ok: false, error: `Invalid CSS color for CAD token "${key}".` };
+    cad[key] = hex;
   }
   return { ok: true, cad: Object.keys(cad).length > 0 ? (cad as CadTokenOverrides) : undefined };
 }
@@ -214,12 +215,39 @@ export function stripJsonc(text: string): string {
     out += ch;
     i += 1;
   }
-  return out.replace(/,\s*([}\]])/g, "$1");
+  // Strip trailing commas outside string literals so ",}" or ",]" inside strings stay untouched.
+  let clean = "";
+  let inStr = false;
+  let esc = false;
+  for (let j = 0; j < out.length; j += 1) {
+    const ch = out[j]!;
+    if (inStr) {
+      clean += ch;
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      clean += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let k = j + 1;
+      while (k < out.length && /\s/.test(out[k]!)) k += 1;
+      if (out[k] === "}" || out[k] === "]") continue;
+    }
+    clean += ch;
+  }
+  return clean;
 }
 
-function firstValidColor(colors: Record<string, unknown>, keys: readonly string[]): string | undefined {
+function firstValidColor(colors: Record<string, unknown>, keys: readonly string[], minAlpha = 0): string | undefined {
   for (const key of keys) {
     const val = colors[key];
+    const parsed = parseThemeColor(val);
+    if (!parsed || parsed.alpha < minAlpha) continue;
     const canonical = toCanonicalThemeColor(val);
     if (canonical) return canonical;
   }
@@ -239,9 +267,9 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
     (typeof raw["label"] === "string" && raw["label"].trim()) ||
     fallbackName;
 
-  const editorBg = firstValidColor(colorsMap, ["editor.background", "workbench.background", "sideBar.background"]);
+  const editorBg = firstValidColor(colorsMap, ["editor.background", "workbench.background", "sideBar.background"], 0.5);
   if (!editorBg) {
-    return { ok: false, error: "VS Code theme must specify `editor.background` (or `sideBar.background`)." };
+    return { ok: false, error: "VS Code theme must specify an opaque `editor.background` (or `sideBar.background`)." };
   }
 
   let appearance: ThemeAppearance;
@@ -278,8 +306,13 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
   set("surface", pick("editorWidget.background", "sideBar.background", "editor.background"));
   set("surfaceRaised", pick("editorWidget.background", "dropdown.background", "menu.background"));
   set("surfaceOverlay", pick("menu.background", "quickInput.background", "editorHoverWidget.background", "editorWidget.background"));
+  const mutedText = pick("descriptionForeground", "editorLineNumber.foreground", "tab.inactiveForeground");
   set("text", pick("editor.foreground", "foreground"));
-  set("textMuted", pick("descriptionForeground", "editorLineNumber.foreground", "tab.inactiveForeground"));
+  set("textMuted", mutedText);
+  set("mutedForeground", mutedText);
+  set("placeholder", mutedText);
+  set("secondaryLabel", mutedText);
+  set("iconMuted", mutedText);
   set("border", pick("panel.border", "editorWidget.border", "sideBar.border", "contrastBorder"));
   set("input", pick("input.border", "dropdown.border", "panel.border"));
   set("focus", pick("focusBorder", "button.background"));
@@ -305,11 +338,17 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
   set("terminalCursor", pick("terminalCursor.foreground", "editorCursor.foreground"));
   set("terminalSelection", pick("terminal.selectionBackground", "editor.selectionBackground"));
 
-  // Ensure contrast sanity on sidebar text if VS Code theme omitted sideBar.foreground.
+  // Ensure readable contrast on sidebar text and muted text if VS Code theme omitted or had low-contrast values.
   const finalColors: ThemeColors = { ...derived, ...overrides };
-  // Guard against fully transparent canvas in malformed VS Code themes.
-  const canvasRgb = parseThemeRgbColor(finalColors.canvas, appearance === "dark" ? { r: 20, g: 21, b: 25 } : { r: 252, g: 252, b: 252 });
-  void canvasRgb;
+  const checkedSidebarFg = toCanonicalThemeColor(readableThemeColorOn(finalColors.sidebarForeground, finalColors.sidebar, 4.5));
+  const checkedMutedFg = toCanonicalThemeColor(readableThemeColorOn(finalColors.mutedForeground, finalColors.muted, 4.5));
+  const checkedTextMuted = toCanonicalThemeColor(readableThemeColorOn(finalColors.textMuted, finalColors.canvas, 4.5));
+  const safeColors: ThemeColors = {
+    ...finalColors,
+    ...(checkedSidebarFg ? { sidebarForeground: checkedSidebarFg } : {}),
+    ...(checkedMutedFg ? { mutedForeground: checkedMutedFg } : {}),
+    ...(checkedTextMuted ? { textMuted: checkedTextMuted } : {}),
+  };
 
   return {
     ok: true,
@@ -317,7 +356,7 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
       id: themeIdFromName(label),
       label: label.slice(0, 48),
       appearance,
-      colors: finalColors,
+      colors: safeColors,
       source: "custom",
     },
   };
