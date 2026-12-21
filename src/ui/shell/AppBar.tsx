@@ -15,7 +15,7 @@ import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, s
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { Menu, type MenuItem } from "./Menu";
-import { unported } from "../unported";
+import { SHOW_UNPORTED, unported } from "../unported";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
 import { agentLinkText, desktopServerText, useAgent } from "../agent/agent";
@@ -102,7 +102,7 @@ export function AppBar() {
     { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },
   ];
   const helpItems: MenuItem[] = [
-    { label: "Keyboard Shortcuts", disabled: unported().control },
+    ...(SHOW_UNPORTED ? [{ label: "Keyboard Shortcuts", unported: unported().control }] : []),
     // The app's demo gallery: an embedding app without demos shows no such item.
     ...(demos ? [{ label: "Demos…", tip: "Watch how a part is built with each group of features, step by step; your design stays as it is", run: () => openDemos() }] : []),
     ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
@@ -144,11 +144,19 @@ export function AppBar() {
         <Icon id="redo" size={16} dark />
       </button>
       <div className="tabs" style={{ left: 240 }}>
-        <div className="doctab home" title={unported().startPage}>Home</div>
+        {SHOW_UNPORTED && (
+          <button type="button" className="doctab home unported" aria-disabled="true" title={unported().startPage} onClick={() => useStore.getState().say(unported().startPage)}>
+            Home
+          </button>
+        )}
         <div className="doctab active" title={dirty ? `${doc.name}: changed since it was last saved` : doc.name}>
           {doc.name}
           {dirty && <span className="dirty">•</span>}
-          <span className="close" title={unported().closeDesign}>×</span>
+          {SHOW_UNPORTED && (
+            <button type="button" className="close unported" aria-label="Close design" aria-disabled="true" title={unported().closeDesign} onClick={() => useStore.getState().say(unported().closeDesign)}>
+              ×
+            </button>
+          )}
         </div>
       </div>
       <div className="right">

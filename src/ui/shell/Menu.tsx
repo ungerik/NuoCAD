@@ -23,6 +23,8 @@ export type MenuItem =
       readonly key?: string;
       /** The reason a disabled item cannot run (shown as its tooltip). */
       readonly disabled?: string | null;
+      /** Dev-only unported placeholder reason: disables the row, highlights it with `.unported`, and reports on click. */
+      readonly unported?: string;
       /** The item's tooltip, when it has more to say than its disabled reason (which is the tooltip otherwise). */
       readonly tip?: string;
       readonly checked?: boolean;
@@ -92,7 +94,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
   }, [x, y, above]);
 
   useEffect(() => {
-    const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled ? i : -1)).filter((i) => i >= 0);
+    const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled && !it.unported ? i : -1)).filter((i) => i >= 0);
     const down = (e: PointerEvent) => {
       if (pressClosesMenu(e.target as Node, ref.current, anchors)) onClose();
     };
@@ -107,7 +109,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
         if (next !== undefined) setLit(next);
       } else if (e.key === "Enter" && lit >= 0) {
         const it = items[lit];
-        if (typeof it === "object" && "label" in it && !it.disabled) {
+        if (typeof it === "object" && "label" in it && !it.disabled && !it.unported) {
           if (!it.stay) onClose();
           it.run?.();
         }
@@ -128,23 +130,28 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
       {items.map((it, i) => {
         if (it === "sep") return <div key={i} className="sep" role="separator" />;
         if ("heading" in it) return <div key={i} className="heading" role="presentation">{it.heading}</div>;
+        const why = it.unported ?? it.disabled ?? null;
         return (
           <div key={i}
             id={`${id}-${i}`}
             role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={it.checked}
-            aria-disabled={it.disabled ? true : undefined}
-            className={`row ${it.disabled ? "disabled" : ""}`}
+            aria-disabled={why ? true : undefined}
+            className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""}`}
             style={lit === i ? { background: "var(--hover)" } : undefined}
-            title={it.tip ?? it.disabled ?? undefined}
-            onPointerEnter={() => setLit(it.disabled ? -1 : i)}
+            title={it.tip ?? why ?? undefined}
+            onPointerEnter={() => setLit(why ? -1 : i)}
             onClick={() => {
+              if (it.unported) {
+                useStore.getState().say(`${it.label}: ${it.unported}`);
+                return;
+              }
               if (it.disabled) return;
               if (!it.stay) onClose();
               it.run?.();
             }}
           >
-            <span style={{ width: 16, display: "flex" }} aria-hidden="true">{it.icon ? <Icon id={it.icon} size={16} opacity={it.disabled ? 0.5 : 1} /> : it.checked ? "✓" : null}</span>
+            <span style={{ width: 16, display: "flex" }} aria-hidden="true">{it.icon ? <Icon id={it.icon} size={16} opacity={why ? 0.5 : 1} /> : it.checked ? "✓" : null}</span>
             <span>{it.label}</span>
             {it.key && <span className="key">{it.key}</span>}
           </div>
