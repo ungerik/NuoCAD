@@ -218,7 +218,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from
-  Help › Demos…; Stop halts one, to resume it or to continue from that step as your own design.
+  Help › Demos…; Stop halts one, to resume it or to continue from that step as your own design. File › Open Demo
+  Design… opens a demo's finished design at once, without playing it.
 - **Mechanical-engineering knowledge library**: authoring the first reference unit
   (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
   milestones are ready ([docs/design.md](docs/design.md)).

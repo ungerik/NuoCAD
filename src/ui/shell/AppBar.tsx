@@ -27,7 +27,7 @@ import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
 import { agentLinkText, desktopServerText, useAgent } from "../agent/agent";
 import { useCompute } from "../compute";
-import { openDemos, useDemos } from "../demos";
+import { chooseDemoDesign, openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 import { desktop, desktopDownload } from "../desktop";
 import { updateMenuItems, useUpdates } from "../updates";
@@ -124,6 +124,7 @@ export function AppBar() {
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
     { label: "Load…", key: "Ctrl+O", tip: "Load a design from the Browser Workspace, a local .nuocad file or project folder, GitHub, Dropbox, Google Drive, OneDrive or S3", run: () => void loadCommand() },
+    ...(demos ? [{ label: "Open Demo Design…", tip: "Open the finished design of a demo as a new, unsaved design, without watching it being built", run: chooseDemoDesign }] : []),
     { label: "Save", key: "Ctrl+S", tip: "Save the design back to where it was loaded from or last saved; a design not saved yet opens Save As…", run: () => void saveCommand() },
     { label: "Save As…", key: "Ctrl+Shift+S", tip: "Choose where to save the design (Browser Workspace, a local .nuocad file or folder, GitHub, Dropbox, Google Drive, OneDrive or S3) and frame its preview picture", run: () => void saveAsCommand() },
     { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },
