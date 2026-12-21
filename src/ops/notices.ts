@@ -11,8 +11,10 @@ import type { Replayer, ReplayState } from "./replay.js";
 export interface Notice {
   /** `retains_external`: component.paste_new's copy still uses something outside itself (cadops.ts pasteNewComponent,
    *  src/ops/pastenew.ts retainedOf; upstream PasteNewResult.notices, in its words); `entities` names the copy's step
-   *  and the step outside. */
-  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke" | "requirement_failed" | "requirement_unknown" | "requirement_conflict" | "retains_external";
+   *  and the step outside. `folded`: component.paste_new's copy holds a body as a snapshot from where a step outside
+   *  changed it, its earlier steps folded into it (upstream's fold notices, component_clone_external.rs 738-755);
+   *  `entities` names the snapshot's import and the step outside. */
+  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke" | "requirement_failed" | "requirement_unknown" | "requirement_conflict" | "retains_external" | "folded";
   readonly what: string;
   /** What it points at; at most CHANGED_LIMIT, the rest counted in `entities_omitted`. */
   readonly entities?: string[];

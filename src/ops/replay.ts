@@ -199,6 +199,10 @@ export interface ReplayState {
    *  `{step, role}` reference of a later step names, read where it stood (component.paste_new rebinds references on a
    *  frozen body, src/ops/pastenew.ts). */
   readonly parts: ReadonlyMap<string, readonly StepPart[]>;
+  /** Per maker, what happened to its body in log order (Ctx.bodyHistory, whatever names it had): each shape a step gave
+   *  it, each move to another component, its removal (`body` null). component.paste_new reads where a body was and what
+   *  changed it outside the copied tree (src/ops/pastenew.ts bodyTimelinesOf). */
+  readonly history: ReadonlyMap<string, readonly BodyEvent[]>;
   readonly conflicts: readonly Conflict[];
   /** The sketch.create step whose sketch is open for editing (created on the path, not yet finished). */
   readonly openSketch: string | null;
@@ -720,7 +724,7 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved };
@@ -1310,7 +1314,7 @@ export class Replayer {
         const atOrder = ctx.order.get(step.stepId) ?? Infinity;
         for (const { name, entry } of resolved) {
           ctx.bodies.set(name, { ...entry, component: dest, transferred: true });
-          recordBodyHistory(ctx, name, atOrder, { body: entry.body, step: entry.step, maker: entry.maker, component: dest });
+          recordBodyHistory(ctx, name, atOrder, { body: entry.body, step: entry.step, maker: entry.maker, component: dest, by: step.stepId });
         }
         return { result: { ...base, status: "ok", componentResult: { kind: "move_bodies", bodies: resolved.map((r) => r.name), component: dest }, memoHit: false } };
       }
@@ -1353,7 +1357,7 @@ export class Replayer {
         for (const [name, b] of [...ctx.bodies]) {
           if (!featureSet.has(b.maker)) continue;
           ctx.bodies.set(name, { ...b, component: dest });
-          recordBodyHistory(ctx, name, atOrder, { body: b.body, step: b.step, maker: b.maker, component: dest });
+          recordBodyHistory(ctx, name, atOrder, { body: b.body, step: b.step, maker: b.maker, component: dest, by: step.stepId });
           movedBodies.push(name);
         }
         return { result: { ...base, status: "ok", componentResult: { kind: "move_features", moved: movedNames, component: dest, bodies: movedBodies }, memoHit: false } };
@@ -4737,13 +4741,15 @@ export function sessionOpener(folded: Folded, step: FoldedStep): FoldedStep | un
   return openers.get(step.stepId);
 }
 
-/** One shape a step built under a body name (Ctx.bodyHistory): `body` null where the step removed the body. */
+/** One shape a step built under a body name (Ctx.bodyHistory): `body` null where the step removed the body. `by`: the
+ *  step that logged the entry where that is not `step` (a move of the body to another component). */
 interface BodyAt {
   readonly order: number;
   readonly body: Body | null;
   readonly step: string;
   readonly maker: string;
   readonly component: string;
+  readonly by?: string;
 }
 
 /** Body `name` as it stood just before step `at` in the log: the last shape a step before it built (Ctx.bodyHistory). */
@@ -5283,6 +5289,30 @@ export function featureNamesOf(folded: Folded, deleted?: ReadonlySet<string>, re
  *  among live steps of that kind on the path. */
 export function featureNameOf(folded: Folded, stepId: string, deleted?: ReadonlySet<string>, retracted?: ReadonlySet<string>): string {
   return featureNamesOf(folded, deleted, retracted).get(stepId) ?? stepId;
+}
+
+/** What happened to a body (ReplayState.history): at `order` in the log, step `by` gave the body named `name` the shape
+ *  `body` (null: removed) in `component`. */
+export interface BodyEvent {
+  readonly order: number;
+  readonly by: string;
+  readonly name: string;
+  readonly body: Body | null;
+  readonly component: string;
+}
+
+/** Ctx.bodyHistory by maker, each maker's events in log order. */
+function historyByMaker(ctx: Ctx): Map<string, BodyEvent[]> {
+  const out = new Map<string, BodyEvent[]>();
+  for (const [name, history] of ctx.bodyHistory) {
+    for (const h of history) {
+      const list = out.get(h.maker) ?? [];
+      list.push({ order: h.order, by: h.by ?? h.step, name, body: h.body, component: h.component });
+      out.set(h.maker, list);
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => a.order - b.order);
+  return out;
 }
 
 /** Records a body state transition in `ctx.bodyHistory` while preserving monotonic order. */

@@ -116,6 +116,36 @@ STEP case is built on X1 and X2.
   `reassigned_body_owned_move_replays_once…`, NuoCAD has no `solid.move`), session `tests/sessions/paste-new-frozen`
   (new); `tests/sessions/paste-new-moved` recorded again: its `component.from_bodies` paste, refused before, now lands
   the frozen copy (the entries before it did not move).
+- **`component.paste_new` freezes outside changes where they happened** (step PN4 of Paste New of moved work;
+  upstream `component_clone_external.rs` 477-771, `component_clone.rs` 1036-1153): a step outside the copied tree that
+  changed a body while the tree held it, a body that left and came back, and an outside removal are followed through
+  replay's history of each body (`ReplayState.history`, new: per body, every shape a step gave it, every move, its
+  removal). At the change's place in the copy's history, between the copied steps around it: the copy's own body
+  removed (`solid.remove`, intent `<body> External Update`) and a new STEP snapshot of the body as it stood right
+  after imported (`<body> Base`, as PN3); an outside removal, or a move out, becomes a `solid.remove`
+  (`<body> External Remove`); a body that comes back is frozen again where the move brings it back. Every outside
+  change is frozen for now; PN5 brings the ones upstream classifies into the copy as its own steps. Folding, as
+  upstream: the copied steps that only shaped bodies before each body's last outside change (and the sketches only
+  they use) are left out, and so are earlier snapshots nothing the copy lands reads; a step that stays brings back
+  what it uses by id and, where it meets a body before that body's last change, every step before it on that body.
+  The copied steps after the change have their references to the folded steps' and the replaced bodies' faces,
+  edges and corners rebound onto the newest snapshot (one that cannot be found refuses the paste); the reply adds
+  upstream's notice, code `folded` ("`<body>` copied as it was after `<step>`: its earlier features were folded into
+  the copy" where steps were left out, "…: its earlier history was folded into a snapshot" where all stayed), and
+  `frozen_bodies` names every body held as a snapshot. A mesh body frozen again is refused in upstream's words ("Paste
+  New of a mesh body modified outside the component is not supported yet"); a copied step that changes a body while
+  it is outside the tree is refused ("copy would modify a source body…"). A move logged without its makers is now
+  followed too, so its body is removed where it left rather than as `Assigned-out bodies` at the copy's end.
+  `src/ops/pastenew.ts` (`bodyChangesOf`, `foldPlan`), `tests/paste-new-moved.test.ts` (upstream's
+  `paste_new_drops_body_removed_by_external_feature`, `paste_new_handles_transferred_body_removed_externally`,
+  `paste_new_handles_owned_body_departed_and_removed_externally`, `paste_new_keeps_reentry_after_external_departure_and_move`
+  and `paste_new_ignores_external_sibling_body_in_shared_external_move` with a fillet and a cut for upstream's
+  `solid.move`, `paste_new_folds_earlier_features_with_notice_when_external_combine_uses_outside_tool` with a fillet for
+  its chamfer, `paste_new_keeps_later_owned_fillet_editable_after_external_cut`,
+  `paste_new_refuses_mesh_body_modified_outside_component_clearly`; the hole and box amended on the copy in two of
+  them wait for PN5), session `tests/sessions/paste-new-outside` (new); `tests/sessions/paste-new-frozen` recorded
+  again: its second paste, refused before, now lands the plate frozen where the root rounded it (the entries before
+  it did not move).
 - **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
   and repeated placements, each recorded frame, `path`, the combine refusal, pipes and sweeps across components),
   `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
@@ -124,7 +154,7 @@ STEP case is built on X1 and X2.
   `tests/step-cross-component.test.ts` (the STEP case), `tests/components.test.ts` rewritten where it expected the
   refusals, and the STEP tests without their `component.activate` of the import's component. **Sessions:**
   `tests/sessions/cross-component`, `tests/sessions/cross-component-frames` (the frame mapping), `tests/sessions/cross-component-pipes` (a pipe and a
-  sweep of another component's sketches), `tests/sessions/solid-remove`, `tests/sessions/paste-new-moved`, `tests/sessions/paste-new-frozen` and
+  sweep of another component's sketches), `tests/sessions/solid-remove`, `tests/sessions/paste-new-moved`, `tests/sessions/paste-new-frozen`, `tests/sessions/paste-new-outside` and
   `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
   its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
   activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.

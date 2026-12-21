@@ -1,0 +1,30 @@
+{
+  "description": "Paste New of moved work, step PN4 (\"Paste New of moved work, as upstream\" in docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 68; upstream plan_external_features and the copy's slots, component_clone_external.rs 477-771 and component_clone.rs 1036-1153 at b01cd951): a component Part with a 40 by 30 plate, a peg and a tab; from the root a hole through the plate, the peg moved out, rounded and moved back, and the tab removed; in the part a fillet of the plate's front top edge after the hole. Paste New of the part freezes each outside change where it happened: the plate as a snapshot after the hole (\"Plate Base\", its extrude and sketch folded, upstream's notice \"Plate copied as it was after Hole1: its earlier features were folded into the copy\") with the fillet rebound onto the snapshot's edge; the peg copied, removed where it left (\"Peg External Remove\") and frozen again, rounded, where it came back (\"Peg Base\"); the tab copied and removed where the root removed it (\"Tab External Remove\"). The original plate amended thicker, the copy staying; undo and redo of the amend.",
+  "calls": [
+    { "intent": "a part", "call": { "op": "execute", "id": "component.create", "params": { "name": "Part" } } },
+    { "intent": "the plate's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PlateSketch" } } },
+    { "intent": "40 by 30", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 5 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 5, "name": "Plate" } } },
+    { "intent": "the peg's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PegSketch" } } },
+    { "intent": "10 by 10 beside the plate", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [50, 0], "p1": [60, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the peg, 10 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$5", "distance": 10, "name": "Peg" } } },
+    { "intent": "the tab's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "TabSketch" } } },
+    { "intent": "10 by 10 beyond the peg", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [70, 0], "p1": [80, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the tab, 5 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$9", "distance": 5, "name": "Tab" } } },
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "a hole through the plate from the root", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [20, 15, 5], "diameter": 4, "targets": ["Plate"] } } },
+    { "intent": "the peg out of the part", "call": { "op": "execute", "id": "component.move_bodies", "params": { "bodies": ["Peg"], "component": "root" } } },
+    { "intent": "round a vertical edge of the peg while it is out", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$8", "role": "side:l1|side:l2" }], "radius": 1 } } },
+    { "intent": "the peg back into the part", "call": { "op": "execute", "id": "component.move_bodies", "params": { "bodies": ["Peg"], "component": "Part" } } },
+    { "intent": "take the tab away from the root", "call": { "op": "execute", "id": "solid.remove", "params": { "bodies": ["Tab"] } } },
+    { "intent": "work in the part", "call": { "op": "execute", "id": "component.activate", "params": { "component": "Part" } } },
+    { "intent": "round the plate's front top edge after the hole", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$4", "role": "side:l1|top" }], "radius": 2 } } },
+    { "intent": "an independent copy of the part: the plate frozen after the hole, the peg frozen where it came back, the tab removed where it was removed", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "Part", "translate": [0, -60, 0] } } },
+    { "intent": "the original plate thicker; the copy stays", "call": { "op": "amend", "stepId": "$4", "params": { "distance": 8 } } },
+    { "intent": "not thicker", "call": { "op": "undo" } },
+    { "intent": "thicker again", "call": { "op": "redo" } }
+  ]
+}

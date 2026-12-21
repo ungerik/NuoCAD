@@ -6,7 +6,10 @@
 // end ("Assigned-out bodies"), a copy that would change or remove a body outside it is refused whole, and the reply
 // lists what the copy still uses outside (`notices`, code retains_external) and `frozen_bodies`. Step PN3: a body made
 // outside the copied tree and moved into it is copied as frozen geometry, a STEP snapshot imported as "<body> Base",
-// the copied steps' references to its faces, edges and corners given the snapshot's.
+// the copied steps' references to its faces, edges and corners given the snapshot's. Step PN4: a step outside that
+// changed a body of the copy is frozen where it happened ("<body> External Update", a new "<body> Base"), an outside
+// removal or a move out removes the copy's body there ("<body> External Remove"), a body that comes back is frozen again,
+// and the copied steps before a body's last outside change are folded into its snapshot (upstream's notice).
 
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
@@ -41,7 +44,7 @@ function reopen(ops: PilotCadOps): PilotCadOps {
 /** Each body as [name, component name, volume], sorted by name. */
 function bodies(ops: PilotCadOps): [string, string, number][] {
   const s = ops.getState();
-  const compName = (c: string | undefined) => (c === "root" ? "root" : s.components!.find((x) => x.id === c)!.name);
+  const compName = (c: string | undefined) => (c === undefined || c === "root" ? "root" : s.components!.find((x) => x.id === c)!.name);
   return s.bodies.map((b) => [b.name, compName(b.component), Math.round(b.measures.volume_mm3! * 1e6) / 1e6] as [string, string, number]).sort((a, b) => a[0].localeCompare(b[0]));
 }
 
@@ -131,26 +134,46 @@ describe("Paste New of moved work (PN2)", () => {
     expect(bodies(ops).map((b) => b[0])).toEqual(["Block", "Late", "Late (2)", "Peg", "Peg (2)"]);
   });
 
-  // Value: protects=a body that left the component and came back is refused (upstream freezes it again where it comes
-  // back, step PN4), naming both moves, and nothing lands; fails_when=the copy lands without the body or with it twice;
-  // why_new=PN2; seam=cadops pasteNewComponent; no_claim=the frozen copy (PN4).
-  it("refuses a body that left the component and came back", () => {
+  // Value: protects=upstream's freeze of a body that comes back (cc 1104-1153): a body made in the component that left it
+  // and came back is copied, removed where it left ("<body> External Remove") and frozen again where it came back
+  // ("<body> Base", a STEP snapshot of it as it stood there), so the copy holds it once, as the original does; undo,
+  // redo and a cold replay agree; fails_when=the copy keeps the body twice, or lands without it, or the copied
+  // extrude is left to rebuild it; why_new=PN4 (PN2 refused this); seam=cadops pasteNewComponent plan, pastenew.ts
+  // bodyChangesOf; no_claim=the frozen copy's editability (it is an import, as upstream's).
+  it("copies a body that left the component and came back, frozen where it came back", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket")));
     box(ops, "Block");
     must(ops.component.create({ name: "Holder", parent: "root" }, meta(ops, "a holder")));
     must(ops.component.moveBodies({ bodies: ["Block"], component: "Holder" }, meta(ops, "out")));
     must(ops.component.moveBodies({ bodies: ["Block"], component: "Bracket" }, meta(ops, "back")));
-    const rev = ops.getState().revision;
-    expect(refused(ops.component.pasteNew({ component: "Bracket" }, meta(ops, "a copy")), "BadParams").what).toMatch(/body Block left Bracket .* and came back .*PN4/);
-    expect(ops.getState().revision).toBe(rev);
+    const before = bodies(ops);
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: "Bracket", translate: [0, 40, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual(["Block"]);
+    expect(landed(ops, n).filter((e) => e[0] !== "sketch.rectangle.two_point" && !e[0].startsWith("sketch."))).toEqual([
+      ["component.create", "a copy (component.create)", undefined],
+      ["solid.extrude", "a copy (solid.extrude)", pasted.component],
+      ["solid.remove", "Block External Remove", pasted.component],
+      ["file.import_body", "Block Base", pasted.component],
+      ["component.rename", "a copy", pasted.component],
+    ]);
+    expect(bodies(ops)).toEqual([...before, ["Block (2)", "Bracket (copy)", 1000]]);
+    expectMovedCopy(ops, "Block", "Block (2)", [0, 40, 0]);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+    must(ops.edit.undo(meta(ops, "no copy")));
+    expect(bodies(ops)).toEqual(before);
+    must(ops.edit.redo(meta(ops, "the copy again")));
+    expectMovedCopy(ops, "Block", "Block (2)", [0, 40, 0]);
   });
 
-  // Value: protects=a body made by a copied step that is outside the component at the end without a move the copy
-  // follows (a move logged without the makers it moved, as older logs hold) is removed at the copy's end (upstream's
-  // "Assigned-out bodies", cc 1507); fails_when=the copy keeps a body the original component no longer has;
-  // why_new=PN2; seam=cadops pasteNewComponent assignedOut; no_claim=which old logs hold such moves.
-  it("removes at the end of the copy a body made in it that is outside the component now", () => {
+  // Value: protects=a move logged without the makers it moved (as older logs hold) is followed through replay's history
+  // of the body (ReplayState.history), so the copy removes its body where it left ("<body> External Remove", upstream's
+  // removal at the transfer's place, cc 1083) rather than at the copy's end; fails_when=the copy keeps a body the
+  // original component no longer has, or the move goes unseen; why_new=PN4 (PN2 removed it at the end as "Assigned-out
+  // bodies", which stays for a body outside for any other reason, cc 1507); seam=pastenew.ts bodyChangesOf;
+  // no_claim=which old logs hold such moves.
+  it("follows a move logged without its makers and removes the body where it left", () => {
     const made = new PilotCadOps(kernel, solver);
     must(made.component.create({ name: "Bracket" }, meta(made, "a bracket")));
     box(made, "Block");
@@ -163,8 +186,8 @@ describe("Paste New of moved work (PN2)", () => {
     expect(bodies(ops)).toEqual([["Block", "Holder", 1000], ["Peg", "Bracket", 1000]]);
     const n = ops.entries().length;
     const pasted = must(ops.component.pasteNew({ component: "Bracket", translate: [0, 40, 0] }, meta(ops, "a copy")));
-    const last = landed(ops, n).filter((e) => e[0] === "solid.remove");
-    expect(last).toEqual([["solid.remove", "Assigned-out bodies", pasted.component]]);
+    const removes = landed(ops, n).filter((e) => e[0] === "solid.remove");
+    expect(removes).toEqual([["solid.remove", "Block External Remove", pasted.component]]);
     expect(bodies(ops)).toEqual([["Block", "Holder", 1000], ["Peg", "Bracket", 1000], ["Peg (2)", "Bracket (copy)", 1000]]);
     expect(bodies(reopen(ops))).toEqual(bodies(ops));
     must(ops.edit.undo(meta(ops, "no copy")));
@@ -627,12 +650,13 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
     expectMovedCopy(ops, "Foreign", "Foreign (2)", [25, 0, 0]);
   });
 
-  // Value: protects=upstream's mesh refusal ("Paste New of a reassigned mesh body is not supported yet") for a mesh body
-  // moved into the component, and the PN4 refusals: a body changed outside the component after it came in, and one
-  // moved in, out and in again; each lands nothing and adds no asset; fails_when=a mesh body is written as STEP, or a
-  // later outside change is silently dropped from the copy; why_new=PN3; seam=cadops pasteNewComponent; no_claim=the
-  // frozen copy where an outside change happened (PN4).
-  it("refuses a mesh body moved in, and bodies changed outside after they came in", () => {
+  // Value: protects=upstream's mesh refusals: a mesh body moved into the component ("Paste New of a reassigned mesh
+  // body is not supported yet", the base) and one made in it that left and came back ("Paste New of a mesh body
+  // modified outside the component is not supported yet", upstream's
+  // paste_new_refuses_mesh_body_modified_outside_component_clearly); each lands nothing and adds no asset;
+  // fails_when=a mesh body is written as STEP; why_new=PN3, PN4; seam=cadops pasteNewComponent; no_claim=a mesh a step
+  // outside changed in the component (NuoCAD has no step that changes a mesh's shape yet).
+  it("refuses a mesh body moved in, or one that left and came back", () => {
     const tryPaste = (ops: PilotCadOps, component: string) => {
       const rev = ops.getState().revision;
       const assets = ops.assetNames();
@@ -641,30 +665,391 @@ describe("Paste New of moved work (PN3): frozen snapshots", () => {
       expect(ops.assetNames()).toEqual(assets);
       return why.what;
     };
-
-    const m = new PilotCadOps(kernel, solver);
     const c = (i: number): number[] => [i & 1 ? 10 : 0, i & 2 ? 10 : 0, i & 4 ? 10 : 0];
     const positions: number[] = [];
     for (const [a, b, cc, d] of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) positions.push(...c(a!), ...c(b!), ...c(cc!), ...c(a!), ...c(cc!), ...c(d!));
     const stl = stlBinary([weldMesh(positions, Array.from({ length: positions.length / 3 }, (_, i) => i), 0)], "Cube").bytes;
-    const asset = must(m.addAsset(stl)).asset;
-    must(m.execute("file.insert_mesh", { path: asset, name: "Mesh", units: "mm", gap: 0 }, meta(m, "a mesh")));
+
+    const m = new PilotCadOps(kernel, solver);
+    must(m.execute("file.insert_mesh", { path: must(m.addAsset(stl)).asset, name: "Mesh", units: "mm", gap: 0 }, meta(m, "a mesh")));
     const part = must(m.component.fromBodies({ bodies: ["Mesh"] }, meta(m, "a part of the mesh"))).components![0]!.component;
     expect(tryPaste(m, part)).toMatch(/Paste New of a reassigned mesh body is not supported yet: Mesh/);
 
-    const o = new PilotCadOps(kernel, solver);
-    const ex = box(o, "Block");
-    const p2 = must(o.component.fromBodies({ bodies: ["Block"] }, meta(o, "a part"))).components![0]!.component;
-    must(o.component.activate({ component: "root" }, meta(o, "the root")));
-    must(o.solid.fillet({ edges: [{ step: ex.feature, role: CORNER }], radius: 1 }, meta(o, "round it from the root")));
-    expect(tryPaste(o, p2)).toMatch(/body Block was changed outside Block by Fillet1 after step \S+ moved it in: .*PN4/);
-
     const t = new PilotCadOps(kernel, solver);
-    box(t, "Block");
-    const p3 = must(t.component.create({ name: "Part", parent: "root", activate: false }, meta(t, "a part"))).component!;
-    must(t.component.moveBodies({ bodies: ["Block"], component: p3 }, meta(t, "in")));
-    must(t.component.moveBodies({ bodies: ["Block"], component: "root" }, meta(t, "out")));
-    must(t.component.moveBodies({ bodies: ["Block"], component: p3 }, meta(t, "in again")));
-    expect(tryPaste(t, p3)).toMatch(/body Block was made outside Part \(by Extrude1\) and moved in or out of it 3 times: .*PN4/);
+    const p = must(t.component.create({ name: "Part" }, meta(t, "a part"))).component!;
+    must(t.execute("file.insert_mesh", { path: must(t.addAsset(stl)).asset, name: "X", units: "mm", gap: 0 }, meta(t, "a mesh in the part")));
+    box(t, "Solid", 20);
+    must(t.component.activate({ component: "root" }, meta(t, "the root")));
+    must(t.component.moveBodies({ bodies: ["X"], component: "root" }, meta(t, "the mesh out")));
+    must(t.component.moveBodies({ bodies: ["X"], component: p }, meta(t, "the mesh back")));
+    expect(tryPaste(t, p)).toMatch(/mesh body modified outside the component.*: X/);
+  });
+});
+
+/** Notices of the paste by code. */
+const noticesOf = (r: OpResult, code: string) => (r.notices ?? []).filter((n) => n.code === code).map((n) => n.what);
+
+/** The volume of a 40 × 30 × 5 plate with `edges` of its 40 mm top edges rounded by `radius`, a through hole of
+ *  `hole` diameter and a boss of radius `boss` and height 5 on it. */
+const plateVolume = ({ radius = 0, edges = 1, hole = 0, boss = 0, bossH = 5 }: { radius?: number; edges?: number; hole?: number; boss?: number; bossH?: number }) =>
+  40 * 30 * 5 - edges * radius * radius * (1 - Math.PI / 4) * 40 - Math.PI * (hole / 2) ** 2 * 5 + Math.PI * boss * boss * bossH;
+
+describe("Paste New of moved work (PN4): outside changes frozen where they happened", () => {
+  // Value: protects=upstream's paste_new_drops_body_removed_by_external_feature: a body of the component that a step
+  // outside removed is copied and removed in the copy at the removal's place ("<body> External Remove"), so the copy
+  // holds what the component holds; undo, redo and a cold replay agree; fails_when=the copy keeps the removed body, or
+  // its removal lands outside the copy; why_new=PN4; seam=pastenew.ts bodyChangesOf (`remove`), cadops pasteNewComponent
+  // plan; no_claim=none.
+  it("removes in the copy a body a step outside removed", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.component.create({ name: "Part" }, meta(ops, "a part")));
+    box(ops, "Keep");
+    box(ops, "Drop", 20, 5);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.remove({ bodies: ["Drop"] }, meta(ops, "no drop")));
+    const before = bodies(ops);
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: "Part", translate: [30, 0, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual([]);
+    expect(landed(ops, n).filter((e) => e[0] === "solid.remove")).toEqual([["solid.remove", "Drop External Remove", pasted.component]]);
+    expect(bodies(ops)).toEqual([...before, ["Keep (2)", "Part (copy)", 1000]]);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+    must(ops.edit.undo(meta(ops, "no copy")));
+    expect(bodies(ops)).toEqual(before);
+    must(ops.edit.redo(meta(ops, "the copy again")));
+    expect(bodies(ops)).toEqual([...before, ["Keep (2)", "Part (copy)", 1000]]);
+  });
+
+  // Value: protects=upstream's paste_new_handles_transferred_body_removed_externally: a body moved into the component
+  // (its base snapshot) and removed later by a step outside is frozen where it came in and removed in the copy where it
+  // was removed; the copy holds the component's own body only; undo, redo and a cold replay agree; fails_when=the
+  // removed body is left in the copy, or the paste is refused; why_new=PN4; seam=cadops pasteNewComponent;
+  // no_claim=Paste from Design (another design), not ported.
+  it("freezes a body moved in and removes it where a step outside removed it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, "Body1");
+    const plate = must(ops.component.fromBodies({ bodies: ["Body1"] }, meta(ops, "a plate of it"))).components![0]!.component;
+    must(ops.component.activate({ component: plate }, meta(ops, "in the plate")));
+    box(ops, "Body2", 20);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.remove({ bodies: ["Body1"] }, meta(ops, "no body1")));
+    const before = bodies(ops);
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: plate, translate: [40, 0, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual(["Body1"]);
+    const made = landed(ops, n).filter((e) => !e[0].startsWith("sketch."));
+    expect(made).toEqual([
+      ["component.create", "a copy (component.create)", undefined],
+      ["file.import_body", "Body1 Base", pasted.component],
+      ["solid.extrude", "a copy (solid.extrude)", pasted.component],
+      ["solid.remove", "Body1 External Remove", pasted.component],
+      ["component.rename", "a copy", pasted.component],
+    ]);
+    expect(bodies(ops)).toEqual([...before, ["Body2 (2)", "Body1 (copy)", 1000]]);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+    must(ops.edit.undo(meta(ops, "no copy")));
+    expect(bodies(ops)).toEqual(before);
+    must(ops.edit.redo(meta(ops, "the copy again")));
+    expect(bodies(ops)).toEqual([...before, ["Body2 (2)", "Body1 (copy)", 1000]]);
+  });
+
+  // Value: protects=upstream's paste_new_handles_owned_body_departed_and_removed_externally: a body made in the
+  // component, moved out and removed outside, is removed in the copy where it left, and the removal outside changes
+  // nothing more in the copy; fails_when=the copy removes it twice (the second removal fails) or keeps it;
+  // why_new=PN4; seam=pastenew.ts bodyChangesOf (a body outside the tree is not followed); no_claim=none.
+  it("removes a body where it left, not again where it was removed outside", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.component.create({ name: "Plate" }, meta(ops, "a plate")));
+    box(ops, "Body1");
+    box(ops, "Body2", 20);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.component.moveBodies({ bodies: ["Body1"], component: "root" }, meta(ops, "body1 out")));
+    must(ops.solid.remove({ bodies: ["Body1"] }, meta(ops, "no body1")));
+    const before = bodies(ops);
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: "Plate", translate: [40, 0, 0] }, meta(ops, "a copy")));
+    expect(landed(ops, n).filter((e) => e[0] === "solid.remove")).toEqual([["solid.remove", "Body1 External Remove", pasted.component]]);
+    expect(bodies(ops)).toEqual([...before, ["Body2 (2)", "Plate (copy)", 1000]]);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+    must(ops.edit.undo(meta(ops, "no copy")));
+    expect(bodies(ops)).toEqual(before);
+    must(ops.edit.redo(meta(ops, "the copy again")));
+    expect(bodies(ops).length).toBe(before.length + 1);
+  });
+
+  // Value: protects=upstream's paste_new_keeps_reentry_after_external_departure_and_move, with an outside fillet while
+  // the body is out for upstream's solid.move (NuoCAD has none): a body (made in the part, or moved into it) that left,
+  // was changed outside, came back, and then had a hole made from outside is copied as one snapshot after the hole, the
+  // earlier steps folded (the snapshots where it came back skipped, nothing reading the body between); the copy
+  // measures as the original moved by the paste; undo, redo and a cold replay agree; fails_when=the copy lacks the
+  // fillet or the hole, holds the body twice, or follows the original's later changes; why_new=PN4;
+  // seam=pastenew.ts foldPlan; no_claim=the hole brought into the copy as its own editable step (PN5: upstream's
+  // brought-in hole, whose diameter it amends on the copy).
+  it("copies a body that left, changed outside, came back and was changed again", () => {
+    for (const reassigned of [false, true]) {
+      const ops = new PilotCadOps(kernel, solver);
+      let part: string;
+      let ex: OpResult;
+      if (reassigned) {
+        ex = box(ops, "Body1", 0, 20);
+        part = must(ops.component.fromBodies({ bodies: ["Body1"] }, meta(ops, "a part of it"))).components![0]!.component;
+      } else {
+        part = must(ops.component.create({ name: "Body1" }, meta(ops, "a part"))).component!;
+        ex = box(ops, "Body1", 0, 20);
+      }
+      must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+      must(ops.component.moveBodies({ bodies: ["Body1"], component: "root" }, meta(ops, "out")));
+      must(ops.solid.fillet({ edges: [{ step: ex.feature, role: CORNER }], radius: 2 }, meta(ops, "rounded while out")));
+      must(ops.component.moveBodies({ bodies: ["Body1"], component: part }, meta(ops, "back")));
+      must(ops.solid.hole({ position: [5, 5, 20], diameter: 4, targets: ["Body1"] }, meta(ops, "a hole from outside")));
+      const volume = 10 * 10 * 20 - 4 * (1 - Math.PI / 4) * 20 - Math.PI * 4 * 20;
+      expectClose(world(ops, "Body1").volume_mm3!, volume, 1e-6);
+      const before = bodies(ops);
+      const n = ops.entries().length;
+      const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 80, 0] }, meta(ops, "a copy")));
+      expect(pasted.frozen_bodies).toEqual(["Body1"]);
+      expect(landed(ops, n).map((e) => [e[0], e[1]])).toEqual([["component.create", "a copy (component.create)"], ["file.import_body", "Body1 Base"], ["component.rename", "a copy"]]);
+      expect(noticesOf(pasted, "folded")).toEqual(reassigned ? [] : ["Body1 copied as it was after Hole1: its earlier features were folded into the copy"]);
+      expectMovedCopy(ops, "Body1", "Body1 (2)", [0, 80, 0]);
+      expectClose(world(ops, "Body1 (2)").bbox.min[2], 0, 1e-9);
+      expectClose(world(ops, "Body1 (2)").bbox.max[2], 20, 1e-9);
+      // The copy is independent: a taller original leaves it.
+      must(ops.amend(ex.feature, { distance: 30 }, meta(ops, "a taller original")));
+      expectClose(world(ops, "Body1 (2)").volume_mm3!, volume, 1e-6);
+      expect(bodies(reopen(ops))).toEqual(bodies(ops));
+      must(ops.edit.undo(meta(ops, "not taller")));
+      must(ops.edit.undo(meta(ops, "no copy")));
+      expect(bodies(ops)).toEqual(before);
+      must(ops.edit.redo(meta(ops, "the copy again")));
+      expectMovedCopy(ops, "Body1", "Body1 (2)", [0, 80, 0]);
+    }
+  });
+
+  // Value: protects=upstream's paste_new_folds_earlier_features_with_notice_when_external_combine_uses_outside_tool: a
+  // cut outside the part by a tool body outside it freezes the plate there; the plate's extrude, its sketch and the
+  // fillet before the cut are left out of the copy (no dead steps), upstream's notice says so, and the steps after the
+  // cut (a fillet on an edge the extrude named, a sketch on its top, a boss joined on it) are rebound onto the snapshot,
+  // build the same and edit the copy on their own; undo, redo and a cold replay agree; fails_when=the copy lands the
+  // folded steps, the later steps still name the original's extrude, or an amend of the copy changes the original;
+  // why_new=PN4 (folding); seam=pastenew.ts foldPlan, rebindRefs; no_claim=a chamfer (NuoCAD has none: a second fillet
+  // stands for upstream's).
+  it("folds the steps before an outside cut into the snapshot and rebinds the later ones", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "PlatePart" }, meta(ops, "a plate part"))).component!;
+    const p = plate(ops);
+    must(ops.solid.fillet({ edges: [{ step: p.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "the front edge rounded")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "the cutter's outline")));
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 5, name: "Cutter" }, meta(ops, "the cutter")));
+    must(ops.solid.combine({ target: "Plate", tools: ["Cutter"], operation: "cut" }, meta(ops, "the plate cut by the cutter")));
+    must(ops.component.activate({ component: part }, meta(ops, "back in the part")));
+    const later = must(ops.solid.fillet({ edges: [{ step: p.feature, role: "side:l3|top" }], radius: 1 }, meta(ops, "the back edge rounded")));
+    must(ops.sketch.create({ plane: { face: { step: p.feature, role: "top" } } }, meta(ops, "on the plate's top")));
+    must(ops.sketch.circleCenter({ center: [32, 15], radius: 3 }, meta(ops, "the boss")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const join = must(ops.solid.extrude({ distance: 5, operation: "join" }, meta(ops, "the boss joined")));
+    const volume = (back: number, h: number) => 40 * 30 * 5 - 4 * (1 - Math.PI / 4) * 40 - back * back * (1 - Math.PI / 4) * 40 - Math.PI * 25 * 5 + Math.PI * 9 * h;
+    expectClose(world(ops, "Plate").volume_mm3!, volume(1, 5), 1e-6);
+    const before = bodies(ops);
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [80, 0, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual(["Plate"]);
+    expect(noticesOf(pasted, "folded")).toEqual(["Plate copied as it was after Combine1: its earlier features were folded into the copy"]);
+    expect(retained(pasted)).toEqual([]);
+    const made = landed(ops, n);
+    expect(made.map((e) => e[0])).toEqual(["component.create", "file.import_body", "solid.fillet", "sketch.create", "sketch.circle.center", "sketch.finish", "solid.extrude", "component.rename"]);
+    const base = stepIn(ops, "file.import_body", pasted.component!);
+    expect(stepIn(ops, "solid.fillet", pasted.component!).params["edges"]).toEqual([{ step: base.stepId, role: expect.stringMatching(/^f\d+\|f\d+$/) }]);
+    expect(stepIn(ops, "sketch.create", pasted.component!).params["plane"]).toEqual({ face: { step: base.stepId, role: expect.stringMatching(/^f\d+$/) } });
+    expectMovedCopy(ops, "Plate", "Plate (2)", [80, 0, 0]);
+    // The later steps edit the copy on their own.
+    must(ops.amend(stepIn(ops, "solid.fillet", pasted.component!).stepId, { radius: 2 }, meta(ops, "a bigger back round on the copy")));
+    must(ops.amend(stepIn(ops, "solid.extrude", pasted.component!).stepId, { distance: 3 }, meta(ops, "a lower boss on the copy")));
+    expectClose(world(ops, "Plate (2)").volume_mm3!, volume(2, 3), 1e-6);
+    expectClose(world(ops, "Plate").volume_mm3!, volume(1, 5), 1e-6);
+    void later, void join;
+    const cold = reopen(ops);
+    expect(cold.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
+    expect(bodies(cold)).toEqual(bodies(ops));
+    for (let k = 0; k < 3; k++) must(ops.edit.undo(meta(ops, "back")));
+    expect(bodies(ops)).toEqual(before);
+    must(ops.edit.redo(meta(ops, "the copy again")));
+    expectMovedCopy(ops, "Plate", "Plate (2)", [80, 0, 0]);
+  });
+
+  // Value: protects=upstream's paste_new_keeps_later_owned_fillet_editable_after_external_cut, both ways (the plate
+  // made in the lid, or moved into it): a hole made from outside freezes the plate there, and the lid's fillet after
+  // it is copied onto the snapshot's edge, builds the same and amends on its own; fails_when=the fillet names the
+  // original's extrude in the copy, or the copy lacks the hole; why_new=PN4; seam=cadops pasteNewComponent rebinding
+  // target; no_claim=the hole brought in as the copy's own step and the plate's length editable in the copy (PN5:
+  // upstream reports `frozen_bodies: []` for the plate made in the lid).
+  it("keeps the part's fillet after an outside hole editable on the copy", () => {
+    for (const reassigned of [true, false]) {
+      const ops = new PilotCadOps(kernel, solver);
+      let lid: string;
+      let p: OpResult;
+      if (reassigned) {
+        p = plate(ops);
+        lid = must(ops.component.fromBodies({ bodies: ["Plate"] }, meta(ops, "a lid of it"))).components![0]!.component;
+      } else {
+        lid = must(ops.component.create({ name: "Lid" }, meta(ops, "a lid"))).component!;
+        p = plate(ops);
+      }
+      must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+      must(ops.solid.hole({ position: [20, 15, 5], diameter: 4, targets: ["Plate"] }, meta(ops, "a hole from outside")));
+      must(ops.component.activate({ component: lid }, meta(ops, "the lid")));
+      must(ops.solid.fillet({ edges: [{ step: p.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "the front edge rounded")));
+      expectClose(world(ops, "Plate").volume_mm3!, plateVolume({ radius: 2, hole: 4 }), 1e-6);
+      const pasted = must(ops.component.pasteNew({ component: lid, translate: [0, -60, 0] }, meta(ops, "a second lid")));
+      expect(pasted.frozen_bodies).toEqual(["Plate"]);
+      expect(noticesOf(pasted, "folded")).toEqual(reassigned ? [] : ["Plate copied as it was after Hole1: its earlier features were folded into the copy"]);
+      const base = stepIn(ops, "file.import_body", pasted.component!);
+      const fillet = stepIn(ops, "solid.fillet", pasted.component!);
+      expect(fillet.params["edges"]).toEqual([{ step: base.stepId, role: expect.stringMatching(/^f\d+\|f\d+$/) }]);
+      expectMovedCopy(ops, "Plate", "Plate (2)", [0, -60, 0]);
+      must(ops.amend(fillet.stepId, { radius: 1 }, meta(ops, "a smaller round on the copy")));
+      expectClose(world(ops, "Plate (2)").volume_mm3!, plateVolume({ radius: 1, hole: 4 }), 1e-6);
+      expectClose(world(ops, "Plate").volume_mm3!, plateVolume({ radius: 2, hole: 4 }), 1e-6);
+      const cold = reopen(ops);
+      expectClose(world(cold, "Plate (2)").volume_mm3!, plateVolume({ radius: 1, hole: 4 }), 1e-6);
+    }
+  });
+
+  // Value: protects=upstream's paste_new_ignores_external_sibling_body_in_shared_external_move, with a cut through two
+  // bodies for upstream's move of two (NuoCAD has no solid.move): a step outside that changes the part's body and a body
+  // outside it freezes only the part's body; the copy holds one body, and the outside body is neither copied nor
+  // changed; fails_when=the copy takes the sibling body in, or changes it again; why_new=PN4; seam=pastenew.ts
+  // bodyChangesOf (only bodies in the tree); no_claim=none.
+  it("freezes only the part's body of a cut outside that also cut a body outside it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, "Base");
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    box(ops, "Plate", 20);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a slot across both")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [5, 4], p1: [25, 6] }, meta(ops, "the slot")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, operation: "cut", targets: ["Base", "Plate"] }, meta(ops, "the slot cut through both")));
+    const before = bodies(ops);
+    expect(before).toEqual([["Base", "root", 900], ["Plate", "Part", 900]]);
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [50, 0, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual(["Plate"]);
+    expect(bodies(ops)).toEqual([...before, ["Plate (2)", "Part (copy)", 900]]);
+    expect(ops.getState().bodies.filter((b) => b.name.startsWith("Base")).length).toBe(1);
+    expectMovedCopy(ops, "Plate", "Plate (2)", [50, 0, 0]);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+  });
+
+  // Value: protects=a fillet made from outside on a part's body (NuoCAD's case of an outside change): the copy holds the
+  // body as a snapshot after the fillet, the part's extrude and sketch folded, with upstream's notice; an amend of the
+  // original's extrude leaves the copy; undo, redo and a cold replay agree; fails_when=the copy lacks the round, keeps
+  // a dead extrude, or follows the original; why_new=PN4; seam=pastenew.ts foldPlan; no_claim=the fillet brought in as
+  // the copy's own step (PN5).
+  it("freezes a part's body where a fillet from outside rounded it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    const ex = box(ops, "Block");
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.fillet({ edges: [{ step: ex.feature, role: CORNER }], radius: 2 }, meta(ops, "rounded from outside")));
+    const before = bodies(ops);
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [30, 0, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual(["Block"]);
+    expect(noticesOf(pasted, "folded")).toEqual(["Block copied as it was after Fillet1: its earlier features were folded into the copy"]);
+    const folded = pasted.notices!.find((x) => x.code === "folded")!;
+    expect(folded.entities).toEqual([stepIn(ops, "file.import_body", pasted.component!).stepId, ops.getState().steps.find((s) => s.command === "solid.fillet")!.stepId]);
+    expect(landed(ops, n).map((e) => [e[0], e[1]])).toEqual([["component.create", "a copy (component.create)"], ["file.import_body", "Block Base"], ["component.rename", "a copy"]]);
+    expectMovedCopy(ops, "Block", "Block (2)", [30, 0, 0]);
+    must(ops.amend(ex.feature, { distance: 20 }, meta(ops, "a taller original")));
+    expectClose(world(ops, "Block (2)").volume_mm3!, 1000 - 4 * (1 - Math.PI / 4) * 10, 1e-6);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+    must(ops.edit.undo(meta(ops, "not taller")));
+    must(ops.edit.undo(meta(ops, "no copy")));
+    expect(bodies(ops)).toEqual(before);
+    must(ops.edit.redo(meta(ops, "the copy again")));
+    expectMovedCopy(ops, "Block", "Block (2)", [30, 0, 0]);
+  });
+
+  // Value: protects=upstream's other fold notice: where the steps before an outside change all stay (a combine there
+  // also meets a body with no outside change, so it and the history it reads are needed), the copy rebuilds them,
+  // removes its body where the change happened ("<body> External Update") and imports the snapshot, and says "its
+  // earlier history was folded into a snapshot"; fails_when=the needed steps are dropped (the combine then fails), the
+  // copy holds the body twice, or no notice is given; why_new=PN4; seam=pastenew.ts foldPlan (the needed loop),
+  // cadops pasteNewComponent (External Update); no_claim=none.
+  it("keeps the steps an outside change cannot fold and freezes the body after them", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    const a = box(ops, "A");
+    box(ops, "B", 5);
+    must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "B joined into A")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.hole({ position: [2, 2, 10], diameter: 2, targets: ["A"] }, meta(ops, "a hole from outside")));
+    void a;
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 30, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual(["A"]);
+    expect(noticesOf(pasted, "folded")).toEqual(["A copied as it was after Hole1: its earlier history was folded into a snapshot"]);
+    expect(landed(ops, n).filter((e) => !e[0].startsWith("sketch.")).map((e) => [e[0], e[1]])).toEqual([
+      ["component.create", "a copy (component.create)"],
+      ["solid.extrude", "a copy (solid.extrude)"],
+      ["solid.extrude", "a copy (solid.extrude)"],
+      ["solid.combine", "a copy (solid.combine)"],
+      ["solid.remove", "A External Update"],
+      ["file.import_body", "A Base"],
+      ["component.rename", "a copy"],
+    ]);
+    expectMovedCopy(ops, "A", "A (2)", [0, 30, 0]);
+    expect(ops.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+  });
+
+  // Value: protects=a combine outside the part that consumes the part's body as a tool removes the copy's body there
+  // ("<body> External Remove"), and the outside target is neither copied nor changed again; fails_when=the copy keeps the
+  // consumed body, or the paste is refused as changing a source body; why_new=PN4 (NuoCAD's case of an outside removal);
+  // seam=pastenew.ts bodyChangesOf (`remove`); no_claim=none.
+  it("removes in the copy a part's body an outside combine consumed", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    box(ops, "A");
+    box(ops, "B", 20);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    box(ops, "R", -10);
+    must(ops.solid.combine({ target: "R", tools: ["A"] }, meta(ops, "A joined into R")));
+    const before = bodies(ops);
+    expect(before).toEqual([["B", "Part", 1000], ["R", "root", 2000]]);
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 30, 0] }, meta(ops, "a copy")));
+    expect(landed(ops, n).filter((e) => e[0] === "solid.remove")).toEqual([["solid.remove", "A External Remove", pasted.component]]);
+    expect(bodies(ops)).toEqual([["B", "Part", 1000], ["B (2)", "Part (copy)", 1000], ["R", "root", 2000]]);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+    must(ops.edit.undo(meta(ops, "no copy")));
+    expect(bodies(ops)).toEqual(before);
+  });
+
+  // Value: protects=a later step whose reference to a folded step's face cannot be found on the snapshot (the kernel's
+  // reads made to miss) refuses the paste clearly, naming the step and the face, and lands nothing and keeps no asset;
+  // fails_when=the copy lands with the reference still naming the folded step, or a half copy stays; why_new=PN4 (a
+  // dropped step gets no copy, so its readers must be rebound); seam=cadops pasteNewComponent, rebindRefs;
+  // no_claim=none.
+  it("refuses clearly when a folded step's face cannot be found on the snapshot", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const lid = must(ops.component.create({ name: "Lid" }, meta(ops, "a lid"))).component!;
+    const p = plate(ops);
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.hole({ position: [20, 15, 5], diameter: 4, targets: ["Plate"] }, meta(ops, "a hole from outside")));
+    must(ops.component.activate({ component: lid }, meta(ops, "the lid")));
+    must(ops.sketch.create({ plane: { face: { step: p.feature, role: "top" } } }, meta(ops, "on the plate's top")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(ops, "a pad")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const replayer = (ops as unknown as { replayer: { facesAtPoint: unknown; faceNormal: unknown } }).replayer;
+    replayer.facesAtPoint = () => [];
+    replayer.faceNormal = () => null;
+    const rev = ops.getState().revision;
+    const why = refused(ops.component.pasteNew({ component: lid, translate: [0, -60, 0] }, meta(ops, "a second lid")), "BadParams");
+    expect(why.what).toMatch(/cannot be copied onto the frozen copy: face top of Extrude1 is not on the copy's Plate/);
+    expect(ops.getState().revision).toBe(rev);
+    expect(ops.assetNames()).toEqual([]);
   });
 });

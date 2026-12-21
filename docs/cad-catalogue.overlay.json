@@ -4799,13 +4799,15 @@
         "in_place, parent_path, translate as occurrence.copy",
         "moved work (step PN2 of Paste New of moved work, as upstream): each step copied where it stands now (no component.move_features is copied); a component.move_bodies between two components of the copy copied with both ends in it; a body made in the copy and moved out removed in the copy where it left (a solid.remove, intent `<body> External Remove`), or at the copy's end when it is outside for another reason (`Assigned-out bodies`)",
         "a body made outside the component and moved into it, as component.from_bodies makes (step PN3, upstream freeze_body_snapshot): copied as frozen geometry, its STEP snapshot (the body right after the move that brought it in) an asset of the design imported by a file.import_body step (intent `<body> Base`) first in the copy of the component it came into, the entering move not copied; the copied steps' references to its faces, edges and corners rebound onto the snapshot's (`f1`, `f2`… in the file's order, found by place)",
-        "result: `notices` (always present) lists, as code retains_external, what the copy still uses outside, in upstream's words; `frozen_bodies` names the original bodies copied as frozen geometry"
+        "outside changes frozen where they happened (step PN4, upstream plan_external_features): a step outside the component that changed one of its bodies becomes, at its place in the copy's history, a solid.remove of the copy's body (intent `<body> External Update`) and an import of a new snapshot of the body as it stood right after (`<body> Base`); an outside removal or a move out becomes a solid.remove (`<body> External Remove`); a body that comes back is frozen again where it comes back; the copied steps that only shaped a body before its last outside change are folded into the snapshot (left out of the copy, with upstream's notice), and the later steps' references rebound onto the newest snapshot",
+        "result: `notices` (always present) lists, as code retains_external, what the copy still uses outside, and as code folded, the bodies whose earlier steps a snapshot replaced, in upstream's words; `frozen_bodies` names the original bodies the copy holds as snapshots"
       ],
       "rejectedModes": [
         "materials and styles (not ported)",
         "a component holding an extension step that lies outside the copy",
-        "a body that left the component and came back, a body made outside moved in or out of it more than once, one changed outside after it came in, and one that came in and is gone (step PN4: upstream freezes it again where it changed)",
-        "a mesh body moved into the component (upstream: \"Paste New of a reassigned mesh body is not supported yet\")",
+        "a mesh body moved into the component (upstream: \"Paste New of a reassigned mesh body is not supported yet\"), and one a step outside changed or that came back (\"Paste New of a mesh body modified outside the component is not supported yet\")",
+        "a copied step that changes a body while it is outside the component (before it came in, or after it left): \"copy would modify a source body; external destructive dependencies are not supported\"",
+        "outside changes brought into the copy as its own editable steps (step PN5): every one is frozen",
         "a frozen body's face, edge or corner a copied step names that the snapshot does not hold at that place",
         "a copy whose step would change or remove a body outside the copy (upstream: \"copy would modify a source body; external destructive dependencies are not supported\", \"copy would remove a source body outside its independent history\")"
       ],
@@ -4908,7 +4910,7 @@
             "items": {
               "type": "string"
             },
-            "description": "the bodies copied as frozen geometry, their features left with the original, by their names in the original as upstream names them (PasteNewResult.frozen_bodies; the copy's body takes the next free ` (n)` name)"
+            "description": "the bodies the copy holds as frozen geometry (moved in from outside, or changed by a step outside), their features left with the original or folded, by their names in the original as upstream names them (PasteNewResult.frozen_bodies; the copy's body takes the next free ` (n)` name)"
           },
           "notices": {
             "type": "array",
@@ -4933,7 +4935,7 @@
                 }
               }
             },
-            "description": "the entry's notices, then one `retains_external` per reference the copy keeps outside itself, in upstream's words (\"<step> retains external exact face attachment to <body> (producer <step>)\", \"… retains an external sketch reference to <sketch>\", \"… retains external linked body <body>\", \"… retains external feature reference <step>\"); `entities`: the copy's step and the step outside"
+            "description": "the entry's notices, then one `retains_external` per reference the copy keeps outside itself, in upstream's words (\"<step> retains external exact face attachment to <body> (producer <step>)\", \"… retains an external sketch reference to <sketch>\", \"… retains external linked body <body>\", \"… retains external feature reference <step>\"); `entities`: the copy's step and the step outside; then one `folded` per body a snapshot holds from where a step outside changed it (\"<body> copied as it was after <step>: its earlier features were folded into the copy\" where copied steps were left out, \"…: its earlier history was folded into a snapshot\" where all stayed); `entities`: the snapshot's import and the step outside"
           }
         }
       },
