@@ -283,7 +283,7 @@ headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
+Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `storage`, `runtime`, `mcp`, `lib`,
 `ui`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`

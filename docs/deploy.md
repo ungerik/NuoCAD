@@ -2,9 +2,10 @@
 
 nuocad.com serves the browser app from `main` as a static site, built to the hosting contract in ungerik/website's
 README ("Hosting other projects"): one gzipped tar of `public/` per commit, uploaded over SSH, served by Caddy as the
-files are. There is no sign-in and no server code: a visitor starts a design, saves it to a file on their own computer
-and opens it again from there (`src/ui/file.ts`: the File System Access API in Chromium, a download and a file input
-elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `static`).
+files are. There is no sign-in and no server code: a visitor starts a design, saves it in browser private storage (OPFS by
+default, `src/ui/storage.ts`), to local files or folders on their own computer (`src/ui/file.ts`: the File System
+Access API in Chromium, a download and a file input elsewhere), or to an external provider they choose in Load or Save
+(GitHub, Dropbox, Google Drive, OneDrive, or an S3-compatible endpoint). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/website (Kind `static`).
 
 ## What runs
 
