@@ -4,6 +4,7 @@
 // the open design, which the replay leaves untouched. Modal, as Preferences: the rest of the app is inert meanwhile.
 
 import { useEffect, useRef } from "react";
+import { Badge, Button } from "../components/ui/index.js";
 import { closeDemos, openDemos, playDemo, useDemos, type Demo } from "../demos";
 import { useStore, type AppState } from "../store";
 
@@ -56,9 +57,9 @@ export function DemosWindow() {
       <div className="prefs demos" role="dialog" aria-modal="true" aria-label="Demos">
         <div className="prefs-title">
           <span>Demos</span>
-          <button className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeDemos}>
+          <Button variant="ghost-muted" size="icon-xs" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeDemos}>
             ×
-          </button>
+          </Button>
         </div>
         <div className="demos-body">
           <p className="demos-intro">Watch how a part is built, step by step. Your design stays as it is; orbit the view while a demo plays, and press Esc to end it.</p>
@@ -78,7 +79,7 @@ export function DemosWindow() {
                     <span className="demo-picture">{d.image ? <img src={d.image} alt={`${d.title}: the finished part`} draggable={false} /> : <span className="demo-nopicture">{d.title}</span>}</span>
                     <span className="demo-head">
                       <span className="demo-title">{d.title}</span>
-                      <span className="demo-steps">{d.steps} steps</span>
+                      <Badge variant="muted" className="demo-steps cad-num tabular-nums">{d.steps} steps</Badge>
                     </span>
                     <span className="demo-desc">{d.description}</span>
                     <span className="demo-commands">{d.commands.join(" · ")}</span>
@@ -106,8 +107,8 @@ export function DemosLink() {
   const shown = useStore((s) => showsDemosLink(s, demos));
   if (!shown) return null;
   return (
-    <button className="demos-link" onPointerDown={(e) => e.stopPropagation()} onClick={openDemos}>
+    <Button variant="outline" size="sm" className="demos-link" onPointerDown={(e) => e.stopPropagation()} onClick={openDemos}>
       New to NuoCAD? Watch a demo
-    </button>
+    </Button>
   );
 }

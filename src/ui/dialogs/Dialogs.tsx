@@ -8,6 +8,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
+import { Button } from "../components/ui/button.js";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { ROOT_COMPONENT } from "../../log/document";
@@ -119,13 +120,13 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
             <span className="spacer" />
             {win?.status}
             {props.ok && (
-              <button className={`btn ok ${props.ok.waiting ? "waiting" : ""}`} disabled={!okEnabled} aria-busy={props.ok.waiting || undefined} title={props.ok.waiting ? "applies once the preview of these values is ready" : undefined} onClick={props.ok.run}>
+              <Button variant="default" size="xs" className={`btn ok ${props.ok.waiting ? "waiting" : ""}`} disabled={!okEnabled} aria-busy={props.ok.waiting || undefined} title={props.ok.waiting ? "applies once the preview of these values is ready" : undefined} onClick={props.ok.run}>
                 {props.okLabel ?? "OK"}
-              </button>
+              </Button>
             )}
-            <button className="btn" disabled={busy} onClick={cancel}>
+            <Button variant="secondary" size="xs" className="btn" disabled={busy} onClick={cancel}>
               {props.cancelLabel ?? "Cancel"}
-            </button>
+            </Button>
           </div>
         </>
       )}

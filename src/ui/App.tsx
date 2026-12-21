@@ -1,7 +1,8 @@
 // The NuoCAD window, laid out as solidcraft's (ui-egui lib.rs:1434-1503): app bar 34 px, toolbar 92 px, browser and
 // viewport, command line 28 px, timeline 40 px.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { PortalContainerProvider } from "./components/ui/portal";
 import { installKeys } from "./keys";
 import { AppBar } from "./shell/AppBar";
 import { Browser } from "./shell/Browser";
@@ -27,25 +28,28 @@ export function App() {
   useEffect(() => installKeys(), []);
   useEffect(() => installVoice(), []);
   const replaying = useStore((s) => s.replay !== null);
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   return (
-    <div className="app nuocad-root">
-      <AppBar />
-      <Toolbar />
-      <div className="main">
-        <Browser />
-        <Viewport />
-        <SideDock />
-      </div>
-      <CommandLine />
-      {replaying ? <ReplayBar /> : <Timeline />}
-      <SBox />
-      <VoicePanel />
-      <ChoiceMenu />
-      <Tooltips />
-      <VectorizeDialog />
-      <PreferencesWindow />
-      <DemosWindow />
-      <AboutWindow />
+    <div ref={setRootEl} className="app nuocad-root">
+      <PortalContainerProvider value={rootEl}>
+        <AppBar />
+        <Toolbar />
+        <div className="main">
+          <Browser />
+          <Viewport />
+          <SideDock />
+        </div>
+        <CommandLine />
+        {replaying ? <ReplayBar /> : <Timeline />}
+        <SBox />
+        <VoicePanel />
+        <ChoiceMenu />
+        <Tooltips />
+        <VectorizeDialog />
+        <PreferencesWindow />
+        <DemosWindow />
+        <AboutWindow />
+      </PortalContainerProvider>
     </div>
   );
 }

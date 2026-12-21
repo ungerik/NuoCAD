@@ -7,6 +7,7 @@ import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { searchCommands } from "../commands";
+import { InputGroup, InputGroupInput, Kbd } from "../components/ui/index.js";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { focusToRestore } from "./focus";
@@ -54,9 +55,9 @@ export function SBox() {
   const y = Math.max(4, Math.min(at.y, innerHeight - 384));
   return (
     <div ref={ref} data-slot="popover-popup" className="sbox" role="dialog" aria-label="Search commands" style={{ left: x, top: y }}>
-      <div className="flex items-center gap-1.5 rounded-md border border-input bg-card px-2 mb-1 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
+      <InputGroup className="mb-1 px-2 gap-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" />
-        <input
+        <InputGroupInput
           ref={field}
           role="combobox"
           aria-expanded={rows.length > 0}
@@ -64,7 +65,7 @@ export function SBox() {
           aria-autocomplete="list"
           aria-activedescendant={rows[lit] ? `${id}-${lit}` : undefined}
           placeholder="Search commands…"
-          className="h-7 w-full bg-transparent text-xs text-foreground outline-none placeholder:text-placeholder"
+          className="px-0"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
@@ -78,7 +79,7 @@ export function SBox() {
             e.stopPropagation();
           }}
         />
-      </div>
+      </InputGroup>
       {!q && recent.length > 0 && <div className="caption">RECENT</div>}
       <div className="list" role="listbox" id={`${id}-list`} aria-label="Commands">
         {rows.map((c, i) => {
@@ -87,8 +88,8 @@ export function SBox() {
             <div key={c.id} id={`${id}-${i}`} role="option" aria-selected={i === lit} aria-disabled={why ? true : undefined} className={`row ${i === lit ? "lit" : ""} ${why ? "disabled" : ""}`} title={why ?? c.id} onPointerEnter={() => setLit(i)} onClick={() => run(c.id)}>
               <Icon id={c.icon} size={16} opacity={why ? 0.5 : 1} />
               <span className="name">{c.label}</span>
-              <span className="where">
-                {c.shortcut ? `${c.shortcut}  ` : ""}
+              <span className="where flex items-center gap-1.5">
+                {c.shortcut && <Kbd>{c.shortcut}</Kbd>}
                 {c.tab ? `${c.tab} › ${c.panel}` : ""}
               </span>
             </div>

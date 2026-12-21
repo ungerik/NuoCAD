@@ -43,8 +43,8 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 | `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `headlessViewEndpoint` ("An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
-| `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, or `"light"`; the user's choice in Preferences wins) and `preferences` (where the user's settings are kept, below) | yes |
-| `nuocad/ui/style.css` | The app's stylesheet | — |
+| `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, `"light"`, or any built-in/host theme id; the user's choice in Preferences wins), `themes` (host-provided `ThemeDefinition[]`), and `preferences` (where the user's settings are kept, below); also exports theme helpers (`parseThemeFile`, `parseVsCodeThemeFile`, `importThemeJson`, `serializeThemeFile`, `createVividThemeColors`, `BUILT_IN_THEMES`) | yes |
+| `nuocad/ui/style.css` | The app's compiled Tailwind v4 + component stylesheet, scoped under `.nuocad-root` so it does not reset host elements outside the mount container | — |
 
 The entries without a DOM import nothing of the app, and `nuocad/mcp` loads neither the MCP SDK nor the CAD kernel
 (`tests/library.test.ts` checks both).
@@ -94,22 +94,35 @@ Vite: set `worker.format: "es"` and add `nuocad`, `replicad-opencascadejs` and `
 project worker, which reads the file Open picks and writes the file Save writes, does that work on the page when its
 file is not found, so Open and Save still work, only on the main thread.)
 
-Today the app fills the page: its stylesheet sizes `html`, `body` and `#root`, and one NuoCAD is mounted per page (its
-state is one store; `mountNuoCAD` throws while another is mounted). It mounts again only on the runtime it was first
-mounted on (it throws for another), since the store holds that runtime's design; a host that replaces its worker
-reloads the page. Unmount puts the page root's theme properties and `data-theme` back as they were and leaves the
-runtime running: the host owns it and terminates its worker itself. NuoCAD's viewport and tools as components in a
-host's own shell are step E8 of the extensions plan; the theme seam a NuoCAD-shell host needs comes with E7.
+Give the mount element a size: `nuocad/ui/style.css` scopes its resets and semantic CSS variables under `.nuocad-root`
+so it does not resize `html`, `body`, or `#root` or override an embedding host's own `:root` tokens. One NuoCAD is
+mounted per page (its state is one store; `mountNuoCAD` throws while another is mounted). It mounts again only on the
+runtime it was first mounted on (it throws for another), since the store holds that runtime's design; a host that
+replaces its worker reloads the page. Unmount puts the page root's theme properties, `.dark` class, `data-theme`,
+`data-theme-id`, and adopted theme `CSSStyleSheet` back as they were and leaves the runtime running: the host owns it
+and terminates its worker itself. Host-provided themes (`MountOptions.themes`, E7) are registered while mounted and
+cleared on unmount; custom themes imported in Preferences › Appearance persist under `nuocad.themes` in the configured
+`preferences.storage` (or in memory when `storage: null`) and sync across tabs. NuoCAD's viewport and tools as
+components in a host's own shell are step E8 of the extensions plan.
 
-The user's settings (Preferences, and the voice note keys) are kept in the page's `localStorage` under keys that start
-with `nuocad.` (`nuocad.prefs`, `nuocad.voice`), so they sit beside the host's own keys. A host may keep them
-elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with `PrefsStorage` and `Prefs`):
-`storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional `subscribe(key, listener)`
-through which it reports another tab's writes), or `null` to keep them only for the page's life; `key`, the key in
-place of `nuocad.prefs` (the voice note keys stay under `nuocad.voice` in that storage); and `defaults`, a partial
-`Prefs` for the settings the user has not chosen. A change is written at once, and only the settings the user chose are written, so defaults you change
-in a later release still reach every setting a user left alone. NuoCAD's own storage hears other tabs through the
-browser's `storage` event; `unmount()` stops listening, to that and to your storage's `subscribe`.
+```ts
+mountNuoCAD(el, {
+  runtime,
+  theme: "com.example.studio",
+  themes: [{ id: "com.example.studio", label: "Studio", appearance: "dark", colors }],
+});
+```
+
+The user's settings (Preferences, custom themes, and the voice note keys) are kept in the page's `localStorage` under
+keys that start with `nuocad.` (`nuocad.prefs`, `nuocad.themes`, `nuocad.voice`), so they sit beside the host's own
+keys. A host may keep them elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with
+`PrefsStorage` and `Prefs`): `storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional
+`subscribe(key, listener)` through which it reports another tab's writes), or `null` to keep them only for the page's
+life; `key`, the key in place of `nuocad.prefs` (custom themes and voice note keys stay under `nuocad.themes` and
+`nuocad.voice` in that storage); and `defaults`, a partial `Prefs` for the settings the user has not chosen. A change is
+written at once, and only the settings the user chose are written, so defaults you change in a later release still reach
+every setting a user left alone. NuoCAD's own storage hears other tabs through the browser's `storage` event;
+`unmount()` stops listening, to that and to your storage's `subscribe`.
 
 ```ts
 mountNuoCAD(el, { runtime, preferences: { key: "myapp:nuocad", defaults: { length_decimals: 3 } } });

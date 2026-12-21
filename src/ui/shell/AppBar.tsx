@@ -11,12 +11,13 @@ import { version } from "../../../package.json";
 import { disabledReason, start } from "../actions";
 import { BY_ID } from "../commands";
 import type { HistoryStepView } from "../../ops/cadops";
+import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { setPref, usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
-import { getThemeModes } from "../theme/palettes";
+import { selectTheme } from "../theme/hooks.js";
 import { listThemes, useThemeRegistry } from "../theme/registry";
 import { Menu, type MenuItem } from "./Menu";
 import { unported } from "../unported";
@@ -59,8 +60,10 @@ function AgentChip() {
   );
 }
 
+type AppBarMenuKind = "file" | "help" | "theme";
+
 export function AppBar() {
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; anchor: Element } | null>(null);
+  const [menu, setMenu] = useState<{ kind: AppBarMenuKind; x: number; y: number; anchor: Element } | null>(null);
   // The open design's, not the replay's prefix (which may be the empty design).
   const revision = useStore(openRevision);
   useStore((s) => s.snapshot); // undo/redo enabled state follows the document
@@ -86,11 +89,7 @@ export function AppBar() {
       label: t.label,
       checked: prefThemeId === t.id,
       stay: true,
-      run: () => {
-        setPref("theme_id", t.id);
-        const modes = getThemeModes(t);
-        if (modes.length === 1 && modes[0]) setPref("theme", modes[0]);
-      },
+      run: () => selectTheme(t),
     })),
     "sep",
     { label: "Import or manage themes…", run: () => openPreferences("Appearance") },
@@ -129,12 +128,13 @@ export function AppBar() {
     { label: "About NuoCAD", tip: "The version, the copyright and licence, and the source", run: () => openAbout() },
   ];
   // A second click on the button that opened a menu closes it.
-  const open = (e: React.MouseEvent, items: MenuItem[]) => {
+  const open = (e: React.MouseEvent, kind: AppBarMenuKind) => {
     const anchor = e.currentTarget as HTMLElement;
     if (menu?.anchor === anchor) return setMenu(null);
     const r = anchor.getBoundingClientRect();
-    setMenu({ x: r.left, y: r.bottom + 2, items, anchor });
+    setMenu({ kind, x: r.left, y: r.bottom + 2, anchor });
   };
+  const activeMenuItems = menu ? (menu.kind === "file" ? fileItems : menu.kind === "help" ? helpItems : themeItems) : null;
   const fileOpen = useRef<HTMLButtonElement>(null);
   const themeBtn = useRef<HTMLButtonElement>(null);
   /** A button that opens a menu says so, and whether its menu is open. */
@@ -147,31 +147,37 @@ export function AppBar() {
         <Brand />
         <span className="wordmark text-xs font-semibold tracking-tight text-foreground">NuoCAD</span>
       </div>
-      <button
+      <Button
         ref={fileOpen}
+        variant="ghost"
+        size="xs"
         className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`}
         {...opens(fileOpen.current)}
-        onClick={(e) => open(e, fileItems)}
+        onClick={(e) => open(e, "file")}
       >
         File
-      </button>
+      </Button>
       <div className="flex items-center gap-0.5 shrink-0">
-        <button
+        <Button
+          variant="ghost"
+          size="icon-xs"
           className="iconbtn"
           title={historyTip("Undo (Ctrl+Z)", next?.undo)}
           disabled={Boolean(disabledReason("edit.undo"))}
           onClick={() => void start("edit.undo")}
         >
           <Icon id="undo" size={16} dark={darkUi} />
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
           className="iconbtn"
           title={historyTip("Redo (Ctrl+Y)", next?.redo)}
           disabled={Boolean(disabledReason("edit.redo")) || revision === 0}
           onClick={() => void start("edit.redo")}
         >
           <Icon id="redo" size={16} dark={darkUi} />
-        </button>
+        </Button>
       </div>
       <div className="tabs flex items-center gap-1 min-w-0 ml-1">
         <div className="doctab home" title={unported().startPage}>Home</div>
@@ -184,25 +190,27 @@ export function AppBar() {
       <div className="right ml-auto flex items-center gap-1 shrink-0">
         <AgentChip />
         <MicButton />
-        <button
+        <Button
           ref={themeBtn}
+          variant="ghost"
+          size="icon-xs"
           className="rbtn"
           title="Switch UI theme"
           aria-label="Switch UI theme"
           {...opens(themeBtn.current)}
-          onClick={(e) => open(e, themeItems)}
+          onClick={(e) => open(e, "theme")}
         >
           <Palette className="size-3.5" />
-        </button>
-        <button ref={help} className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, helpItems)}>
+        </Button>
+        <Button ref={help} variant="ghost" size="icon-xs" className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, "help")}>
           <Icon id="help" size={16} dark={darkUi} />
-        </button>
-        <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
+        </Button>
+        <Button variant="ghost" size="icon-xs" className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark={darkUi} />
-        </button>
+        </Button>
         <span className="version cad-num tabular-nums" title={`NuoCAD ${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
-      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
+      {menu && activeMenuItems && <Menu x={menu.x} y={menu.y} items={activeMenuItems} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import { NumberField as BaseNumberField } from "@base-ui/react/number-field";
 import { Minus, Plus } from "lucide-react";
 import type * as React from "react";
-import { cn } from "../../lib/cn";
+import { cn } from "../../lib/cn.js";
 
 export function NumberField({ className, ...props }: React.ComponentProps<typeof BaseNumberField.Root>) {
   return <BaseNumberField.Root data-slot="number-field" className={cn("flex flex-col gap-1", className)} {...props} />;

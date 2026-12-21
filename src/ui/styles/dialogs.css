@@ -113,6 +113,10 @@
     left: 8px;
   }
 
+  .dialog:focus {
+    outline: none;
+  }
+
   .dialog .title {
     margin: 0;
     background: var(--color-muted);

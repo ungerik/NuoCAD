@@ -1,9 +1,56 @@
-export { Button, buttonVariants, type ButtonProps } from "./button";
-export { Checkbox, RadioGroup, RadioItem, Switch } from "./controls";
-export { Dialog, DialogBackdrop, DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogPortal, DialogTitle, DialogTrigger } from "./dialog";
-export { Badge, badgeVariants, Kbd, Separator, Skeleton, Spinner } from "./display";
-export { Input, InputGroup, Textarea, type InputProps } from "./input";
-export { NumberField, NumberFieldDecrement, NumberFieldGroup, NumberFieldIncrement, NumberFieldInput, NumberFieldScrubArea } from "./number-field";
+export {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogPortal,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "./alert-dialog.js";
+export { Button, buttonVariants, type ButtonProps } from "./button.js";
+export {
+  Combobox,
+  ComboboxClear,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxGroupLabel,
+  ComboboxInput,
+  ComboboxInputGroup,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxSeparator,
+  ComboboxTrigger,
+  ComboboxValue,
+  useComboboxFilter,
+} from "./combobox.js";
+export { Checkbox, RadioGroup, RadioItem, Switch } from "./controls.js";
+export {
+  Dialog,
+  DialogBackdrop,
+  DialogBody,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+} from "./dialog.js";
+export { Badge, badgeVariants, Kbd, Separator, Skeleton, Spinner } from "./display.js";
+export { Input, InputGroup, InputGroupAddon, InputGroupInput, Textarea, type InputProps } from "./input.js";
+export {
+  NumberField,
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+  NumberFieldScrubArea,
+} from "./number-field.js";
 export {
   Collapsible,
   CollapsiblePanel,
@@ -33,4 +80,30 @@ export {
   TooltipPopup,
   TooltipProvider,
   TooltipTrigger,
-} from "./overlays";
+} from "./overlays.js";
+export { PortalContainerProvider, usePortalContainer } from "./portal.js";
+export {
+  Sheet,
+  SheetBackdrop,
+  SheetBody,
+  SheetClose,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetPopup,
+  SheetPortal,
+  SheetTitle,
+  SheetTrigger,
+} from "./sheet.js";
+export {
+  createToastManager,
+  ToastAction,
+  ToastClose,
+  ToastContent,
+  ToastDescription,
+  ToastProvider,
+  ToastRoot,
+  ToastTitle,
+  ToastViewport,
+  useToastManager,
+} from "./toast.js";

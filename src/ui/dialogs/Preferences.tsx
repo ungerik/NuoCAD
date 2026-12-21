@@ -5,9 +5,11 @@
 // NuoCAD's own dialog style; upstream's window design is under its brand licence (LICENSE-BRAND).
 
 import { useEffect, useRef, useState } from "react";
+import { Button, Input } from "../components/ui/index.js";
 import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
-import { useStore } from "../store";
-import { activeCadTokens } from "../theme";
+import { useCadTokens } from "../theme/hooks";
+import { themeSupportsAppearance } from "../theme/palettes";
+import { listThemes, useThemeRegistry } from "../theme/registry";
 import { ComputePage } from "./ComputePage";
 import { ThemeGallery } from "./ThemeGallery";
 import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, wholeTyped, type Row } from "./prefsPages";
@@ -25,8 +27,8 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
     if (outlined || current) ref.current?.scrollIntoView?.({ block: "nearest" });
   }, [outlined, current]);
   const cls = `prow${enabled ? "" : " off"}${outlined ? " revealed" : ""}${current ? " current" : ""}`;
-  const theme = useStore((s) => s.theme);
-  const themeId = useStore((s) => s.themeId);
+  const cadTokens = useCadTokens();
+  useThemeRegistry();
   switch (row.kind) {
     case "check":
       return (
@@ -95,7 +97,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       );
     case "colour": {
       const c = p[row.setting];
-      const themeColour = activeCadTokens(theme, themeId).dimension;
+      const themeColour = cadTokens.dimension;
       return (
         <div ref={ref} className={cls} title={row.help}>
           <span className="plabel">{row.label}</span>
@@ -118,6 +120,28 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
           <ThemeGallery />
         </div>
       );
+    case "theme_slot": {
+      const matching = listThemes().filter((t) => themeSupportsAppearance(t, row.appearance));
+      const val = p[row.setting] ?? "";
+      return (
+        <div ref={ref} className={`${cls}${p.theme !== "system" ? " off" : ""}`} title={row.help}>
+          <span className="plabel">{row.label}</span>
+          <select
+            aria-label={row.label}
+            disabled={p.theme !== "system"}
+            value={val}
+            onChange={(e) => setPref(row.setting, e.target.value ? e.target.value : null)}
+          >
+            <option value="">Follow color palette</option>
+            {matching.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
     case "compute":
       return (
         <div ref={ref} className={cls}>
@@ -128,9 +152,9 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls} title={row.help}>
           <span className="plabel">{row.label}</span>
-          <button className="btn" onClick={row.run}>
+          <Button variant="secondary" size="xs" className="btn" onClick={row.run}>
             {row.button}
-          </button>
+          </Button>
         </div>
       );
   }
@@ -141,7 +165,8 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
 function WholeInput({ label, min, max, value, set }: { label: string; min: number; max: number; value: number; set: (v: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <input
+    <Input
+      numeric
       type="number"
       aria-label={label}
       min={min}
@@ -216,9 +241,9 @@ export function PreferencesWindow() {
         <div className="prefs-title">
           <span>Preferences</span>
           <input ref={search} className="prefs-search" type="search" placeholder="Search preferences" aria-label="Search preferences" value={w.filter} onChange={(e) => setSearch(e.target.value)} />
-          <button className="prefs-close" title="Close (Esc): put the settings back as they were" aria-label="Close" onClick={() => pressPrefsButton("cancel")}>
+          <Button variant="ghost-muted" size="icon-xs" className="prefs-close" title="Close (Esc): put the settings back as they were" aria-label="Close" onClick={() => pressPrefsButton("cancel")}>
             ×
-          </button>
+          </Button>
         </div>
         <div className="prefs-main">
           <nav className="prefs-pages" aria-label="Preferences pages">
@@ -254,19 +279,19 @@ export function PreferencesWindow() {
           </div>
         </div>
         <div className="prefs-footer">
-          <button className="btn" title="Every setting on this page back to its default" disabled={querying} onClick={() => pressPrefsButton("defaults")}>
+          <Button variant="secondary" size="xs" className="btn" title="Every setting on this page back to its default" disabled={querying} onClick={() => pressPrefsButton("defaults")}>
             Restore page defaults
-          </button>
+          </Button>
           <span className="spacer" />
-          <button className="btn ok" onClick={() => pressPrefsButton("ok")}>
+          <Button variant="default" size="xs" className="btn ok" onClick={() => pressPrefsButton("ok")}>
             OK
-          </button>
-          <button className="btn" onClick={() => pressPrefsButton("cancel")}>
+          </Button>
+          <Button variant="secondary" size="xs" className="btn" onClick={() => pressPrefsButton("cancel")}>
             Cancel
-          </button>
-          <button className="btn" disabled={!pending} onClick={() => pressPrefsButton("apply")}>
+          </Button>
+          <Button variant="secondary" size="xs" className="btn" disabled={!pending} onClick={() => pressPrefsButton("apply")}>
             Apply
-          </button>
+          </Button>
         </div>
       </div>
     </div>

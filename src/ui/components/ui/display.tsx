@@ -1,9 +1,10 @@
 // Lightweight visual display primitives: Badge, Kbd, Separator, Skeleton, Spinner (T3 Code / coss style).
 
+import { Separator as BaseSeparator } from "@base-ui/react/separator";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 import type * as React from "react";
-import { cn } from "../../lib/cn";
+import { cn } from "../../lib/cn.js";
 
 export const badgeVariants = cva(
   "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-3xs font-medium whitespace-nowrap select-none",
@@ -49,11 +50,10 @@ export function Separator({
   className,
   orientation = "horizontal",
   ...props
-}: React.ComponentProps<"div"> & { readonly orientation?: "horizontal" | "vertical" }) {
+}: React.ComponentProps<typeof BaseSeparator>) {
   return (
-    <div
-      role="separator"
-      aria-orientation={orientation}
+    <BaseSeparator
+      orientation={orientation}
       data-slot="separator"
       className={cn("shrink-0 bg-border", orientation === "horizontal" ? "h-px w-full" : "h-full w-px", className)}
       {...props}

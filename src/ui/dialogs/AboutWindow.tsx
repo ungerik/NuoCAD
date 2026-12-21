@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react";
 import { version } from "../../../package.json";
 import { closeAbout, COPYRIGHT, LICENCE_NAME, licenceUrl, REPOSITORY, useAbout } from "../about";
+import { Button } from "../components/ui/button.js";
 
 function Link(props: { href: string; children: React.ReactNode }) {
   return (
@@ -43,9 +44,9 @@ export function AboutWindow() {
       <div className="prefs about" role="dialog" aria-modal="true" aria-label="About NuoCAD">
         <div className="prefs-title">
           <span>About NuoCAD</span>
-          <button ref={close} className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeAbout}>
+          <Button ref={close} variant="ghost-muted" size="icon-xs" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeAbout}>
             ×
-          </button>
+          </Button>
         </div>
         <div className="about-body">
           <p className="about-name">

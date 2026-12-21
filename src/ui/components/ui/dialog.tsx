@@ -3,7 +3,8 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import type * as React from "react";
-import { cn } from "../../lib/cn";
+import { cn } from "../../lib/cn.js";
+import { usePortalContainer } from "./portal.js";
 
 export const Dialog = BaseDialog.Root;
 export const DialogTrigger = BaseDialog.Trigger;
@@ -29,13 +30,14 @@ export function DialogPopup({
   showClose = true,
   ...props
 }: React.ComponentProps<typeof BaseDialog.Popup> & { readonly showClose?: boolean }) {
+  const container = usePortalContainer();
   return (
-    <DialogPortal>
+    <DialogPortal {...(container ? { container } : {})}>
       <DialogBackdrop />
       <BaseDialog.Popup
         data-slot="dialog-popup"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(92vw,32rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl outline-none",
+          "nuocad-root fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(92vw,32rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl outline-none",
           "transition-all duration-150 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
           className,
         )}

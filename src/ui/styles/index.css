@@ -1,14 +1,16 @@
 /* Adapted from pingdotgg/t3code apps/web/src/index.css at 76143fe6955ccdf69291a425d65910d0c06019c3
    (MIT License; see NOTICE and ATTRIBUTION.md).
 
-   Cascade order:
-   - theme, base: Tailwind v4 Preflight & theme tokens
+   Cascade order (Decision 5 — library CSS isolation):
+   - theme: Tailwind v4 design tokens (no global unscoped Preflight!)
+   - base: .nuocad-root-scoped element resets, typography, and scrollbars
    - components: NuoCAD shell, viewport/sketch overlays, and dialog styles
    - utilities: Tailwind utility classes
 */
 @layer theme, base, components, utilities;
 @import "@fontsource-variable/inter";
-@import "tailwindcss";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
 @import "./shell.css";
 @import "./viewport.css";
 @import "./dialogs.css";
@@ -124,166 +126,206 @@
   }
 }
 
-/* Baseline light/dark fallback tokens; overridden dynamically at runtime by src/ui/theme/. */
-:root {
+/* Scoped semantic tokens under .nuocad-root (Decision 5):
+   - Reads live values written by applyTheme() via namespaced `--app-theme-*` properties on the root element,
+     with light/dark fallbacks so an embedding host's own `:root` `--background`/`--primary`/etc. are never clobbered. */
+.nuocad-root {
   --radius: 0.5rem;
   --control-radius: 0.375rem;
 
-  --background: #fcfcfc;
-  --foreground: #18181b;
-  --card: #ffffff;
-  --card-foreground: #18181b;
-  --popover: #ffffff;
-  --popover-foreground: #18181b;
-  --primary: #1b4ed8;
-  --primary-foreground: #ffffff;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #27272a;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --ui-accent: #f4f4f5;
-  --ui-accent-foreground: #18181b;
-  --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-  --ui-border: #e4e4e7;
-  --ui-input: #d4d4d8;
-  --ring: #1b4ed8;
+  --background: var(--app-theme-canvas, #fcfcfc);
+  --foreground: var(--app-theme-text, #18181b);
+  --card: var(--app-theme-surface, #ffffff);
+  --card-foreground: var(--app-theme-text, #18181b);
+  --popover: var(--app-theme-surface-overlay, #ffffff);
+  --popover-foreground: var(--app-theme-text, #18181b);
+  --primary: var(--app-theme-accent, #1b4ed8);
+  --primary-foreground: var(--app-theme-accent-foreground, #ffffff);
+  --secondary: var(--app-theme-secondary, #f4f4f5);
+  --secondary-foreground: var(--app-theme-secondary-foreground, #27272a);
+  --muted: var(--app-theme-muted, #f4f4f5);
+  --muted-foreground: var(--app-theme-muted-foreground, #71717a);
+  --ui-accent: var(--app-theme-accent-surface, #f4f4f5);
+  --ui-accent-foreground: var(--app-theme-accent-surface-foreground, #18181b);
+  --destructive: var(--app-theme-error, #dc2626);
+  --destructive-foreground: var(--app-theme-destructive-foreground, #ffffff);
+  --ui-border: var(--app-theme-border, #e4e4e7);
+  --ui-input: var(--app-theme-input, #d4d4d8);
+  --ring: var(--app-theme-focus, #1b4ed8);
 
-  --placeholder: #a1a1aa;
-  --secondary-label: #52525b;
-  --icon-muted: #71717a;
+  --placeholder: var(--app-theme-placeholder, #a1a1aa);
+  --secondary-label: var(--app-theme-secondary-label, #52525b);
+  --icon-muted: var(--app-theme-icon-muted, #71717a);
 
-  --ui-warning: #d97706;
-  --warning-foreground: #78350f;
-  --warning-surface: #fef3c7;
-  --ui-error: #dc2626;
-  --error-foreground: #991b1b;
-  --error-surface: #fee2e2;
+  --ui-warning: var(--app-theme-warning, #d97706);
+  --warning-foreground: var(--app-theme-warning-foreground, #78350f);
+  --warning-surface: var(--app-theme-warning-surface, #fef3c7);
+  --ui-error: var(--app-theme-error, #dc2626);
+  --error-foreground: var(--app-theme-error-foreground, #991b1b);
+  --error-surface: var(--app-theme-error-surface, #fee2e2);
   --success: #16a34a;
   --success-foreground: #14532d;
   --info: #2563eb;
   --info-foreground: #1e3a8a;
-  --update: #1b4ed8;
-  --update-foreground: #ffffff;
+  --update: var(--app-theme-update, #1b4ed8);
+  --update-foreground: var(--app-theme-update-foreground, #ffffff);
 
-  --code-background: #f4f4f5;
-  --code-foreground: #18181b;
-  --message-surface: #f4f4f5;
-  --message-foreground: #18181b;
-  --message-action: #ffffff;
-  --message-action-foreground: #27272a;
-  --message-action-hover: #e4e4e7;
+  --code-background: var(--app-theme-code-background, #f4f4f5);
+  --code-foreground: var(--app-theme-code-foreground, #18181b);
+  --message-surface: var(--app-theme-message-surface, #f4f4f5);
+  --message-foreground: var(--app-theme-message-foreground, #18181b);
+  --message-action: var(--app-theme-message-action, #ffffff);
+  --message-action-foreground: var(--app-theme-message-action-foreground, #27272a);
+  --message-action-hover: var(--app-theme-message-action-hover, #e4e4e7);
 
-  --sidebar: #f8f8f9;
-  --sidebar-foreground: #27272a;
-  --sidebar-muted-foreground: #71717a;
-  --sidebar-control-surface: #ffffff;
-  --sidebar-row-hover: #ededf0;
-  --sidebar-row-active: #e4e4e7;
-  --sidebar-row-selected: #dbeafe;
-  --sidebar-border: #e4e4e7;
+  --sidebar: var(--app-theme-sidebar, #f8f8f9);
+  --sidebar-foreground: var(--app-theme-sidebar-foreground, #27272a);
+  --sidebar-muted-foreground: var(--app-theme-sidebar-muted-foreground, #71717a);
+  --sidebar-control-surface: var(--app-theme-sidebar-control-surface, #ffffff);
+  --sidebar-row-hover: var(--app-theme-sidebar-row-hover, #ededf0);
+  --sidebar-row-active: var(--app-theme-sidebar-row-active, #e4e4e7);
+  --sidebar-row-selected: var(--app-theme-sidebar-row-selected, #dbeafe);
+  --sidebar-border: var(--app-theme-sidebar-border, #e4e4e7);
 
-  --ui-toolbar: #fcfcfc;
-  --toolbar-foreground: #27272a;
-  --toolbar-border: #e4e4e7;
-  --toolbar-control: #ffffff;
-  --toolbar-control-foreground: #27272a;
-  --toolbar-control-hover: #f4f4f5;
+  --ui-toolbar: var(--app-theme-toolbar, #fcfcfc);
+  --toolbar-foreground: var(--app-theme-toolbar-foreground, #27272a);
+  --toolbar-border: var(--app-theme-toolbar-border, #e4e4e7);
+  --toolbar-control: var(--app-theme-toolbar-control, #ffffff);
+  --toolbar-control-foreground: var(--app-theme-toolbar-control-foreground, #27272a);
+  --toolbar-control-hover: var(--app-theme-toolbar-control-hover, #f4f4f5);
 
   --app-scrollbar-thumb: rgb(0 0 0 / 22%);
   --app-scrollbar-thumb-hover: rgb(0 0 0 / 36%);
 }
 
-.dark,
-[data-theme="dark"] {
-  --background: #141519;
-  --foreground: #f4f4f5;
-  --card: #1b1d23;
-  --card-foreground: #f4f4f5;
-  --popover: #1e2027;
-  --popover-foreground: #f4f4f5;
-  --primary: #3b82f6;
-  --primary-foreground: #ffffff;
-  --secondary: #252830;
-  --secondary-foreground: #e4e4e7;
-  --muted: #22252d;
-  --muted-foreground: #a1a1aa;
-  --ui-accent: #272b35;
-  --ui-accent-foreground: #f4f4f5;
-  --destructive: #ef4444;
-  --destructive-foreground: #ffffff;
-  --ui-border: #2c303a;
-  --ui-input: #343946;
-  --ring: #3b82f6;
+.dark .nuocad-root,
+[data-theme="dark"] .nuocad-root,
+.nuocad-root.dark {
+  --background: var(--app-theme-canvas, #141519);
+  --foreground: var(--app-theme-text, #f4f4f5);
+  --card: var(--app-theme-surface, #1b1d23);
+  --card-foreground: var(--app-theme-text, #f4f4f5);
+  --popover: var(--app-theme-surface-overlay, #1e2027);
+  --popover-foreground: var(--app-theme-text, #f4f4f5);
+  --primary: var(--app-theme-accent, #3b82f6);
+  --primary-foreground: var(--app-theme-accent-foreground, #ffffff);
+  --secondary: var(--app-theme-secondary, #252830);
+  --secondary-foreground: var(--app-theme-secondary-foreground, #e4e4e7);
+  --muted: var(--app-theme-muted, #22252d);
+  --muted-foreground: var(--app-theme-muted-foreground, #a1a1aa);
+  --ui-accent: var(--app-theme-accent-surface, #272b35);
+  --ui-accent-foreground: var(--app-theme-accent-surface-foreground, #f4f4f5);
+  --destructive: var(--app-theme-error, #ef4444);
+  --destructive-foreground: var(--app-theme-destructive-foreground, #ffffff);
+  --ui-border: var(--app-theme-border, #2c303a);
+  --ui-input: var(--app-theme-input, #343946);
+  --ring: var(--app-theme-focus, #3b82f6);
 
-  --placeholder: #71717a;
-  --secondary-label: #a1a1aa;
-  --icon-muted: #9ca3af;
+  --placeholder: var(--app-theme-placeholder, #71717a);
+  --secondary-label: var(--app-theme-secondary-label, #a1a1aa);
+  --icon-muted: var(--app-theme-icon-muted, #9ca3af);
 
-  --ui-warning: #f59e0b;
-  --warning-foreground: #fde68a;
-  --warning-surface: #451a03;
-  --ui-error: #ef4444;
-  --error-foreground: #fecaca;
-  --error-surface: #450a0a;
+  --ui-warning: var(--app-theme-warning, #f59e0b);
+  --warning-foreground: var(--app-theme-warning-foreground, #fde68a);
+  --warning-surface: var(--app-theme-warning-surface, #451a03);
+  --ui-error: var(--app-theme-error, #ef4444);
+  --error-foreground: var(--app-theme-error-foreground, #fecaca);
+  --error-surface: var(--app-theme-error-surface, #450a0a);
   --success: #22c55e;
   --success-foreground: #bbf7d0;
   --info: #3b82f6;
   --info-foreground: #bfdbfe;
-  --update: #3b82f6;
-  --update-foreground: #ffffff;
+  --update: var(--app-theme-update, #3b82f6);
+  --update-foreground: var(--app-theme-update-foreground, #ffffff);
 
-  --code-background: #101216;
-  --code-foreground: #e4e4e7;
-  --message-surface: #1f222a;
-  --message-foreground: #f4f4f5;
-  --message-action: #272b35;
-  --message-action-foreground: #e4e4e7;
-  --message-action-hover: #323744;
+  --code-background: var(--app-theme-code-background, #101216);
+  --code-foreground: var(--app-theme-code-foreground, #e4e4e7);
+  --message-surface: var(--app-theme-message-surface, #1f222a);
+  --message-foreground: var(--app-theme-message-foreground, #f4f4f5);
+  --message-action: var(--app-theme-message-action, #272b35);
+  --message-action-foreground: var(--app-theme-message-action-foreground, #e4e4e7);
+  --message-action-hover: var(--app-theme-message-action-hover, #323744);
 
-  --sidebar: #16181d;
-  --sidebar-foreground: #e4e4e7;
-  --sidebar-muted-foreground: #9ca3af;
-  --sidebar-control-surface: #22252d;
-  --sidebar-row-hover: #222630;
-  --sidebar-row-active: #2a2f3b;
-  --sidebar-row-selected: #1e3a5f;
-  --sidebar-border: #282c36;
+  --sidebar: var(--app-theme-sidebar, #16181d);
+  --sidebar-foreground: var(--app-theme-sidebar-foreground, #e4e4e7);
+  --sidebar-muted-foreground: var(--app-theme-sidebar-muted-foreground, #9ca3af);
+  --sidebar-control-surface: var(--app-theme-sidebar-control-surface, #22252d);
+  --sidebar-row-hover: var(--app-theme-sidebar-row-hover, #222630);
+  --sidebar-row-active: var(--app-theme-sidebar-row-active, #2a2f3b);
+  --sidebar-row-selected: var(--app-theme-sidebar-row-selected, #1e3a5f);
+  --sidebar-border: var(--app-theme-sidebar-border, #282c36);
 
-  --ui-toolbar: #181a20;
-  --toolbar-foreground: #e4e4e7;
-  --toolbar-border: #282c36;
-  --toolbar-control: #22252d;
-  --toolbar-control-foreground: #e4e4e7;
-  --toolbar-control-hover: #2b303c;
+  --ui-toolbar: var(--app-theme-toolbar, #181a20);
+  --toolbar-foreground: var(--app-theme-toolbar-foreground, #e4e4e7);
+  --toolbar-border: var(--app-theme-toolbar-border, #282c36);
+  --toolbar-control: var(--app-theme-toolbar-control, #22252d);
+  --toolbar-control-foreground: var(--app-theme-toolbar-control-foreground, #e4e4e7);
+  --toolbar-control-hover: var(--app-theme-toolbar-control-hover, #2b303c);
 
   --app-scrollbar-thumb: rgb(255 255 255 / 28%);
   --app-scrollbar-thumb-hover: rgb(255 255 255 / 42%);
 }
 
-/* Scoped app root defaults so nuocad/ui/style.css stays polite inside embedding hosts (Decision 5). */
+/* Scoped base reset under .nuocad-root (replaces unscoped Tailwind Preflight so nuocad/ui/style.css never resets
+   elements outside NuoCAD's mount container in an embedding host; Decision 5). */
 @layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
-    margin: 0;
-    overflow: hidden;
-  }
-
-  html,
-  body {
-    overscroll-behavior: none;
+  .nuocad-root,
+  .nuocad-root *,
+  .nuocad-root ::after,
+  .nuocad-root ::before {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--color-border);
   }
 
   .nuocad-root {
     font-family: var(--font-sans);
     font-size: 13px;
+    line-height: 1.4;
     color: var(--color-foreground);
     background-color: var(--color-background);
     user-select: none;
     -webkit-font-smoothing: antialiased;
     overscroll-behavior: none;
+  }
+
+  .nuocad-root button,
+  .nuocad-root input,
+  .nuocad-root select,
+  .nuocad-root textarea {
+    font: inherit;
+    color: inherit;
+    margin: 0;
+  }
+
+  .nuocad-root button {
+    background-color: transparent;
+  }
+
+  .nuocad-root h1,
+  .nuocad-root h2,
+  .nuocad-root h3,
+  .nuocad-root h4,
+  .nuocad-root h5,
+  .nuocad-root h6 {
+    font-size: inherit;
+    font-weight: inherit;
+    margin: 0;
+  }
+
+  .nuocad-root ul,
+  .nuocad-root ol,
+  .nuocad-root menu {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .nuocad-root img,
+  .nuocad-root svg {
+    display: block;
+    max-width: 100%;
   }
 
   .nuocad-root code,

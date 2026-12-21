@@ -6,7 +6,7 @@ import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
 import { Switch as BaseSwitch } from "@base-ui/react/switch";
 import { Check } from "lucide-react";
 import type * as React from "react";
-import { cn } from "../../lib/cn";
+import { cn } from "../../lib/cn.js";
 
 export function Checkbox({ className, ...props }: React.ComponentProps<typeof BaseCheckbox.Root>) {
   return (

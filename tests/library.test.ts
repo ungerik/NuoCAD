@@ -351,7 +351,13 @@ describe("the entries a host loads without a DOM", () => {
     it(`${entry} loads nothing of the app and no UI package`, () => {
       const { files, packages } = closure(entry);
       expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => f.startsWith("src/ui/"))).toEqual([]);
-      expect([...packages].filter((p) => /^(react|react-dom|three|@react-three|zustand)(\/|$)/.test(p))).toEqual([]);
+      expect(
+        [...packages].filter((p) =>
+          /^(react|react-dom|three|@react-three|zustand|@base-ui|@fontsource-variable|class-variance-authority|lucide-react|tailwind-merge)(\/|$)/.test(
+            p,
+          ),
+        ),
+      ).toEqual([]);
       expect([...packages].filter((p) => p.includes("?"))).toEqual([]); // no bundler-only imports (?url, ?raw)
     });
   }

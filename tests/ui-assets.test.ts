@@ -1,6 +1,6 @@
-// The UI's vendored assets: the IBM Plex faces upstream renders with (src/ui/assets/fonts/SOURCE.md) and their licence
-// records; the icon masters' markup allowlist (src/ui/icons/allowlist.ts), the licence gate of the vendoring script
-// (scripts/gen-ui-assets.ts) and the icon palette generated from upstream's TOML (scripts/gen-ui-assets.ts --palette).
+// The UI's assets and CSS isolation: T3 Code's Inter Variable font stack, tabular numerals, scoped .nuocad-root CSS
+// isolation (Decision 5), icon masters' markup allowlist (src/ui/icons/allowlist.ts), the licence gate of the vendoring
+// script (scripts/gen-ui-assets.ts), and the icon palette generated from upstream's TOML.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -29,6 +29,16 @@ describe("the UI font stack", () => {
     expect(notice).toContain("SIL OPEN FONT LICENSE Version 1.1");
     expect(notice).toContain("Copyright (c) 2026 T3 Tools Inc.");
     expect(read("ATTRIBUTION.md")).toContain("Code and styles adapted from T3 Code");
+  });
+
+  it("isolates library CSS under .nuocad-root without global Preflight, html/body sizing, or bare :root tokens (Decision 5)", () => {
+    expect(css).not.toContain('@import "tailwindcss";');
+    expect(css).toContain('@import "tailwindcss/theme.css" layer(theme);');
+    expect(css).toContain('@import "tailwindcss/utilities.css" layer(utilities);');
+    expect(css).not.toMatch(/^\s*html\s*,\s*body/m);
+    expect(css).not.toMatch(/^\s*:root\s*\{/m);
+    expect(css).toContain(".nuocad-root {");
+    expect(read("src/ui/index.html")).toContain("html,");
   });
 });
 

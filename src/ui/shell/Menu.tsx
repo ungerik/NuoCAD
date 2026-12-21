@@ -8,6 +8,7 @@
 // (aria-haspopup, and aria-expanded while it is open), from their first render on.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Kbd } from "../components/ui/display.js";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { focusToRestore } from "./focus";
@@ -148,7 +149,6 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
             aria-checked={it.checked}
             aria-disabled={it.disabled ? true : undefined}
             className={`row ${it.disabled ? "disabled" : ""} ${lit === i ? "lit" : ""}`}
-            style={lit === i ? { background: "var(--hover)" } : undefined}
             title={it.tip ?? it.disabled ?? undefined}
             onPointerEnter={() => setLit(it.disabled ? -1 : i)}
             onClick={() => {
@@ -161,7 +161,7 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
               {it.icon ? <Icon id={it.icon} size={16} opacity={it.disabled ? 0.5 : 1} /> : it.checked ? "✓" : null}
             </span>
             <span className="truncate">{it.label}</span>
-            {it.key && <span className="key font-mono text-3xs">{it.key}</span>}
+            {it.key && <Kbd className="key">{it.key}</Kbd>}
           </div>
         );
       })}

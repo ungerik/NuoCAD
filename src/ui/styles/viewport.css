@@ -1,507 +1,6 @@
-/* Stage T4: Viewport, sketch canvas overlays, tool value boxes, and structural layout rules migrated from styles.css. */
+/* 3D Viewport, Navigation Bar, Compass, Sketch Overlays, Tool Value Boxes, Replay/Demo HUDs, and Wheel Hint. */
 
 @layer components {
-  .icon {
-    display: inline-flex;
-    flex: none;
-  }
-
-  .icon svg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  /* ---- Ribbon internal layout (coupled to src/ui/shell/toolbarFit.ts constants) ---- */
-  .workspace .icon {
-    margin-top: 10px;
-  }
-
-  .panels {
-    position: absolute;
-    left: 112px;
-    top: 26px;
-    right: 0;
-    height: 64px;
-    display: flex;
-    overflow: hidden;
-  }
-
-  .panel {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 0 4px;
-    margin-right: 2px;
-    flex-shrink: 0;
-  }
-
-  .panel::after {
-    content: "";
-    position: absolute;
-    right: -2px;
-    top: 4px;
-    height: 54px;
-    width: 1px;
-  }
-
-  .panel .buttons {
-    display: flex;
-    gap: 2px;
-    height: 40px;
-    padding-top: 2px;
-    justify-content: center;
-    min-width: 64px;
-  }
-
-  .panel.sketchcreate .buttons {
-    height: 54px;
-  }
-
-  .tbbtn {
-    width: 38px;
-    height: 38px;
-    background: transparent;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    position: relative;
-  }
-
-  .tbbtn.labelled {
-    width: 66px;
-    height: 50px;
-    flex-direction: column;
-    justify-content: flex-start;
-    padding-top: 2px;
-  }
-
-  .tbbtn.labelled .lbl {
-    font-size: 10px;
-    color: var(--color-foreground);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 62px;
-    margin-top: 2px;
-  }
-
-  .tbbtn.fold {
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .tbbtn.fold .icon {
-    margin-top: -3px;
-  }
-
-  .tbbtn.fold .caret {
-    position: absolute;
-    bottom: 1px;
-    color: var(--color-muted-foreground);
-    line-height: 1;
-  }
-
-  .panel .plabel {
-    min-height: 18px;
-    line-height: 11px;
-    text-align: center;
-    border: none;
-    background: transparent;
-    padding: 0 4px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-  }
-
-  .panel .plabel.empty {
-    color: var(--color-muted-foreground);
-    opacity: 0.6;
-  }
-
-  .panel .plabel.finish {
-    color: var(--sketch_accent);
-    font-weight: 600;
-  }
-
-  .panel .plabel span:first-child {
-    white-space: normal;
-  }
-
-  .panel .dash {
-    color: var(--color-border);
-    font-size: 14px;
-    line-height: 38px;
-  }
-
-  .tbmore {
-    flex: none;
-    width: 38px;
-    height: 52px;
-    margin-top: 4px;
-    border: none;
-    background: transparent;
-    font-size: 16px;
-  }
-
-  .caret {
-    font-size: 8px;
-  }
-
-  .menu:focus,
-  .dialog:focus {
-    outline: none;
-  }
-
-  /* ---- Browser tree structural layout ---- */
-  .browser {
-    width: 250px;
-    flex: none;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .browser .rows {
-    overflow-y: auto;
-    flex: 1;
-  }
-
-  .brow {
-    display: flex;
-    align-items: center;
-    position: relative;
-    white-space: nowrap;
-  }
-
-  .brow.lit::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 2px;
-    bottom: 2px;
-    width: 3px;
-  }
-
-  .brow.trace::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 2px;
-    bottom: 2px;
-    width: 2px;
-    background: color-mix(in oklch, var(--color-primary) 40%, transparent);
-  }
-
-  .brow .arrow {
-    width: 14px;
-    flex: none;
-    display: flex;
-    justify-content: center;
-    color: var(--color-sidebar-muted-foreground);
-    font-size: 9px;
-  }
-
-  .brow .arrow:hover {
-    color: var(--color-sidebar-foreground);
-  }
-
-  .brow .eye {
-    width: 18px;
-    flex: none;
-    display: flex;
-    justify-content: center;
-  }
-
-  .brow .radio {
-    width: 15px;
-    height: 15px;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: none;
-    background: transparent;
-    padding: 0;
-    cursor: pointer;
-    border-radius: 3px;
-  }
-
-  .brow .radio:hover {
-    background: var(--color-sidebar-row-hover);
-  }
-
-  .brow .radio:focus-visible {
-    outline: 2px solid var(--color-ring);
-    outline-offset: -1px;
-  }
-
-  .brow .bicon {
-    width: 21px;
-    flex: none;
-    display: flex;
-  }
-
-  .brow .label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .brow.dim .label {
-    color: var(--color-sidebar-muted-foreground);
-  }
-
-  .brow.dim .bicon {
-    opacity: 0.4;
-  }
-
-  .brow.editing .label {
-    color: var(--sketch_accent);
-    font-weight: 500;
-  }
-
-  .brow .badge {
-    flex: none;
-    display: flex;
-    align-items: center;
-    margin-left: 4px;
-    font-size: 11px;
-  }
-
-  .brow .badge.warn {
-    color: var(--color-error);
-    font-weight: 700;
-  }
-
-  .brow .badge.req {
-    font-weight: 700;
-  }
-
-  .brow .badge.req.pass {
-    color: var(--form_success);
-  }
-
-  .brow .badge.req.fail,
-  .brow .badge.req.conflict,
-  .brow .badge.req.unknown {
-    color: var(--color-error);
-  }
-
-  .brow .badge.req.inert {
-    color: var(--color-muted-foreground);
-  }
-
-  .brow .rename {
-    flex: 1;
-    min-width: 0;
-    font: inherit;
-  }
-
-  .browser .rail {
-    position: absolute;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: 6px;
-    cursor: ew-resize;
-    transition: background-color 120ms ease;
-  }
-
-  /* ---- Command line & Timeline structural layout ---- */
-  .cmdline {
-    display: flex;
-    align-items: center;
-  }
-
-  .cmdline input {
-    width: 520px;
-    max-width: 100%;
-    height: 22px;
-    background: transparent;
-    border: none;
-    outline: none;
-  }
-
-  .cmdline:focus-within {
-    box-shadow: inset 0 0 0 1px var(--color-ring);
-  }
-
-  .cmdline .log {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .timeline {
-    display: flex;
-    align-items: center;
-  }
-
-  .timeline .play {
-    width: 24px;
-    height: 24px;
-    border: none;
-    background: transparent;
-    padding: 0;
-    margin-right: 2px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .timeline .play:disabled {
-    opacity: 0.4;
-  }
-
-  .timeline .strip {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: 12px;
-    overflow-x: auto;
-    height: 40px;
-  }
-
-  .tlitem {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-    padding: 0;
-  }
-
-  .tlitem .badge {
-    position: absolute;
-    right: -2px;
-    top: -2px;
-    width: 9px;
-    height: 9px;
-    border-radius: 9999px;
-    background: var(--color-error);
-  }
-
-  .tlmarker {
-    flex: none;
-    margin: 0 3px;
-  }
-
-  .replaybar {
-    gap: 4px;
-    padding-right: 10px;
-  }
-
-  .replaybar .scrub {
-    width: 220px;
-    margin: 0 8px;
-    accent-color: var(--color-primary);
-  }
-
-  .replaybar .count {
-    font-size: 12px;
-    color: var(--color-muted-foreground);
-    width: 64px;
-  }
-
-  .replaybar .caption {
-    flex: 1;
-    min-width: 0;
-    font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--color-foreground);
-  }
-
-  .replaybar .was {
-    color: var(--color-muted-foreground);
-  }
-
-  .replaybar select {
-    font-size: 12px;
-    height: 24px;
-    margin-left: 6px;
-    background: var(--color-card);
-    color: var(--color-foreground);
-    border: 1px solid var(--color-input);
-    border-radius: var(--control-radius);
-    padding: 0 6px;
-  }
-
-  .replaybar .follow {
-    font-size: 12px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: 8px;
-    white-space: nowrap;
-  }
-
-  .replaybar .end {
-    margin-left: 10px;
-  }
-
-  .replaybar .stepnotes {
-    display: flex;
-    gap: 4px;
-    margin-left: 8px;
-  }
-
-  .replaybar .stepnotes .btn {
-    min-width: 0;
-    font-size: 12px;
-    white-space: nowrap;
-  }
-
-  .replaybar .stepnotes .rec.on {
-    color: var(--color-error);
-    border-color: var(--color-error);
-  }
-
-  .appbar .rbtn.mic {
-    width: auto;
-    min-width: 26px;
-    gap: 4px;
-    padding: 0 5px;
-  }
-
-  .appbar .rbtn.mic.on {
-    color: #ff5a52;
-    background: rgb(255 90 82 / 16%);
-  }
-
-  .appbar .rbtn.mic .secs {
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .sbox .list {
-    overflow-y: auto;
-    max-height: 290px;
-  }
-
-  .sbox .row.disabled .name {
-    color: var(--color-muted-foreground);
-  }
-
-  .tip {
-    position: fixed;
-    z-index: 70;
-    max-width: 500px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    pointer-events: none;
-  }
-
-  .tip.help {
-    max-width: 300px;
-  }
-
-  /* ---- 3D Viewport & Sketch Overlays ---- */
   .viewport {
     flex: 1;
     position: relative;
@@ -539,6 +38,13 @@
     bottom: 48px;
     max-width: 70%;
     cursor: default;
+    background: color-mix(in oklch, var(--color-popover) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 20%);
   }
 
   .overlay-chip.error {
@@ -553,12 +59,28 @@
     top: 12px;
     font-size: 12.5px;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
     color: var(--sketch_accent);
     pointer-events: none;
   }
 
   .dof.error {
     color: var(--color-error);
+  }
+
+  .coords {
+    position: absolute;
+    pointer-events: none;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: color-mix(in oklch, var(--color-popover) 88%, transparent);
+    border: 1px solid var(--color-border);
+    color: var(--color-muted-foreground);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    z-index: 5;
   }
 
   .navbar {
@@ -569,19 +91,30 @@
     display: flex;
     align-items: center;
     gap: 3px;
+    background: color-mix(in oklch, var(--color-popover) 90%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px -4px rgb(0 0 0 / 28%);
+    padding: 3px 6px;
+    height: 34px;
   }
 
   .navbar button {
     width: 26px;
     height: 26px;
     border: none;
+    border-radius: 6px;
     background: transparent;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
+    cursor: pointer;
+    transition: background-color 100ms ease;
   }
 
+  .navbar button:hover,
   .navbar button.active {
     background: var(--color-accent);
   }
@@ -613,11 +146,45 @@
   }
 
   /* Placement maths in src/ui/sketch/dims.ts (VALUE_BOX = 76x24, DIM_EDITOR = 90x22) depend on these exact dimensions. */
-  .valuebox { position: absolute; width: 76px; height: 24px; font-size: 12px; font-variant-numeric: tabular-nums; border: 1px solid var(--color-input); border-radius: 5px; background: var(--color-popover); color: var(--color-foreground); padding: 0 5px; box-shadow: 0 2px 8px rgb(0 0 0 / 22%); }
-  .valuebox.locked { background: var(--color-accent); border-color: var(--color-primary); }
-  .valuebox:focus { outline: 2px solid var(--color-ring); outline-offset: -1px; }
+  .valuebox {
+    position: absolute;
+    width: 76px;
+    height: 24px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--color-input);
+    border-radius: 5px;
+    background: var(--color-popover);
+    color: var(--color-foreground);
+    padding: 0 5px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+  }
 
-  .dimeditor { position: absolute; width: 90px; max-width: 220px; height: 22px; font-size: 12px; font-variant-numeric: tabular-nums; border: 1px solid var(--color-ring); border-radius: 5px; background: var(--color-card); color: var(--color-foreground); padding: 0 5px; z-index: 5; box-shadow: 0 2px 8px rgb(0 0 0 / 22%); }
+  .valuebox.locked {
+    background: var(--color-accent);
+    border-color: var(--color-primary);
+  }
+
+  .valuebox:focus {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -1px;
+  }
+
+  .dimeditor {
+    position: absolute;
+    width: 90px;
+    max-width: 220px;
+    height: 22px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--color-ring);
+    border-radius: 5px;
+    background: var(--color-card);
+    color: var(--color-foreground);
+    padding: 0 5px;
+    z-index: 5;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+  }
 
   .canvas-value {
     position: absolute;
@@ -642,6 +209,7 @@
     width: 72px;
     height: 22px;
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     border: 1px solid var(--color-input);
     border-radius: 4px;
     background: var(--color-card);
@@ -662,6 +230,7 @@
     border-radius: 5px;
     color: var(--color-foreground);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     pointer-events: none;
     z-index: 5;
@@ -673,6 +242,10 @@
     font-weight: 600;
     color: var(--sketch_accent);
     pointer-events: none;
+  }
+
+  .sketch-overlay text {
+    font-variant-numeric: tabular-nums;
   }
 
   .sketch-overlay .dimtext {
@@ -737,6 +310,19 @@
     fill: none;
     stroke: rgb(38 120 218 / 80%);
     stroke-width: 2;
+  }
+
+  .demos-link,
+  .replay-card,
+  .replay-caption,
+  .wheel-hint,
+  .demo-banner {
+    background: color-mix(in oklch, var(--color-popover) 94%, transparent);
+    backdrop-filter: blur(12px);
+    border-color: var(--color-border);
+    border-radius: 10px;
+    color: var(--color-popover-foreground);
+    box-shadow: 0 8px 24px -6px rgb(0 0 0 / 28%);
   }
 
   .replay-card {
@@ -868,7 +454,7 @@
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color 120ms ease;
+    transition: background-color 120ms ease, opacity 120ms ease;
   }
 
   .demo-btn:hover:not(:disabled) {
@@ -886,12 +472,24 @@
     color: var(--color-primary-foreground);
   }
 
+  .demo-btn.primary:hover:not(:disabled) {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    opacity: 0.9;
+  }
+
   .demo-btn.stop {
     background: var(--color-destructive);
     border-color: var(--color-destructive);
     color: var(--color-destructive-foreground);
     min-width: 88px;
     justify-content: center;
+  }
+
+  .demo-btn.stop:hover:not(:disabled) {
+    background: var(--color-destructive);
+    color: var(--color-destructive-foreground);
+    opacity: 0.9;
   }
 
   .demo-close {
@@ -950,6 +548,7 @@
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
+    transition: background-color 120ms ease, opacity 120ms ease;
   }
 
   .wheel-hint-btn:hover {
@@ -960,6 +559,12 @@
     background: var(--color-primary);
     border-color: var(--color-primary);
     color: var(--color-primary-foreground);
+  }
+
+  .wheel-hint-btn.primary:hover {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    opacity: 0.9;
   }
 
   .wheel-hint-close {

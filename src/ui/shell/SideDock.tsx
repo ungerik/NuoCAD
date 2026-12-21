@@ -3,8 +3,9 @@
 // Viewport using T3 Code's sidebar/message/code semantic CSS tokens.
 
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { create } from "zustand";
+import { Button } from "../components/ui/button.js";
 
 const MIN_WIDTH = 260;
 const MAX_WIDTH = 560;
@@ -37,19 +38,32 @@ export const useSideDock = create<SideDockState>()((set) => ({
 
 export function SideDock() {
   const { open, width, title, content, setOpen, setWidth } = useSideDock();
+  const stopResizeRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => stopResizeRef.current?.(), []);
+
+  useEffect(() => {
+    if (!open || content === null) stopResizeRef.current?.();
+  }, [open, content]);
+
   if (!open || content === null) return null;
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
+    stopResizeRef.current?.();
     const startX = e.clientX;
     const startWidth = width;
     const onMove = (ev: PointerEvent) => setWidth(startWidth - (ev.clientX - startX));
-    const onUp = () => {
+    const stop = () => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      if (stopResizeRef.current === stop) stopResizeRef.current = null;
     };
+    stopResizeRef.current = stop;
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
   };
 
   return (
@@ -71,15 +85,15 @@ export function SideDock() {
         className="flex h-9 shrink-0 items-center justify-between border-b border-sidebar-border px-3"
       >
         <span className="truncate text-xs font-semibold text-foreground">{title}</span>
-        <button
-          type="button"
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
           aria-label={`Close ${title}`}
           title="Close"
           onClick={() => setOpen(false)}
-          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground"
         >
           <X className="size-3.5" />
-        </button>
+        </Button>
       </div>
       <div data-workspace-area="conversation" className="min-h-0 flex-1 overflow-y-auto bg-background">
         {content}

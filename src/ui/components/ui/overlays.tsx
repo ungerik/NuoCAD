@@ -9,7 +9,8 @@ import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import { Check, ChevronDown } from "lucide-react";
 import type * as React from "react";
-import { cn } from "../../lib/cn";
+import { cn } from "../../lib/cn.js";
+import { usePortalContainer } from "./portal.js";
 
 /* ---- Popover ---- */
 export const Popover = BasePopover.Root;
@@ -26,13 +27,14 @@ export function PopoverPopup({
   readonly sideOffset?: number;
   readonly align?: "start" | "center" | "end";
 }) {
+  const container = usePortalContainer();
   return (
-    <BasePopover.Portal>
+    <BasePopover.Portal {...(container ? { container } : {})}>
       <BasePopover.Positioner sideOffset={sideOffset} align={align} className="z-50">
         <BasePopover.Popup
           data-slot="popover-popup"
           className={cn(
-            "min-w-44 rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg outline-none",
+            "nuocad-root min-w-44 rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg outline-none",
             "transition-all duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
             className,
           )}
@@ -60,13 +62,14 @@ export function MenuPopup({
   readonly sideOffset?: number;
   readonly align?: "start" | "center" | "end";
 }) {
+  const container = usePortalContainer();
   return (
-    <BaseMenu.Portal>
+    <BaseMenu.Portal {...(container ? { container } : {})}>
       <BaseMenu.Positioner sideOffset={sideOffset} align={align} className="z-50">
         <BaseMenu.Popup
           data-slot="menu-popup"
           className={cn(
-            "min-w-48 max-h-[calc(100vh-16px)] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none",
+            "nuocad-root min-w-48 max-h-[calc(100vh-16px)] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none",
             "transition-all duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
             className,
           )}
@@ -131,13 +134,14 @@ export function SelectTrigger({ className, children, ...props }: React.Component
 }
 
 export function SelectPopup({ className, children, ...props }: React.ComponentProps<typeof BaseSelect.Popup>) {
+  const container = usePortalContainer();
   return (
-    <BaseSelect.Portal>
+    <BaseSelect.Portal {...(container ? { container } : {})}>
       <BaseSelect.Positioner sideOffset={4} className="z-50">
         <BaseSelect.Popup
           data-slot="select-popup"
           className={cn(
-            "min-w-[var(--anchor-width)] max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none",
+            "nuocad-root min-w-[var(--anchor-width)] max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none",
             className,
           )}
           {...props}
@@ -179,13 +183,14 @@ export function TooltipPopup({
   children,
   ...props
 }: React.ComponentProps<typeof BaseTooltip.Popup> & { readonly sideOffset?: number }) {
+  const container = usePortalContainer();
   return (
-    <BaseTooltip.Portal>
+    <BaseTooltip.Portal {...(container ? { container } : {})}>
       <BaseTooltip.Positioner sideOffset={sideOffset} className="z-50">
         <BaseTooltip.Popup
           data-slot="tooltip-popup"
           className={cn(
-            "max-w-72 rounded-md border border-border bg-popover px-2.5 py-1.5 text-2xs text-popover-foreground shadow-md",
+            "nuocad-root max-w-72 rounded-md border border-border bg-popover px-2.5 py-1.5 text-2xs text-popover-foreground shadow-md",
             "transition-opacity duration-100 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0",
             className,
           )}
