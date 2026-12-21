@@ -163,7 +163,10 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(detectMcpEdition({ desktopEdition: null })).toBe("web");
     stopInner();
     expect(detectMcpEdition()).toBe("electron");
+    // The in-app window shows the host's endpoint: it closes when the host unmounts.
+    useMcpTutorial.setState({ open: true });
     stopOuter();
+    expect(useMcpTutorial.getState().open).toBe(false);
     expect(detectMcpEdition({ desktopEdition: null })).toBe("web");
   });
 

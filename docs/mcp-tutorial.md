@@ -28,11 +28,11 @@ By the end of this tutorial you will have a working AI agent connected to NuoCAD
 <!-- edition:web -->
 ## Step 1: Start `nuocad-bridge` on your computer
 
-Install the NuoCAD release tarball into a folder on your machine and start the local bridge. Using `npx --no-install` ensures npm runs the local package you installed and never fetches an unrelated package from the public registry.
+Install the NuoCAD release tarball into a folder on your machine, together with the MCP SDK the bridge's agent relay needs (an optional dependency npm leaves out on its own: without it the bridge still pairs and runs compute jobs, but answers every MCP request with an error), and start the local bridge. Using `npx --no-install` ensures npm runs the local package you installed and never fetches an unrelated package from the public registry.
 
 ```sh
 mkdir -p ~/nuocad-bridge && cd ~/nuocad-bridge
-npm install https://github.com/ungerik/NuoCAD/releases/download/v{{version}}/nuocad-{{version}}.tgz
+npm install https://github.com/ungerik/NuoCAD/releases/download/v{{version}}/nuocad-{{version}}.tgz '@modelcontextprotocol/sdk@^1.32.0'
 npx --no-install nuocad-bridge
 ```
 
@@ -111,7 +111,7 @@ npx --no-install nuocad-bridge --mcp-setup
 It outputs a command of the form:
 
 ```sh
-claude mcp add --transport http nuocad {{mcpUrl}} \
+claude mcp add --transport http nuocad '{{mcpUrl}}' \
   --header "Authorization: Bearer <your-bridge-mcp-token>"
 ```
 <!-- /edition -->
@@ -121,7 +121,7 @@ claude mcp add --transport http nuocad {{mcpUrl}} \
 Click **Copy Setup Commands** in **Preferences › Compute & MCP** and run the copied Claude Code command, which has the form:
 
 ```sh
-claude mcp add --transport http nuocad {{mcpUrl}} \
+claude mcp add --transport http nuocad '{{mcpUrl}}' \
   --header "Authorization: Bearer <your-mcp-token>"
 ```
 <!-- /edition -->
@@ -144,7 +144,7 @@ Run `npx --no-install nuocad-bridge --mcp-setup` to print your token, then expor
 
 ```sh
 export NUOCAD_MCP_TOKEN=<your-bridge-mcp-token>
-codex mcp add nuocad --url {{mcpUrl}} --bearer-token-env-var NUOCAD_MCP_TOKEN
+codex mcp add nuocad --url '{{mcpUrl}}' --bearer-token-env-var NUOCAD_MCP_TOKEN
 ```
 <!-- /edition -->
 <!-- edition:electron -->
@@ -154,7 +154,7 @@ Click **Copy Setup Commands** in **Preferences › Compute & MCP** and run the c
 
 ```sh
 export NUOCAD_MCP_TOKEN=<your-mcp-token>
-codex mcp add nuocad --url {{mcpUrl}} --bearer-token-env-var NUOCAD_MCP_TOKEN
+codex mcp add nuocad --url '{{mcpUrl}}' --bearer-token-env-var NUOCAD_MCP_TOKEN
 ```
 <!-- /edition -->
 

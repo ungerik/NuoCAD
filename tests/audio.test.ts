@@ -554,6 +554,18 @@ describe("recording voice notes", () => {
     mouse("mouseup", 0);
     expect(mStopped).toBe(before + 1); // only the bound button's release is kept from the app
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800, 500, 600, 700]));
+    // Behind a modal window (here the in-app MCP Tutorial) the bound button starts no note, as the voice key does not;
+    // its press stays away from the page all the same, so a side button does not go Back behind the window.
+    useMcpTutorial.setState({ open: true });
+    try {
+      const prevented = mPrevented;
+      mouse("mousedown", 4);
+      expect(useVoice.getState().recording).toBeNull();
+      expect(mPrevented).toBe(prevented + 1);
+      mouse("mouseup", 4);
+    } finally {
+      useMcpTutorial.setState({ open: false });
+    }
   });
 
   // Value: protects=a note added after the design was built: replaying the open design, the slider moved to a step and

@@ -411,6 +411,12 @@ export function installVoice(): () => void {
   // Mouse events, not pointer events: a pointer's down and up come only for its first button pressed and its last
   // released, so a button pressed while another is held (the left one, to orbit while speaking) would be missed.
   const button = (down: boolean) => (e: MouseEvent) => {
+    // A modal window takes the bound button's press as it takes the key's: no note starts behind it (the browser's
+    // own action for the button, Back for a side button, stays suppressed). A release still ends a note running.
+    if (down && anyModalOpen()) {
+      if (bound(e)) e.preventDefault(), e.stopPropagation();
+      return;
+    }
     if (voiceInput({ kind: "mouse", button: e.button, down })) e.preventDefault(), e.stopPropagation();
     else if (bound(e)) e.preventDefault(), e.stopPropagation();
   };

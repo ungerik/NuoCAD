@@ -76,6 +76,8 @@ export function configureMcpTutorial(options: McpTutorialOptions | undefined): (
   configuredOptions = next;
   return () => {
     if (configuredOptions === next) configuredOptions = prev;
+    // The in-app window shows this host's endpoint and name: it closes with the host rather than outlive it.
+    closeMcpTutorial();
   };
 }
 
