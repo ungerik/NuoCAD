@@ -206,6 +206,8 @@ input, select, textarea { font: inherit; }
 .btn { min-width: 64px; height: 24px; border-radius: 3px; border: 1px solid var(--border); background: var(--panel_header); color: var(--text); padding: 0 10px; }
 .btn:hover:not(:disabled) { background: var(--hover); }
 .btn.ok { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn.ok:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, #fff); border-color: color-mix(in srgb, var(--accent) 85%, #fff); }
+[data-theme="light"] .btn.ok:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, #000); border-color: color-mix(in srgb, var(--accent) 85%, #000); }
 .btn.ok:disabled { background: transparent; color: var(--text_dim); border-color: var(--border); }
 .btn.ok.waiting { cursor: progress; opacity: 0.7; }
 .dialog .measures { grid-column: 1 / span 2; font-size: 12.5px; line-height: 18px; }
@@ -384,6 +386,7 @@ input, select, textarea { font: inherit; }
 .wheel-hint-btn:hover { background: var(--hover); }
 .wheel-hint-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .wheel-hint-btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+[data-theme="light"] .wheel-hint-btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, #000); }
 .wheel-hint-close { flex: none; width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: none; color: var(--text_dim); cursor: pointer; }
 .wheel-hint-close:hover { background: var(--hover); color: var(--text); }
 .wheel-hint-close svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
@@ -398,8 +401,10 @@ input, select, textarea { font: inherit; }
 .demo-btn:disabled { opacity: 0.5; cursor: default; }
 .demo-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .demo-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+[data-theme="light"] .demo-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, #000); }
 .demo-btn.stop { background: var(--error); border-color: var(--error); color: #fff; min-width: 96px; justify-content: center; }
 .demo-btn.stop:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 85%, #fff); }
+[data-theme="light"] .demo-btn.stop:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 85%, #000); }
 .demo-close { width: 28px; height: 28px; border: none; border-radius: 4px; background: none; color: var(--text_dim); font-size: 20px; line-height: 1; cursor: pointer; }
 .demo-close:hover { background: var(--hover); color: var(--text); }
 .replay-caption.under-banner { top: 76px; }
