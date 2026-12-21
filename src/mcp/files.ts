@@ -16,9 +16,14 @@ import type { LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
-import { projectToEntries } from "../project/tree.js";
+import { encodeMaxPng } from "../project/png.js";
+import { applyAutoPreview, PREVIEW_HEIGHT, PREVIEW_WIDTH, screenshotsOf } from "../project/screenshots.js";
 import { loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
 import { StorageError } from "../storage/types.js";
+import { turned } from "../view/cameras.js";
+import { DEFAULT_CAMERA } from "../view/orbit.js";
+import { renderScene } from "../view/render.js";
+import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -163,22 +168,25 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   const saveNow = async (params: Record<string, unknown>, ctx: ToolContext, design: number): ReturnType<CommandHandler> => {
     const given = typeof params["path"] === "string" ? params["path"] : current.file;
     if (!given) return refuse("the design has no file yet: give a path", "/path", undefined);
+    // Confine the path BEFORE probing the filesystem so paths outside `root` cannot be probed for existence/type.
+    const target = inside(given, "/path", false);
+    if (typeof target !== "string") return target;
     const ext = path.extname(given).toLowerCase();
     const askedFormat = params["format"] === "directory" || params["format"] === "zip" ? params["format"] : null;
-    const isDirTarget = askedFormat === "directory" || (askedFormat === null && ext !== ".nuocad" && ext !== ".jsonl" && (() => {
-      try {
-        return fs.statSync(path.resolve(root, given)).isDirectory();
-      } catch {
-        return false;
-      }
-    })());
+    let existsAsDir = false;
+    try {
+      existsAsDir = fs.statSync(target).isDirectory();
+    } catch {
+      existsAsDir = false;
+    }
+    if (askedFormat === "zip" && existsAsDir) {
+      return refuse(`${given}: a directory already exists at that path; pass format: "directory" or choose another path`, "/path", given);
+    }
+    const isDirTarget = askedFormat === "directory" || (askedFormat === null && ext !== ".jsonl" && existsAsDir);
     if (!isDirTarget && ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad), a directory (format: "directory"), or a bare log (.jsonl)`, "/path", given);
     if (design !== opened) return { structured: null, error: { code: "Conflict", what: `${given}: another design was opened before this save ran; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/path" } } };
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
-    // Resolved here for the Also save as names, and again right before the write.
-    const target = inside(given, "/path", false);
-    if (typeof target !== "string") return target;
     // The path resolved again after an await: a directory swapped meanwhile (for a link out of the root, say) is refused.
     const moved = () => (inside(given, "/path", false) === target ? null : refuse(`${given}: its directory changed while the design was saved`, "/path", given));
     // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
@@ -242,6 +250,28 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const unstage = () => {
       for (const st of staged) fs.rmSync(st.tmp, { force: true });
     };
+    // Auto-generate `preview.png` for headless saves when preview mode is `"auto"` (no-op if pinned or bare log).
+    let autoPreviewComputed = false;
+    let autoPreviewPng: Uint8Array | null = null;
+    if (isDirTarget || ext === ".nuocad") {
+      const baseProject = current.project ?? newProject(r.log);
+      if (screenshotsOf(baseProject).preview.mode === "auto") {
+        try {
+          const snapRes = await ctx.request({ kind: "snapshot" });
+          if (snapRes.kind === "snapshot" && snapRes.snapshot.state.revision === r.revision) {
+            autoPreviewComputed = true;
+            if (snapRes.snapshot.bodies.length > 0) {
+              const scene = sceneOfSnapshot(snapRes.snapshot);
+              const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene));
+              const { img } = renderScene(scene, cam, PREVIEW_WIDTH, PREVIEW_HEIGHT, null, { grid: false, axes: false });
+              autoPreviewPng = encodeMaxPng(img.data, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+            }
+          }
+        } catch {
+          // Best-effort: never fail a save if headless preview rendering fails.
+        }
+      }
+    }
     // Past the last await: the design and its project are taken as they are now, so an export record added meanwhile
     // (exportTo) is kept, and a design opened meanwhile is not written under this one's log.
     if (design !== opened) {
@@ -251,6 +281,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of assets) files.set(name, bytes);
     let saved: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
+    if (autoPreviewComputed) saved = applyAutoPreview(saved, autoPreviewPng);
     const rows: { format: AlsoExportFormat; path: string; error?: string; evidence?: string }[] = [];
     if (at) {
       const recorded = recordAlsoExports(saved, made.filter((f) => !failed.has(f.format)), at, rel, new Date().toISOString());
@@ -268,9 +299,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     let writtenBytes: number;
     try {
       if (isDirTarget) {
-        const entries = projectToEntries(saved, undefined, { maxPngCompression: true });
-        writtenBytes = [...entries.values()].reduce((sum, b) => sum + b.length, 0);
-        saveDirectory(target, localLocator(target, "directory"), saved);
+        const res = saveDirectory(target, localLocator(target, "directory"), saved);
+        writtenBytes = res.totalBytes ?? 0;
       } else {
         const bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
         if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);

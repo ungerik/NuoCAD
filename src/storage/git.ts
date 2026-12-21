@@ -207,11 +207,12 @@ export class LocalGitBackend implements VersionedStorageBackend {
       };
     }
 
-    const prefix = p.subpath ? `${p.subpath}/` : "";
     const treeSpec = p.subpath ? `${commitSha}:${p.subpath}` : commitSha;
-    const rawTree = await this.gitText(p.repoPath, ["ls-tree", "-r", "-l", "--full-tree", treeSpec]);
+    // Use `-c core.quotepath=false` so non-ASCII filenames are emitted verbatim; paths from `<commit>:<subpath>` are
+    // already relative to `<subpath>`, so do NOT strip `subpath/` again.
+    const rawTree = await this.gitText(p.repoPath, ["-c", "core.quotepath=false", "ls-tree", "-r", "-l", treeSpec]);
     const treeEntries: { readonly rel: string; readonly sha: string; readonly size: number }[] = [];
-    let ignoreFileText: string | null = null;
+    let ignoreSha: string | null = null;
 
     for (const line of rawTree.split("\n")) {
       if (!line.trim()) continue;
@@ -222,15 +223,15 @@ export class LocalGitBackend implements VersionedStorageBackend {
       if (meta[1] !== "blob") continue;
       const sha = meta[2]!;
       const size = Number(meta[3]);
-      const fullPath = line.slice(tab + 1);
-      const rel = prefix && fullPath.startsWith(prefix) ? fullPath.slice(prefix.length) : fullPath;
+      const rel = line.slice(tab + 1);
       if (rel === NUOCAD_IGNORE_FILE) {
-        ignoreFileText = new TextDecoder().decode(await this.gitBytes(p.repoPath, ["cat-file", "blob", sha]));
+        ignoreSha = sha;
         continue;
       }
       treeEntries.push({ rel, sha, size });
     }
 
+    const ignoreFileText = ignoreSha ? new TextDecoder().decode(await this.gitBytes(p.repoPath, ["cat-file", "blob", ignoreSha])) : null;
     const matcher = createIgnoreMatcher({ ignoreFileText });
     const entries = new Map<string, Uint8Array>();
     let total = 0;
@@ -240,6 +241,7 @@ export class LocalGitBackend implements VersionedStorageBackend {
       total += item.size;
       if (total > MAX_TOTAL_BYTES) throw new StorageError("TooLarge", `project exceeds ${MAX_TOTAL_BYTES} bytes in total`);
       if (entries.size >= MAX_ENTRIES) throw new StorageError("TooLarge", `project exceeds ${MAX_ENTRIES} entries`);
+      // diff-guard-ok: bounded by MAX_ENTRIES and MAX_TOTAL_BYTES for on-demand historical commit loadAt
       entries.set(item.rel, await this.gitBytes(p.repoPath, ["cat-file", "blob", item.sha]));
     }
 
@@ -257,6 +259,12 @@ export class LocalGitBackend implements VersionedStorageBackend {
   async save(locator: ProjectLocator, project: Project, options?: SaveOptions): Promise<SavedState> {
     const p = parseParams(locator);
     const includeSessions = options?.includeSessions ?? false; // Decision D7: exclude sessions/ in Git by default
+    if (p.branch) {
+      const activeBranch = await this.currentBranch(p.repoPath);
+      if (activeBranch && activeBranch !== p.branch) {
+        throw new StorageError("Conflict", `repository is on branch ${activeBranch}, not ${p.branch}`);
+      }
+    }
     const currentHead = await this.headSha(p.repoPath);
     if (!options?.force && options?.previous?.revisionToken && currentHead && options.previous.revisionToken !== currentHead) {
       throw new StorageError("Conflict", `repository HEAD moved from ${options.previous.revisionToken.slice(0, 7)} to ${currentHead.slice(0, 7)}`, {
@@ -284,7 +292,16 @@ export class LocalGitBackend implements VersionedStorageBackend {
     } else {
       const entries = projectToEntries(project, undefined, { includeSessions, maxPngCompression: true });
       const diff = diffEntries(options?.previous?.entryDigests, entries);
-      saveDirectory(target, { ...locator, encoding: "directory" }, project, { ...options, includeSessions, templateFiles: undefined, alsoExports: undefined });
+      // LocalGitBackend already validated Git HEAD concurrency above; pass only entryDigests (not the Git commit SHA)
+      // to saveDirectory so it doesn't compare a Git SHA against an mtime:size token.
+      saveDirectory(target, { ...locator, encoding: "directory" }, project, {
+        ...options,
+        previous: options?.previous?.entryDigests ? { entryDigests: options.previous.entryDigests } : undefined,
+        force: true,
+        includeSessions,
+        templateFiles: undefined,
+        alsoExports: undefined,
+      });
       const prefix = p.subpath ? `${p.subpath}/` : "";
       for (const rel of entries.keys()) stagePaths.push(`${prefix}${rel}`);
       for (const rel of diff.removed) stagePaths.push(`${prefix}${rel}`);
@@ -315,17 +332,32 @@ export class LocalGitBackend implements VersionedStorageBackend {
     }
 
     const uniqueStage = [...new Set(stagePaths)];
-    if (uniqueStage.length > 0) {
-      // Stage adds, modifications, and removals ONLY for project-managed paths (never unrelated dirty repo files).
-      await this.gitText(p.repoPath, ["add", "-A", "--", ...uniqueStage]);
+    // Filter out removed paths that exist neither on disk nor in the Git index (git add fails on unknown paths).
+    const trackedOut = currentHead ? await this.gitText(p.repoPath, ["-c", "core.quotepath=false", "ls-files"]) : "";
+    const tracked = new Set(trackedOut ? trackedOut.split("\n").filter(Boolean) : []);
+    const existingOrTracked = uniqueStage.filter(
+      (rel) => tracked.has(rel) || fs.existsSync(path.join(p.repoPath, ...rel.split("/"))),
+    );
+    if (existingOrTracked.length > 0) {
+      const normalPaths: string[] = [];
+      const forcedPaths: string[] = [];
+      for (const rel of existingOrTracked) {
+        if (includeSessions && (rel.startsWith("sessions/") || rel.includes("/sessions/"))) forcedPaths.push(rel);
+        else normalPaths.push(rel);
+      }
+      if (normalPaths.length > 0) await this.gitText(p.repoPath, ["add", "-A", "--", ...normalPaths]);
+      if (forcedPaths.length > 0) await this.gitText(p.repoPath, ["add", "-f", "-A", "--", ...forcedPaths]);
     }
 
-    // Check if anything is actually staged before committing.
-    const stagedDiff = await this.gitText(p.repoPath, ["diff", "--cached", "--name-only"]);
+    // Scope cached diff strictly to project paths so unrelated staged files never trigger a failing commit.
+    const stagedDiff =
+      existingOrTracked.length > 0
+        ? await this.gitText(p.repoPath, ["diff", "--cached", "--name-only", "--", ...existingOrTracked])
+        : "";
     let commitSha = currentHead ?? undefined;
     if (stagedDiff.length > 0) {
       const message = options?.commitMessage?.trim() || `Save ${locator.displayName}`;
-      await this.gitText(p.repoPath, ["commit", "-m", message, "--", ...uniqueStage]);
+      await this.gitText(p.repoPath, ["commit", "-m", message, "--", ...existingOrTracked]);
       commitSha = (await this.headSha(p.repoPath)) ?? undefined;
     }
 

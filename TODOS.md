@@ -166,6 +166,32 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P2 — File storage: Agent parity, OAuth flows, and Electron OS integration
+
+- **What:** Follow-ups from `docs/plans/2026-12-21-file-storage.md` (abstract storage layer, screenshots/preview,
+  Git/GitHub, and cloud backends):
+  1. **Agent parity (MCP commands not yet exposed):**
+     - `project.screenshot.add`, `project.screenshot.list`, `project.screenshot.remove`, `project.screenshot.set_preview`,
+       `project.screenshot.set_auto_preview`: screenshots live in sidecar `screenshots.jsonl` + `assets/<sha256>.png`
+       (outside `log.jsonl`) and currently have UI buttons in `SaveDialog` and library helpers in `src/project/screenshots.ts`,
+       but no MCP registry commands yet. Reason: deferred to keep `file.save` / `doc.open` directory support focused and
+       keep sidecar-editing MCP commands aligned with voice-note (`audio.jsonl`) MCP design.
+     - `storage.list`, `storage.preview`, `git.status`, `git.branches`, `git.history`, `git.load_commit`: currently
+       available through the TypeScript `StorageBackend` / `VersionedStorageBackend` APIs (`src/storage/`) and UI
+       Save/Load dialogs, while MCP `file.save` / `doc.open` covers local `.nuocad` ZIPs and unpacked directories. Reason:
+       remote-backend credentials live in the host/browser, and multi-backend MCP scoping requires a host-configured
+       backend allowlist so agents cannot exfiltrate designs to arbitrary endpoints.
+  2. **Browser OAuth 2.0 PKCE & Google Picker UX:** Dropbox, Google Drive (`drive.file`), OneDrive, and GitHub
+     currently accept access tokens / PATs in the browser SPA (with `rememberCredentials` defaulting to memory-only).
+     Add 1-click OAuth 2.0 PKCE popup sign-in (and GitHub Device Flow in Electron / `nuocad-bridge`, plus Google Picker
+     for Drive) once app client IDs / redirect URIs are registered for `nuocad.com`.
+  3. **Electron IPC & native OS thumbnail providers (`QLThumbnailProvider`, `IThumbnailProvider`, `.thumbnailer`) and
+     opt-in Git-safe folder icons:** Split onto stacked branch `feat/os-thumbnail-providers` (depends on Electron edition
+     PR #83 landing).
+- **Why:** Keeps `AGENTS.md` Agent Parity honest, tracks OAuth polish separately from the core storage/API layer, and
+  decouples native OS thumbnail extensions from the web/Node storage PR.
+- **Effort:** S–M per item. **Priority:** P2. **Depends on:** `docs/plans/2026-12-21-file-storage.md`; item 3 depends on PR #83.
+
 ## P2 — References across components into a placed component: what the frame mapping leaves
 
 - **What:** step A2's frame mapping, occurrence path and recorded frames are built (2026-12-20, "Frames, as upstream at

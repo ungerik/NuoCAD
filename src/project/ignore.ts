@@ -63,16 +63,15 @@ export interface IgnoreMatcher {
   ignores(relPath: string, isDir?: boolean): boolean;
 }
 
-/** Parses a `.nuocad-ignore` file (gitignore syntax) into individual pattern lines. */
+/** Parses a `.nuocad-ignore` file (gitignore syntax) into raw pattern lines, preserving leading `\#` and `\!` escapes
+ *  and escaped trailing spaces (`\ `) until `compileRule` interprets them. */
 export function parseIgnoreFile(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
-    // Unescaped trailing spaces are trimmed (gitignore rule).
+    // Trim unescaped trailing spaces while keeping `\ ` escaped spaces intact.
     let line = raw;
     while (line.endsWith(" ") && !line.endsWith("\\ ")) line = line.slice(0, -1);
-    line = line.replace(/\\ /g, " ");
     if (!line || line.startsWith("#")) continue;
-    if (line.startsWith("\\#") || line.startsWith("\\!")) line = line.slice(1);
     out.push(line);
   }
   return out;
@@ -120,13 +119,17 @@ function normalizeRel(p: string): string {
 }
 
 function compileRule(raw: string): CompiledRule | null {
-  let pat = raw.trim();
+  let pat = raw;
+  while (pat.endsWith(" ") && !pat.endsWith("\\ ")) pat = pat.slice(0, -1);
   if (!pat || pat.startsWith("#")) return null;
   let negate = false;
   if (pat.startsWith("!")) {
     negate = true;
     pat = pat.slice(1);
+  } else if (pat.startsWith("\\#") || pat.startsWith("\\!")) {
+    pat = pat.slice(1);
   }
+  pat = pat.replace(/\\ /g, " ");
   if (!pat) return null;
   let dirOnly = false;
   if (pat.endsWith("/")) {

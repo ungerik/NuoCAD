@@ -268,69 +268,70 @@ describe("LocalFsBackend: zip + unpacked directory, .nuocad-ignore and fast prev
   });
 });
 
+function memoryOpfsDir(name = ""): OpfsDirHandle {
+  const files = new Map<string, { bytes: Uint8Array; lastModified: number }>();
+  const dirs = new Map<string, OpfsDirHandle>();
+  const handle: OpfsDirHandle = {
+    kind: "directory",
+    name,
+    async getDirectoryHandle(child, opts) {
+      let d = dirs.get(child);
+      if (!d) {
+        if (!opts?.create) throw new Error(`NotFoundError: ${child}`);
+        d = memoryOpfsDir(child);
+        dirs.set(child, d);
+      }
+      return d;
+    },
+    async getFileHandle(child, opts) {
+      if (!files.has(child)) {
+        if (!opts?.create) throw new Error(`NotFoundError: ${child}`);
+        files.set(child, { bytes: new Uint8Array(), lastModified: Date.now() });
+      }
+      const fh: OpfsFileHandle = {
+        kind: "file",
+        name: child,
+        async getFile() {
+          const entry = files.get(child)!;
+          return {
+            size: entry.bytes.length,
+            lastModified: entry.lastModified,
+            async arrayBuffer() {
+              return entry.bytes.slice().buffer;
+            },
+          };
+        },
+        async createWritable() {
+          const chunks: Uint8Array[] = [];
+          return {
+            async write(data) {
+              chunks.push(new Uint8Array(data));
+            },
+            async close() {
+              const total = chunks.reduce((s, c) => s + c.length, 0);
+              const out = new Uint8Array(total);
+              let at = 0;
+              for (const c of chunks) (out.set(c, at), (at += c.length));
+              files.set(child, { bytes: out, lastModified: Date.now() });
+            },
+          };
+        },
+      };
+      return fh;
+    },
+    async removeEntry(child) {
+      files.delete(child);
+      dirs.delete(child);
+    },
+    async *entries() {
+      for (const [k, d] of dirs) yield [k, d] as [string, OpfsDirHandle];
+      for (const k of files.keys()) yield [k, await handle.getFileHandle(k)] as [string, OpfsFileHandle];
+    },
+  };
+  return handle;
+}
+
 describe("OpfsBackend: Browser Workspace default (D4)", () => {
-  function memoryOpfsDir(name = ""): OpfsDirHandle {
-    const files = new Map<string, { bytes: Uint8Array; lastModified: number }>();
-    const dirs = new Map<string, OpfsDirHandle>();
-    const handle: OpfsDirHandle = {
-      kind: "directory",
-      name,
-      async getDirectoryHandle(child, opts) {
-        let d = dirs.get(child);
-        if (!d) {
-          if (!opts?.create) throw new Error(`NotFoundError: ${child}`);
-          d = memoryOpfsDir(child);
-          dirs.set(child, d);
-        }
-        return d;
-      },
-      async getFileHandle(child, opts) {
-        if (!files.has(child)) {
-          if (!opts?.create) throw new Error(`NotFoundError: ${child}`);
-          files.set(child, { bytes: new Uint8Array(), lastModified: Date.now() });
-        }
-        const fh: OpfsFileHandle = {
-          kind: "file",
-          name: child,
-          async getFile() {
-            const entry = files.get(child)!;
-            return {
-              size: entry.bytes.length,
-              lastModified: entry.lastModified,
-              async arrayBuffer() {
-                return entry.bytes.slice().buffer;
-              },
-            };
-          },
-          async createWritable() {
-            const chunks: Uint8Array[] = [];
-            return {
-              async write(data) {
-                chunks.push(new Uint8Array(data));
-              },
-              async close() {
-                const total = chunks.reduce((s, c) => s + c.length, 0);
-                const out = new Uint8Array(total);
-                let at = 0;
-                for (const c of chunks) (out.set(c, at), (at += c.length));
-                files.set(child, { bytes: out, lastModified: Date.now() });
-              },
-            };
-          },
-        };
-        return fh;
-      },
-      async removeEntry(child) {
-        files.delete(child);
-        dirs.delete(child);
-      },
-      async *entries() {
-        for (const [k, d] of dirs) yield [k, d] as [string, OpfsDirHandle];
-        for (const k of files.keys()) yield [k, await handle.getFileHandle(k)] as [string, OpfsFileHandle];
-      },
-    };
-    return handle;
-  }
 
   it("saves, lists, fast-previews, loads, and deletes projects in Browser OPFS", async () => {
     const root = memoryOpfsDir("root");
@@ -364,7 +365,7 @@ describe("LocalGitBackend: repo root, subdirectories, zip, history, template aut
     const repo = makeTempDir("nuocad-git-");
     try {
       execFileSync("git", ["init", "-b", "main"], { cwd: repo });
-      execFileSync("git", ["config", "user.email", "test@nuocad.local"], { cwd: repo });
+      execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: repo });
       execFileSync("git", ["config", "user.name", "NuoCAD Test"], { cwd: repo });
 
       const git = new LocalGitBackend();
@@ -406,7 +407,7 @@ describe("LocalGitBackend: repo root, subdirectories, zip, history, template aut
       const multiRepo = makeTempDir("nuocad-git-multi-");
       try {
         execFileSync("git", ["init", "-b", "main"], { cwd: multiRepo });
-        execFileSync("git", ["config", "user.email", "test@nuocad.local"], { cwd: multiRepo });
+        execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: multiRepo });
         execFileSync("git", ["config", "user.name", "NuoCAD Test"], { cwd: multiRepo });
         const subDirLoc = localGitLocator({ repoPath: multiRepo, subpath: "parts/rib", branch: "main" }, "directory");
         const subZipLoc = localGitLocator({ repoPath: multiRepo, subpath: "parts/spar.nuocad", branch: "main" }, "zip");
@@ -915,5 +916,245 @@ describe("StorageError type", () => {
     expect(err.remoteRevision).toBe("abc123");
     expect(entryDigests(new Map([["a", new Uint8Array([1])]])).size).toBe(1);
     expect(newProject("").manifest).toEqual({ format: "nuocad-project/1" });
+  });
+});
+
+describe("Code-review regression suite: ignore escapes, confinement, concurrency, Git/GitHub, MCP & CLI", () => {
+  it("supports escaped \\#, \\!, and trailing \\  patterns in .nuocad-ignore", () => {
+    const matcher = createIgnoreMatcher({
+      ignoreFileText: "\\#notes.txt\n\\!important.txt\ntrailing\\ \n",
+    });
+    expect(matcher.ignores("#notes.txt")).toBe(true);
+    expect(matcher.ignores("!important.txt")).toBe(true);
+    expect(matcher.ignores("trailing ")).toBe(true);
+    expect(matcher.ignores("trailing")).toBe(false);
+    expect(matcher.ignores("log.jsonl")).toBe(false);
+  });
+
+  it("LocalFsBackend guards symlink cycles, intermediate symlink write escapes, stale cleanup, and Conflict", async () => {
+    const tmp = makeTempDir("nuocad-localfs-reg-");
+    const outside = makeTempDir("nuocad-outside-");
+    try {
+      const backend = new LocalFsBackend({ root: tmp });
+      const dir = path.join(tmp, "part");
+      const loc = localLocator(dir, "directory");
+      const p1 = sampleProject(true);
+      const saved = await backend.save(loc, p1);
+
+      // 1. Symlink cycle inside project directory is refused cleanly (no infinite recursion).
+      fs.symlinkSync(dir, path.join(dir, "loop"));
+      await expect(backend.load(loc)).rejects.toMatchObject({ code: "BadFormat" });
+      fs.unlinkSync(path.join(dir, "loop"));
+
+      // 2. Stale non-ignored file is cleaned up even when `previous` is omitted, while ignored files stay.
+      fs.writeFileSync(path.join(dir, "stale.txt"), "old");
+      fs.writeFileSync(path.join(dir, "README.md"), "# Keep me\n");
+      fs.writeFileSync(path.join(dir, ".DS_Store"), "keep");
+      await backend.save(loc, p1);
+      expect(fs.existsSync(path.join(dir, "stale.txt"))).toBe(false);
+      expect(fs.existsSync(path.join(dir, "README.md"))).toBe(true);
+      expect(fs.existsSync(path.join(dir, ".DS_Store"))).toBe(true);
+
+      // 3. Optimistic concurrency: stale revisionToken throws Conflict; force: true succeeds.
+      fs.writeFileSync(path.join(dir, "log.jsonl"), p1.log + "\n");
+      await expect(
+        backend.save(loc, p1, { previous: { revisionToken: "stale:0", entryDigests: saved.entryDigests } }),
+      ).rejects.toMatchObject({ code: "Conflict" });
+      const forced = await backend.save(loc, p1, { previous: { revisionToken: "stale:0" }, force: true });
+      expect(forced.revisionToken).toBeDefined();
+
+      // 4. Intermediate symlink directory pointing outside project root is refused on write.
+      const dir2 = path.join(tmp, "escaped");
+      fs.mkdirSync(dir2);
+      fs.symlinkSync(outside, path.join(dir2, "assets"));
+      const withAsset: Project = {
+        ...p1,
+        files: new Map([...p1.files, ["assets/" + "a".repeat(64) + ".png", SAMPLE_PNG]]),
+      };
+      await expect(backend.save(localLocator(dir2, "directory"), withAsset)).rejects.toMatchObject({ code: "Forbidden" });
+      expect(fs.readdirSync(outside)).toEqual([]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("OpfsBackend preserves .nuocad-suffixed dir keys, checks Conflict, and cleans stale files without previous", async () => {
+    const fakeRoot = memoryOpfsDir();
+    const opfs = new OpfsBackend(() => Promise.resolve(fakeRoot));
+    const proj = sampleProject(true);
+    const dirLoc = opfsLocator("widget.nuocad", "directory");
+    const saved = await opfs.save(dirLoc, proj);
+    const listed = await opfs.list();
+    const found = listed.find((x) => x.encoding === "directory");
+    expect(found).toBeDefined();
+    // Loading the locator returned by list() succeeds verbatim.
+    const reloaded = await opfs.load(found!.locator);
+    expect(reloaded.project.log).toBe(proj.log);
+
+    // Optimistic concurrency check on OPFS.
+    await expect(opfs.save(dirLoc, proj, { previous: { revisionToken: "wrong-token" } })).rejects.toMatchObject({ code: "Conflict" });
+    await opfs.save(dirLoc, proj, { previous: { revisionToken: "wrong-token" }, force: true });
+
+    // Stale file cleanup without previous.entryDigests.
+    const extraFiles = new Map(proj.files);
+    extraFiles.set("extra.txt", new TextEncoder().encode("stale"));
+    await opfs.save(dirLoc, { ...proj, files: extraFiles });
+    expect((await opfs.load(dirLoc)).project.files.has("extra.txt")).toBe(true);
+    await opfs.save(dirLoc, proj); // no previous passed
+    expect((await opfs.load(dirLoc)).project.files.has("extra.txt")).toBe(false);
+    expect(saved.revisionToken).toBeDefined();
+  });
+
+  it("LocalGitBackend ignores unrelated staged files, force-adds opt-in sessions, checks branch, and loads non-ASCII subpaths", async () => {
+    const repo = makeTempDir("nuocad-git-reg-");
+    try {
+      execFileSync("git", ["init", "-b", "main"], { cwd: repo });
+      execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: repo });
+      execFileSync("git", ["config", "user.name", "NuoCAD Test"], { cwd: repo });
+
+      const git = new LocalGitBackend();
+      const rootInit = localGitLocator({ repoPath: repo, subpath: "", branch: "main" }, "directory", "GitReg");
+      await git.initAndSave(rootInit, sampleProject(false));
+
+      // Stage an unrelated file before saving; it must not leak into the NuoCAD commit.
+      fs.writeFileSync(path.join(repo, "unrelated.txt"), "staged before save\n");
+      execFileSync("git", ["add", "unrelated.txt"], { cwd: repo });
+
+      const base = sampleProject(true);
+      const files = new Map(base.files);
+      files.set("sessions/demo.jsonl", new TextEncoder().encode('{"kind":"session"}\n'));
+      const proj: Project = { ...base, files };
+      const loc = localGitLocator({ repoPath: repo, subpath: "parts/über-box", branch: "main" }, "directory", "Über Box");
+
+      // Wrong branch requested must throw Conflict.
+      const wrongBranchLoc = localGitLocator({ repoPath: repo, subpath: "parts/über-box", branch: "other-branch" }, "directory");
+      await expect(git.save(wrongBranchLoc, proj)).rejects.toMatchObject({ code: "Conflict" });
+
+      // Save with includeSessions: true (must force-add past .gitignore's `sessions/`).
+      const s1 = await git.save(loc, proj, { commitMessage: "Add über-box with sessions", includeSessions: true });
+      expect(s1.commitSha).toBeTruthy();
+
+      // Verify `unrelated.txt` was NOT committed and stays staged, while `sessions/demo.jsonl` WAS committed.
+      const committedFiles = execFileSync("git", ["-c", "core.quotepath=false", "show", "--pretty=", "--name-only", s1.commitSha!], {
+        cwd: repo,
+        encoding: "utf8",
+      })
+        .trim()
+        .split("\n");
+      expect(committedFiles).not.toContain("unrelated.txt");
+      expect(committedFiles).toContain("parts/über-box/sessions/demo.jsonl");
+
+      // loadAt works cleanly with subpath and non-ASCII directory name.
+      const atCommit = await git.loadAt(loc, s1.commitSha!);
+      expect(atCommit.project.log).toBe(proj.log);
+      expect(atCommit.project.files.has("sessions/demo.jsonl")).toBe(true);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("GitHubBackend respects useDefaultTemplate: false and retries auto_init ref races", async () => {
+    let refAttempts = 0;
+    const committedPaths: string[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "POST" && url.pathname === "/user/repos") {
+        return new Response(
+          JSON.stringify({ name: "bare-cad", full_name: "alice/bare-cad", default_branch: "main", private: false, owner: { login: "alice" } }),
+          { status: 201 },
+        );
+      }
+      if (method === "GET" && url.pathname === "/repos/alice/bare-cad/git/ref/heads/main") {
+        refAttempts++;
+        if (refAttempts < 2) return new Response(JSON.stringify({ message: "Git Repository is empty." }), { status: 409 });
+        return new Response(JSON.stringify({ object: { sha: "init_sha" } }), { status: 200 });
+      }
+      if (method === "GET" && url.pathname === "/repos/alice/bare-cad/git/commits/init_sha") {
+        return new Response(JSON.stringify({ tree: { sha: "init_tree" } }), { status: 200 });
+      }
+      if (method === "GET" && url.pathname === "/repos/alice/bare-cad/git/trees/init_tree") {
+        return new Response(JSON.stringify({ sha: "init_tree", tree: [], truncated: false }), { status: 200 });
+      }
+      if (method === "POST" && url.pathname === "/repos/alice/bare-cad/git/blobs") {
+        return new Response(JSON.stringify({ sha: "blob_sha" }), { status: 201 });
+      }
+      if (method === "POST" && url.pathname === "/repos/alice/bare-cad/git/trees") {
+        const body = JSON.parse(String(init?.body)) as { tree: { path: string }[] };
+        committedPaths.push(...body.tree.map((t) => t.path));
+        return new Response(JSON.stringify({ sha: "new_tree" }), { status: 201 });
+      }
+      if (method === "POST" && url.pathname === "/repos/alice/bare-cad/git/commits") {
+        return new Response(JSON.stringify({ sha: "commit_1" }), { status: 201 });
+      }
+      if (method === "PATCH" && url.pathname === "/repos/alice/bare-cad/git/refs/heads/main") {
+        return new Response(JSON.stringify({ object: { sha: "commit_1" } }), { status: 200 });
+      }
+      return new Response("unhandled", { status: 404 });
+    };
+    const gh = new GitHubBackend({ getToken: () => "tok", fetch: mockFetch });
+    const res = await gh.createRepoAndSave({ name: "bare-cad", subpath: "", useDefaultTemplate: false }, sampleProject(true));
+    expect(res.commitSha).toBe("commit_1");
+    expect(refAttempts).toBe(2);
+    expect(committedPaths).not.toContain("README.md");
+    expect(committedPaths).not.toContain(".gitignore");
+    expect(committedPaths).not.toContain(".gitattributes");
+    expect(committedPaths).not.toContain(".nuocad-ignore");
+    expect(committedPaths).toContain("manifest.json");
+    expect(committedPaths).toContain("log.jsonl");
+  });
+
+  it("ZIP cloud backends advertise canFastPreview: false", () => {
+    expect(new DropboxBackend({ getToken: () => "t" }).capabilities.canFastPreview).toBe(false);
+    expect(new GoogleDriveBackend({ getToken: () => "t" }).capabilities.canFastPreview).toBe(false);
+    expect(new OneDriveBackend({ getToken: () => "t" }).capabilities.canFastPreview).toBe(false);
+    expect(
+      new S3Backend({
+        getConfig: () => ({ endpoint: "https://s3.test", bucket: "b", region: "auto", accessKeyId: "k", secretAccessKey: "s" }),
+      }).capabilities.canFastPreview,
+    ).toBe(false);
+  });
+
+  it("MCP nodeFileHandlers confines before stat, handles .nuocad/ dirs, auto-renders preview.png, and scripts/project.ts checks dirs", async () => {
+    const tmp = makeTempDir("nuocad-mcp-reg-");
+    const outside = makeTempDir("nuocad-mcp-outside-");
+    try {
+      const rt = new CadRuntime(kernel, solver);
+      box(rt.ops);
+      const handlers = nodeFileHandlers({ root: tmp });
+      const ctx = toolContext(rt);
+
+      // 1. Confinement runs before statSync (outside directory returns BadParams "outside").
+      const escaped = await handlers["file.save"]!({ path: path.relative(tmp, outside) }, ctx);
+      expect(escaped.error).toMatchObject({ code: "BadParams", what: expect.stringContaining("outside") });
+
+      // 2. Existing `.nuocad/` directory saves as directory when format is omitted, and refuses explicit format: "zip".
+      const dotNuocadDir = path.join(tmp, "bundle.nuocad");
+      fs.mkdirSync(dotNuocadDir);
+      const refusedZip = await handlers["file.save"]!({ path: "bundle.nuocad", format: "zip" }, ctx);
+      expect(refusedZip.error).toMatchObject({ code: "BadParams" });
+
+      const savedDir = await handlers["file.save"]!({ path: "bundle.nuocad" }, ctx);
+      expect(savedDir.error).toBeUndefined();
+      expect(savedDir.structured).toMatchObject({ path: "bundle.nuocad", format: "directory", revision: 4 });
+      // 3. Headless save auto-generated preview.png for a design with a solid body.
+      const previewPath = path.join(dotNuocadDir, PREVIEW_FILE);
+      expect(fs.existsSync(previewPath)).toBe(true);
+      const previewBytes = new Uint8Array(fs.readFileSync(previewPath));
+      expect(previewBytes.slice(0, 4)).toEqual(new Uint8Array([137, 80, 78, 71]));
+      expect(decodePng(previewBytes).width).toBe(640);
+
+      // 4. `scripts/project.ts check <unpacked-dir>` reads the unpacked project directory cleanly.
+      const out = execFileSync("bun", ["scripts/project.ts", "check", dotNuocadDir], {
+        cwd: path.resolve(import.meta.dirname, ".."),
+        encoding: "utf8",
+      });
+      expect(out).toContain("schema 1");
+      expect(out).toContain("4 entries");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

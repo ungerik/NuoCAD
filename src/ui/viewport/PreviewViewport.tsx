@@ -2,32 +2,36 @@
 //
 // Shows a live 3D window initialized to the current viewport camera state, with the usual viewport manipulation
 // widgets (Compass + Orbit/Pan/Zoom/Fit/Home/Perspective controls), keyboard and mouse bindings (drag orbit/pan/zoom,
-// wheel zoom, arrow-key orbit, Ctrl+arrows pan, F6 fit, Home), and NO construction chrome (no toolbar, browser,
-// timeline, command line, sketch overlays, or picking). Renders directly from the mounted viewport's scene via
-// `drawModel` (no second WebGL context) and falls back to software rendering (`renderMeshes` + `encodePng`) in headless
+// wheel zoom, arrow-key orbit, Ctrl+arrows pan, Ctrl+1..7 standard views, F6 fit, Home, Esc clears sticky nav mode),
+// and NO construction chrome (no toolbar, browser, timeline, command line, origin, grid, sketch overlays, highlights,
+// or picking). Renders directly from the mounted viewport's scene via `drawModel(..., { cleanModel: true })` (no second
+// WebGL context) and falls back to the full camera-aware software renderer (`renderScene` + `encodeMaxPng`) in headless
 // environments.
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { encodeMaxPng, recompressPngMax } from "../../project/png";
-import { renderMeshes, THUMB_HEIGHT, THUMB_WIDTH } from "../../runtime/thumbnail";
 import type { DisplayTessellation } from "../../kernel/types";
+import { encodeMaxPng, recompressPngMax } from "../../project/png";
+import type { Snapshot } from "../../runtime/protocol";
+import { THUMB_HEIGHT, THUMB_WIDTH } from "../../runtime/thumbnail";
+import { renderScene } from "../../view/render";
+import { sceneOfSnapshot, type ViewScene } from "../../view/scene";
 import { Icon } from "../icons/Icon";
 import { prefs } from "../prefs";
 import { useStore } from "../store";
 import { agentCanvasReady, drawModel } from "./agentCanvas";
 import { CameraController, camera as mainCamera, fit, HOME, pan, zoomAt, type OrbitCamera } from "./camera";
 import { Compass } from "./Compass";
-import { wheelAction } from "./gestures";
+import { standardView, wheelAction } from "./gestures";
 import { arrowTurn, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import type { StickyMode } from "./NavBar";
-import { useViewSettings } from "./viewSettings";
+import { drawnCamera, useViewSettings } from "./viewSettings";
 
 export interface PreviewViewportHandle {
-  /** Captures the currently framed 3D preview as PNG bytes (`THUMB_WIDTH × THUMB_HEIGHT` = 640×400). */
-  capturePng(): Promise<Uint8Array | null>;
+  /** Captures the currently framed 3D preview as max-compressed PNG bytes (default 640×400). */
+  capturePng(width?: number, height?: number): Promise<Uint8Array | null>;
   /** Returns the current orbit camera state of the preview window. */
   getCamera(): OrbitCamera;
-  /** Fits the preview camera to the design's bodies. */
+  /** Fits the preview camera to the visible design bodies. */
   fitView(): void;
 }
 
@@ -39,7 +43,7 @@ export interface PreviewViewportProps {
 
 function modelBounds(): { readonly min: [number, number, number]; readonly max: [number, number, number] } | null {
   const s = useStore.getState();
-  const bodies = s.snapshot?.bodies ?? [];
+  const bodies = (s.snapshot?.bodies ?? []).filter((b) => !s.hiddenBodies.has(b.name));
   let x0 = Infinity, y0 = Infinity, z0 = Infinity;
   let x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   for (const b of bodies) {
@@ -58,12 +62,20 @@ function modelBounds(): { readonly min: [number, number, number]; readonly max: 
   return x0 <= x1 ? { min: [x0, y0, z0], max: [x1, y1, z1] } : null;
 }
 
-function visibleMeshes(): DisplayTessellation[] {
+/** Builds a clean software `ViewScene` of all visible bodies (with appearances, no sketches/chrome). */
+function buildSoftwareScene(): ViewScene | null {
   const s = useStore.getState();
-  return (s.snapshot?.bodies ?? [])
-    .filter((b) => !s.hiddenBodies.has(b.name))
-    .map((b) => s.meshes.get(b.meshId))
-    .filter((m): m is DisplayTessellation => m !== undefined);
+  if (!s.snapshot) return null;
+  const visibleBodies = s.snapshot.bodies.filter((b) => !s.hiddenBodies.has(b.name));
+  if (visibleBodies.length === 0) return null;
+  const meshes: Record<string, DisplayTessellation> = {};
+  for (const b of visibleBodies) {
+    const m = s.meshes.get(b.meshId);
+    if (m) meshes[b.meshId] = m;
+  }
+  if (Object.keys(meshes).length === 0) return null;
+  const snap: Snapshot = { ...s.snapshot, bodies: visibleBodies, sketches: [], meshes };
+  return sceneOfSnapshot(snap);
 }
 
 async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array | null> {
@@ -89,8 +101,14 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
   { width = 480, height = 300, className },
   ref,
 ) {
+  const perspectiveRef = useRef<boolean>(mainCamera.get().perspective);
   const controller = useMemo(() => {
     const c = new CameraController();
+    // Apply the same projection rule as the main viewport (honoring perspectiveFov and minimum eye distance).
+    c.setProjection((cam) => {
+      const vs = useViewSettings.getState();
+      return drawnCamera(cam, { ...vs, perspective: perspectiveRef.current, autoOrthoFaces: false }, false, 0.01);
+    });
     // Initialize to the live viewport's current camera state (Decision D5).
     c.set({ ...mainCamera.get() });
     return c;
@@ -99,7 +117,6 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<StickyMode>(null);
-  const [showGrid, setShowGrid] = useState<boolean>(() => useViewSettings.getState().showGrid);
   const [perspective, setPerspective] = useState<boolean>(() => controller.get().perspective);
   const dragRef = useRef<{
     readonly kind: "orbit" | "pan" | "zoom";
@@ -120,7 +137,7 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
     const h = canvas.height;
     if (agentCanvasReady()) {
       try {
-        const drawn = drawModel(controller.get(), { width: w, height: h, grid: showGrid, axes: false, ids: null });
+        const drawn = drawModel(controller.get(), { width: w, height: h, grid: false, axes: false, ids: null, cleanModel: true });
         ctx.clearRect(0, 0, w, h);
         ctx.drawImage(drawn.canvas, 0, 0, w, h);
         return;
@@ -128,9 +145,21 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
         // Fall through to software preview
       }
     }
+    const scene = buildSoftwareScene();
+    if (scene && typeof ImageData === "function" && typeof ctx.putImageData === "function") {
+      try {
+        const { img } = renderScene(scene, controller.get(), w, h, null, { grid: false, axes: false });
+        const clamped = new Uint8ClampedArray(img.data.length);
+        clamped.set(img.data);
+        ctx.putImageData(new ImageData(clamped, w, h), 0, 0);
+        return;
+      } catch {
+        // Fall through to neutral backdrop
+      }
+    }
     ctx.fillStyle = "#2b2d31";
     ctx.fillRect(0, 0, w, h);
-  }, [controller, showGrid]);
+  }, [controller]);
 
   useEffect(() => {
     paint();
@@ -163,15 +192,17 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
   useImperativeHandle(
     ref,
     () => ({
-      async capturePng(): Promise<Uint8Array | null> {
+      async capturePng(outW = THUMB_WIDTH, outH = THUMB_HEIGHT): Promise<Uint8Array | null> {
+        const cam = controller.get();
         if (agentCanvasReady()) {
           try {
-            const drawn = drawModel(controller.get(), {
-              width: THUMB_WIDTH,
-              height: THUMB_HEIGHT,
+            const drawn = drawModel(cam, {
+              width: outW,
+              height: outH,
               grid: false,
               axes: false,
               ids: null,
+              cleanModel: true,
             });
             const bytes = await canvasToPngBytes(drawn.canvas);
             if (bytes && bytes.length > 0) return bytes;
@@ -179,9 +210,10 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
             // Fall through to software renderer
           }
         }
-        const meshes = visibleMeshes();
-        if (meshes.length === 0) return null;
-        return encodeMaxPng(renderMeshes(meshes, THUMB_WIDTH, THUMB_HEIGHT), THUMB_WIDTH, THUMB_HEIGHT);
+        const scene = buildSoftwareScene();
+        if (!scene) return null;
+        const { img } = renderScene(scene, cam, outW, outH, null, { grid: false, axes: false });
+        return encodeMaxPng(img.data, outW, outH);
       },
       getCamera() {
         return controller.get();
@@ -291,6 +323,12 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape" && mode !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      setMode(null);
+      return;
+    }
     if (e.key === "F6") {
       e.preventDefault();
       e.stopPropagation();
@@ -303,13 +341,21 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
       controller.animateTo({ ...controller.get(), ...HOME });
       return;
     }
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) controller.animateTo(standardView(controller.goal(), Number(e.key) - 1));
+      return;
+    }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       e.stopPropagation();
-      if (e.ctrlKey || e.metaKey) {
-        const step = 36;
-        const dx = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0;
-        const dy = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0;
+      if (mod) {
+        // Match main viewport `src/ui/keys.ts` Ctrl+Arrow pan sign convention.
+        const step = Math.max(12, 0.1 * height);
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
         controller.set(pan(controller.get(), dx, dy, height));
       } else {
         const deg = e.shiftKey ? 90 : 15;
@@ -319,6 +365,11 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
   };
 
   const toggleMode = (m: StickyMode) => setMode((prev) => (prev === m ? null : m));
+
+  const togglePerspective = () => {
+    perspectiveRef.current = !perspectiveRef.current;
+    controller.reproject();
+  };
 
   return (
     <div
@@ -356,17 +407,9 @@ export const PreviewViewport = forwardRef<PreviewViewportHandle, PreviewViewport
           type="button"
           className={perspective ? "active" : ""}
           title="Perspective / orthographic"
-          onClick={() => controller.set({ ...controller.get(), perspective: !controller.get().perspective })}
+          onClick={togglePerspective}
         >
           <Icon id="perspective" size={16} />
-        </button>
-        <button
-          type="button"
-          className={showGrid ? "active" : ""}
-          title="Toggle grid in preview"
-          onClick={() => setShowGrid((g) => !g)}
-        >
-          Grid
         </button>
       </div>
     </div>

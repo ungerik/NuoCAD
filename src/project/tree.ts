@@ -208,6 +208,14 @@ export interface EntriesDiff {
   readonly digests: ReadonlyMap<string, string>;
 }
 
+/** Orders project entry paths in crash-safe write-before-reference order: `assets/*` first, sidecars & `preview.png`
+ *  next, `log.jsonl` second-to-last, and `manifest.json` last. */
+export function orderEntriesForWrite(names: Iterable<string>): string[] {
+  const priority = (name: string): number =>
+    name.startsWith("assets/") ? 0 : name === LOG_FILE ? 2 : name === MANIFEST_FILE ? 3 : 1;
+  return [...names].sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
+}
+
 /** Computes which project entries were added, modified, removed or left unchanged compared to `previousDigests`. */
 export function diffEntries(previousDigests: ReadonlyMap<string, string> | undefined, nextEntries: ReadonlyMap<string, Uint8Array>): EntriesDiff {
   const digests = entryDigests(nextEntries);

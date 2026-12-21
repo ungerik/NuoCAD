@@ -398,7 +398,7 @@ export function installVoice(): () => void {
     if (down && e.key === "Meta" && r?.by === "key" && r.mode === "hold") return void stopVoice();
     // A release always counts, with or without a modifier held; a press with one is a shortcut (Ctrl+V), not a note.
     if (down && (e.ctrlKey || e.metaKey || e.altKey || typing(e.target))) return;
-    // Modal windows (Preferences, Demos, About, MCP Tutorial) take the keyboard: V there is a letter or ignored, not a
+    // Modal windows (Preferences, Demos, About, MCP Tutorial, Save/Open) take the keyboard: V there is a letter or ignored, not a
     // voice note. This listener runs before the windows' own, so they cannot stop it.
     if (down && anyModalOpen()) return;
     if (down && e.repeat) {

@@ -58,6 +58,7 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type PathPick, type Sel } from "../store";
+import { useStorageDialog } from "../dialogs/storageState";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -559,6 +560,7 @@ export function Viewport() {
   const activeSketchId = snap?.state.activeSketch;
   // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
   const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" ? dialog.path.map((p) => p.sketch).join(",") : "";
+  const savePreviewOpen = useStorageDialog((s) => s.dialog === "save");
   const sketches = useMemo(() => {
     const onPath = new Set(pathSketchIds.split(","));
     return (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || onPath.has(k.stepId) || (k.finished && !consumed.has(k.stepId)));
@@ -1036,24 +1038,28 @@ export function Viewport() {
         {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
             (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
         {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
-        <CanvasImages />
+        <group userData={{ previewChrome: true }}>
+          {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
+          <CanvasImages />
+        </group>
         {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={savePreviewOpen ? null : hovered.body} selection={savePreviewOpen ? [] : (lit.length ? [...selection, ...lit] : selection)} style={visualStyle} /> : null;
         })}
-        {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
-          ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
-          : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
-        {sketches.map((k) => {
-          const active = k.stepId === snap?.state.activeSketch;
-          const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : pathLit.get(k.stepId);
-          return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
-        })}
-        <ToolPreview />
-        <EvidenceOverlay />
-        <AgentMarks3D />
-        {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
+        <group userData={{ previewChrome: true }}>
+          {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
+            ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
+            : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
+          {sketches.map((k) => {
+            const active = k.stepId === snap?.state.activeSketch;
+            const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : pathLit.get(k.stepId);
+            return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
+          })}
+          <ToolPreview />
+          <EvidenceOverlay />
+          <AgentMarks3D />
+          {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
+        </group>
       </Canvas>
       <Compass />
       <NavBar mode={mode} setMode={setMode} />

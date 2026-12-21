@@ -1,14 +1,15 @@
 // Save dialog with a live 3D preview viewport (docs/plans/2026-12-21-file-storage.md, Decisions D1–D5):
 //
 // Left column: live 3D `PreviewViewport` (initialized to current viewport state, usual orbit/pan/zoom/compass widgets &
-// keyboard/mouse bindings, zero construction chrome) plus saved screenshots management (save additional screenshots,
+// keyboard/mouse bindings, zero construction chrome) plus saved screenshots management (save full-res screenshots,
 // pin any screenshot as `preview.png`, or use live viewport auto-preview on Save).
 // Right column: storage target selector — Browser Workspace (OPFS, web default), Local File (.nuocad zip), Local
 // Folder (unpacked directory), GitHub (existing repo OR create new repo with root/subdir & template files), Dropbox,
-// Google Drive, OneDrive, and S3-compatible.
+// Google Drive, OneDrive, and S3-compatible, with optimistic-concurrency Conflict resolution (Force Overwrite / Reload).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { screenshotsOf, type ProjectScreenshot } from "../../project/screenshots";
+import { THUMB_HEIGHT, THUMB_WIDTH } from "../../runtime/thumbnail";
 import {
   dropboxLocator,
   gdriveLocator,
@@ -28,6 +29,7 @@ import {
   GDRIVE_BACKEND_ID,
   getGitHubBackend,
   GITHUB_BACKEND_ID,
+  loadDesignFromBackend,
   ONEDRIVE_BACKEND_ID,
   OPFS_BACKEND_ID,
   pinOpenDesignPreview,
@@ -39,6 +41,9 @@ import {
   useStorageUI,
 } from "../storage";
 import { PreviewViewport, type PreviewViewportHandle } from "../viewport/PreviewViewport";
+
+const FULL_SHOT_WIDTH = 1280;
+const FULL_SHOT_HEIGHT = 800;
 
 type TargetTab =
   | typeof OPFS_BACKEND_ID
@@ -67,6 +72,7 @@ export function SaveDialog() {
   const settings = useStorageUI((s) => s.settings);
   const updateSettings = useStorageUI((s) => s.updateSettings);
   const activeBackend = useStorageUI((s) => s.activeBackend);
+  const currentSaved = useStorageUI((s) => s.currentSaved);
   const doc = useStore((s) => s.doc);
 
   const previewRef = useRef<PreviewViewportHandle>(null);
@@ -75,6 +81,7 @@ export function SaveDialog() {
   const [opfsFormat, setOpfsFormat] = useState<"directory" | "zip">("directory");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
 
   // GitHub state (existing repo vs create new repo, root vs subdirectory, unpacked default vs zip)
   const [ghMode, setGhMode] = useState<"existing" | "new">("existing");
@@ -94,6 +101,7 @@ export function SaveDialog() {
 
   // Cloud path inputs
   const [cloudPath, setCloudPath] = useState("");
+  const ghFetchReqRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -102,29 +110,39 @@ export function SaveDialog() {
     setGhSubdir((doc.name || "part").toLowerCase().replace(/[^a-z0-9._-]+/g, "-"));
     setCloudPath(`/${doc.name || "Untitled"}.nuocad`);
     setError(null);
+    setConflict(false);
     if (TABS.some((t) => t.id === activeBackend)) setTab(activeBackend as TargetTab);
   }, [open, doc.name, activeBackend]);
 
-  useEffect(() => {
-    if (!open || tab !== GITHUB_BACKEND_ID || !settings.githubToken) return;
-    let cancelled = false;
+  const loadGitHubRepos = useCallback(async () => {
+    if (!useStorageUI.getState().settings.githubToken) return;
+    const req = ++ghFetchReqRef.current;
     setGhReposLoading(true);
-    getGitHubBackend()
-      .listUserRepos()
-      .then((list) => {
-        if (cancelled) return;
-        setGhRepos(list);
-        if (list.length > 0 && !ghSelectedRepo) {
-          setGhSelectedRepo(list[0]!.fullName);
+    setError(null);
+    try {
+      const list = await getGitHubBackend().listUserRepos();
+      if (req !== ghFetchReqRef.current) return;
+      setGhRepos(list);
+      if (list.length > 0) {
+        setGhSelectedRepo((prev) => {
+          if (prev && list.some((r) => r.fullName === prev)) return prev;
           setGhBranch(list[0]!.defaultBranch || "main");
-        }
-      })
-      .catch((e) => !cancelled && setError(errorText(e)))
-      .finally(() => !cancelled && setGhReposLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [open, tab, settings.githubToken]);
+          return list[0]!.fullName;
+        });
+      }
+    } catch (e) {
+      if (req === ghFetchReqRef.current) setError(errorText(e));
+    } finally {
+      if (req === ghFetchReqRef.current) setGhReposLoading(false);
+    }
+  }, []);
+
+  // Load repositories only when opening the GitHub tab with an existing token (not on every PAT keystroke).
+  useEffect(() => {
+    if (open && tab === GITHUB_BACKEND_ID && useStorageUI.getState().settings.githubToken) {
+      void loadGitHubRepos();
+    }
+  }, [open, tab, loadGitHubRepos]);
 
   useEffect(() => {
     if (!open) return;
@@ -135,11 +153,14 @@ export function SaveDialog() {
         close();
       }
     };
-    addEventListener("keydown", onKey, true);
-    return () => removeEventListener("keydown", onKey, true);
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
   }, [open, busy, close]);
 
-  const shotsState = useMemo(() => (doc.project ? screenshotsOf(doc.project) : { screenshots: [] as ProjectScreenshot[], preview: { mode: "auto" as const }, warnings: [] }), [doc.project]);
+  const shotsState = useMemo(
+    () => (doc.project ? screenshotsOf(doc.project) : { screenshots: [] as ProjectScreenshot[], preview: { mode: "auto" as const }, warnings: [] }),
+    [doc.project],
+  );
 
   const shotUrls = useMemo(() => {
     const out = new Map<string, string>();
@@ -160,34 +181,41 @@ export function SaveDialog() {
   if (!open) return null;
 
   const captureShot = async (setAsPreview: boolean) => {
-    const png = await previewRef.current?.capturePng();
-    if (!png) return setError("Could not capture a preview image from the current viewport.");
+    const fullPng = await previewRef.current?.capturePng(FULL_SHOT_WIDTH, FULL_SHOT_HEIGHT);
+    if (!fullPng) return setError("Could not capture a preview image from the current viewport.");
+    const previewPng = setAsPreview ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? fullPng) : undefined;
     const cam = previewRef.current?.getCamera();
     const res = addOpenDesignScreenshot({
-      pngBytes: png,
-      width: 640,
-      height: 400,
+      pngBytes: fullPng,
+      width: FULL_SHOT_WIDTH,
+      height: FULL_SHOT_HEIGHT,
       title: `View ${shotsState.screenshots.length + 1}`,
       ...(cam ? { camera: { target: cam.target, yaw: cam.yaw, pitch: cam.pitch, roll: cam.roll, distance: cam.distance, perspective: cam.perspective, fov: cam.fov } } : {}),
       setAsPreview,
+      ...(previewPng ? { previewPng } : {}),
     });
     if (!res.ok) setError(res.error);
   };
 
-  const handleSave = async () => {
+  const applySaveResult = (r: { readonly ok: boolean; readonly error?: string | undefined; readonly code?: string | undefined }) => {
+    if (r.ok) {
+      setConflict(false);
+      close();
+    } else {
+      setError(r.error ?? "Save failed");
+      setConflict(r.code === "Conflict");
+    }
+  };
+
+  const handleSave = async (force = false) => {
     setBusy(true);
     setError(null);
+    setConflict(false);
     try {
-      const previewPng = shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng()) ?? null) : undefined;
+      const previewPng =
+        shotsState.preview.mode === "auto" ? ((await previewRef.current?.capturePng(THUMB_WIDTH, THUMB_HEIGHT)) ?? null) : undefined;
       if (tab === "local-file") {
-        // Apply preview to open project before standard .nuocad download/picker save.
-        if (previewPng !== undefined && previewPng !== null) {
-          const cur = useStore.getState().doc;
-          const files = new Map(cur.project?.files ?? []);
-          files.set("preview.png", previewPng);
-          useStore.getState().setDoc({ ...cur, name: name.trim() || cur.name, project: { manifest: cur.project?.manifest ?? { format: "nuocad-project/1" }, log: cur.project?.log ?? "", files } });
-        }
-        const ok = await saveDesign(true);
+        const ok = await saveDesign(true, { name: name.trim() || doc.name, previewPng });
         if (ok) close();
         return;
       }
@@ -198,38 +226,42 @@ export function SaveDialog() {
       }
       if (tab === OPFS_BACKEND_ID) {
         const loc = opfsLocator(name || "Untitled", opfsFormat);
-        const r = await saveDesignToBackend(loc, { previewPng });
-        if (r.ok) close();
-        else setError(r.error);
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
         return;
       }
       if (tab === GITHUB_BACKEND_ID) {
+        const stem = (name.trim() || "design").replace(/\.nuocad$/i, "");
+        const subTrimmed = ghSubdir.trim().replace(/^\/+|\/+$/g, "");
         const cleanSub =
           ghPlacement === "root"
             ? ghFormat === "zip"
-              ? `${(name.trim() || "design").replace(/\.nuocad$/i, "")}.nuocad`
+              ? `${stem}.nuocad`
               : ""
             : ghFormat === "zip"
-              ? `${ghSubdir.trim().replace(/^\/+|\/+$/g, "") || name.trim() || "design"}.nuocad`
-              : ghSubdir.trim().replace(/^\/+|\/+$/g, "");
+              ? subTrimmed
+                ? subTrimmed.toLowerCase().endsWith(".nuocad")
+                  ? subTrimmed
+                  : `${subTrimmed}/${stem}.nuocad`
+                : `${stem}.nuocad`
+              : subTrimmed;
         if (ghMode === "new") {
           const repoName = ghNewRepoName.trim();
           if (!repoName) return setError("Enter a repository name.");
-          const r = await createGitHubRepoAndSaveDesign(
-            {
-              name: repoName,
-              description: ghNewRepoDesc.trim(),
-              private: ghNewPrivate,
-              subpath: cleanSub,
-              encoding: ghFormat,
-              commitMessage: ghCommitMsg.trim() || `Initial commit: ${name.trim() || repoName}`,
-              includeSessions: ghIncludeSessions,
-              ...(ghUseTemplate ? {} : { templateFiles: new Map() }),
-            },
-            { previewPng },
+          applySaveResult(
+            await createGitHubRepoAndSaveDesign(
+              {
+                name: repoName,
+                description: ghNewRepoDesc.trim(),
+                private: ghNewPrivate,
+                subpath: cleanSub,
+                encoding: ghFormat,
+                commitMessage: ghCommitMsg.trim() || `Initial commit: ${name.trim() || repoName}`,
+                includeSessions: ghIncludeSessions,
+                useDefaultTemplate: ghUseTemplate,
+              },
+              { previewPng },
+            ),
           );
-          if (r.ok) close();
-          else setError(r.error);
           return;
         }
         const parts = ghSelectedRepo.split("/");
@@ -239,47 +271,72 @@ export function SaveDialog() {
           ghFormat,
           name.trim() || parts[1]!,
         );
-        const r = await saveDesignToBackend(loc, {
-          previewPng,
-          commitMessage: ghCommitMsg.trim() || `Save ${name.trim() || parts[1]!}`,
-          includeSessions: ghIncludeSessions,
-        });
-        if (r.ok) close();
-        else setError(r.error);
+        applySaveResult(
+          await saveDesignToBackend(loc, {
+            previewPng,
+            commitMessage: ghCommitMsg.trim() || `Save ${name.trim() || parts[1]!}`,
+            includeSessions: ghIncludeSessions,
+            force,
+          }),
+        );
         return;
       }
       if (tab === DROPBOX_BACKEND_ID) {
         const loc = dropboxLocator(cloudPath.trim() || `/${name.trim() || "Untitled"}.nuocad`, name.trim() || "Untitled");
-        const r = await saveDesignToBackend(loc, { previewPng });
-        if (r.ok) close();
-        else setError(r.error);
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
         return;
       }
       if (tab === GDRIVE_BACKEND_ID) {
-        const loc = gdriveLocator({ name: name.trim() || "Untitled" });
-        const r = await saveDesignToBackend(loc, { previewPng });
-        if (r.ok) close();
-        else setError(r.error);
+        const targetName = name.trim() || "Untitled";
+        // Reuse Google Drive `fileId` when saving back to the same design to update in place rather than duplicating.
+        const existingFileId =
+          currentSaved?.locator.backend === GDRIVE_BACKEND_ID &&
+          currentSaved.locator.displayName === targetName &&
+          typeof currentSaved.locator.params["fileId"] === "string"
+            ? currentSaved.locator.params["fileId"]
+            : undefined;
+        const loc = gdriveLocator({ name: targetName, ...(existingFileId ? { fileId: existingFileId } : {}) });
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
         return;
       }
       if (tab === ONEDRIVE_BACKEND_ID) {
         const loc = onedriveLocator(cloudPath.trim().replace(/^\/+/, "") || `${name.trim() || "Untitled"}.nuocad`);
-        const r = await saveDesignToBackend(loc, { previewPng });
-        if (r.ok) close();
-        else setError(r.error);
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
         return;
       }
       if (tab === S3_BACKEND_ID) {
         const key = `${settings.s3.prefix ?? ""}${name.trim() || "Untitled"}.nuocad`;
         const loc = s3Locator(key, settings.s3.bucket);
-        const r = await saveDesignToBackend(loc, { previewPng });
-        if (r.ok) close();
-        else setError(r.error);
+        applySaveResult(await saveDesignToBackend(loc, { previewPng, force }));
       }
     } finally {
       setBusy(false);
     }
   };
+
+  const handleReloadLatest = async () => {
+    if (!currentSaved) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await loadDesignFromBackend(currentSaved.locator, { skipConfirm: true });
+      if (r.ok) {
+        setConflict(false);
+        close();
+      } else {
+        setError(r.error);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const isCloudTab =
+    tab === GITHUB_BACKEND_ID ||
+    tab === DROPBOX_BACKEND_ID ||
+    tab === GDRIVE_BACKEND_ID ||
+    tab === ONEDRIVE_BACKEND_ID ||
+    tab === S3_BACKEND_ID;
 
   return (
     <div className="storage-backdrop" role="dialog" aria-modal="true" aria-label="Save Design" onPointerDown={(e) => e.stopPropagation()}>
@@ -291,7 +348,7 @@ export function SaveDialog() {
 
         <div className="storage-tabs" role="tablist">
           {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`storage-tab ${tab === t.id ? "active" : ""}`} onClick={() => (setTab(t.id), setError(null))}>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`storage-tab ${tab === t.id ? "active" : ""}`} onClick={() => (setTab(t.id), setError(null), setConflict(false))}>
               {t.label}
             </button>
           ))}
@@ -365,7 +422,12 @@ export function SaveDialog() {
               <div className="storage-group">
                 <label className="storage-field">
                   <span>GitHub Token (PAT)</span>
-                  <input type="password" placeholder="github_pat_..." value={settings.githubToken} onChange={(e) => updateSettings({ githubToken: e.target.value })} />
+                  <div className="storage-row">
+                    <input type="password" placeholder="github_pat_..." value={settings.githubToken} onChange={(e) => updateSettings({ githubToken: e.target.value })} />
+                    <button type="button" className="btn" disabled={ghReposLoading || !settings.githubToken} onClick={() => void loadGitHubRepos()}>
+                      {ghReposLoading ? "Loading…" : "Load Repos"}
+                    </button>
+                  </div>
                 </label>
 
                 <div className="storage-radio-row">
@@ -505,13 +567,40 @@ export function SaveDialog() {
               </div>
             )}
 
-            {error && <div className="storage-error">{error}</div>}
+            {isCloudTab && (
+              <label className="storage-check">
+                <input
+                  type="checkbox"
+                  checked={settings.rememberCredentials}
+                  onChange={(e) => updateSettings({ rememberCredentials: e.target.checked })}
+                />
+                <span>Remember tokens in browser storage (otherwise kept in memory for this session only)</span>
+              </label>
+            )}
+
+            {error && (
+              <div className="storage-error">
+                <div>{error}</div>
+                {conflict && (
+                  <div className="storage-row" style={{ marginTop: 6 }}>
+                    <button type="button" className="btn" disabled={busy} onClick={() => void handleSave(true)}>
+                      Force Overwrite
+                    </button>
+                    {currentSaved && (
+                      <button type="button" className="btn" disabled={busy} onClick={() => void handleReloadLatest()}>
+                        Reload Latest
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
         <div className="storage-footer">
           <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
-          <button type="button" className="btn ok" disabled={busy} onClick={() => void handleSave()}>
+          <button type="button" className="btn ok" disabled={busy} onClick={() => void handleSave(false)}>
             {busy ? "Saving…" : "Save"}
           </button>
         </div>

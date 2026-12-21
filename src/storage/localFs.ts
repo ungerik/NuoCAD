@@ -23,6 +23,7 @@ import {
   MAX_ENTRIES,
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
+  orderEntriesForWrite,
   PREVIEW_FILE,
   PROJECT_EXTENSION,
   ProjectBoundsError,
@@ -159,12 +160,27 @@ export class LocalFsBackend implements StorageBackend {
     }
 
     if (encoding === "bare-log") {
+      if (!options?.force && options?.previous?.revisionToken && fs.existsSync(target)) {
+        const cur = fs.statSync(target);
+        const remote = `${cur.mtimeMs}:${cur.size}`;
+        if (remote !== options.previous.revisionToken) {
+          throw new StorageError("Conflict", `${target} changed on disk since it was loaded`, { remoteRevision: remote });
+        }
+      }
       const bytes = new TextEncoder().encode(project.log);
       if (bytes.length > MAX_PART_BYTES) throw new StorageError("TooLarge", `the log is ${bytes.length} bytes, more than ${MAX_PART_BYTES}`);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       writeFileAtomic(target, bytes);
       const st = fs.statSync(target);
       return { locator, revisionToken: `${st.mtimeMs}:${st.size}` };
+    }
+
+    if (!options?.force && options?.previous?.revisionToken && fs.existsSync(target)) {
+      const cur = fs.statSync(target);
+      const remote = `${cur.mtimeMs}:${cur.size}`;
+      if (remote !== options.previous.revisionToken) {
+        throw new StorageError("Conflict", `${target} changed on disk since it was loaded`, { remoteRevision: remote });
+      }
     }
 
     let bytes: Uint8Array;
@@ -263,7 +279,7 @@ export class LocalFsBackend implements StorageBackend {
       throw new StorageError("BadFormat", `invalid sibling filename ${JSON.stringify(name)}`);
     }
     const target = this.resolveTarget(locator, false);
-    const dir = locator.encoding === "directory" ? path.dirname(target) : path.dirname(target);
+    const dir = path.dirname(target);
     const out = path.join(dir, name);
     if (this.rootReal && !isBelowOrEqual(this.rootReal, out)) {
       throw new StorageError("Forbidden", `${name} is outside ${this.rootReal}`);
@@ -300,6 +316,7 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
   const matcher = createIgnoreMatcher({ ignoreFileText });
 
   const entries = new Map<string, Uint8Array>();
+  const visitedDirs = new Set<string>([rootReal]);
   let total = 0;
 
   const walk = (absDir: string, relPrefix: string): void => {
@@ -316,7 +333,7 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
       const isDir = lstat.isDirectory();
       if (matcher.ignores(rel, isDir)) continue;
       if (lstat.isSymbolicLink()) {
-        // Refuse symlinks pointing outside the project directory.
+        // Refuse symlinks pointing outside the project directory or forming a cycle.
         let realTarget: string;
         try {
           realTarget = fs.realpathSync(abs);
@@ -329,6 +346,8 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
         const targetStat = fs.statSync(realTarget);
         if (targetStat.isDirectory()) {
           if (matcher.ignores(rel, true)) continue;
+          if (visitedDirs.has(realTarget)) throw new StorageError("BadFormat", `${rel}: symbolic link directory cycle`);
+          visitedDirs.add(realTarget);
           walk(realTarget, rel);
           continue;
         }
@@ -341,6 +360,9 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
         continue;
       }
       if (isDir) {
+        const realChild = fs.realpathSync(abs);
+        if (visitedDirs.has(realChild)) continue;
+        visitedDirs.add(realChild);
         walk(abs, rel);
       } else if (lstat.isFile()) {
         if (lstat.size > MAX_PART_BYTES) throw new StorageError("TooLarge", `${rel} exceeds ${MAX_PART_BYTES} bytes`);
@@ -377,6 +399,16 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
   fs.mkdirSync(dirPath, { recursive: true });
   const rootReal = fs.realpathSync(dirPath);
 
+  // Optimistic concurrency check against existing log.jsonl mtime/size when overwriting an already-loaded directory.
+  const existingLog = path.join(rootReal, LOG_FILE);
+  if (!options?.force && options?.previous?.revisionToken && fs.existsSync(existingLog)) {
+    const cur = fs.statSync(existingLog);
+    const remote = `${cur.mtimeMs}:${cur.size}`;
+    if (remote !== options.previous.revisionToken) {
+      throw new StorageError("Conflict", `${dirPath} changed on disk since it was loaded`, { remoteRevision: remote });
+    }
+  }
+
   // Read .nuocad-ignore so we never delete files the user ignores in a shared directory / repo root.
   let ignoreFileText: string | null = null;
   const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
@@ -388,24 +420,17 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
   const matcher = createIgnoreMatcher({ ignoreFileText });
 
   const diff = diffEntries(options?.previous?.entryDigests, entries);
-  const toWrite = [...diff.added, ...diff.modified];
-
-  // Write-before-reference order: assets first, then preview/sidecars, then log.jsonl, then manifest.json last.
-  const priority = (name: string): number => {
-    if (name.startsWith("assets/")) return 0;
-    if (name === LOG_FILE) return 2;
-    if (name === MANIFEST_FILE) return 3;
-    return 1;
-  };
-  toWrite.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
+  const toWrite = orderEntriesForWrite([...diff.added, ...diff.modified]);
 
   for (const rel of toWrite) {
     const abs = path.join(rootReal, ...rel.split("/"));
+    // Guard against intermediate symlink directories escaping `rootReal`.
+    assertConfinedWritePath(rootReal, rel);
     const bytes = entries.get(rel)!;
     // Content-addressed immutable assets: skip rewrite if already on disk with identical size.
     if (rel.startsWith("assets/") && fs.existsSync(abs)) {
       try {
-        const existing = fs.statSync(abs);
+        const existing = fs.lstatSync(abs);
         if (existing.isFile() && existing.size === bytes.length) continue;
       } catch {
         // Fall through to write
@@ -418,15 +443,21 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
   // Write template files if requested (e.g. initializing a new repo).
   if (options?.templateFiles) {
     for (const [rel, bytes] of options.templateFiles) {
+      assertConfinedWritePath(rootReal, rel);
       const abs = path.join(rootReal, ...rel.split("/"));
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       writeFileAtomic(abs, bytes);
     }
   }
 
-  // Remove only project-tracked files that were explicitly removed from `project` (never delete ignored/foreign files).
-  for (const rel of diff.removed) {
-    if (matcher.ignores(rel, false)) continue;
+  // Remove stale non-ignored project files no longer in `entries` (whether `previous.entryDigests` was passed or not).
+  // Ignored files (dotfiles, README.md, LICENSE, `.nuocad-ignore` matches) are NEVER deleted.
+  const stale = new Set<string>(diff.removed);
+  if (!options?.previous?.entryDigests) {
+    collectUnignoredFiles(rootReal, "", matcher, stale, entries);
+  }
+  for (const rel of stale) {
+    if (entries.has(rel) || matcher.ignores(rel, false)) continue;
     const abs = path.join(rootReal, ...rel.split("/"));
     try {
       if (fs.existsSync(abs) && fs.lstatSync(abs).isFile()) {
@@ -443,12 +474,60 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
     for (const exp of options.alsoExports) writeFileAtomic(path.join(parentDir, exp.name), exp.bytes);
   }
 
+  let totalBytes = 0;
+  for (const bytes of entries.values()) totalBytes += bytes.length;
   const logSt = fs.statSync(path.join(rootReal, LOG_FILE));
   return {
     locator,
     revisionToken: `${logSt.mtimeMs}:${logSt.size}`,
     entryDigests: diff.digests,
+    totalBytes,
   };
+}
+
+/** Refuses writing through any existing symlink segment that points outside `rootReal`. */
+function assertConfinedWritePath(rootReal: string, rel: string): void {
+  let cur = rootReal;
+  for (const seg of rel.split("/")) {
+    cur = path.join(cur, seg);
+    if (!fs.existsSync(cur)) break;
+    const lst = fs.lstatSync(cur);
+    if (lst.isSymbolicLink()) {
+      let realTarget: string;
+      try {
+        realTarget = fs.realpathSync(cur);
+      } catch {
+        throw new StorageError("Forbidden", `${rel}: cannot write through broken symbolic link`);
+      }
+      if (!isBelowOrEqual(rootReal, realTarget)) {
+        throw new StorageError("Forbidden", `${rel}: symbolic link escapes project directory`);
+      }
+    }
+  }
+}
+
+function collectUnignoredFiles(
+  absDir: string,
+  relPrefix: string,
+  matcher: ReturnType<typeof createIgnoreMatcher>,
+  out: Set<string>,
+  keep: ReadonlyMap<string, Uint8Array>,
+): void {
+  for (const item of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const rel = relPrefix ? `${relPrefix}/${item.name}` : item.name;
+    const abs = path.join(absDir, item.name);
+    let lst: fs.Stats;
+    try {
+      lst = fs.lstatSync(abs);
+    } catch {
+      continue;
+    }
+    if (lst.isSymbolicLink()) continue;
+    const isDir = lst.isDirectory();
+    if (matcher.ignores(rel, isDir)) continue;
+    if (isDir) collectUnignoredFiles(abs, rel, matcher, out, keep);
+    else if (lst.isFile() && !keep.has(rel)) out.add(rel);
+  }
 }
 
 /** Resolves the deepest existing ancestor of `p` via realpath so confinement checks work for not-yet-created paths. */

@@ -16,6 +16,7 @@ import {
   MAX_ENTRIES,
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
+  orderEntriesForWrite,
   PREVIEW_FILE,
   PROJECT_EXTENSION,
   ProjectBoundsError,
@@ -208,6 +209,17 @@ export class OpfsBackend implements StorageBackend {
     const key = this.keyOf(locator);
 
     if (locator.encoding === "zip") {
+      if (!options?.force && options?.previous?.revisionToken) {
+        try {
+          const existing = await (await ws.getFileHandle(key)).getFile();
+          const remote = `${existing.lastModified}:${existing.size}`;
+          if (remote !== options.previous.revisionToken) {
+            throw new StorageError("Conflict", `${key} changed in Browser Workspace since it was loaded`, { remoteRevision: remote });
+          }
+        } catch (e) {
+          if (e instanceof StorageError) throw e;
+        }
+      }
       let bytes: Uint8Array;
       try {
         bytes = writeProject(project, undefined, { includeSessions: options?.includeSessions });
@@ -234,19 +246,34 @@ export class OpfsBackend implements StorageBackend {
     }
 
     const dir = await ws.getDirectoryHandle(key, { create: true });
-    const diff = diffEntries(options?.previous?.entryDigests, entries);
-    const toWrite = [...diff.added, ...diff.modified];
+    if (!options?.force && options?.previous?.revisionToken) {
+      try {
+        const curLog = await (await dir.getFileHandle(LOG_FILE)).getFile();
+        const remote = `${curLog.lastModified}:${curLog.size}`;
+        if (remote !== options.previous.revisionToken) {
+          throw new StorageError("Conflict", `${key} changed in Browser Workspace since it was loaded`, { remoteRevision: remote });
+        }
+      } catch (e) {
+        if (e instanceof StorageError) throw e;
+      }
+    }
 
-    const priority = (name: string): number => (name.startsWith("assets/") ? 0 : name === LOG_FILE ? 2 : name === MANIFEST_FILE ? 3 : 1);
-    toWrite.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
+    const diff = diffEntries(options?.previous?.entryDigests, entries);
+    const toWrite = orderEntriesForWrite([...diff.added, ...diff.modified]);
 
     for (const rel of toWrite) {
       const fh = await getNestedFile(dir, rel, true);
       await writeOpfsFile(fh, entries.get(rel)!);
     }
 
-    for (const rel of diff.removed) {
-      await removeNestedFile(dir, rel);
+    // Remove stale project files whether `previous.entryDigests` was passed or not.
+    const toRemove = new Set<string>(diff.removed);
+    if (!options?.previous?.entryDigests) {
+      const matcher = createIgnoreMatcher();
+      await collectOpfsStale(dir, "", matcher, entries, toRemove);
+    }
+    for (const rel of toRemove) {
+      if (!entries.has(rel)) await removeNestedFile(dir, rel);
     }
 
     const logFh = await dir.getFileHandle(LOG_FILE);
@@ -298,7 +325,13 @@ export class OpfsBackend implements StorageBackend {
             hasPreview = false;
           }
           out.push({
-            locator: opfsLocator(name, "directory"),
+            locator: {
+              backend: OPFS_BACKEND_ID,
+              encoding: "directory",
+              displayName: name.replace(/\.nuocad$/i, "") || name,
+              displayPath: `Browser Workspace/${name}`,
+              params: { key: name },
+            },
             name,
             encoding: "directory",
             modifiedAt: new Date(logF.lastModified).toISOString(),
@@ -327,6 +360,22 @@ export class OpfsBackend implements StorageBackend {
     if (!ws) return;
     const key = this.keyOf(locator);
     await ws.removeEntry(key, { recursive: locator.encoding === "directory" });
+  }
+}
+
+async function collectOpfsStale(
+  handle: OpfsDirHandle,
+  prefix: string,
+  matcher: ReturnType<typeof createIgnoreMatcher>,
+  keep: ReadonlyMap<string, Uint8Array>,
+  out: Set<string>,
+): Promise<void> {
+  for await (const [name, child] of handle.entries()) {
+    const rel = prefix ? `${prefix}/${name}` : name;
+    const isDir = child.kind === "directory";
+    if (matcher.ignores(rel, isDir)) continue;
+    if (isDir) await collectOpfsStale(child, rel, matcher, keep, out);
+    else if (!keep.has(rel)) out.add(rel);
   }
 }
 

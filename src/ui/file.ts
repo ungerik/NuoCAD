@@ -5,7 +5,9 @@
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
 import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import { applyAutoPreview } from "../project/screenshots";
 import type { WorkerWrite } from "../project/worker";
+import { getStorageHooks } from "./dialogs/storageState";
 import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
@@ -137,8 +139,15 @@ let saves = 0;
  *  back on the design. A later Save cancelled, or still at its picker, has written nothing and stops none of that. */
 let lastWritten = 0;
 
-/** Save (or Save As…, `as`): the design to its file. */
-export async function saveDesign(as = false): Promise<boolean> {
+/** Save (or Save As…, `as`): the design to its file (or its active StorageBackend when opened from one). */
+export async function saveDesign(as = false, override?: { readonly name?: string | undefined; readonly previewPng?: Uint8Array | null | undefined }): Promise<boolean> {
+  // When saving directly (not Save As) in the real browser (no test FileIO stand-in) for a design loaded from a
+  // StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3), save back to that backend.
+  const hooks = getStorageHooks();
+  if (!as && io === null && !override && useStore.getState().doc.handle === null && hooks) {
+    const handled = await hooks.saveCurrent();
+    if (handled !== null) return handled;
+  }
   const seq = ++saves;
   const s = useStore.getState();
   const r = await s.fetchLog();
@@ -156,17 +165,21 @@ export async function saveDesign(as = false): Promise<boolean> {
   // The linked files' handles this log names are kept for good from now on (src/ui/links.ts, pruning's rule 2): marked
   // before the write, as a cancelled Save only keeps more.
   await markSavedHandles(r.log);
+  if (override && override.previewPng !== undefined) {
+    project = applyAutoPreview(project, override.previewPng);
+  }
   // Also save as (src/ui/alsoExport.ts): the design's formats, made at the state this Save writes.
   const snap = useStore.getState().snapshot?.state;
   const state = snap && snap.revision === r.revision ? snap : null;
   const formats = alsoExportOf(state?.metadata ?? s.snapshot?.state.metadata ?? {});
-  const io = fileIO();
+  const currentIo = fileIO();
+  const suggestedBase = override?.name?.trim() || doc.name;
   let written: { name: string; handle: unknown } | null;
   try {
     // The bytes are made before this Save's turn (a STEP file deflates for seconds), so no other Save's write waits on them.
     const bytes = await writeOff(project);
     written = await inTurn(async () => {
-      const w = await io.save(`${doc.name}${PROJECT_EXTENSION}`, bytes, as ? null : doc.handle);
+      const w = await currentIo.save(`${suggestedBase}${PROJECT_EXTENSION}`, bytes, as ? null : doc.handle);
       if (w) lastWritten = Math.max(lastWritten, seq);
       return w;
     });
@@ -180,13 +193,13 @@ export async function saveDesign(as = false): Promise<boolean> {
   // the last word: either way nothing more of this Save is written.
   let alsoSaid: AlsoSaid | null = null;
   if (formats.length && replaced === design) {
-    const also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
+    const also = await prepareAlsoSave(currentIo, formats, written.name, written.handle, state, project);
     if (also) {
       const handle = written.handle;
       const name = written.name;
       const out = await also.finish(
         () => (replaced !== design ? "opened" : lastWritten > seq ? "later" : null),
-        async (p) => (await io.save(name, await writeOff(p), handle)) !== null,
+        async (p) => (await currentIo.save(name, await writeOff(p), handle)) !== null,
       );
       alsoSaid = out.said;
       if (out.project) project = out.project;
@@ -205,6 +218,7 @@ export async function saveDesign(as = false): Promise<boolean> {
   // index then is that export's, and the next Save writes it without them).
   const index = latest?.files.get(EVIDENCE_INDEX) === doc.project?.files.get(EVIDENCE_INDEX) ? project.files.get(EVIDENCE_INDEX) : undefined;
   const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/")), ...(index ? [[EVIDENCE_INDEX, index] as const] : [])]) } : project;
+  if (as) getStorageHooks()?.clearCurrent();
   useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project: kept, handle: written.handle, ...(meanwhile ? { changed: true } : {}) });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
   const said = track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`;
@@ -297,6 +311,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   replaced++;
+  getStorageHooks()?.clearCurrent();
   dropVoice(); // a note under way belongs to the design that closed (a refused file leaves it recording)
   // A bare log is saved as a project under a new name: its handle names a log file, not a project.
   const handle = read.zip ? (file.handle ?? null) : null;
@@ -360,6 +375,7 @@ export async function newDesign(): Promise<boolean> {
   const r = await s.replaceDocument({ kind: "new" });
   if (!r.ok) return s.say(`New Design: ${r.error.what}`, true), false;
   replaced++;
+  getStorageHooks()?.clearCurrent();
   dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc(UNTITLED);
   recorder.start();
@@ -369,7 +385,7 @@ export async function newDesign(): Promise<boolean> {
 
 /** Whether the design may be replaced: nothing unsaved, or the user agrees to drop it. Asked once the edits already queued
  *  have landed and a voice note under way is part of the design, so an edit or a note still on its way is counted. */
-async function dropChanges(what: string): Promise<boolean> {
+export async function dropChanges(what: string): Promise<boolean> {
   await useStore.getState().settled();
   await settleVoice();
   const s = useStore.getState();

@@ -1,13 +1,29 @@
 // UI storage integration (docs/plans/2026-12-21-file-storage.md, Decisions D1–D5):
 //   - Registers web storage backends in one StorageRegistry with Browser OPFS as the default web backend
-//   - Stores backend auth/config in localStorage (`nuocad.storage.v1`)
+//   - Stores backend config through `appStorage()` / `onStorageChanged()` (`nuocad.storage.v1`), honoring
+//     `mountNuoCAD`'s `storage: null` option and keeping tokens/secrets in memory unless `rememberCredentials` is opted in
 //   - Bridges `load` / `save` / `readPreview` with the Zustand store (`useStore`), session recorder, and screenshots
 
 import { create } from "zustand";
 import { assetsOf, newProject, type Project } from "../project/container";
-import { applyAutoPreview, addScreenshot, removeScreenshot, setAutoPreview, setPreviewScreenshot, type ScreenshotCamera } from "../project/screenshots";
 import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore";
-import { entriesToProject, entryDigests, LOG_FILE, MANIFEST_FILE, projectToEntries } from "../project/tree";
+import {
+  addScreenshot,
+  applyAutoPreview,
+  removeScreenshot,
+  setAutoPreview,
+  setPreviewScreenshot,
+  type ScreenshotCamera,
+} from "../project/screenshots";
+import {
+  entriesToProject,
+  entryDigests,
+  MAX_ENTRIES,
+  MAX_PART_BYTES,
+  MAX_TOTAL_BYTES,
+  orderEntriesForWrite,
+  projectToEntries,
+} from "../project/tree";
 import {
   DropboxBackend,
   DROPBOX_BACKEND_ID,
@@ -22,23 +38,29 @@ import {
   opfsSupported,
   S3Backend,
   S3_BACKEND_ID,
+  StorageError,
   StorageRegistry,
   type CreateGitHubRepoInput,
   type ProjectLocator,
   type SavedState,
   type SaveOptions,
   type S3Credentials,
+  type StorageErrorCode,
 } from "../storage/index";
 import { errorText } from "../util/error";
-import { designName } from "./file";
+import { designName, dropChanges } from "./file";
+import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
+import { appStorage, onStorageChanged } from "./prefs";
 import { endTool } from "./sketch/tools";
 import { REPLAYING, useStore } from "./store";
 import { logIdOf, recorder } from "./track";
 import { dropVoice } from "./voice";
 
-const SETTINGS_KEY = "nuocad.storage.v1";
+export const STORAGE_SETTINGS_KEY = "nuocad.storage.v1";
 
 export interface StorageSettings {
+  /** When false (default), API tokens and S3 secret keys stay in memory only and are NOT written to browser storage. */
+  readonly rememberCredentials: boolean;
   readonly githubToken: string;
   readonly dropboxToken: string;
   readonly gdriveToken: string;
@@ -47,6 +69,7 @@ export interface StorageSettings {
 }
 
 const DEFAULT_SETTINGS: StorageSettings = {
+  rememberCredentials: false,
   githubToken: "",
   dropboxToken: "",
   gdriveToken: "",
@@ -56,15 +79,25 @@ const DEFAULT_SETTINGS: StorageSettings = {
 
 function readSettings(): StorageSettings {
   try {
-    const raw = globalThis.localStorage?.getItem(SETTINGS_KEY);
+    const raw = appStorage()?.getItem(STORAGE_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const p = JSON.parse(raw) as Partial<StorageSettings>;
+    const remember = p.rememberCredentials === true;
+    const s3Raw = (p.s3 ?? {}) as Partial<S3Credentials>;
     return {
-      githubToken: typeof p.githubToken === "string" ? p.githubToken : "",
-      dropboxToken: typeof p.dropboxToken === "string" ? p.dropboxToken : "",
-      gdriveToken: typeof p.gdriveToken === "string" ? p.gdriveToken : "",
-      onedriveToken: typeof p.onedriveToken === "string" ? p.onedriveToken : "",
-      s3: { ...DEFAULT_SETTINGS.s3, ...(p.s3 ?? {}) },
+      rememberCredentials: remember,
+      githubToken: remember && typeof p.githubToken === "string" ? p.githubToken : "",
+      dropboxToken: remember && typeof p.dropboxToken === "string" ? p.dropboxToken : "",
+      gdriveToken: remember && typeof p.gdriveToken === "string" ? p.gdriveToken : "",
+      onedriveToken: remember && typeof p.onedriveToken === "string" ? p.onedriveToken : "",
+      s3: {
+        endpoint: typeof s3Raw.endpoint === "string" ? s3Raw.endpoint : "",
+        bucket: typeof s3Raw.bucket === "string" ? s3Raw.bucket : "",
+        region: typeof s3Raw.region === "string" && s3Raw.region ? s3Raw.region : "auto",
+        accessKeyId: remember && typeof s3Raw.accessKeyId === "string" ? s3Raw.accessKeyId : "",
+        secretAccessKey: remember && typeof s3Raw.secretAccessKey === "string" ? s3Raw.secretAccessKey : "",
+        prefix: typeof s3Raw.prefix === "string" ? s3Raw.prefix : "",
+      },
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -73,9 +106,29 @@ function readSettings(): StorageSettings {
 
 function persistSettings(s: StorageSettings): void {
   try {
-    globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(s));
+    const storage = appStorage();
+    if (!storage) return;
+    // Only persist tokens / secret keys when the user explicitly opted in (`rememberCredentials: true`).
+    const toStore: StorageSettings = s.rememberCredentials
+      ? s
+      : {
+          rememberCredentials: false,
+          githubToken: "",
+          dropboxToken: "",
+          gdriveToken: "",
+          onedriveToken: "",
+          s3: {
+            endpoint: s.s3.endpoint,
+            bucket: s.s3.bucket,
+            region: s.s3.region,
+            accessKeyId: "",
+            secretAccessKey: "",
+            prefix: s.s3.prefix ?? "",
+          },
+        };
+    storage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(toStore));
   } catch {
-    // Ignore storage quota or disabled localStorage
+    // Ignore storage quota or disabled storage
   }
 }
 
@@ -98,12 +151,15 @@ export const useStorageUI = create<StorageUIState>()((set, get) => ({
   currentSaved: null,
   settings: readSettings(),
   openSaveDialog(backend) {
+    useStorageDialog.setState({ dialog: "save" });
     set({ dialog: "save", ...(backend ? { activeBackend: backend } : {}) });
   },
   openLoadDialog(backend) {
+    useStorageDialog.setState({ dialog: "load" });
     set({ dialog: "load", ...(backend ? { activeBackend: backend } : {}) });
   },
   closeStorageDialog() {
+    useStorageDialog.setState({ dialog: null });
     set({ dialog: null });
   },
   setActiveBackend(id) {
@@ -122,6 +178,9 @@ export const useStorageUI = create<StorageUIState>()((set, get) => ({
     set({ settings: next });
   },
 }));
+
+// Honor `configurePrefsStorage` (including `storage: null` for embedding hosts).
+onStorageChanged(() => useStorageUI.setState({ settings: readSettings() }));
 
 let registry: StorageRegistry | null = null;
 let githubSingleton: GitHubBackend | null = null;
@@ -153,7 +212,10 @@ export function setStorageRegistry(next: StorageRegistry | null): void {
 }
 
 /** Builds the current `Project` snapshot from the live runtime log, assets, session track, and optional `preview.png`. */
-export async function buildCurrentProject(options?: { readonly previewPng?: Uint8Array | null | undefined; readonly includeSessions?: boolean | undefined }): Promise<{ readonly ok: true; readonly project: Project; readonly revision: number } | { readonly ok: false; readonly error: string }> {
+export async function buildCurrentProject(options?: {
+  readonly previewPng?: Uint8Array | null | undefined;
+  readonly includeSessions?: boolean | undefined;
+}): Promise<{ readonly ok: true; readonly project: Project; readonly revision: number } | { readonly ok: false; readonly error: string }> {
   const s = useStore.getState();
   const r = await s.fetchLog();
   if (!r.ok) return { ok: false, error: r.error.what };
@@ -171,11 +233,15 @@ export async function buildCurrentProject(options?: { readonly previewPng?: Uint
   return { ok: true, project, revision: r.revision };
 }
 
+export type BackendSaveResult =
+  | { readonly ok: true; readonly saved: SavedState }
+  | { readonly ok: false; readonly error: string; readonly code?: StorageErrorCode | undefined };
+
 /** Saves the open design through a registered StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3). */
 export async function saveDesignToBackend(
   locator: ProjectLocator,
   options?: SaveOptions & { readonly previewPng?: Uint8Array | null | undefined },
-): Promise<{ readonly ok: true; readonly saved: SavedState } | { readonly ok: false; readonly error: string }> {
+): Promise<BackendSaveResult> {
   const s = useStore.getState();
   const includeSessions = options?.includeSessions ?? locator.backend !== GITHUB_BACKEND_ID;
   const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions });
@@ -204,7 +270,7 @@ export async function saveDesignToBackend(
   } catch (e) {
     const msg = errorText(e);
     s.say(`Save: ${msg}`, true);
-    return { ok: false, error: msg };
+    return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
   }
 }
 
@@ -212,7 +278,7 @@ export async function saveDesignToBackend(
 export async function createGitHubRepoAndSaveDesign(
   input: CreateGitHubRepoInput,
   options?: { readonly previewPng?: Uint8Array | null | undefined },
-): Promise<{ readonly ok: true; readonly saved: SavedState } | { readonly ok: false; readonly error: string }> {
+): Promise<BackendSaveResult> {
   const s = useStore.getState();
   const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions: input.includeSessions ?? false });
   if (!built.ok) {
@@ -233,16 +299,22 @@ export async function createGitHubRepoAndSaveDesign(
   } catch (e) {
     const msg = errorText(e);
     s.say(`GitHub: ${msg}`, true);
-    return { ok: false, error: msg };
+    return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
   }
 }
 
-/** Loads a design from any registered StorageBackend into the open runtime. */
-export async function loadDesignFromBackend(locator: ProjectLocator): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+/** Loads a design from any registered StorageBackend into the open runtime (confirming before discarding unsaved edits). */
+export async function loadDesignFromBackend(
+  locator: ProjectLocator,
+  options?: { readonly skipConfirm?: boolean | undefined },
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
   const s = useStore.getState();
   if (s.replay) {
     s.say(`Load: ${REPLAYING}`, true);
     return { ok: false, error: REPLAYING };
+  }
+  if (!options?.skipConfirm && !(await dropChanges("Load"))) {
+    return { ok: false, error: "cancelled" };
   }
   try {
     const loaded = await getStorageRegistry().load(locator);
@@ -275,20 +347,40 @@ export async function loadDesignFromBackend(locator: ProjectLocator): Promise<{ 
   }
 }
 
-/** Loads an unpacked project directory in Chromium via `showDirectoryPicker` (respecting dotfiles & `.nuocad-ignore`). */
+interface BrowserDirHandle {
+  readonly name: string;
+  getDirectoryHandle(name: string, o?: { create?: boolean }): Promise<BrowserDirHandle>;
+  getFileHandle(name: string, o?: { create?: boolean }): Promise<{
+    getFile(): Promise<{ size?: number; arrayBuffer(): Promise<ArrayBuffer> }>;
+    createWritable(): Promise<{ write(b: Uint8Array): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
+  }>;
+  removeEntry?(name: string, o?: { recursive?: boolean }): Promise<void>;
+  entries(): AsyncIterableIterator<
+    [
+      string,
+      {
+        kind: "file" | "directory";
+        name: string;
+        getFile?: () => Promise<{ size?: number; arrayBuffer(): Promise<ArrayBuffer> }>;
+        entries?: () => AsyncIterableIterator<unknown>;
+      },
+    ]
+  >;
+}
+
+/** Loads an unpacked project directory in Chromium via `showDirectoryPicker` (respecting dotfiles, `.nuocad-ignore`,
+ *  unsaved-changes confirmation, and project size/entry bounds). */
 export async function loadLocalDirectoryInBrowser(): Promise<boolean> {
   const w = globalThis as unknown as {
-    showDirectoryPicker?: (o?: unknown) => Promise<{
-      name: string;
-      getFileHandle(name: string): Promise<{ getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer> }> }>;
-      entries(): AsyncIterableIterator<[string, { kind: "file" | "directory"; name: string; getFile?: () => Promise<{ arrayBuffer(): Promise<ArrayBuffer> }>; entries?: () => AsyncIterableIterator<unknown> }]>;
-    }>;
+    showDirectoryPicker?: (o?: unknown) => Promise<BrowserDirHandle>;
   };
   const s = useStore.getState();
+  if (s.replay) return s.say(`Load Folder: ${REPLAYING}`, true), false;
   if (!w.showDirectoryPicker) {
     s.say("Load Folder: directory picker is supported in Chromium browsers and the Electron desktop app", true);
     return false;
   }
+  if (!(await dropChanges("Load Folder"))) return false;
   try {
     const dir = await w.showDirectoryPicker({ id: "nuocad-project-dir", mode: "readwrite" });
     let ignoreFileText: string | null = null;
@@ -300,13 +392,32 @@ export async function loadLocalDirectoryInBrowser(): Promise<boolean> {
     }
     const matcher = createIgnoreMatcher({ ignoreFileText });
     const entries = new Map<string, Uint8Array>();
-    const walk = async (handle: typeof dir, prefix: string): Promise<void> => {
+    let totalBytes = 0;
+    const walk = async (handle: BrowserDirHandle, prefix: string): Promise<void> => {
       for await (const [name, child] of handle.entries()) {
         const rel = prefix ? `${prefix}/${name}` : name;
         const isDir = child.kind === "directory";
         if (matcher.ignores(rel, isDir)) continue;
-        if (isDir) await walk(child as unknown as typeof dir, rel);
-        else if (child.getFile) entries.set(rel, new Uint8Array(await (await child.getFile()).arrayBuffer()));
+        if (isDir) {
+          await walk(child as unknown as BrowserDirHandle, rel);
+        } else if (child.getFile) {
+          if (entries.size >= MAX_ENTRIES) {
+            throw new StorageError("TooLarge", `directory has more than the ${MAX_ENTRIES} files a project may hold`);
+          }
+          const file = await child.getFile();
+          if (typeof file.size === "number" && file.size > MAX_PART_BYTES) {
+            throw new StorageError("TooLarge", `${rel} is ${file.size} bytes, more than the ${MAX_PART_BYTES} a part may be`);
+          }
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (bytes.length > MAX_PART_BYTES) {
+            throw new StorageError("TooLarge", `${rel} is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a part may be`);
+          }
+          totalBytes += bytes.length;
+          if (totalBytes > MAX_TOTAL_BYTES) {
+            throw new StorageError("TooLarge", `directory exceeds the ${MAX_TOTAL_BYTES}-byte project limit`);
+          }
+          entries.set(rel, bytes);
+        }
       }
     };
     await walk(dir, "");
@@ -335,14 +446,10 @@ export async function loadLocalDirectoryInBrowser(): Promise<boolean> {
 }
 
 /** Saves the open design as an unpacked directory in Chromium via `showDirectoryPicker` (writes `assets/*` first,
- *  `log.jsonl` and `manifest.json` last). */
+ *  `log.jsonl` and `manifest.json` last, aborts stream on failure, and cleans up stale non-ignored files). */
 export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null): Promise<boolean> {
   const w = globalThis as unknown as {
-    showDirectoryPicker?: (o?: unknown) => Promise<{
-      name: string;
-      getDirectoryHandle(name: string, o?: { create?: boolean }): Promise<unknown>;
-      getFileHandle(name: string, o?: { create?: boolean }): Promise<{ createWritable(): Promise<{ write(b: Uint8Array): Promise<void>; close(): Promise<void> }> }>;
-    }>;
+    showDirectoryPicker?: (o?: unknown) => Promise<BrowserDirHandle>;
   };
   const s = useStore.getState();
   if (!w.showDirectoryPicker) {
@@ -353,20 +460,46 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
   if (!built.ok) return s.say(`Save Folder: ${built.error}`, true), false;
   try {
     const dir = await w.showDirectoryPicker({ id: "nuocad-project-dir", mode: "readwrite" });
+    let ignoreFileText: string | null = null;
+    try {
+      const ih = await dir.getFileHandle(NUOCAD_IGNORE_FILE);
+      ignoreFileText = new TextDecoder().decode(await (await ih.getFile()).arrayBuffer());
+    } catch {
+      ignoreFileText = null;
+    }
+    const matcher = createIgnoreMatcher({ ignoreFileText });
     const entries = projectToEntries(built.project, undefined, { maxPngCompression: true });
-    const ordered = [...entries.keys()].sort((a, b) => {
-      const p = (n: string) => (n.startsWith("assets/") ? 0 : n === LOG_FILE ? 2 : n === MANIFEST_FILE ? 3 : 1);
-      return p(a) - p(b) || a.localeCompare(b);
-    });
+    const ordered = orderEntriesForWrite(entries.keys());
     for (const rel of ordered) {
       const parts = rel.split("/");
       let cur = dir;
-      for (let i = 0; i < parts.length - 1; i++) cur = (await cur.getDirectoryHandle(parts[i]!, { create: true })) as typeof dir;
+      for (let i = 0; i < parts.length - 1; i++) cur = await cur.getDirectoryHandle(parts[i]!, { create: true });
       const fh = await cur.getFileHandle(parts.at(-1)!, { create: true });
       const wr = await fh.createWritable();
-      await wr.write(entries.get(rel)!);
-      await wr.close();
+      try {
+        await wr.write(entries.get(rel)!);
+        await wr.close();
+      } catch (err) {
+        await wr.abort?.().catch(() => undefined);
+        throw err;
+      }
     }
+    // Remove stale non-ignored project files (never touching dotfiles, README.md, or `.nuocad-ignore` matches).
+    const pruneStale = async (handle: BrowserDirHandle, prefix: string): Promise<void> => {
+      if (typeof handle.entries !== "function" || typeof handle.removeEntry !== "function") return;
+      for await (const [name, child] of handle.entries()) {
+        const rel = prefix ? `${prefix}/${name}` : name;
+        const isDir = child.kind === "directory";
+        if (matcher.ignores(rel, isDir)) continue;
+        if (isDir) {
+          await pruneStale(child as unknown as BrowserDirHandle, rel);
+        } else if (!entries.has(rel)) {
+          await handle.removeEntry(name).catch(() => undefined);
+        }
+      }
+    };
+    await pruneStale(dir, "");
+    useStorageUI.getState().setCurrentSaved(null);
     useStore.getState().setDoc({
       name: designName(dir.name),
       savedRevision: built.revision,
@@ -391,6 +524,7 @@ export function addOpenDesignScreenshot(input: {
   readonly caption?: string;
   readonly camera?: ScreenshotCamera;
   readonly setAsPreview?: boolean;
+  readonly previewPng?: Uint8Array;
 }): { readonly ok: true; readonly id: string } | { readonly ok: false; readonly error: string } {
   const s = useStore.getState();
   const doc = s.doc;
@@ -407,6 +541,7 @@ export function addOpenDesignScreenshot(input: {
     ...(input.camera ? { camera: input.camera } : {}),
     source: "viewport",
     ...(input.setAsPreview ? { setAsPreview: true } : {}),
+    ...(input.previewPng ? { previewPng: input.previewPng } : {}),
   });
   if (!r.ok) return { ok: false, error: r.what };
   s.setDoc({ ...doc, project: r.project, changed: true });
@@ -439,5 +574,18 @@ export function resetOpenDesignAutoPreview(): void {
   if (!doc.project) return;
   s.setDoc({ ...doc, project: setAutoPreview(doc.project), changed: true });
 }
+
+// Wire Ctrl+S / File > Save back to the active StorageBackend (and clear on New Design / Open Local File).
+registerStorageHooks({
+  async saveCurrent() {
+    const cur = useStorageUI.getState().currentSaved;
+    if (!cur) return null;
+    const r = await saveDesignToBackend(cur.locator);
+    return r.ok;
+  },
+  clearCurrent() {
+    useStorageUI.getState().setCurrentSaved(null);
+  },
+});
 
 export { DROPBOX_BACKEND_ID, GDRIVE_BACKEND_ID, GITHUB_BACKEND_ID, ONEDRIVE_BACKEND_ID, OPFS_BACKEND_ID, S3_BACKEND_ID, entryDigests };

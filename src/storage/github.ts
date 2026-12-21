@@ -101,6 +101,8 @@ export interface CreateGitHubRepoInput {
   /** `"directory"` (default) or `"zip"`. */
   readonly encoding?: "directory" | "zip";
   readonly commitMessage?: string;
+  /** Whether to commit the default template (`README.md`, `.gitignore`, `.gitattributes`, `.nuocad-ignore`). Defaults to true. */
+  readonly useDefaultTemplate?: boolean;
   readonly templateFiles?: ReadonlyMap<string, Uint8Array>;
   readonly includeSessions?: boolean;
 }
@@ -214,6 +216,10 @@ export class GitHubBackend implements VersionedStorageBackend {
     return (await res.json()) as T;
   }
 
+  private repoApi(owner: string, repo: string): string {
+    return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  }
+
   /** Lists repositories accessible to the authenticated GitHub user (Decision D3). */
   async listUserRepos(signal?: AbortSignal): Promise<readonly GitHubRepoSummary[]> {
     const raw = await this.requestJson<
@@ -245,7 +251,7 @@ export class GitHubBackend implements VersionedStorageBackend {
     signal?: AbortSignal,
   ): Promise<GitHubRepoInspection> {
     const repoMeta = await this.requestJson<{ default_branch: string }>(
-      `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}`,
+      this.repoApi(input.owner, input.repo),
       {},
       false,
       signal,
@@ -254,7 +260,7 @@ export class GitHubBackend implements VersionedStorageBackend {
     let tree: { tree: TreeItem[] };
     try {
       tree = await this.requestJson<{ tree: TreeItem[] }>(
-        `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+        `${this.repoApi(input.owner, input.repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
         {},
         false,
         signal,
@@ -370,25 +376,38 @@ export class GitHubBackend implements VersionedStorageBackend {
       input.name,
     );
 
-    const templateFiles = defaultRepoTemplate({
-      name: input.name,
-      description: input.description,
-      subpath: cleanSub,
-      encoding,
-      hasPreview: project.files.has(PREVIEW_FILE),
-      customFiles: input.templateFiles,
-    });
+    const templateFiles =
+      input.useDefaultTemplate === false
+        ? input.templateFiles
+        : defaultRepoTemplate({
+            name: input.name,
+            description: input.description,
+            subpath: cleanSub,
+            encoding,
+            hasPreview: project.files.has(PREVIEW_FILE),
+            customFiles: input.templateFiles,
+          });
 
-    return this.save(
-      locator,
-      project,
-      {
-        templateFiles,
-        includeSessions: input.includeSessions ?? false,
-        commitMessage: input.commitMessage ?? `Initial commit: ${input.name}`,
-      },
-      signal,
-    );
+    // GitHub's `auto_init: true` initializes the default branch asynchronously; retry briefly if ref isn't ready yet.
+    const saveOpts: SaveOptions = {
+      ...(templateFiles && templateFiles.size > 0 ? { templateFiles } : {}),
+      includeSessions: input.includeSessions ?? false,
+      commitMessage: input.commitMessage ?? `Initial commit: ${input.name}`,
+    };
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await this.save(locator, project, saveOpts, signal);
+      } catch (e) {
+        lastErr = e;
+        if (e instanceof StorageError && (e.code === "NotFound" || e.code === "Conflict") && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          continue;
+        }
+        throw e;
+      }
+    }
+    throw lastErr;
   }
 
   async load(locator: ProjectLocator, signal?: AbortSignal): Promise<LoadedProject> {
