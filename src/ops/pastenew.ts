@@ -2,10 +2,14 @@
 // upstream" in docs/plans/2026-11-18-extensions-mesh-assemblies.md; upstream crates/engine/src/cmd/component_clone.rs
 // and component_clone_external.rs at b01cd951): where bodies moved between components, which copied steps change a
 // body outside the copy, and what the copy still uses outside (upstream's `notices`); steps PN3 and PN4: rebinding
-// references onto a body's snapshot, what happened to each body while the copied tree held it, and folding.
+// references onto a body's snapshot, what happened to each body while the copied tree held it, and folding; step PN5:
+// which outside steps are brought into the copy as its own steps, and the frames they and the copied steps keep.
 
 import { ROOT_COMPONENT, type Folded, type FoldedStep } from "../log/document.js";
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
+import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
+import { commonAncestor, transformIn } from "./frames.js";
+import type { OccurrenceState } from "./occurrences.js";
 import type { ReplayState, StepPart } from "./replay.js";
 
 /** One body moved by a `component.move_bodies` step that built: the body (by the step that made it, and its name in
@@ -335,9 +339,11 @@ export interface ChangeOutside {
  * in log order (upstream plan_external_features, cce 477-771, and the entering transfers, cc 981-1153). A body starts in
  * the component its maker stands in now (upstream's move_features rewrites a feature's component in place, so the copy
  * sees only the current one) and moves only with `component.move_bodies`. `copied` are the steps the copy lands again;
- * their own changes are not listed, and the ones they made while the body was outside the tree are `outside`.
+ * their own changes are not listed, and the ones they made while the body was outside the tree are `outside`. The
+ * `brought` steps (step PN5, bringPlan) land in the copy too: their changes are not listed either, and a body outside
+ * the tree they changed as well is the original's own (the copy's step is narrowed to the tree's bodies).
  */
-export function bodyChangesOf(folded: Folded, state: ReplayState, inside: ReadonlySet<string>, copied: ReadonlySet<string>, live: (stepId: string) => boolean, componentOf: (stepId: string) => string): { readonly changes: BodyChange[]; readonly outside: ChangeOutside[] } {
+export function bodyChangesOf(folded: Folded, state: ReplayState, inside: ReadonlySet<string>, copied: ReadonlySet<string>, live: (stepId: string) => boolean, componentOf: (stepId: string) => string, brought: ReadonlySet<string> = new Set()): { readonly changes: BodyChange[]; readonly outside: ChangeOutside[] } {
   const index = new Map(folded.steps.map((s, i) => [s.stepId, i]));
   const changes: BodyChange[] = [];
   const outside: ChangeOutside[] = [];
@@ -364,13 +370,15 @@ export function bodyChangesOf(folded: Folded, state: ReplayState, inside: Readon
         else if (isIn && !inside.has(comp)) changes.push({ kind: "remove", why: "leave", maker, index: k, by: e.by, name: e.name, body: null, component: was });
         continue;
       }
-      const own = copied.has(e.by);
+      const own = copied.has(e.by) || brought.has(e.by);
       shape = e.body;
       if (e.body === null) {
         if (isIn && !own) changes.push({ kind: "remove", why: "remove", maker, index: k, by: e.by, name: e.name, body: null, component: was });
         continue;
       }
-      if (own && !isIn) outside.push({ maker, by: e.by, index: k, name: e.name });
+      if (own && !isIn) {
+        if (!brought.has(e.by)) outside.push({ maker, by: e.by, index: k, name: e.name });
+      }
       else if (!own && isIn) changes.push({ kind: "freeze", why: "update", maker, index: k, by: e.by, name: e.name, body: e.body, component: was });
     }
   }
@@ -396,8 +404,9 @@ const sketchLevel = (s: FoldedStep) => s.command.startsWith("sketch.") && s.comm
 
 /**
  * Folding (upstream plan_external_features, cce 645-755): where a step outside changed a body of the copy (an `update`
- * in `changes`, all frozen at step PN4), the copy holds the body as a snapshot from there, so the copied steps that only
- * shaped bodies before their last such change are left out, and the snapshots before it that nothing reads.
+ * in `changes`: one step PN5 does not bring in), the copy holds the body as a snapshot from there, so the copied
+ * steps that only shaped bodies before their last such change are left out, and the snapshots before it that nothing
+ * reads.
  *
  * A step (with the sketch edits of a sketch, and the steps an extension step generated, as one) touches the bodies
  * replay's history names it for (built, removed, moved) and the ones its record names (a combine's tools); it reads the
@@ -405,8 +414,9 @@ const sketchLevel = (s: FoldedStep) => s.command.startsWith("sketch.") && s.comm
  * that touches no body (a sketch) is dropped when only dropped steps use it; component steps other than moves stay.
  * Then, as upstream, a step that stays brings back what it uses by id (a sketch: a face reference is rebound instead), and
  * one that touches or reads a body before the body's cut brings back every step before it that touched the body.
+ * `touchedOf` gives a brought step's bodies (upstream feature_touched_bodies: its affected bodies only).
  */
-export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string, number>, state: ReplayState, changes: readonly BodyChange[]): FoldPlan {
+export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string, number>, state: ReplayState, changes: readonly BodyChange[], touchedOf?: (stepId: string) => ReadonlySet<string> | undefined): FoldPlan {
   const cuts = new Map<string, BodyChange>();
   for (const c of changes) if (c.why === "update") cuts.set(c.maker, c);
   if (!cuts.size) return { dropped: new Set(), skipped: new Set(), cuts, notices: [] };
@@ -429,7 +439,7 @@ export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string
     if (!n) nodes.set(key, (n = { id: key, index: index.get(key) ?? index.get(s.stepId)!, touched: new Set(), reads: new Set(), uses: new Set(), fixed: false, move: false, members: [] }));
     n.members.push(s.stepId);
     n.index = Math.min(n.index, index.get(s.stepId)!);
-    for (const m of touchedBy.get(s.stepId) ?? []) n.touched.add(m);
+    for (const m of touchedOf?.(s.stepId) ?? touchedBy.get(s.stepId) ?? []) n.touched.add(m);
     for (const key of BODY_KEYS) {
       const recorded = s.decided?.[key];
       for (const m of Array.isArray(recorded) ? recorded : [recorded]) if (typeof m === "string") n.touched.add(m);
@@ -505,4 +515,302 @@ export function foldPlan(steps: readonly FoldedStep[], index: ReadonlyMap<string
   }
   notices.sort((a, b) => a.cut.index - b.cut.index);
   return { dropped, skipped, cuts, notices };
+}
+
+/** One step's change of one body, read off replay's history of it (ReplayState.history) as bodyChangesOf reads it:
+ *  where the body was just before the step (undefined for the step that made it) and right after (undefined where the
+ *  step removed it). */
+export interface BodyStep {
+  readonly maker: string;
+  readonly by: string;
+  readonly index: number;
+  readonly name: string;
+  readonly before: string | undefined;
+  readonly after: string | undefined;
+}
+
+/** Every body's history by the step that changed it, and where a body was at a place in the log. */
+export interface BodySteps {
+  readonly byStep: ReadonlyMap<string, readonly BodyStep[]>;
+  /** The component the body `maker` made stood in just before log index `index`: undefined before it was made, or
+   *  after it was removed. */
+  at(maker: string, index: number): string | undefined;
+}
+
+/** What each step did to each body, in log order (the component rules of bodyChangesOf: a body starts in the component
+ *  its maker stands in now and moves only with `component.move_bodies`). */
+export function bodyStepsOf(folded: Folded, state: ReplayState, live: (stepId: string) => boolean, componentOf: (stepId: string) => string): BodySteps {
+  const index = new Map(folded.steps.map((s, i) => [s.stepId, i]));
+  const byStep = new Map<string, BodyStep[]>();
+  const byMaker = new Map<string, BodyStep[]>();
+  for (const [maker, events] of state.history) {
+    let comp: string | undefined;
+    let made = false;
+    const list: BodyStep[] = [];
+    for (const e of events) {
+      const k = index.get(e.by);
+      if (k === undefined || !live(e.by)) continue;
+      const command = folded.steps[k]!.command;
+      if (command === "component.move_features") continue;
+      let step: BodyStep;
+      if (!made) {
+        if (!e.body) continue;
+        made = true;
+        comp = e.by === maker ? componentOf(maker) : e.component;
+        step = { maker, by: e.by, index: k, name: e.name, before: undefined, after: comp };
+      } else {
+        if (comp === undefined) break;
+        const was = comp;
+        comp = command === "component.move_bodies" ? e.component : e.body === null ? undefined : was;
+        step = { maker, by: e.by, index: k, name: e.name, before: was, after: comp };
+      }
+      list.push(step);
+      const of = byStep.get(e.by) ?? [];
+      of.push(step);
+      byStep.set(e.by, of);
+    }
+    byMaker.set(maker, list);
+  }
+  return {
+    byStep,
+    at: (maker, k) => {
+      let where: string | undefined;
+      for (const s of byMaker.get(maker) ?? []) {
+        if (s.index >= k) break;
+        where = s.after;
+      }
+      return where;
+    },
+  };
+}
+
+/** An outside step the copy lands as its own (upstream BroughtExternal, cce 9), or a helper sketch, or a sketch's edit,
+ *  brought with one. */
+export interface Brought {
+  /** The component of the original's tree whose copy it lands in: its bodies' (upstream target_comp). */
+  readonly target: string;
+  /** The bodies of the tree it changes or removes, by maker, and their names at the step (none for a helper). */
+  readonly makers: readonly string[];
+  readonly names: readonly string[];
+  /** The frame change of its own coordinates (a hole's `position`, a sketch's plane) from the component it is in to
+   *  `target` (upstream frame_delta, cce 218), null for none. */
+  readonly delta: Mat34 | null;
+  /** For a helper: the step it was brought for. */
+  readonly helperOf?: string;
+}
+
+/** Upstream classify_kind_mode (cce 39) for NuoCAD's commands: `bodies` (a removal, by its bodies, upstream BodyFrame),
+ *  `single` (a fillet, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
+ *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe or sweep,
+ *  ComponentFrame), `identity` (only where the frame change is none: a hole up to a face, corner or point, an extrude up
+ *  to a face or corner, MixedIdentityOnly). Any other command (an emboss, an engrave, a thicken, a new body, a
+ *  component step) is not brought: its change is frozen (step PN4). */
+type BringMode = "bodies" | "single" | "combine" | "component" | "identity";
+
+function bringModeOf(s: FoldedStep): BringMode | null {
+  const p = s.params;
+  switch (s.command) {
+    case "solid.remove": return "bodies";
+    case "solid.fillet": return "single";
+    case "solid.combine": return "combine";
+    case "solid.hole": return p["to"] !== undefined && p["to"] !== null ? "identity" : "component";
+    case "solid.extrude":
+    case "solid.pipe":
+    case "solid.sweep": {
+      const op = p["operation"];
+      if (op !== "join" && op !== "cut" && op !== "intersect") return null;
+      const to = p["to"];
+      // NuoCAD records the frame of a To face or corner of another component (`to_placement`): one is brought only
+      // within one frame.
+      return to !== undefined && to !== null && typeof to === "object" && !Array.isArray(to) && !("point" in to) ? "identity" : "component";
+    }
+    default: return null;
+  }
+}
+
+/** A step's own profile sketch (upstream constructor_profile_sketch): an extrude's, a surface extrude's and a sweep's
+ *  `sketch`, a pipe's `path_sketch`. */
+export function profileSketchKey(command: string): "sketch" | "path_sketch" | null {
+  if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep") return "sketch";
+  if (command === "solid.pipe") return "path_sketch";
+  return null;
+}
+
+/** The steps a step names by id outside its entity references and body lists (upstream collect_direct_dep_ids): a
+ *  sketch it builds from, a sketch a projection reads. */
+function stepIdsUsed(s: FoldedStep, known: ReadonlyMap<string, FoldedStep>): string[] {
+  const out = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") {
+      for (const t of v.match(STEP_IDS_IN) ?? []) if (known.has(t) && t !== s.stepId) out.add(t);
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v !== null && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      const keys = Object.keys(o);
+      if ((typeof o["step"] === "string" && keys.every((k) => k === "step" || k === "role" || k === "index")) || (keys.length === 1 && typeof o["all"] === "string")) return;
+      // A reference's placement path names occurrences, not steps it builds from.
+      for (const [k, x] of Object.entries(o)) if (k !== "path" || !Array.isArray(x)) walk(x);
+    }
+  };
+  walk(s.params);
+  if (s.decided) walk(Object.fromEntries(Object.entries(s.decided).filter(([k]) => !(BODY_KEYS as readonly string[]).includes(k))));
+  return [...out];
+}
+
+/** The bodies a step's face, edge and corner references are on (upstream feature_face_anchor_bodies), by maker: the
+ *  parts of each reference's producer that hold the role it names (all of them for an index, or a fillet's `{all}`). */
+function refBodies(s: FoldedStep, parts: ReadonlyMap<string, readonly StepPart[]>): string[] {
+  const out = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (v === null || typeof v !== "object") return;
+    const o = v as Record<string, unknown>;
+    const keys = Object.keys(o);
+    const producer = typeof o["step"] === "string" && keys.every((k) => k === "step" || k === "role" || k === "index") ? o["step"] : keys.length === 1 && typeof o["all"] === "string" ? o["all"] : null;
+    if (producer !== null) {
+      const ps = parts.get(producer) ?? [];
+      const role = typeof o["role"] === "string" ? o["role"] : undefined;
+      const holding = role === undefined ? ps : ps.filter((p) => (["faces", "edges", "vertices"] as const).some((k) => (p.topology[k] ?? []).some((i) => i.role === role)));
+      for (const p of holding.length ? holding : ps) out.add(p.maker);
+      return;
+    }
+    Object.values(o).forEach(walk);
+  };
+  walk(s.params);
+  return [...out];
+}
+
+/** What bringPlan reads. */
+export interface BringInputs {
+  readonly folded: Folded;
+  readonly state: ReplayState;
+  /** The components of the copied tree, and its root. */
+  readonly inside: ReadonlySet<string>;
+  readonly root: string;
+  /** The steps the copy lands again. */
+  readonly copied: ReadonlySet<string>;
+  readonly live: (stepId: string) => boolean;
+  readonly componentOf: (stepId: string) => string;
+  readonly bodies: BodySteps;
+  /** The frame change from component `from` to `to`, inv(W(to)) · W(from), or null where upstream refuses one
+   *  (compute_frame_delta: not the identity, and either component placed more than once). */
+  readonly frameDelta: (from: string, to: string) => Mat34 | null;
+}
+
+/** How deep a helper's own helpers may go (upstream's 16). */
+const MAX_HELPER_DEPTH = 16;
+
+/**
+ * The outside steps the copy lands as its own, where upstream brings them (plan_external_features and
+ * try_bring_external_feature, cce 231-599): a step outside the tree, live and built, that changes or removes bodies of
+ * the tree and makes, moves in or moves out none; whose command is classified (bringModeOf), the bodies it changes in
+ * one component (a removal: any, landing in the copy's root when they are in several), a fillet one body, a combine's
+ * target and tools all in the tree; whose face, edge and corner references are on bodies of the tree; whose frame
+ * change to that component can be taken (frameDelta, a `identity` step only where it is none); and whose helpers (the
+ * sketches it builds from, with their edits, and the sketches those read) are sketches that built, reading bodies of the
+ * tree or made by copied steps, each with a frame change too, and none with a projection pinned to another component
+ * when its frame change is not the identity (upstream's `link.placement`). Each such step lands in its component's
+ * copy, its helpers with it.
+ */
+export function bringPlan(i: BringInputs): Map<string, Brought> {
+  const { folded, state, inside, copied, live, componentOf, bodies, frameDelta } = i;
+  const byId = new Map(folded.steps.map((s) => [s.stepId, s]));
+  const status = new Map(state.steps.map((r) => [r.stepId, r.status]));
+  const edits = new Map<string, FoldedStep[]>();
+  for (const s of folded.steps) {
+    if (!sketchLevel(s) || !live(s.stepId)) continue;
+    const of = edits.get(s.params["sketch"] as string) ?? [];
+    of.push(s);
+    edits.set(s.params["sketch"] as string, of);
+  }
+  const out = new Map<string, Brought>();
+  const inTree = (maker: string, at: number) => {
+    const c = bodies.at(maker, at);
+    return c !== undefined && inside.has(c);
+  };
+  for (const [k, s] of folded.steps.entries()) {
+    if (copied.has(s.stepId) || out.has(s.stepId) || s.owner !== undefined || !live(s.stepId) || status.get(s.stepId) !== "ok") continue;
+    const evs = (bodies.byStep.get(s.stepId) ?? []).filter((e) => (e.before !== undefined && inside.has(e.before)) || (e.after !== undefined && inside.has(e.after)));
+    if (!evs.length) continue;
+    // Upstream's `entered` and `departed`: a body made in the tree, moved in or moved out.
+    if (evs.some((e) => e.before === undefined || !inside.has(e.before) || (e.after !== undefined && e.after !== e.before))) continue;
+    const mode = bringModeOf(s);
+    if (!mode) continue;
+    const makers = [...new Set(evs.map((e) => e.maker))];
+    const names = makers.map((m) => evs.find((e) => e.maker === m)!.name);
+    const comps = new Set(evs.map((e) => e.before!));
+    if (mode !== "bodies" && comps.size !== 1) continue;
+    if (mode === "single" && makers.length !== 1) continue;
+    const target = comps.size === 1 ? [...comps][0]! : i.root;
+    if (mode === "combine") {
+      const t = s.decided?.["target"];
+      const tools = s.decided?.["tools"];
+      if (typeof t !== "string" || !Array.isArray(tools) || !inTree(t, k) || !tools.every((x) => typeof x === "string" && inTree(x, k))) continue;
+    }
+    if (!refBodies(s, state.parts).every((m) => inTree(m, k))) continue;
+    let delta: Mat34 | null = null;
+    if (mode === "component" || mode === "identity") {
+      const d = frameDelta(componentOf(s.stepId), target);
+      if (!d || (mode === "identity" && !isIdentityMat(d, 1e-9))) continue;
+      delta = isIdentityMat(d, 1e-9) ? null : d;
+    }
+    // Its helpers (upstream's pure dependencies), each with its own frame change into `target`.
+    const helpers = new Map<string, Brought>();
+    let refused = false;
+    const stack: [string, number][] = stepIdsUsed(s, byId).map((d) => [d, 0]);
+    while (stack.length && !refused) {
+      const [d, depth] = stack.pop()!;
+      if (copied.has(d) || helpers.has(d)) continue;
+      const was = out.get(d);
+      if (was) {
+        if (was.target !== target) refused = true;
+        continue;
+      }
+      const h = byId.get(d);
+      if (depth >= MAX_HELPER_DEPTH || !h || h.command !== "sketch.create" || h.owner !== undefined || !live(d) || status.get(d) !== "ok" || state.sketches.get(d)?.finished !== true) {
+        refused = true;
+        break;
+      }
+      const dd = frameDelta(componentOf(d), target);
+      if (!dd) {
+        refused = true;
+        break;
+      }
+      const moved = !isIdentityMat(dd, 1e-9);
+      const members = [h, ...(edits.get(d) ?? [])];
+      for (const m of members) {
+        const at = folded.steps.indexOf(m);
+        if (!refBodies(m, state.parts).every((b) => inTree(b, at) || copied.has(b)) || status.get(m.stepId) === "failed") {
+          refused = true;
+          break;
+        }
+        const pinned = m.decided?.["placements"];
+        if (moved && Array.isArray(pinned) && pinned.some((x) => x !== null)) {
+          refused = true;
+          break;
+        }
+        for (const u of stepIdsUsed(m, byId)) if (u !== d && !members.some((x) => x.stepId === u)) stack.push([u, depth + 1]);
+      }
+      if (refused) break;
+      for (const m of members) helpers.set(m.stepId, { target, makers: [], names: [], delta: moved ? dd : null, helperOf: s.stepId });
+    }
+    if (refused) continue;
+    for (const [d, b] of helpers) out.set(d, b);
+    out.set(s.stepId, { target, makers, names, delta });
+  }
+  return out;
+}
+
+/**
+ * A recorded profile frame where its step or its sketch lands elsewhere (upstream prepare_brought_feature's and
+ * rebase_owned_profile_frame's, cce 875-934): `m` was taken by a step of `was.consumer` reading a sketch of `was.owner`;
+ * the step now stands in `now.consumer` (its coordinates moved by `delta`), the sketch in `now.owner` (moved by
+ * `sketchDelta`). Null where it reads its own component's sketch at the identity (no frame to keep).
+ */
+export function rebasedProfileFrame(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, m: Mat34, was: { readonly consumer: string; readonly owner: string }, now: { readonly consumer: string; readonly owner: string }, delta: Mat34 = IDENTITY_MAT, sketchDelta: Mat34 = IDENTITY_MAT): Mat34 | null {
+  const oldIn = transformIn(occurrences, was.owner, commonAncestor(occurrences, was.consumer, was.owner));
+  const newIn = transformIn(occurrences, now.owner, commonAncestor(occurrences, now.consumer, now.owner));
+  const raw = mulMat(mulMat(newIn, sketchDelta), mulMat(invertRigid(oldIn), mulMat(m, invertRigid(delta))));
+  const updated = tidyMat(isPlacement(raw) ? raw : m);
+  return now.owner === now.consumer && isIdentityMat(updated, 1e-9) ? null : updated;
 }

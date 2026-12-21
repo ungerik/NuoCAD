@@ -124,7 +124,7 @@ STEP case is built on X1 and X2.
   removed (`solid.remove`, intent `<body> External Update`) and a new STEP snapshot of the body as it stood right
   after imported (`<body> Base`, as PN3); an outside removal, or a move out, becomes a `solid.remove`
   (`<body> External Remove`); a body that comes back is frozen again where the move brings it back. Every outside
-  change is frozen for now; PN5 brings the ones upstream classifies into the copy as its own steps. Folding, as
+  change is frozen at this step; PN5 brings the ones upstream classifies into the copy as its own steps. Folding, as
   upstream: the copied steps that only shaped bodies before each body's last outside change (and the sketches only
   they use) are left out, and so are earlier snapshots nothing the copy lands reads; a step that stays brings back
   what it uses by id and, where it meets a body before that body's last change, every step before it on that body.
@@ -146,6 +146,41 @@ STEP case is built on X1 and X2.
   them wait for PN5), session `tests/sessions/paste-new-outside` (new); `tests/sessions/paste-new-frozen` recorded
   again: its second paste, refused before, now lands the plate frozen where the root rounded it (the entries before
   it did not move).
+- **`component.paste_new` brings outside changes into the copy as its own steps, where upstream does** (step PN5 of
+  Paste New of moved work; upstream `component_clone_external.rs` 39-934, `component_clone.rs` 76, 737-757 and
+  1325-1331): a step outside the copied tree that changes or removes bodies of the tree and makes, moves in or moves
+  out none lands in the copy, in the copy of its bodies' component at its place in the history, instead of a snapshot
+  (`bringPlan`): a `solid.remove`, a `solid.fillet` of one body, a `solid.combine` whose target and tools are all in the
+  tree, a `solid.hole`, and a join, cut or intersect `solid.extrude`, `solid.pipe` or `solid.sweep` (upstream's
+  classified kinds; an emboss, an engrave, a thicken and anything else stays frozen). Its face, edge and corner
+  references must be on bodies of the tree, its helper sketches (with their edits and the sketches they project)
+  sketches that built and read only the tree's bodies or bodies copied steps make; they come with it. Its own
+  coordinates (a hole's `position` and `direction`, an extrude's To point, a helper sketch's plane, made explicit) move
+  by the frame change inv(W(component)) · W(its own component), refused, as upstream, when that is not the identity and
+  either component is placed more than once (the change is then frozen); a hole up to a face, corner or point and an
+  extrude up to a face or corner are brought only within one frame. It is narrowed to the tree's bodies (a removal's
+  `bodies`, a hole's or extrude's `targets`), so a cut through a body of the part and one outside lands on the copy's
+  body only. When the copy with brought steps does not land, it is made again with every brought step frozen. A copied
+  or brought step keeps the frames the original recorded (`placement`, `placements`, `to_placement`, `profile_frame`,
+  where it took them again from the parts as they stand): a profile frame is taken again where the step's sketch was
+  brought into another component and cleared where a copied step's sketch is copied into its own component; a face
+  plane's recorded placement moves with a brought sketch. A reference's placement `path` into the copied tree is
+  re-rooted at the copy's placement, each later occurrence the copy's; one through an occurrence outside the copy is
+  refused in upstream's words ("copied `<step>` path has an external descendant"). `src/ops/pastenew.ts`
+  (`bodyStepsOf`, `bringPlan`, `rebasedProfileFrame`), `tests/paste-new-moved.test.ts` (upstream's
+  `paste_new_and_move_copy_keep_external_hole_on_reassigned_component`, `paste_new_keeps_later_owned_fillet_editable_after_external_cut`
+  with the copy's hole, round and plate length amended, `paste_new_keeps_external_hole_and_move_on_owned_component_body`
+  without its `solid.move`, `paste_new_brings_external_edits_in_on_rotated_component_and_sketch_cut` with a root
+  sketch's cut for its cylinder; the frame change and its refusal for a lid placed twice, the frozen retry, a rebased
+  profile frame, a re-rooted path and a refused one; the PN4 tests whose outside hole, fillet or removal is now
+  brought expect it, and two of them use a combine with an outside tool to keep a frozen change), session
+  `tests/sessions/paste-new-brought` (new); recorded again: `tests/sessions/paste-new-frozen` (its second copy brings
+  the root's round in as the copy's fillet, the lid's steps rebuilt after it, where they were folded into a snapshot),
+  `tests/sessions/paste-new-outside` (its plate's outside change is now a cut by a root tool, which stays frozen, and
+  the tab's outside removal is brought in), `tests/sessions/paste-new-moved` (the copied lug sketch on the motor's
+  housing, outside the copy, keeps the placement its original recorded at the pick, the identity, where the copy took
+  it again from the parts as they stand, 80 mm off: the copy's lug now stands in the copy where the original's stands
+  in the original, as upstream's copied pick does).
 - **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
   and repeated placements, each recorded frame, `path`, the combine refusal, pipes and sweeps across components),
   `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
@@ -154,7 +189,7 @@ STEP case is built on X1 and X2.
   `tests/step-cross-component.test.ts` (the STEP case), `tests/components.test.ts` rewritten where it expected the
   refusals, and the STEP tests without their `component.activate` of the import's component. **Sessions:**
   `tests/sessions/cross-component`, `tests/sessions/cross-component-frames` (the frame mapping), `tests/sessions/cross-component-pipes` (a pipe and a
-  sweep of another component's sketches), `tests/sessions/solid-remove`, `tests/sessions/paste-new-moved`, `tests/sessions/paste-new-frozen`, `tests/sessions/paste-new-outside` and
+  sweep of another component's sketches), `tests/sessions/solid-remove`, `tests/sessions/paste-new-moved`, `tests/sessions/paste-new-frozen`, `tests/sessions/paste-new-outside`, `tests/sessions/paste-new-brought` and
   `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
   its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
   activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.
