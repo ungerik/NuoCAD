@@ -11,6 +11,7 @@
 
 import { Fragment, useMemo } from "react";
 import { ALSO_EXPORT_FORMATS, COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH, LICENSE } from "../../ops/metadata";
+import { Input, Separator, Textarea } from "../components/ui/index.js";
 import { ALSO_SAVE_LABELS, ALSO_SAVE_TIP, alsoExportChange, applyDesignProperties, otherTools, propertyChanges, withAlso, withField, type DesignPropertiesState } from "../designProperties";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
@@ -62,11 +63,11 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
               {k.label}
             </span>
             {wide ? (
-              <textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} readOnly={busy} onChange={(e) => edit(e.target.value)} />
+              <Textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} readOnly={busy} onChange={(e) => edit(e.target.value)} />
             ) : (
-              <input type="text" value={d.fields[i]} aria-label={k.label} readOnly={busy} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => edit(e.target.value)} />
+              <Input type="text" value={d.fields[i]} aria-label={k.label} readOnly={busy} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => edit(e.target.value)} />
             )}
-            {GROUP_ENDS.has(k.name) && <hr className="full group" aria-hidden="true" />}
+            {GROUP_ENDS.has(k.name) && <Separator render={<hr />} className="full group" aria-hidden="true" />}
           </Fragment>
         );
       })}

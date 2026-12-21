@@ -6,6 +6,7 @@
 import { useEffect } from "react";
 import { clearanceDiameter, clearanceSizes, HEAD_GAP_MM, headCounterbore, headCountersink, screwHeadDimensions } from "../../ops/hole";
 import { defaultTappedClass, parseTappedThread, tappedSizes } from "../../ops/threads";
+import { Input } from "../components/ui/index.js";
 import { parseLength } from "../sketch/snap";
 import { useStore } from "../store";
 import { holeCall, shownScope, type HoleDialogState } from "./calls";
@@ -280,7 +281,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
             ))}
           </select>
           <span className="lbl">Class</span>
-          <input aria-label="Class" type="text" placeholder="none" value={d.threadClass} onChange={(e) => s.patchDialog({ threadClass: e.target.value })} />
+          <Input aria-label="Class" type="text" placeholder="none" value={d.threadClass} onChange={(e) => s.patchDialog({ threadClass: e.target.value })} />
           <span className="lbl">Direction</span>
           <select aria-label="Thread Hand" value={d.hand} onChange={(e) => s.patchDialog({ hand: e.target.value as HoleDialogState["hand"] })}>
             <option value="right">Right Hand</option>
@@ -297,32 +298,32 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
           {!d.threadFullDepth && (
             <>
               <span className="lbl">Thread Depth</span>
-              <input aria-label="Thread Depth" type="text" value={d.threadDepth} onChange={(e) => s.patchDialog({ threadDepth: e.target.value })} />
+              <Input numeric aria-label="Thread Depth" type="text" value={d.threadDepth} onChange={(e) => s.patchDialog({ threadDepth: e.target.value })} />
             </>
           )}
         </>
       )}
 
       <span className="lbl">{d.tapType === "tapped" ? "Tap Drill" : "Diameter"}</span>
-      <input aria-label="Diameter" type="text" value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric aria-label="Diameter" type="text" value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
 
       {d.holeType === "counterbore" && (
         <>
           <span className="lbl">CBore Dia</span>
-          <input aria-label="Counterbore Diameter" type="text" value={d.cbDiameter} onChange={(e) => s.patchDialog({ cbDiameter: e.target.value })} />
+          <Input numeric aria-label="Counterbore Diameter" type="text" value={d.cbDiameter} onChange={(e) => s.patchDialog({ cbDiameter: e.target.value })} />
           <span className="lbl">CBore Depth</span>
-          <input aria-label="Counterbore Depth" type="text" value={d.cbDepth} onChange={(e) => s.patchDialog({ cbDepth: e.target.value })} />
+          <Input numeric aria-label="Counterbore Depth" type="text" value={d.cbDepth} onChange={(e) => s.patchDialog({ cbDepth: e.target.value })} />
         </>
       )}
 
       {d.holeType === "countersink" && (
         <>
           <span className="lbl">CSink Dia</span>
-          <input aria-label="Countersink Diameter" type="text" value={d.csDiameter} onChange={(e) => s.patchDialog({ csDiameter: e.target.value })} />
+          <Input numeric aria-label="Countersink Diameter" type="text" value={d.csDiameter} onChange={(e) => s.patchDialog({ csDiameter: e.target.value })} />
           <span className="lbl">CSink Angle</span>
-          <input aria-label="Countersink Angle" type="text" value={d.csAngle} onChange={(e) => s.patchDialog({ csAngle: e.target.value })} />
+          <Input numeric aria-label="Countersink Angle" type="text" value={d.csAngle} onChange={(e) => s.patchDialog({ csAngle: e.target.value })} />
           <span className="lbl">Head Clear.</span>
-          <input aria-label="Head Clearance" type="text" placeholder="0 mm" value={d.headClearance} onChange={(e) => s.patchDialog({ headClearance: e.target.value })} />
+          <Input numeric aria-label="Head Clearance" type="text" placeholder="0 mm" value={d.headClearance} onChange={(e) => s.patchDialog({ headClearance: e.target.value })} />
         </>
       )}
 
@@ -343,7 +344,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
       {d.extent === "distance" && (
         <>
           <span className="lbl">Depth</span>
-          <input aria-label="Depth" type="text" value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric aria-label="Depth" type="text" value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
 
@@ -371,7 +372,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
           {d.angled && (
             <>
               <span className="lbl">Tip Angle</span>
-              <input aria-label="Tip Angle" type="text" value={d.tipAngle} onChange={(e) => s.patchDialog({ tipAngle: e.target.value })} />
+              <Input numeric aria-label="Tip Angle" type="text" value={d.tipAngle} onChange={(e) => s.patchDialog({ tipAngle: e.target.value })} />
             </>
           )}
         </>

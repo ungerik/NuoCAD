@@ -8,7 +8,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
-import { Button } from "../components/ui/button.js";
+import { Button, Input } from "../components/ui/index.js";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
 import { ROOT_COMPONENT } from "../../log/document";
@@ -105,7 +105,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
   return (
     <div ref={ref} className={`dialog ${left ? "left" : ""} ${win ? WINDOW_CLASS : ""} ${props.className ?? ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
-        <button className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
+        <Button variant="ghost" size="icon-xs" className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</Button>
         <span id={titleId}>{props.title}</span>
         <span className="chev" aria-hidden="true" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "«" : "»"}</span>
       </div>
@@ -182,9 +182,9 @@ function PlaneButtons() {
   return (
     <div className="full" style={{ display: "flex", gap: 6 }}>
       {(["XY", "XZ", "YZ"] as const).map((p) => (
-        <button key={p} className="btn" style={{ minWidth: 40 }} onClick={() => void createSketchOn(p)}>
+        <Button key={p} variant="secondary" size="xs" className="btn" style={{ minWidth: 40 }} onClick={() => void createSketchOn(p)}>
           {p}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -252,7 +252,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
       {extent === "distance" && (
         <>
           <span className="lbl">Distance</span>
-          <input type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
       {extent === "to" && (
@@ -267,7 +267,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
             onActivate={() => s.patchDialog({ pickTo: true, pickTargets: false })}
           />
           <span className="lbl">To Offset</span>
-          <input type="text" value={d.toOffset ?? ""} placeholder="0 mm" onChange={(e) => s.patchDialog({ toOffset: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric type="text" value={d.toOffset ?? ""} placeholder="0 mm" onChange={(e) => s.patchDialog({ toOffset: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
       {d.direction === "two" && (
@@ -283,7 +283,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
           {(d.extent2 ?? "distance") === "distance" && (
             <>
               <span className="lbl">Distance 2</span>
-              <input type="text" value={d.distance2 ?? ""} placeholder="10 mm" onChange={(e) => s.patchDialog({ distance2: e.target.value })} onFocus={(e) => e.target.select()} />
+              <Input numeric type="text" value={d.distance2 ?? ""} placeholder="10 mm" onChange={(e) => s.patchDialog({ distance2: e.target.value })} onFocus={(e) => e.target.select()} />
             </>
           )}
         </>
@@ -310,11 +310,11 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
         </>
       )}
       <span className="lbl">Taper Angle</span>
-      <input type="text" value={d.taper ?? ""} placeholder="0 deg" title="draft of the side walls: positive grows the profile toward the far end" onChange={(e) => s.patchDialog({ taper: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric type="text" value={d.taper ?? ""} placeholder="0 deg" title="draft of the side walls: positive grows the profile toward the far end" onChange={(e) => s.patchDialog({ taper: e.target.value })} onFocus={(e) => e.target.select()} />
       {d.direction === "two" && (d.extent2 ?? "distance") === "distance" && (
         <>
           <span className="lbl">Taper Angle 2</span>
-          <input type="text" value={d.taper2 ?? ""} placeholder="as Taper Angle" title="the second side's draft; empty: the same as Taper Angle" onChange={(e) => s.patchDialog({ taper2: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric type="text" value={d.taper2 ?? ""} placeholder="as Taper Angle" title="the second side's draft; empty: the same as Taper Angle" onChange={(e) => s.patchDialog({ taper2: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
     </Frame>
@@ -406,18 +406,18 @@ function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
         onActivate={() => s.patchDialog({ pickFace: true })}
       />
       <span className="lbl">Depth</span>
-      <input type="text" autoFocus value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric type="text" autoFocus value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
       <span className="lbl">Type</span>
       <select value={d.mode} onChange={(e) => s.patchDialog({ mode: e.target.value as typeof d.mode })}>
         <option value="emboss">Emboss</option>
         <option value="deboss">Deboss</option>
       </select>
       <span className="lbl">Offset X</span>
-      <input type="text" placeholder="none" value={d.offsetX} onChange={(e) => s.patchDialog({ offsetX: e.target.value })} />
+      <Input numeric type="text" placeholder="none" value={d.offsetX} onChange={(e) => s.patchDialog({ offsetX: e.target.value })} />
       <span className="lbl">Offset Y</span>
-      <input type="text" placeholder="none" value={d.offsetY} onChange={(e) => s.patchDialog({ offsetY: e.target.value })} />
+      <Input numeric type="text" placeholder="none" value={d.offsetY} onChange={(e) => s.patchDialog({ offsetY: e.target.value })} />
       <span className="lbl">Angle</span>
-      <input type="text" placeholder="none" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} />
+      <Input numeric type="text" placeholder="none" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} />
       <span className="lbl full" style={{ color: "var(--text_dim)", fontSize: 12 }}>
         Leave Target Face empty to use the face the sketch lies on, or the cylinder it touches. Pick a face if Emboss chooses the wrong one.
       </span>
@@ -532,20 +532,20 @@ function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
       {d.shape === "v" ? (
         <>
           <span className="lbl">Angle</span>
-          <input type="text" aria-label="Angle" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric type="text" aria-label="Angle" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} onFocus={(e) => e.target.select()} />
           <span className="lbl">Tip Diameter</span>
-          <input type="text" aria-label="Tip Diameter" placeholder="0 mm" value={d.tip} onChange={(e) => s.patchDialog({ tip: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric type="text" aria-label="Tip Diameter" placeholder="0 mm" value={d.tip} onChange={(e) => s.patchDialog({ tip: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       ) : (
         <>
           <span className="lbl">Diameter</span>
-          <input type="text" aria-label="Diameter" value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric type="text" aria-label="Diameter" value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
       <span className="lbl">Depth</span>
-      <input type="text" aria-label="Depth" autoFocus value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric type="text" aria-label="Depth" autoFocus value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
       <span className="lbl">Width</span>
-      <span className="engrave-width" aria-live="polite">{tool ? `${Number(grooveWidth(tool).toFixed(4))} mm` : "–"}</span>
+      <span className="engrave-width cad-num tabular-nums" aria-live="polite">{tool ? `${Number(grooveWidth(tool).toFixed(4))} mm` : "–"}</span>
     </Frame>
   );
 }
@@ -622,14 +622,14 @@ function PipeDialog({ d }: { d: Extract<Dialog, { kind: "pipe" }> }) {
         onActivate={() => s.patchDialog({ pickTargets: false })}
       />
       <span className="lbl">Diameter</span>
-      <input type="text" aria-label="Diameter" autoFocus value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric type="text" aria-label="Diameter" autoFocus value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
       <span className="lbl">Type</span>
       <select value={d.hollow ? "hollow" : "solid"} aria-label="Type" onChange={(e) => s.patchDialog({ hollow: e.target.value === "hollow" })}>
         <option value="solid">Solid</option>
         <option value="hollow">Hollow</option>
       </select>
       <span className="lbl">Wall</span>
-      <input type="text" aria-label="Wall" disabled={!d.hollow} placeholder="1 mm" value={d.wall} onChange={(e) => s.patchDialog({ wall: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric type="text" aria-label="Wall" disabled={!d.hollow} placeholder="1 mm" value={d.wall} onChange={(e) => s.patchDialog({ wall: e.target.value })} onFocus={(e) => e.target.select()} />
       <OperationRows d={d} what="pipe" />
     </Frame>
   );
@@ -706,7 +706,7 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
         <option value="constant">Constant</option>
       </select>
       <span className="lbl">Radius</span>
-      <input type="text" autoFocus value={d.radius} onChange={(e) => s.patchDialog({ radius: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric type="text" autoFocus value={d.radius} onChange={(e) => s.patchDialog({ radius: e.target.value })} onFocus={(e) => e.target.select()} />
       <span className="lbl">Tangent Chain</span>
       <input type="checkbox" disabled checked={false} title={unported().tangentChains} style={{ justifySelf: "start" }} />
     </Frame>
@@ -748,15 +748,15 @@ function OffsetDialog({ d }: { d: Extract<Dialog, { kind: "offset" }> }) {
         <option value="symmetric">Symmetric</option>
       </select>
       <span className="lbl">Distance</span>
-      <input type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input numeric type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
       {d.mode === "two" && (
         <>
           <span className="lbl">Distance 2</span>
-          <input type="text" value={d.distance2} onChange={(e) => s.patchDialog({ distance2: e.target.value })} onFocus={(e) => e.target.select()} />
+          <Input numeric type="text" value={d.distance2} onChange={(e) => s.patchDialog({ distance2: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
       <span className="lbl">Instances</span>
-      <input type="text" disabled value="1" title={unported().stackedOffsets} />
+      <Input numeric type="text" disabled value="1" title={unported().stackedOffsets} />
       {d.mode !== "symmetric" && (
         <>
           <span className="lbl">Flip</span>
@@ -897,9 +897,9 @@ function RedefineDialog({ d }: { d: Extract<Dialog, { kind: "redefine" }> }) {
       </select>
       <div className="full" style={{ display: "flex", gap: 6 }}>
         {(["XY", "XZ", "YZ"] as const).map((p) => (
-          <button key={p} className="btn" style={{ minWidth: 40 }} onClick={() => s.patchDialog({ plane: p, planeLabel: `${p} plane` })}>
+          <Button key={p} variant="secondary" size="xs" className="btn" style={{ minWidth: 40 }} onClick={() => s.patchDialog({ plane: p, planeLabel: `${p} plane` })}>
             {p}
-          </button>
+          </Button>
         ))}
       </div>
     </Frame>
@@ -940,18 +940,18 @@ export function SketchPalette() {
           3D Sketch
           <input type="checkbox" checked={sk?.options?.three_d === true} disabled={replaying || !sk} onChange={(e) => void setSketch3d(active, e.target.checked)} />
         </label>
-        <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
+        <Button variant="secondary" size="xs" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
           Look At
-        </button>
+        </Button>
       </div>
       <div className="section">Sketch Status</div>
       <div className="status" style={{ color: status.done ? "var(--sketch_accent)" : status.error ? "var(--error)" : "var(--text_dim)" }}>
         {status.text}
       </div>
       <div className="foot">
-        <button className="btn ok" disabled={replaying} title={replaying ? "a replay is running" : undefined} onClick={() => void finishSketch()}>
+        <Button variant="default" size="xs" className="btn ok" disabled={replaying} title={replaying ? "a replay is running" : undefined} onClick={() => void finishSketch()}>
           Finish Sketch
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -982,9 +982,9 @@ function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
           const ported = i < 2;
           const tip = !ported ? `${name}\n${unported().control}` : picked.length ? `Make the selection ${name}` : `Draw ${name} curves`;
           return (
-            <button key={icon} className={`btn ${on(i) ? "active" : ""}`} title={tip} aria-label={name} aria-pressed={on(i)} disabled={!ported} onClick={() => void chooseLineType(i as 0 | 1)}>
+            <Button key={icon} variant="secondary" size="xs" className={`btn ${on(i) ? "active" : ""}`} title={tip} aria-label={name} aria-pressed={on(i)} disabled={!ported} onClick={() => void chooseLineType(i as 0 | 1)}>
               <Icon id={icon} size={20} opacity={ported ? 1 : 0.4} {...(i ? { accent: "construction" as const } : {})} />
-            </button>
+            </Button>
           );
         })}
       </span>

@@ -12,6 +12,7 @@ import { NAMED_FRAMES } from "../../ops/sketchplane";
 import type { Frame as PlaneFrame, Vec2 } from "../../kernel/types";
 import type { SvgInsertPlan } from "../../sketch/drawing";
 import { filterRows, removedElements, setRow, togglePick, unitKept, type DrawingClassified, type FilterRow } from "../../sketch/svgFilter";
+import { Button, Input } from "../components/ui/index.js";
 import { activeSketch } from "../sketch/tools";
 import { formatBare, parseLength } from "../sketch/snap";
 import { useStore, type Dialog } from "../store";
@@ -126,9 +127,9 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
       <span className="lbl" id="isvg-placeby">Place by</span>
       <div className="seg" role="group" aria-labelledby="isvg-placeby">
         {(["center", "origin"] as const).map((a) => (
-          <button key={a} className="btn" aria-pressed={d.align === a} title={a === "center" ? "the middle of the drawing goes to X, Y" : "the file's own origin goes to X, Y"} onClick={() => patch({ align: a })}>
+          <Button key={a} variant="secondary" size="xs" className="btn" aria-pressed={d.align === a} title={a === "center" ? "the middle of the drawing goes to X, Y" : "the file's own origin goes to X, Y"} onClick={() => patch({ align: a })}>
             {a === "center" ? "Middle" : "File origin"}
-          </button>
+          </Button>
         ))}
       </div>
       <Field label="X" value={d.x} onChange={(x) => patch({ x })} title="where the drawing goes on the sketch (mm)" />
@@ -143,7 +144,7 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
         <label title={current?.bounds?.auto_simplify === undefined ? "no distance makes this drawing fit the sketch's limits" : "the smallest distance at which the drawing fits the sketch's limits"}>
           <input type="checkbox" checked={d.auto === true} disabled={current?.bounds?.auto_simplify === undefined} onChange={(e) => patch(e.target.checked ? { auto: true, simplify: String(current?.bounds?.auto_simplify ?? 0) } : { auto: false })} /> Auto
         </label>
-        <input type="text" aria-label="Simplify" value={d.auto === true && current?.bounds?.auto_simplify !== undefined ? formatBare(current.bounds.auto_simplify) : d.simplify} title="straight runs within this distance (mm) become one line; 0 keeps every point" onChange={(e) => patch({ simplify: e.target.value, auto: false })} />
+        <Input numeric type="text" aria-label="Simplify" value={d.auto === true && current?.bounds?.auto_simplify !== undefined ? formatBare(current.bounds.auto_simplify) : d.simplify} title="straight runs within this distance (mm) become one line; 0 keeps every point" onChange={(e) => patch({ simplify: e.target.value, auto: false })} />
       </div>
       {!dxf && (
         <>
@@ -176,7 +177,7 @@ function Field(props: { label: string; value: string; onChange: (v: string) => v
   return (
     <>
       <span className="lbl">{props.label}</span>
-      <input type="text" aria-label={props.label} value={props.value} placeholder={props.placeholder} title={props.title} onChange={(e) => props.onChange(e.target.value)} />
+      <Input numeric type="text" aria-label={props.label} value={props.value} placeholder={props.placeholder} title={props.title} onChange={(e) => props.onChange(e.target.value)} />
     </>
   );
 }
@@ -188,7 +189,8 @@ function SizeField(props: { label: string; natural: number | null; scale: number
   return (
     <>
       <span className="lbl">{props.label}</span>
-      <input
+      <Input
+        numeric
         type="text"
         aria-label={props.label}
         value={shown}
@@ -217,9 +219,9 @@ function PlaneRow({ d }: { d: InsertSvgState }) {
       </div>
       <div className="full" style={{ display: "flex", gap: 6 }}>
         {(["XY", "XZ", "YZ"] as const).map((p) => (
-          <button key={p} className="btn" style={{ minWidth: 40 }} aria-pressed={d.plane === p} onClick={() => s.patchDialog({ plane: p, planeLabel: `${p} plane` })}>
+          <Button key={p} variant="secondary" size="xs" className="btn" style={{ minWidth: 40 }} aria-pressed={d.plane === p} onClick={() => s.patchDialog({ plane: p, planeLabel: `${p} plane` })}>
             {p}
-          </button>
+          </Button>
         ))}
       </div>
     </>
@@ -245,7 +247,7 @@ function FilterPanel({ d, c }: { d: InsertSvgState; c: DrawingClassified }) {
                 {r.swatch !== undefined && <span className="swatch" style={r.swatch ? { background: r.swatch } : undefined} aria-hidden="true" />}
                 <span className="name">{r.label}</span>
                 {r.key === "tiny" && <TinyField d={d} />}
-                <span className="count">{r.count}</span>
+                <span className="count cad-num tabular-nums">{r.count}</span>
               </label>
             ))}
           </fieldset>
@@ -261,7 +263,8 @@ function TinyField({ d }: { d: InsertSvgState }) {
   const shown = typing ?? formatBare(d.filter.tiny * 100);
   return (
     <span className="tiny" onClick={(e) => e.preventDefault()}>
-      <input
+      <Input
+        numeric
         type="text"
         aria-label="Tiny threshold (% of the diagonal)"
         title="elements smaller than this share of the drawing's diagonal count as tiny"
@@ -318,9 +321,9 @@ function Preview({ d, c }: { d: InsertSvgState; c: DrawingClassified }) {
       <div className="caption">
         <span>{`${drawn} of ${c.units.length} kept${picks ? ` · ${picks} picked` : ""}`}</span>
         {picks > 0 && (
-          <button className="btn" onClick={() => s.patchDialog({ filter: { ...d.filter, picks: {} } })}>
+          <Button variant="secondary" size="xs" className="btn" onClick={() => s.patchDialog({ filter: { ...d.filter, picks: {} } })}>
             Reset picks
-          </button>
+          </Button>
         )}
         {many && <span className="hint">{`over ${PREVIEW_MAX_UNITS} elements: use the rows to filter`}</span>}
       </div>

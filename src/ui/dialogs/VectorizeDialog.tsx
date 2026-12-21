@@ -4,6 +4,7 @@
 // session track records it.
 
 import { useEffect, useState } from "react";
+import { Button } from "../components/ui/index.js";
 import { openPreferences } from "./prefsPages";
 import { cancelVectorize, closeVectorize, elapsedText, useVectorize, vectorizeCanvas } from "../vectorize";
 
@@ -40,7 +41,7 @@ export function VectorizeDialog() {
             {v.stage !== "failed" && (
               <>
                 <span className="lbl">Elapsed</span>
-                <span className="full-rest elapsed" aria-live="off">{elapsedText(Math.max(0, now - v.startedAt))}</span>
+                <span className="full-rest elapsed cad-num tabular-nums" aria-live="off">{elapsedText(Math.max(0, now - v.startedAt))}</span>
                 <span className="full status" aria-live="polite">{p?.message ?? "Starting…"}{amount ? ` (${amount})` : ""}</span>
                 <span className="hint full">A large drawing takes minutes. The drawing opens in Insert SVG when it is done, placed on the picture.</span>
               </>
@@ -51,7 +52,9 @@ export function VectorizeDialog() {
       </div>
       <div className="footer">
         {v.stage === "setup" && (
-          <button
+          <Button
+            variant="default"
+            size="xs"
             className="btn ok"
             onClick={() => {
               closeVectorize();
@@ -59,12 +62,14 @@ export function VectorizeDialog() {
             }}
           >
             Open Compute Preferences…
-          </button>
+          </Button>
         )}
         {v.stage === "failed" && (
           <>
             {(v.error?.code === "auth" || v.error?.code === "not_configured" || v.error?.code === "network") && (
-              <button
+              <Button
+                variant="secondary"
+                size="xs"
                 className="btn"
                 onClick={() => {
                   closeVectorize();
@@ -72,16 +77,21 @@ export function VectorizeDialog() {
                 }}
               >
                 Compute Preferences…
-              </button>
+              </Button>
             )}
-            <button className="btn" onClick={() => v.canvas && void vectorizeCanvas(v.canvas)}>
+            <Button variant="secondary" size="xs" className="btn" onClick={() => v.canvas && void vectorizeCanvas(v.canvas)}>
               Try Again
-            </button>
+            </Button>
           </>
         )}
-        <button className={`btn${v.stage === "failed" || v.stage === "setup" ? "" : " ok"}`} onClick={() => (v.stage === "failed" || v.stage === "setup" ? closeVectorize() : cancelVectorize())}>
+        <Button
+          variant={v.stage === "failed" || v.stage === "setup" ? "secondary" : "default"}
+          size="xs"
+          className={`btn${v.stage === "failed" || v.stage === "setup" ? "" : " ok"}`}
+          onClick={() => (v.stage === "failed" || v.stage === "setup" ? closeVectorize() : cancelVectorize())}
+        >
           {v.stage === "failed" || v.stage === "setup" ? "Close" : "Cancel"}
-        </button>
+        </Button>
       </div>
     </div>
   );

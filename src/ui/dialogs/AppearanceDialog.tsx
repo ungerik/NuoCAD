@@ -3,6 +3,7 @@
 // preview while the dialog is open; OK lands one appearance.assign. Its logic is src/ui/appearanceDialog.ts.
 
 import { useEffect } from "react";
+import { Button, Input } from "../components/ui/index.js";
 import { useStore } from "../store";
 import { appearanceCall, appearanceIntent, chooseLook, libraryByCategory, parseOpacity, removeOverrideCall, removeOverrideIntent, unchanged, type AppearanceState } from "../appearanceDialog";
 import { Chip, Frame, useApply } from "./Dialogs";
@@ -57,11 +58,11 @@ export function AppearanceDialog({ d }: { d: AppearanceState }) {
       <span className="lbl">Color</span>
       <input type="color" aria-label="Color" value={/^#[0-9a-f]{6}$/i.test(d.color) ? d.color.toLowerCase() : "#000000"} onChange={(e) => s.patchDialog({ color: e.target.value, look: null })} style={{ justifySelf: "start" }} />
       <span className="lbl">Opacity</span>
-      <input aria-label="Opacity" value={d.opacity} aria-invalid={opacity === null} onChange={(e) => s.patchDialog({ opacity: e.target.value, look: null })} title="1 is opaque; under 1 the faces are see-through" />
+      <Input numeric aria-label="Opacity" value={d.opacity} aria-invalid={opacity === null} onChange={(e) => s.patchDialog({ opacity: e.target.value, look: null })} title="1 is opaque; under 1 the faces are see-through" />
       <span className="lbl" />
-      <button className="btn" disabled={typeof clear === "string"} title="give the objects picked back the look under theirs: their body's, their component's, or the default" onClick={() => void run(clear, removeOverrideIntent(d))} style={{ justifySelf: "start" }}>
+      <Button variant="secondary" size="xs" className="btn" disabled={typeof clear === "string"} title="give the objects picked back the look under theirs: their body's, their component's, or the default" onClick={() => void run(clear, removeOverrideIntent(d))} style={{ justifySelf: "start" }}>
         Remove Override
-      </button>
+      </Button>
     </Frame>
   );
 }

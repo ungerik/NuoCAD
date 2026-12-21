@@ -4,7 +4,7 @@ import type * as React from "react";
 import { cn } from "../../lib/cn.js";
 
 export interface InputProps extends React.ComponentProps<"input"> {
-  readonly numeric?: boolean;
+  readonly numeric?: boolean | undefined;
 }
 
 export function Input({ className, numeric, type = "text", ...props }: InputProps) {

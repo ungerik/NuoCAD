@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { isUnmet } from "../../ops/requirements";
+import { Input } from "../components/ui/index.js";
 import { exportKey, meshBodies, QUALITY_CHOICES, runMeshExport, saveMeshExport, sizeText, unitHint, UNIT_CHOICES, type MeshBodies, type MeshExport, type SaveMeshState } from "../meshExport";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
@@ -93,7 +94,7 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
       {d.quality === "chord" && (
         <>
           <span className="lbl">Chord (mm)</span>
-          <input type="text" value={d.chord} title={`the farthest a facet may stand off a curved face, in mm: 0.001 to 1000; finer gives more triangles`} onChange={(e) => s.patchDialog({ chord: e.target.value })} />
+          <Input numeric type="text" value={d.chord} title={`the farthest a facet may stand off a curved face, in mm: 0.001 to 1000; finer gives more triangles`} onChange={(e) => s.patchDialog({ chord: e.target.value })} />
         </>
       )}
       <span className="lbl">Units</span>

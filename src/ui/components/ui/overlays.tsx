@@ -233,8 +233,14 @@ export function TabsTab({ className, ...props }: React.ComponentProps<typeof Bas
 
 /* ---- Collapsible ---- */
 export const Collapsible = BaseCollapsible.Root;
-export const CollapsibleTrigger = BaseCollapsible.Trigger;
-export const CollapsiblePanel = BaseCollapsible.Panel;
+
+export function CollapsibleTrigger({ ...props }: React.ComponentProps<typeof BaseCollapsible.Trigger>) {
+  return <BaseCollapsible.Trigger data-slot="collapsible-trigger" {...props} />;
+}
+
+export function CollapsiblePanel({ ...props }: React.ComponentProps<typeof BaseCollapsible.Panel>) {
+  return <BaseCollapsible.Panel data-slot="collapsible-panel" {...props} />;
+}
 
 /* ---- ScrollArea ---- */
 export function ScrollArea({ className, children, ...props }: React.ComponentProps<typeof BaseScrollArea.Root>) {

@@ -9,6 +9,7 @@
 // rules are in sketchMove.ts and sketchMove3d.ts.
 
 import { useEffect } from "react";
+import { Input as UiInput } from "../components/ui/index.js";
 import { activeSketch } from "../sketch/tools";
 import { useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
@@ -47,7 +48,7 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
   const field = (label: string, key: "x" | "y" | "z" | "angle", title: string) => (
     <>
       <span className="lbl">{label}</span>
-      <input type="text" aria-label={label} title={title} value={d[key]} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
+      <UiInput numeric type="text" aria-label={label} title={title} value={d[key]} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
     </>
   );
   return (
@@ -93,7 +94,8 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
           AXES.map((a, i) => (
             <span key={`${key}${i}`} style={{ display: "contents" }}>
               <span className="lbl">{`${a} ${what}`}</span>
-              <input
+              <UiInput
+                numeric
                 type="text"
                 aria-label={`${a} ${what}`}
                 title={`${title} ${a}${key === "turn3" ? " through the pivot (X first, then Y, then Z), before they move" : ""}`}
@@ -123,7 +125,8 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
         AXES.map((a, i) => (
           <span key={a} style={{ display: "contents" }}>
             <span className="lbl">{`Anchor ${a}`}</span>
-            <input
+            <UiInput
+              numeric
               type="text"
               aria-label={`Anchor ${a}`}
               title="where the handles stand in the world; typed, they go there and the entities stay"
@@ -142,7 +145,8 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
           {(["Anchor X", "Anchor Y"] as const).map((label, i) => (
             <span key={label} style={{ display: "contents" }}>
               <span className="lbl">{label}</span>
-              <input
+              <UiInput
+                numeric
                 type="text"
                 aria-label={label}
                 title="where the handles stand in the sketch; typed, they go there and the entities stay"
