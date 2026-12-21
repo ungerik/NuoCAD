@@ -67,6 +67,9 @@ export const MAX_STEP_BYTES = 256 * 1024 * 1024;
 /** A STEP asset's name: `assets/<sha256>.step`. */
 export const STEP_ASSET = /^assets\/[0-9a-f]{64}\.step$/;
 
+/** The share of a project file's limits past which an update of linked files warns (decision 56). */
+export const NEAR_LIMITS = 0.8;
+
 /** Whether `bytes` begin as an ISO 10303-21 file does (white space and a UTF-8 byte order mark allowed before it). */
 export function isStepFile(bytes: Uint8Array): boolean {
   let i = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
@@ -122,6 +125,31 @@ export class AssetStore {
     return { ok: false, error: imageRefused(`with this file ${refused}`) };
   }
 
+  /** The parts a save would write for `asset` beside `kept` and other in-flight adds, with lazy deflated sizing. */
+  private measurePack(asset: string | readonly string[], kept: Iterable<string>, log: string): {
+    readonly parts: readonly (readonly [string, number])[];
+    readonly maxZip: number;
+    zipSize(): number;
+  } {
+    const base = baseParts(log);
+    const names = [...new Set([...kept, ...this.adds.keys(), ...(typeof asset === "string" ? [asset] : asset)])].filter((n) => this.held.has(n)).sort();
+    const parts: (readonly [string, number])[] = [...base.map(([n, b]) => [n, b.length] as const), ...names.map((n) => [n, this.held.get(n)!.length] as const)];
+    const framing = zipFramingBytes(parts.map(([n]) => n));
+    const maxZip = parts.reduce((sum, [, bytes]) => sum + partZipBytesAtMost(bytes), framing);
+    let cached: number | undefined;
+    const zipSize = (): number => {
+      if (cached !== undefined) return cached;
+      let size = base.reduce((sum, [n, b]) => sum + partZipBytes(n, b), framing);
+      for (const n of names) {
+        let z = this.zipped.get(n);
+        if (z === undefined) this.zipped.set(n, (z = partZipBytes(n, this.held.get(n)!)));
+        size += z;
+      }
+      return (cached = size);
+    };
+    return { parts, maxZip, zipSize };
+  }
+
   /**
    * Why a save would refuse the design with `asset` beside the assets `kept` names, the ones other adds hold (a batch's
    * earlier steps, another client's call: a save keeps them once their steps land, and the log never lets a named
@@ -133,21 +161,48 @@ export class AssetStore {
    * tracks or notes past them, and the save says so. The project file's size is measured only near its bound: each
    * asset deflated once, as a save deflates it.
    */
-  private saveRefusal(asset: string, kept: Iterable<string>, log: string): string | null {
-    const base = baseParts(log);
-    const names = [...new Set([...kept, ...this.adds.keys(), asset])].filter((n) => this.held.has(n)).sort();
-    const parts: (readonly [string, number])[] = [...base.map(([n, b]) => [n, b.length] as const), ...names.map((n) => [n, this.held.get(n)!.length] as const)];
-    const refused = partsRefusal(parts, this.bounds);
+  private saveRefusal(asset: string | readonly string[], kept: Iterable<string>, log: string): string | null {
+    const pack = this.measurePack(asset, kept, log);
+    return this.refusalFor(pack);
+  }
+
+  private refusalFor(pack: ReturnType<AssetStore["measurePack"]>): string | null {
+    const refused = partsRefusal(pack.parts, this.bounds);
     if (refused) return refused;
-    const framing = zipFramingBytes(parts.map(([n]) => n));
-    if (parts.reduce((sum, [, bytes]) => sum + partZipBytesAtMost(bytes), framing) <= this.bounds.file) return null;
-    let size = base.reduce((sum, [n, b]) => sum + partZipBytes(n, b), framing);
-    for (const n of names) {
-      let z = this.zipped.get(n);
-      if (z === undefined) this.zipped.set(n, (z = partZipBytes(n, this.held.get(n)!)));
-      size += z;
-    }
-    return fileRefusal(size, this.bounds, true);
+    if (pack.maxZip <= this.bounds.file) return null;
+    return fileRefusal(pack.zipSize(), this.bounds, true);
+  }
+
+  private nearWarningFor(pack: ReturnType<AssetStore["measurePack"]>, share: number): string | null {
+    const total = pack.parts.reduce((sum, [, bytes]) => sum + bytes, 0);
+    const percent = (part: number, whole: number): number => Math.round((100 * part) / whole);
+    const advice = "a design keeps every revision of a linked file: Break Link on a link whose revisions it need not keep, or put a large import into a design of its own";
+    if (total > share * this.bounds.total) return `the project's parts are ${total} bytes together, ${percent(total, this.bounds.total)}% of the ${this.bounds.total} a project may hold: ${advice}`;
+    if (pack.maxZip <= share * this.bounds.file) return null;
+    const size = pack.zipSize();
+    return size > share * this.bounds.file ? `the project file would be ${size} bytes, ${percent(size, this.bounds.file)}% of the ${this.bounds.file} a project may be: ${advice}` : null;
+  }
+
+  /** Checks both the hard save refusal and the near-limits warning in one pass (decision 56: every revision stays in
+   *  the project). A design already refused carries no warning. */
+  checkLimits(assets: readonly string[], kept: Iterable<string>, log: string, share = NEAR_LIMITS): { readonly refusal: string | null; readonly warning: string | null } {
+    const pack = this.measurePack(assets, kept, log);
+    const refusal = this.refusalFor(pack);
+    return { refusal, warning: refusal ? null : this.nearWarningFor(pack, share) };
+  }
+
+  /** Why a save would refuse the design with all of `assets` beside the ones `kept` names (and those other adds hold),
+   *  or null: an update of several linked files checks its new copies together (component.apply_link_update). */
+  refusalWith(assets: readonly string[], kept: Iterable<string>, log: string): string | null {
+    return this.saveRefusal(assets, kept, log);
+  }
+
+  /** A warning when the design with all of `assets` beside the ones `kept` names (and those other adds hold) comes past
+   *  `share` of a project file's limits (the parts together, or the project file's size), or null: an update of linked
+   *  files says so (decision 56: every revision stays in the project). A design already refused (refusalWith) is not
+   *  asked. */
+  nearLimits(assets: readonly string[], kept: Iterable<string>, log: string, share = NEAR_LIMITS): string | null {
+    return this.nearWarningFor(this.measurePack(assets, kept, log), share);
   }
 
   /** A STEP file's bytes in, its size capped (MAX_STEP_BYTES): its name. What it holds is read when a step names it. */

@@ -5,6 +5,7 @@
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
 import { appearanceChain, appearanceCopy, appearanceFavorite, appearanceLibrary, appearanceList, appearancePaint, appearancePickUp } from "./appearance.js";
 import { componentList } from "./component.list.js";
+import { componentApplyLinkUpdate, componentBreakLink, componentLinks, componentRelink, componentUpdateLinks } from "./component.links.js";
 import { componentProperties } from "./component.properties.js";
 import { componentMetadata } from "./component.metadata.js";
 import { assemblyBom } from "./assembly.bom.js";
@@ -53,6 +54,11 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   requirementList,
   intendedContactList,
   componentList,
+  componentLinks,
+  componentUpdateLinks,
+  componentRelink,
+  componentApplyLinkUpdate,
+  componentBreakLink,
   componentProperties,
   componentMetadata,
   assemblyBom,

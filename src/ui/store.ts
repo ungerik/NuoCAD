@@ -27,6 +27,7 @@ import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, Straight
 import type { SaveMeshState } from "./meshExport";
 import type { AppearanceState } from "./appearanceDialog";
 import type { InsertMeshState } from "./meshImport";
+import type { UpdateLinksState } from "./links";
 import type { DesignPropertiesState } from "./designProperties";
 import type { ParametersState } from "./parameters";
 import { overtaking } from "./latest";
@@ -312,7 +313,9 @@ export type Dialog =
   /** Move Occurrence (step A1): src/ui/dialogs/occurrenceMove.ts. */
   | MoveOccurrenceState
   /** Insert Mesh: the unit, gap and up axis of a picked mesh file, with a preview (src/ui/meshImport.ts). */
-  | InsertMeshState;
+  | InsertMeshState
+  /** File › Update Links… (step A3a, decision 56): the linked files and which are ticked (src/ui/links.ts). */
+  | UpdateLinksState;
 
 export interface InterferenceState {
   readonly kind: "interference";

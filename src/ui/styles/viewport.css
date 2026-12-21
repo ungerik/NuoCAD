@@ -619,6 +619,11 @@
     }
   }
 
+  /* The linked files' notice on open (LinksNotice.tsx), drawn as the wheel hint, above it. */
+  .wheel-hint.links-notice {
+    bottom: 86px;
+  }
+
   .startup {
     position: absolute;
     inset: 0;

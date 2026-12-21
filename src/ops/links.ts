@@ -702,7 +702,8 @@ export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: Sk
  *  constraint or dimension on model geometry, names what its reference at that key is (refEntity); a fillet names edges. */
 export type ReferenceKind = "edge" | "face" | "vertex" | "body" | "curve" | "point";
 export function referenceKind(owner: { readonly stepId: string; readonly command: string; readonly params: Record<string, unknown> }, ref: EntityRef): ReferenceKind {
-  if (owner.command === "sketch.create") return "face";
+  // A sketch's and a canvas's one reference is the face it lies on (a canvas: since A3a, so a linked file's update rebinds it).
+  if (owner.command === "sketch.create" || owner.command === "canvas.insert" || owner.command === "canvas.decal") return "face";
   const refs = stepRefs(owner.command, owner.params);
   if (!refs) return "edge";
   for (const v of refs) {

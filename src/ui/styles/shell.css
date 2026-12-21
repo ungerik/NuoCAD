@@ -825,6 +825,29 @@
     color: var(--color-muted-foreground);
   }
 
+  /* A linked import's badge (src/ui/links.ts): in the browser tree. */
+  .brow .badge.link {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  .brow .badge.link.linked {
+    color: var(--form_success);
+  }
+
+  .brow .badge.link.changed {
+    color: var(--color-primary);
+  }
+
+  .brow .badge.link.missing {
+    color: var(--color-error);
+  }
+
+  .brow .badge.link.unchecked {
+    color: var(--color-muted-foreground);
+  }
+
   .brow .rename {
     flex: 1;
     min-width: 0;

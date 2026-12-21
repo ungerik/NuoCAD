@@ -51,6 +51,7 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   interference: "inspect.interference",
   moveOccurrence: "occurrence.move",
   appearance: "appearance.assign",
+  updateLinks: "component.update_links",
 };
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
