@@ -126,8 +126,9 @@ preferences are in the browser's localStorage, voice notes are saved in the desi
 reached only when the visitor turns it on, and a Vectorize service or external storage provider (GitHub, Dropbox,
 Google Drive, OneDrive, S3) receives data only when the visitor chooses one (with API tokens kept in memory unless
 explicitly remembered in browser storage). Its section on the desktop app says the same for the app, where preferences
-live in the app's own data folder, the main process keeps the service's token, This computer runs nuocad-bridge's
-programs, and automatic updates check GitHub Releases without sending an install id. A change to
+live in the app's own data folder, the main process keeps the service's token and the remembered storage credentials (in
+the keychain, `src/electron/secrets.ts`), This computer runs nuocad-bridge's programs, and automatic updates check GitHub
+Releases without sending an install id. A change to
 any of that (a feature that sends data off the computer, a
 third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
 

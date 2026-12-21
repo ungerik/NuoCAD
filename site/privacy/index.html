@@ -89,6 +89,11 @@ file (or the default local server on your own computer) without nuocad-bridge; n
 you chose, with your IP address and token as above. Your token is kept by the app on your computer, encrypted by your
 system's keychain where it has one or otherwise in a file only your account can read, instead of your browser's local
 storage.</p>
+<p><strong>Storage services.</strong> If you save to or open from GitHub, Dropbox, Google Drive, OneDrive or an
+S3-compatible service, the app reaches the service you chose as the browser app does. The tokens and access keys you
+enter stay in the app's memory until it closes, unless you tick "Remember tokens in this computer's keychain": then the
+app keeps them on your computer, encrypted by your system's keychain where it has one or otherwise in a file only your
+account can read, never in its local storage.</p>
 <p><strong>Updates.</strong> The desktop app looks for a newer version by itself: a short while after it starts and
 then once a day, it asks GitHub Releases, and downloads a new version from there where automatic installation is
 supported. You can also ask with Help › Check for Updates. Each check and download reaches GitHub, run by GitHub, Inc.

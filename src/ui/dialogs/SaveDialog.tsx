@@ -33,6 +33,7 @@ import {
   ONEDRIVE_BACKEND_ID,
   OPFS_BACKEND_ID,
   pinOpenDesignPreview,
+  rememberLabel,
   removeOpenDesignScreenshot,
   resetOpenDesignAutoPreview,
   S3_BACKEND_ID,
@@ -575,7 +576,7 @@ export function SaveDialog() {
                   checked={settings.rememberCredentials}
                   onChange={(e) => updateSettings({ rememberCredentials: e.target.checked })}
                 />
-                <span>Remember tokens in browser storage (otherwise kept in memory for this session only)</span>
+                <span>{`${rememberLabel()} (otherwise kept in memory until the app is closed or reloaded)`}</span>
               </label>
             )}
 
