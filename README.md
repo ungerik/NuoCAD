@@ -162,7 +162,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (decals), calibrated, straightened and framed by a sketch; tracing an image into a sketch
   (`canvas.to_sketch`); and Vectorize, which draws a canvas as SVG with the Unlimited-SVG model
   through a Hugging Face endpoint, a Hugging Face Space or the local `nuocad-bridge`.
-- **Browser CAD app** (`src/ui/`): React + Three.js viewport, light/dark themes, live previews,
+- **Browser CAD app** (`src/ui/`): React + Three.js viewport, an interface on Tailwind CSS v4 and Base UI, built-in
+  light and dark themes and imported T3 Code or VS Code colour themes (Preferences › Appearance), live previews,
   feature timeline, browser tree, preferences, command search, and construction replay bar.
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
   [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
@@ -338,4 +339,4 @@ libraries. Hosts that bundle the library's peers must
 provide notices and sources for the versions they ship.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)
-- Files adapted from SolidCraft and upstream assets: [ATTRIBUTION.md](ATTRIBUTION.md)
+- Files adapted from SolidCraft, T3 Code and other upstream sources: [ATTRIBUTION.md](ATTRIBUTION.md)

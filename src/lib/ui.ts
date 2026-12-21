@@ -1,7 +1,8 @@
 // The package's UI entry (`nuocad/ui`): the NuoCAD app mounted into an element of the host's page, connected to a
 // runtime the host starts (`nuocad/worker`). The build extracts the app's stylesheet (imported by App.tsx, so no
-// declaration names it), which the host imports as `nuocad/ui/style.css`. The app fills the page today (its
-// stylesheet sizes html, body and #root); NuoCAD's viewport and tools as components in a host's own shell are step E8
+// declaration names it), which the host imports as `nuocad/ui/style.css`; its rules are scoped under `.nuocad-root`, so
+// the host sizes the element it mounts into (the standalone app's index.html sizes html, body and #root). NuoCAD's
+// viewport and tools as components in a host's own shell are step E8
 // of docs/plans/2026-11-18-extensions-mesh-assemblies.md.
 
 export { mountNuoCAD, type MountedNuoCAD, type MountOptions } from "../ui/mount.js";

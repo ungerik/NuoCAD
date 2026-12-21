@@ -1,6 +1,9 @@
 # Plan: T3 Code UI stack, styling overhaul, and theme loader
 
 **Status:** built 2026-12-21 (Stages T0–T5 implemented on branch `feat/t3-ui-stack-and-themes`; decisions 1–6 confirmed 2026-12-21).
+Not yet on Base UI: `Menu`, `ChoiceMenu` and `Tooltips` (`src/ui/shell/`) keep their own markup, restyled on the new
+tokens, and many dialog controls (`Dialogs.tsx`, `HoleDialog.tsx`, `ComputePage.tsx`, `Preferences.tsx` and others)
+are still plain `input`, `select` and `button` elements.
 
 ## Summary
 
