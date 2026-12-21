@@ -329,8 +329,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   [--tools read,execute,…] [--headless]`. It opens the file or unpacked project directory in a headless runtime (without one it starts an empty
   design; with neither a file nor a flag it runs in auto mode, below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
-  another `.nuocad`, unpacked project directory with `format: "directory"`, or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad` or a project directory) with its Also save
-  as files (`also_export`) beside it, `doc.open` opens another,
+  another `.nuocad`, unpacked project directory with `format: "directory"`, or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad` or a project directory) with its Export on save
+  files (`also_export`) beside it, `doc.open` opens another,
   and `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
   (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP
   file or a mesh file by its path in that directory too (`nodeImageReader`, `nodeStepReader`, `nodeMeshReader`): the

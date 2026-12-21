@@ -471,7 +471,7 @@ const CARD_CHARS = 80;
 /** The rows a replay card lists for what the Design Properties window applied: each changed property by its label, its
  *  text's first line cut to CARD_CHARS, or "(removed)". */
 export function appliedFields(applied: Readonly<Record<string, string>>): [string, string][] {
-  return [...DESIGN_KEYS, { name: ALSO_EXPORT, label: "Also save as" }].flatMap((k) => {
+  return [...DESIGN_KEYS, { name: ALSO_EXPORT, label: "Export on save" }].flatMap((k) => {
     if (!Object.hasOwn(applied, k.name)) return [];
     const text = applied[k.name]!;
     const lines = text.split(/\r?\n/);
@@ -505,7 +505,7 @@ export function stateAt(events: readonly TrackEvent[], rev: number): Partial<{ [
 /** The messages of the file commands (src/ui/file.ts, src/ui/video.ts, Also save as's "Saved …; …" and "Also save as: …")
  *  and of a replay that would not begin (a watched file's refusal quotes its lines): they can name other files and
  *  folders on this machine. */
-export const FILE_MESSAGE = /^(Open|Save|Saved|Also save as|Watch Recording|Export Video|Replay)\b/;
+export const FILE_MESSAGE = /^(Open|Save|Saved|Export on save|Each Save now also exports|Watch Recording|Export Video|Replay)\b/;
 
 export class TrackRecorder {
   private events: TrackEvent[] = [];

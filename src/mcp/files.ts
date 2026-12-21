@@ -219,20 +219,20 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       // The design's own choice, from its properties (a cheap read; the state below measures every body).
       const md = await ctx.read("document.metadata", {});
       if (md.ok) formats = alsoExportFormatsFor(null, (md.value.value as { metadata?: Metadata }).metadata);
-      else warnings.push(`Also save as wrote nothing: the design's properties could not be read (${md.error.what})`);
+      else warnings.push(`Export on save wrote nothing: the design's properties could not be read (${md.error.what})`);
     }
     const state = formats.length ? await ctx.state() : null;
     // A state that cannot be read writes no Also save as file; it never fails the save (upstream).
-    if (state && !state.ok) warnings.push(`Also save as wrote nothing: ${state.error.what}`);
+    if (state && !state.ok) warnings.push(`Export on save wrote nothing: ${state.error.what}`);
     if (state?.ok) {
       const s: State = state.value;
-      if (s.revision !== r.revision) warnings.push("Also save as wrote nothing: the design changed while it was saved; save again");
+      if (s.revision !== r.revision) warnings.push("Export on save wrote nothing: the design changed while it was saved; save again");
       else {
         at = s;
         try {
           made = await makeAlsoExports(formats, path.basename(target), s, reader(ctx));
         } catch (e) {
-          warnings.push(`Also save as wrote nothing: ${errorText(e)}`);
+          warnings.push(`Export on save wrote nothing: ${errorText(e)}`);
         }
         // Past the last await, the directory is resolved again before anything is staged in it: one swapped for a link
         // out of the root while the exports ran gets no file. Nothing below awaits, so it is the one the design goes to.

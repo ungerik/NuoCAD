@@ -29,7 +29,7 @@ export interface FolderIO {
 }
 
 /** The menu item that grants the folder, as Save's reasons name it. */
-export const CHOOSE_FOLDER = "File > Choose Folder for Also Save As…";
+export const CHOOSE_FOLDER = "File > Choose Folder for Export on Save…";
 
 /** The folder granted for Also save as while the page is open. */
 let granted: { folder: unknown; name: string } | null = null;
@@ -86,12 +86,12 @@ function storeReader(): ExportReader {
 
 /** Why none of `formats` is written, as the status line says it. */
 function noneWritten(formats: readonly AlsoExportFormat[], why: string): AlsoSaid {
-  return { text: `Also save as ${formats.map((f) => LABEL[f]).join(", ")}: not written, ${why}`, error: true };
+  return { text: `Export on save: ${formats.map((f) => LABEL[f]).join(", ")} not written, ${why}`, error: true };
 }
 
 /** What a later Save, or another design opened meanwhile, leaves of this one's files. */
 function superseded(why: Superseded): { said: AlsoSaid | null; project: null } {
-  return { said: why === "later" ? { text: "Also save as: left to the Save that followed this one", error: false } : null, project: null };
+  return { said: why === "later" ? { text: "Export on save: skipped, the Save that followed this one exports the files", error: false } : null, project: null };
 }
 
 /** Prepares the Also save as files of a Save that wrote the design file `name` through `handle`, at the state it saved:
@@ -106,10 +106,10 @@ export async function prepareAlsoSave(io: FolderIO, formats: readonly AlsoExport
   if (!state.bodies.length) return null;
   if (!handle) return skip("the design was downloaded, not saved to a file this page can write beside");
   if (!io.pickFolder || !io.holds || !io.writeIn) return skip("this browser gives a page no folder to write in (Chromium-based browsers do)");
-  if (!granted) return skip(`no folder to write in was chosen (${CHOOSE_FOLDER} chooses the design's folder)`);
+  if (!granted) return skip(`no folder was chosen (choose the design's folder with ${CHOOSE_FOLDER})`);
   const { folder, name: folderName } = granted;
   try {
-    if (!(await io.holds(folder, handle))) return skip(`the folder chosen, ${folderName}, does not hold ${name} (${CHOOSE_FOLDER} chooses its folder)`);
+    if (!(await io.holds(folder, handle))) return skip(`the chosen folder, ${folderName}, does not contain ${name} (choose its folder with ${CHOOSE_FOLDER})`);
   } catch (e) {
     return skip(errorText(e));
   }
@@ -149,18 +149,18 @@ export async function prepareAlsoSave(io: FolderIO, formats: readonly AlsoExport
       const recorded = recordAlsoExports(project, written, state, (n) => n, new Date().toISOString());
       const records = recorded.warnings.length === written.length ? null : recorded.project;
       failed.unshift(...recorded.warnings);
-      if (!records) return { said: said(`also saved ${names}`), project: null };
+      if (!records) return { said: said(`also exported ${names}`), project: null };
       // The design file again with the records, unless a later Save has written a newer design meanwhile.
       let done: Superseded | boolean;
       try {
         done = await inTurn(async () => stale() ?? (await rewrite(records)));
       } catch (e) {
-        return { said: said(`also saved ${names}; their export records were not written, the design file could not take them (${errorText(e)})`, true), project: null };
+        return { said: said(`also exported ${names}; their export records were not written, the design file could not take them (${errorText(e)})`, true), project: null };
       }
       if (done === "opened") return superseded(done);
-      if (done === "later") return { said: said(`also saved ${names}; their export records are left out, a later Save wrote the design`), project: null };
-      if (!done) return { said: said(`also saved ${names}; their export records were not written, the design file's write was cancelled`, true), project: null };
-      return { said: said(`also saved ${names} (with export records)`), project: records };
+      if (done === "later") return { said: said(`also exported ${names}; their export records are left out, a later Save wrote the design`), project: null };
+      if (!done) return { said: said(`also exported ${names}; their export records were not written, the design file's write was cancelled`, true), project: null };
+      return { said: said(`also exported ${names} (with export records)`), project: records };
     },
   };
 }

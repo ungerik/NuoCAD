@@ -9108,7 +9108,7 @@
               "x-kind": "object"
             },
             "x-kind": "array",
-            "description": "each file Also save as wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)"
+            "description": "each file export on save wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)"
           },
           "warnings": {
             "type": "array",

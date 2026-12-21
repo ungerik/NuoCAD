@@ -17,7 +17,7 @@ const alsoExportList = (description: string): Schema<string[]> => {
 export const fileSave = defineCommand({
   id: "file.save",
   effects: "file-io",
-  summary: "Save the design: its log and the project's assets, as a .nuocad zip or an unpacked project directory; with Also save as, an STL, 3MF or STEP beside it.",
+  summary: "Save the design: its log and the project's assets, as a .nuocad zip or an unpacked project directory; with export on save, an STL, 3MF or STEP beside it.",
   params: object({
     path: optional(text(1000, "where to save; default the design's own file or directory. The host decides which paths it writes")),
     format: optional(oneOf(["zip", "directory"] as const, "project encoding: zip (.nuocad archive, max compression with uncompressed preview.png) or directory (unpacked project folder); default inferred from path")),
@@ -34,7 +34,7 @@ export const fileSave = defineCommand({
     bytes: integer("the file's size (or total written bytes for a directory)"),
     revision: integer("the revision saved"),
     format: optional(oneOf(["zip", "directory", "bare-log"] as const, "the encoding written")),
-    also_exported: optional(array(object({ format: oneOf(ALSO_EXPORT_FORMATS), path: text(1000, "the file beside the design"), error: optional(string("why it was not written; a file already at path is as it was")), evidence: optional(string("its export record's id in the saved design (evidence.jsonl)")) }), {}, "each file Also save as wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)")),
+    also_exported: optional(array(object({ format: oneOf(ALSO_EXPORT_FORMATS), path: text(1000, "the file beside the design"), error: optional(string("why it was not written; a file already at path is as it was")), evidence: optional(string("its export record's id in the saved design (evidence.jsonl)")) }), {}, "each file export on save wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)")),
     warnings: optional(array(string("something the file left out"))),
   }),
   supported: ["path (default the design's own file or directory)", "format: zip|directory", "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"],

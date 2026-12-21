@@ -242,21 +242,21 @@ export async function saveDesign(as = false, override?: { readonly name?: string
 export async function chooseAlsoSaveFolder(): Promise<boolean> {
   const s = useStore.getState();
   const io = fileIO();
-  if (!io.pickFolder || !io.holds) return s.say("Also save as: this browser gives a page no folder to write in (Chromium-based browsers do)", true), false;
+  if (!io.pickFolder || !io.holds) return s.say("Export on save: this browser does not let a page write into a folder (Chromium-based browsers do)", true), false;
   const handle = s.doc.handle;
   let r: { folder: unknown; name: string } | null;
   try {
     r = await io.pickFolder(handle);
     if (r && handle && !(await io.holds(r.folder, handle))) {
       const own = (handle as { name?: unknown }).name;
-      return s.say(`Also save as: ${r.name} does not hold ${typeof own === "string" ? own : "the design file"}; choose the folder it is saved in`, true), false;
+      return s.say(`Export on save: ${r.name} does not contain ${typeof own === "string" ? own : "the design file"}; choose the folder it is saved in`, true), false;
     }
   } catch (e) {
-    return s.say(`Also save as: ${errorText(e)}`, true), false;
+    return s.say(`Export on save: ${errorText(e)}`, true), false;
   }
   if (!r) return false; // cancelled
   grantFolder(r.folder, r.name);
-  s.say(`Also save as writes into ${r.name} at each Save, while this page is open`);
+  s.say(`Each Save now also exports into ${r.name}, while this page is open`);
   return true;
 }
 
