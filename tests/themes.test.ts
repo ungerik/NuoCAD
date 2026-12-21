@@ -5,6 +5,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openPreferences, pressPrefsButton } from "../src/ui/dialogs/prefsPages.js";
 import { resolvedThemeId } from "../src/ui/mount.js";
 import { configurePrefsStorage, setPref, setPrefs, usePrefs, type PrefsStorage } from "../src/ui/prefs.js";
 import { useStore } from "../src/ui/store.js";
@@ -42,6 +43,7 @@ import {
   removeCustomTheme,
   resolveActiveTheme,
   THEMES_STORAGE_KEY,
+  useThemeRegistry,
 } from "../src/ui/theme/registry.js";
 import type { ThemeDefinition } from "../src/ui/theme/types.js";
 import { THEME_CSS_MAX_LENGTH } from "../src/ui/theme/types.js";
@@ -619,8 +621,114 @@ describe("two-tier CAD token bridge and DOM application", () => {
       });
       const persisted = JSON.parse(store.getItem(THEMES_STORAGE_KEY) ?? "[]") as { id: string }[];
       expect(persisted.map((t) => t.id)).toEqual(expect.arrayContaining(["studio-custom", "studio-custom-2", "peer-tab", "local-tab"]));
+
+      // Concurrent peer-tab write before a local removeCustomTheme is also preserved.
+      const peer2: ThemeDefinition = {
+        id: "peer-tab-2",
+        label: "Peer Tab 2",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#0f172a", "#38bdf8"),
+        source: "custom",
+      };
+      const beforeDelRaw = JSON.parse(store.getItem(THEMES_STORAGE_KEY) ?? "[]") as unknown[];
+      store.setItem(THEMES_STORAGE_KEY, JSON.stringify([...beforeDelRaw, serializeThemeFile(peer2)]));
+      expect(removeCustomTheme("local-tab")).toBe(true);
+      const afterDel = JSON.parse(store.getItem(THEMES_STORAGE_KEY) ?? "[]") as { id: string }[];
+      expect(afterDel.map((t) => t.id)).toContain("peer-tab-2");
+      expect(afterDel.map((t) => t.id)).not.toContain("local-tab");
     } finally {
       stop();
+    }
+  });
+
+  it("preserves in-memory custom themes when storage.setItem throws and skips storage writes on unmodified Preferences Cancel", () => {
+    // 1. Throwing setItem (QuotaExceededError / read-only storage) must not lose earlier in-memory installs.
+    const readonlyStore: PrefsStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    const stopReadonly = configureThemes({ storage: readonlyStore });
+    try {
+      installCustomTheme({
+        id: "mem-a",
+        label: "Mem A",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#111827", "#38bdf8"),
+      });
+      installCustomTheme({
+        id: "mem-b",
+        label: "Mem B",
+        appearance: "light",
+        colors: createVividThemeColors("light", "#f8fafc", "#2563eb"),
+      });
+      expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["mem-a", "mem-b"]);
+    } finally {
+      stopReadonly();
+    }
+
+    // 2. Unmodified Preferences Cancel must not write to storage, notify subscribers, or clobber another tab's write.
+    const backing = new Map<string, string>();
+    let themeSetItemCalls = 0;
+    const subListeners = new Set<(v: string | null) => void>();
+    const sharedStore: PrefsStorage = {
+      getItem: (k) => backing.get(k) ?? null,
+      setItem: (k, v) => {
+        if (k === THEMES_STORAGE_KEY) themeSetItemCalls += 1;
+        backing.set(k, v);
+      },
+      subscribe: (k, fn) => {
+        if (k !== THEMES_STORAGE_KEY) return () => {};
+        subListeners.add(fn);
+        return () => subListeners.delete(fn);
+      },
+    };
+    const stopPrefs = configurePrefsStorage({ storage: sharedStore });
+    const stopShared = configureThemes({ storage: sharedStore });
+    try {
+      const t1 = installCustomTheme({
+        id: "kept-1",
+        label: "Kept 1",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#111827", "#38bdf8"),
+      });
+      const writesBeforeOpen = themeSetItemCalls;
+      let notifyCount = 0;
+      const unsub = useThemeRegistry.subscribe(() => {
+        notifyCount += 1;
+      });
+      try {
+        openPreferences("Sketch");
+        // Another tab writes t2 directly to storage while Preferences is open, without modifying themes locally.
+        const t2: ThemeDefinition = {
+          id: "peer-added",
+          label: "Peer Added",
+          appearance: "light",
+          colors: createVividThemeColors("light", "#ffffff", "#1d4ed8"),
+          source: "custom",
+        };
+        backing.set(THEMES_STORAGE_KEY, JSON.stringify([serializeThemeFile(t1), serializeThemeFile(t2)]));
+        pressPrefsButton("cancel");
+        expect(themeSetItemCalls).toBe(writesBeforeOpen);
+        expect(notifyCount).toBe(0);
+        expect(backing.get(THEMES_STORAGE_KEY)).toContain("peer-added");
+
+        // Local delete + peer tab addition + Cancel: restores local deleted t1 AND preserves peer-tab t2.
+        openPreferences("Appearance");
+        removeCustomTheme("kept-1");
+        const nextRaw = JSON.stringify([serializeThemeFile(t2)]);
+        backing.set(THEMES_STORAGE_KEY, nextRaw);
+        for (const fn of subListeners) fn(nextRaw);
+        pressPrefsButton("cancel");
+        const finalIds = useThemeRegistry.getState().customThemes.map((t) => t.id);
+        expect(finalIds).toEqual(expect.arrayContaining(["kept-1", "peer-added"]));
+      } finally {
+        unsub();
+      }
+    } finally {
+      stopShared();
+      stopPrefs();
     }
   });
 

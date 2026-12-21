@@ -12,6 +12,8 @@ export interface ScopeCssOptions {
 }
 
 const TRANSPARENT_AT_RULES = new Set(["layer", "media", "supports", "container", "document", "starting-style"]);
+const UNTRUSTED_ALLOWED_AT_RULES = new Set(["media", "supports", "container", "starting-style"]);
+const UNTRUSTED_UNWRAP_AT_RULES = new Set(["scope", "layer"]);
 
 const VERBATIM_AT_RULES = new Set([
   "keyframes",
@@ -280,9 +282,56 @@ function scopeSelectorList(selectorText: string, rootSelector: string, options: 
   return scoped.join(", ");
 }
 
-/** Scopes every style rule in `css` to `rootSelector` (default `.nuocad-root`). Leaves `@font-face`, `@keyframes`,
- *  `@property`, and top-level `@layer` order statements intact, and recurses into `@layer`, `@media`, `@supports`,
- *  `@container`, and `@starting-style` blocks. */
+/** Strips nested rule blocks (`{ ... }`) from a style rule body so untrusted CSS cannot use CSS Nesting
+ *  (`& ~ .host { ... }`, `body:has(&) { ... }`, nested `@media`/`@scope`) to escape `.nuocad-root` isolation. */
+function stripNestedBlocks(body: string): string {
+  let out = "";
+  let stmtStart = 0;
+  let paren = 0;
+  let bracket = 0;
+  let i = 0;
+  const len = body.length;
+  while (i < len) {
+    const ch = body[i];
+    if (ch === '"' || ch === "'") {
+      i = skipString(body, i);
+      continue;
+    }
+    if (ch === "/" && body[i + 1] === "*") {
+      i = skipComment(body, i);
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "(") paren += 1;
+    else if (ch === ")" && paren > 0) paren -= 1;
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]" && bracket > 0) bracket -= 1;
+    else if (paren === 0 && bracket === 0) {
+      if (ch === ";") {
+        out += body.slice(stmtStart, i + 1);
+        stmtStart = i + 1;
+      } else if (ch === "{") {
+        const closeBrace = findMatchingBrace(body, i);
+        stmtStart = closeBrace + 1;
+        i = closeBrace + 1;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  if (stmtStart < len) out += body.slice(stmtStart);
+  return out;
+}
+
+/** Scopes every style rule in `css` to `rootSelector` (default `.nuocad-root`).
+ *  - Trusted stylesheets (`trustedRootSelectors: true`, Vite builds) keep `@font-face`, `@keyframes`, `@property`,
+ *    and `@layer` order statements intact and scope all style rules inside `@layer`/`@media`/`@supports`/`@container`.
+ *  - Untrusted theme stylesheets (`trustedRootSelectors: false`, imported JSON themes) fail closed: document-global
+ *    at-rules (`@property`, `@font-face`, `@keyframes`, `@page`, `@layer ...;`, etc.) and nested CSS rule blocks inside
+ *    style bodies are stripped so imported CSS can only apply flat declarations to `.nuocad-root` and its descendants. */
 export function scopeCssToRoot(
   css: string,
   rootSelector = ".nuocad-root",
@@ -291,6 +340,7 @@ export function scopeCssToRoot(
   let out = "";
   let i = 0;
   const len = css.length;
+  const trusted = Boolean(options.trustedRootSelectors);
 
   while (i < len) {
     // Copy whitespace and comments verbatim.
@@ -335,13 +385,14 @@ export function scopeCssToRoot(
 
     const prelude = css.slice(preludeStart, i);
     if (i >= len) {
-      out += prelude;
+      if (trusted) out += prelude;
       break;
     }
 
     const delim = css[i];
     if (delim === ";" || delim === "}") {
-      out += prelude + delim;
+      // Untrusted theme CSS never keeps top-level semicolon at-rules (@layer order, @namespace, @charset, @import).
+      if (trusted) out += prelude + delim;
       i += 1;
       continue;
     }
@@ -353,20 +404,26 @@ export function scopeCssToRoot(
 
     if (trimmedPrelude.startsWith("@")) {
       const atName = /^@([a-zA-Z0-9_-]+)/.exec(trimmedPrelude)?.[1]?.toLowerCase() ?? "";
-      if (VERBATIM_AT_RULES.has(atName)) {
-        out += prelude + "{" + body + "}";
-      } else if (TRANSPARENT_AT_RULES.has(atName)) {
+      if (trusted) {
+        if (VERBATIM_AT_RULES.has(atName)) {
+          out += prelude + "{" + body + "}";
+        } else if (TRANSPARENT_AT_RULES.has(atName)) {
+          out += prelude + "{" + scopeCssToRoot(body, rootSelector, options) + "}";
+        } else {
+          out += prelude + "{" + scopeCssToRoot(body, rootSelector, options) + "}";
+        }
+      } else if (UNTRUSTED_ALLOWED_AT_RULES.has(atName)) {
         out += prelude + "{" + scopeCssToRoot(body, rootSelector, options) + "}";
-      } else if (atName === "scope" && !options.trustedRootSelectors) {
-        // Unwrap untrusted `@scope` blocks and constrain their inner rules directly to `rootSelector`.
+      } else if (UNTRUSTED_UNWRAP_AT_RULES.has(atName)) {
+        // Unwrap untrusted `@scope` and `@layer` blocks and constrain their inner rules directly to `rootSelector`.
         out += scopeCssToRoot(body, rootSelector, options);
-      } else {
-        out += prelude + "{" + scopeCssToRoot(body, rootSelector, options) + "}";
       }
+      // All other at-rules (@property, @font-face, @keyframes, @page, etc.) are dropped for untrusted theme CSS.
     } else {
       const scopedSelector = scopeSelectorList(prelude, rootSelector, options);
-      if (scopedSelector) {
-        out += scopedSelector + " {" + body + "}";
+      const safeBody = trusted ? body : stripNestedBlocks(body);
+      if (scopedSelector && (trusted || stripComments(safeBody).trim().length > 0)) {
+        out += scopedSelector + " {" + safeBody + "}";
       }
     }
 

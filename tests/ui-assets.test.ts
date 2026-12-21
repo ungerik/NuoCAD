@@ -79,17 +79,43 @@ describe("the UI font stack", () => {
     expect(scoped).toContain(".app:where(.nuocad-root), :where(.nuocad-root) .app");
     expect(scoped).toContain("@keyframes spin { to { transform: rotate(360deg); } }");
 
-    // Untrusted theme CSS: blocks host selector escape via body/html, sibling combinators, and :not()/:has().
+    // Untrusted theme CSS: blocks host selector escape via body/html, sibling combinators, :not()/:has(),
+    // CSS Nesting blocks, @scope/@layer, and document-global at-rules (@property, @font-face, @keyframes, @page).
     const untrusted = scopeCssToRoot(
-      `body { background: red; } .host-banner { display: none; } .x + .host-sibling { opacity: 0; } :not(.nuocad-root) { color: pink; }`,
+      `
+@layer reset, host;
+@property --background { syntax: "<color>"; inherits: false; initial-value: #000; }
+@font-face { font-family: "Inter"; src: local("Arial"); }
+@keyframes spin { to { opacity: 0; } }
+@page { margin: 0; }
+@scope (.host) { .in-scope { color: green; } }
+body { background: red; }
+:root + .host-next { opacity: 0; }
+.host-banner { display: none; }
+.x + .host-sibling { opacity: 0; }
+:not(.nuocad-root) { color: pink; }
+.nuocad-root { color: blue; & ~ .host-escape { display: none; } body:has(&) { display: none; } + .host-adj { opacity: 0; } }
+`,
       ".nuocad-root",
       { trustedRootSelectors: false, mapDocumentElements: true },
     );
+    expect(untrusted).not.toContain("@layer");
+    expect(untrusted).not.toContain("@property");
+    expect(untrusted).not.toContain("@font-face");
+    expect(untrusted).not.toContain("@keyframes");
+    expect(untrusted).not.toContain("@page");
+    expect(untrusted).not.toContain("@scope");
+    expect(untrusted).toContain(".in-scope:where(.nuocad-root), :where(.nuocad-root) .in-scope");
     expect(untrusted).toContain(".nuocad-root { background: red; }");
+    expect(untrusted).toContain(":where(.nuocad-root) .nuocad-root + .host-next");
     expect(untrusted).toContain(".host-banner:where(.nuocad-root), :where(.nuocad-root) .host-banner");
     expect(untrusted).toContain(":where(.nuocad-root) .x + .host-sibling");
     expect(untrusted).not.toContain(".x:where(.nuocad-root) + .host-sibling");
     expect(untrusted).toContain(":where(.nuocad-root) :not(.nuocad-root)");
+    expect(untrusted).toContain("color: blue;");
+    expect(untrusted).not.toContain(".host-escape");
+    expect(untrusted).not.toContain("body:has(");
+    expect(untrusted).not.toContain(".host-adj");
   });
 });
 

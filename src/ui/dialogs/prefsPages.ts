@@ -361,10 +361,22 @@ onOtherTab((before, after) => {
   usePrefsWindow.setState({ snapshot: snapshot as unknown as Prefs, chosen });
 });
 
-onOtherTabThemes((_before, after) => {
+onOtherTabThemes((before, after) => {
   const w = usePrefsWindow.getState();
   if (!w.open || w.customThemes === null) return;
-  usePrefsWindow.setState({ customThemes: [...after] });
+  // Merge only the peer tab's (before -> after) delta into the open snapshot so uncommitted local deletes/imports still
+  // roll back cleanly on Cancel (matching onOtherTab above).
+  const beforeById = new Map(before.map((t) => [t.id, t] as const));
+  const afterById = new Map(after.map((t) => [t.id, t] as const));
+  const nextSnap = new Map(w.customThemes.map((t) => [t.id, t] as const));
+  for (const [id, theme] of afterById) {
+    const prev = beforeById.get(id);
+    if (!prev || JSON.stringify(prev) !== JSON.stringify(theme)) nextSnap.set(id, theme);
+  }
+  for (const id of beforeById.keys()) {
+    if (!afterById.has(id)) nextSnap.delete(id);
+  }
+  usePrefsWindow.setState({ customThemes: [...nextSnap.values()] });
 });
 
 const samePrefs = (a: Prefs, b: Prefs): boolean =>
@@ -396,7 +408,9 @@ export function pressPrefsButton(button: WindowButton): void {
     case "ok":
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
     case "cancel":
-      if (s.customThemes !== null) restoreCustomThemes(s.customThemes);
+      if (s.customThemes !== null && JSON.stringify(s.customThemes) !== JSON.stringify(snapshotCustomThemes())) {
+        restoreCustomThemes(s.customThemes);
+      }
       if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
       if (s.compute) restoreComputeSettings(s.compute);
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });

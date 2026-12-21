@@ -29,6 +29,9 @@ let activeStorage: PrefsStorage | null = null;
 let storageConfigured = false;
 // Monotonic counter bumped on every configureThemes mount/unmount so in-flight async imports from a dead session abort.
 let registryEpoch = 0;
+// Last raw JSON string successfully read from or written to persistent storage (matching prefs.ts's `written` tracking)
+// so QuotaExceededError/read-only storage never drops in-memory themes, while external tab writes still merge cleanly.
+let lastKnownRaw: string | null = null;
 // In-memory custom themes held across consecutive `storage: null` mounts (matching prefs.ts's `held` semantics).
 let heldCustomThemes: ThemeDefinition[] = [];
 const otherTabThemeListeners = new Set<(before: readonly ThemeDefinition[], after: readonly ThemeDefinition[]) => void>();
@@ -53,9 +56,33 @@ export function snapshotCustomThemes(): readonly ThemeDefinition[] {
   return [...useThemeRegistry.getState().customThemes];
 }
 
-/** Restores custom themes to a previous snapshot (used by Preferences Cancel rollback). */
-export function restoreCustomThemes(themes: readonly ThemeDefinition[]): void {
-  const next = [...themes];
+/** Restores custom themes to a previous snapshot (used by Preferences Cancel rollback). No-ops without touching storage
+ *  or subscribers when custom themes did not change locally; when rolling back local changes, preserves any concurrent
+ *  peer-tab additions present in storage. */
+export function restoreCustomThemes(snapshot: readonly ThemeDefinition[]): void {
+  const cached = useThemeRegistry.getState().customThemes;
+  if (JSON.stringify(snapshot) === JSON.stringify(cached)) return;
+  const s = storage();
+  const external = readLatestIfExternalChange(s, cached);
+  let next: ThemeDefinition[];
+  if (external === cached) {
+    next = [...snapshot];
+  } else {
+    // Merge only the local delta (cached -> snapshot) onto the latest external storage list.
+    const snapById = new Map(snapshot.map((t) => [t.id, t] as const));
+    const cachedById = new Map(cached.map((t) => [t.id, t] as const));
+    const merged = new Map(external.map((t) => [t.id, t] as const));
+    // Re-add or revert any theme that existed in snapshot and was deleted or edited locally.
+    for (const [id, theme] of snapById) {
+      const local = cachedById.get(id);
+      if (!local || JSON.stringify(local) !== JSON.stringify(theme)) merged.set(id, theme);
+    }
+    // Remove any theme that was added locally since the snapshot.
+    for (const id of cachedById.keys()) {
+      if (!snapById.has(id)) merged.delete(id);
+    }
+    next = [...merged.values()];
+  }
   useThemeRegistry.setState({ customThemes: next });
   saveCustomThemesToStorage(next);
 }
@@ -72,14 +99,7 @@ function storage(): PrefsStorage | null {
   return storageConfigured ? activeStorage : defaultStorage();
 }
 
-function loadCustomThemesFromStorage(s: PrefsStorage | null): ThemeDefinition[] {
-  if (!s) return [];
-  let raw: string | null = null;
-  try {
-    raw = s.getItem(THEMES_STORAGE_KEY);
-  } catch {
-    return [];
-  }
+function parseStoredCustomThemes(raw: string | null): ThemeDefinition[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -99,16 +119,54 @@ function loadCustomThemesFromStorage(s: PrefsStorage | null): ThemeDefinition[] 
   }
 }
 
+function loadCustomThemesFromStorage(s: PrefsStorage | null): ThemeDefinition[] {
+  if (!s) {
+    lastKnownRaw = null;
+    return [];
+  }
+  let raw: string | null = null;
+  try {
+    raw = s.getItem(THEMES_STORAGE_KEY);
+  } catch {
+    return [];
+  }
+  lastKnownRaw = raw;
+  return parseStoredCustomThemes(raw);
+}
+
+/** Re-reads storage only when its raw value differs from `lastKnownRaw` (an external tab wrote to it).
+ *  When storage is unchanged or a prior `setItem` failed (e.g. QuotaExceededError), returns `cached` so in-memory
+ *  themes are never silently dropped. */
+function readLatestIfExternalChange(
+  s: PrefsStorage | null,
+  cached: readonly ThemeDefinition[],
+): readonly ThemeDefinition[] {
+  if (!s) return cached;
+  let raw: string | null = null;
+  try {
+    raw = s.getItem(THEMES_STORAGE_KEY);
+  } catch {
+    return cached;
+  }
+  if (raw === lastKnownRaw) return cached;
+  lastKnownRaw = raw;
+  const external = parseStoredCustomThemes(raw);
+  for (const fn of otherTabThemeListeners) fn(cached, external);
+  return external;
+}
+
 function saveCustomThemesToStorage(themes: readonly ThemeDefinition[]): void {
   const s = storage();
   if (!s) {
     heldCustomThemes = [...themes];
     return;
   }
+  const serialized = JSON.stringify(themes.map(serializeThemeFile));
   try {
-    s.setItem(THEMES_STORAGE_KEY, JSON.stringify(themes.map(serializeThemeFile)));
+    s.setItem(THEMES_STORAGE_KEY, serialized);
+    lastKnownRaw = serialized;
   } catch {
-    // Ignore quota or privacy-mode storage errors.
+    // Ignore quota or privacy-mode storage errors; keep lastKnownRaw untouched so in-memory themes are preserved.
   }
 }
 
@@ -199,7 +257,7 @@ export function findTheme(id: string): ThemeDefinition | null {
 export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
   const { hostThemes, customThemes: cached } = useThemeRegistry.getState();
   const s = storage();
-  const current = s ? loadCustomThemesFromStorage(s) : cached;
+  const current = readLatestIfExternalChange(s, cached);
   const blocked = new Set<string>([...RESERVED_THEME_IDS, ...hostThemes.map((t) => t.id)]);
   let id = theme.id;
   if (blocked.has(id)) {
@@ -219,12 +277,12 @@ export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
   return normalized;
 }
 
-/** Removes a user-imported custom theme by id, re-reading persistent storage first to preserve concurrent tab writes.
+/** Removes a user-imported custom theme by id, re-reading persistent storage if another tab updated it.
  *  Built-in and host themes cannot be removed. */
 export function removeCustomTheme(id: string): boolean {
   const cached = useThemeRegistry.getState().customThemes;
   const s = storage();
-  const current = s ? loadCustomThemesFromStorage(s) : cached;
+  const current = readLatestIfExternalChange(s, cached);
   const next = current.filter((t) => t.id !== id);
   const removed = next.length !== current.length || cached.some((t) => t.id === id);
   if (!removed) return false;
