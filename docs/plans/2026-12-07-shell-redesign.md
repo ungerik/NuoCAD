@@ -1,9 +1,12 @@
 # Following upstream's shell redesign
 
 **Status:** draft, 2026-12-07. The owner decided on 2026-12-07 that NuoCAD's UI follows upstream's redesigned shell
-(#2016 and what followed), now, at the ledger pin `54dafd85`. Until now the UI kept the shell, icons, palette and
-command list of `e9b1a077` (`TODOS.md`, "Upstream's shell redesign"). File and line references below are at
-`54dafd85` upstream and at the working tree for NuoCAD; they come from a read-only inventory of 2026-12-07.
+(#2016 and what followed), now, at the ledger pin `54dafd85`. *(Amended 2026-12-21: per
+[`2026-12-21-t3-ui-stack-and-themes.md`](2026-12-21-t3-ui-stack-and-themes.md), NuoCAD keeps upstream's CAD layout
+structure and CAD icons, while visual styling, UI primitives, typography, and theming move to T3 Code's Tailwind v4 +
+`@base-ui/react` + multi-theme stack; Stages 2–7 below will be built on that stack.)* Until now the UI kept the shell,
+icons, palette and command list of `e9b1a077` (`TODOS.md`, "Upstream's shell redesign"). File and line references below
+are at `54dafd85` upstream and at the working tree for NuoCAD; they come from a read-only inventory of 2026-12-07.
 
 ## What moved upstream
 
