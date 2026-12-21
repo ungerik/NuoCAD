@@ -68,15 +68,37 @@ describe("the HF token", () => {
   it("is kept encrypted, survives a restart, and is never answered back", async () => {
     const userData = tmp();
     const a = createDesktopCompute({ userData, box: keychain, fetch: noFetch });
-    expect(await a.tokenState()).toEqual({ hasToken: false, encrypted: true });
+    expect(await a.tokenState()).toEqual({ hasToken: false, encrypted: false });
     expect(await a.setToken(` ${TOKEN} `)).toEqual({ hasToken: true, encrypted: true });
     const saved = fs.readFileSync(path.join(userData, "compute-token.json"), "utf8");
     expect(saved).not.toContain(TOKEN);
     if (process.platform !== "win32") expect(fs.statSync(path.join(userData, "compute-token.json")).mode & 0o777).toBe(0o600);
     const b = createDesktopCompute({ userData, box: keychain, fetch: noFetch });
     expect(await b.tokenState()).toEqual({ hasToken: true, encrypted: true });
-    expect(await b.setToken(null)).toEqual({ hasToken: false, encrypted: true });
+    expect(await b.setToken(null)).toEqual({ hasToken: false, encrypted: false });
     expect(fs.existsSync(path.join(userData, "compute-token.json"))).toBe(false);
+  });
+
+  // Value: protects=a start with no token kept never touches the keychain: asking it reads the app's key, and macOS asks
+  // for the login password whenever the app's signature is new (every local build is signed ad hoc, and so is each
+  // update until the Apple secrets are in), so every start of a test or a fresh profile would ask; fails_when=the
+  // token's state, a provider change or a job without a token asks safeStorage; why_new=the owner saw the keychain
+  // prompt on every build (2026-12-21); seam=a counting SecretBox; no_claim=what Chromium itself reads at start.
+  it("does not touch the keychain until a token is read or kept", async () => {
+    let asked = 0;
+    const counting: SecretBox = { available: async () => (asked++, true), encrypt: async (t) => (asked++, keychain.encrypt(t)), decrypt: async (b) => (asked++, keychain.decrypt(b)) };
+    const userData = tmp();
+    const c = createDesktopCompute({ userData, box: counting, fetch: noFetch });
+    expect(await c.tokenState()).toEqual({ hasToken: false, encrypted: false });
+    c.configure({ provider: "hfSpace", endpointUrl: "", endpointModel: "", space: "a/b" });
+    await c.check();
+    expect(asked).toBe(0);
+    expect(await c.setToken(TOKEN)).toEqual({ hasToken: true, encrypted: true });
+    expect(asked).toBeGreaterThan(0);
+    // The next start reads the kept token, so it asks then (and only because one is kept).
+    asked = 0;
+    expect(await createDesktopCompute({ userData, box: counting, fetch: noFetch }).tokenState()).toEqual({ hasToken: true, encrypted: true });
+    expect(asked).toBe(1);
   });
 
   it("lives in a file only the user may read where there is no keychain", async () => {
@@ -232,7 +254,7 @@ describe("where the HF token may go", () => {
     await new Promise((r) => setTimeout(r, 10));
     release();
     await kept;
-    expect(await forgot).toEqual({ hasToken: false, encrypted: true });
+    expect(await forgot).toEqual({ hasToken: false, encrypted: false });
     expect(fs.existsSync(path.join(userData, "compute-token.json"))).toBe(false);
   });
 

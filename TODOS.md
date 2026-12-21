@@ -48,9 +48,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `src/bridge/adapters.ts`, as the bridge's /v1/health does): a credential passed as an argument would show.
   - No CI job starts the real app: the release workflow packages and publishes without a `--smoke` run. Add
     `node node_modules/electron/install.js` and the smoke tests (`xvfb-run` on Linux) to the desktop job.
-  - A macOS build signed ad hoc (every build until the Apple secrets are in) has a new signature each time, so the
-    keychain asks for its password again after every update before the app reads its "NuoCAD Safe Storage" key; a
-    Developer ID keeps one identity, so one "Always Allow" lasts.
+  - A macOS build signed ad hoc (every build until the Apple secrets are in) has a new signature each time, so where
+    an HF token is kept the keychain asks for its password again after every update (or local build) before the app
+    reads its "NuoCAD Safe Storage" key; a start with no token kept never asks (the keychain is touched only to read
+    or keep one). A Developer ID keeps one identity, so one "Always Allow" lasts; for local builds, signing with a
+    self-signed code-signing certificate (`CSC_NAME`) would do the same.
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's

@@ -48,7 +48,9 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   job ends or the app goes (nuocad-bridge's own shutdown too); a crash or reload of the window cancels its jobs. A
   task names the provider the page set out with (Vectorize prepares the picture first), and the main process refuses
   it if Preferences changed the provider since. On Linux, Chromium's `basic_text` fallback (no secret service) counts
-  as no keychain: the token is kept, and said to be kept, as a file only the user can read.
+  as no keychain: the token is kept, and said to be kept, as a file only the user can read. The keychain is touched
+  only to read or keep a token: a start with none kept never makes macOS ask for the login password, which it does
+  for every new ad hoc signature (each local build, each test run of the real app).
   **This computer** replaces Local bridge in the desktop app: the
   programs of nuocad-bridge's config file run in the app itself, no bridge, no pairing. The page's policy no longer
   lets it reach web servers. `wireOutput` (`src/compute/bridgeClient.ts`) reads a job's result for the bridge client and

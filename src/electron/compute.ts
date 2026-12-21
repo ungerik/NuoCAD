@@ -163,8 +163,11 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
   let keptFor: string | null = null;
   /** The one load of the kept token: every caller waits for it, so none sees the token or `encrypted` before it ends. */
   let tokenLoad: Promise<void> | null = null;
-  /** Whether the system's keychain can encrypt a token here. */
-  let available = false;
+  /** Whether the system's keychain can encrypt a token here, asked once and only when a token is to be read or kept:
+   *  asking reads (or makes) the app's key in the keychain, and macOS asks for the password whenever the app's
+   *  signature is new (every local build is signed ad hoc), so a start with no token never asks. */
+  let available: Promise<boolean> | null = null;
+  const keychain = () => (available ??= o.box.available().catch(() => false));
   /** How the token on disk is stored: encrypted, or in a file only this account reads; null: none is on disk. */
   let stored: "encrypted" | "file" | null = null;
   /** What went wrong keeping or forgetting the token on disk, for the page to say. */
@@ -179,15 +182,15 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
   const file = path.join(o.userData, TOKEN_FILE);
 
   const save = async (t: string, origin: string | null) => {
-    const data = available ? (await o.box.encrypt(t)).toString("base64") : t;
+    const encrypted = await keychain();
+    const data = encrypted ? (await o.box.encrypt(t)).toString("base64") : t;
     fs.mkdirSync(o.userData, { recursive: true });
-    writeWhole(file, JSON.stringify({ encrypted: available, data, ...(origin ? { for: origin } : {}) }));
-    stored = available ? "encrypted" : "file";
+    writeWhole(file, JSON.stringify({ encrypted, data, ...(origin ? { for: origin } : {}) }));
+    stored = encrypted ? "encrypted" : "file";
   };
 
   const loadToken = async (): Promise<string> => {
     tokenLoad ??= (async () => {
-      available = await o.box.available().catch(() => false);
       try {
         const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { data?: unknown; encrypted?: unknown; for?: unknown };
         if (typeof saved.data !== "string") return;
@@ -200,7 +203,7 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
         return;
       }
       // Kept in a plain file while the keychain could not encrypt it: now that it can, it moves there.
-      if (stored === "file" && available && token) await save(token, keptFor).catch(() => undefined);
+      if (stored === "file" && token && (await keychain())) await save(token, keptFor).catch(() => undefined);
     })();
     await tokenLoad;
     return token ?? "";
@@ -211,7 +214,8 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
     await loadToken();
     return { t: token ?? "", keptFor };
   };
-  const state = (): TokenState => ({ hasToken: !!token, encrypted: token ? stored === "encrypted" : available, ...(problem ? { problem } : {}) });
+  // Without a token, `encrypted` says nothing (the page shows it only beside a kept token): the keychain is not asked.
+  const state = (): TokenState => ({ hasToken: !!token, encrypted: !!token && stored === "encrypted", ...(problem ? { problem } : {}) });
 
   /** Waits for a place among `adapter`'s running jobs; the returned function gives it back. */
   const turn = async (adapter: Adapter, signal: AbortSignal, progress: (p: Progress) => void): Promise<() => void> => {
