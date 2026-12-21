@@ -51,6 +51,8 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
   bodies the tests measure, the two agree to 3e-15 of the volume and 2e-14 mm in the centre, so no recording moved. A
   faired patch of degree 14 (8e-10 off), a trimmed face (an emboss) and a face of several spans keep Gauss–Kronrod;
   `tests/sweep-loft.test.ts` and `tests/surface-fair.test.ts` check both against Gauss–Kronrod.
+- **CI's check may run 20 minutes** (`.github/workflows/docs-check.yml`, was 15): with the surfaces slices' recordings
+  it takes 12 to 13 minutes on a slow runner, and runners vary by a third from run to run.
 
 ## Unreleased: surfaces slice T4 (ruled, blend, boundary, surface fillet and chamfer), ported from b01cd951 (2026-12-20)
 
