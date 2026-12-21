@@ -455,6 +455,10 @@ so a replay never runs the solver again.
 
 ## Electron
 
+For full desktop setup, packaging, signing, and IPC details, see the
+[desktop tutorial](desktop/tutorial.md), [how-to guides](desktop/howto.md),
+[reference](desktop/reference.md), and [architecture explanation](desktop/explanation.md).
+
 The desktop edition (`docs/plans/2026-12-20-electron-edition.md`, step EL3; `src/electron/compute.ts`) runs the same
 `ComputeHost` in its main process: `src/compute/` uses no DOM and no Bun globals, and takes `fetch` as a parameter
 (`createComputeHost(config, {fetch})`, here Electron's `net.fetch`). The renderer calls it over the narrow preload

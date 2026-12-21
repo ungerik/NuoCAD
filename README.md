@@ -186,7 +186,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   Electron window for macOS, Windows and Linux, built for each version's GitHub release and updated from there; compute
   jobs and the HF token stay in the app's main process (This computer runs nuocad-bridge's configured programs without
   the bridge), and local agents reach the window without `nuocad-bridge`
-  ([docs/compute-bridge.md](docs/compute-bridge.md), "Electron").
+  ([docs/compute-bridge.md](docs/compute-bridge.md), "Electron"). Desktop docs:
+  [tutorial](docs/desktop/tutorial.md), [how-to guides](docs/desktop/howto.md),
+  [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md).
 - **Plugin for Claude Code, Codex and Antigravity** ([plugins/nuocad/](plugins/nuocad/README.md),
   [docs/plans/2026-12-20-agent-plugin.md](docs/plans/2026-12-20-agent-plugin.md)): `nuocad-mcp` as the plugin's
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
@@ -234,7 +236,10 @@ scripts/test.sh                 # run all checks: tsc, vitest, app build, doc ch
 ```
 
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
-(e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md).
+(e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md). For running, packaging, signing, and
+connecting agents to the Electron desktop app, see the [desktop tutorial](docs/desktop/tutorial.md),
+[how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and
+[architecture explanation](docs/desktop/explanation.md).
 
 To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
 `claude plugin marketplace add ungerik/NuoCAD` and then `claude plugin install nuocad@nuocad`, in Codex
