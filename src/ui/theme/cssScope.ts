@@ -13,7 +13,7 @@ export interface ScopeCssOptions {
 
 const TRANSPARENT_AT_RULES = new Set(["layer", "media", "supports", "container", "document", "starting-style"]);
 const UNTRUSTED_ALLOWED_AT_RULES = new Set(["media", "supports", "container", "starting-style"]);
-const UNTRUSTED_UNWRAP_AT_RULES = new Set(["scope", "layer"]);
+const UNTRUSTED_UNWRAP_AT_RULES = new Set(["layer"]);
 
 const VERBATIM_AT_RULES = new Set([
   "keyframes",
@@ -246,6 +246,13 @@ function scopeSingleSelector(rawSelector: string, rootSelector: string, options:
   }
 
   const { head, rest, combinator } = splitFirstCompound(s);
+
+  // Reject relative selectors starting with a combinator (`+ .x`, `~ .x`, `> .x`): attaching `:where(.nuocad-root)`
+  // before a leading sibling combinator would match elements outside the mount container.
+  if (!head && (combinator === "+" || combinator === "~" || combinator === ">")) {
+    return "";
+  }
+
   const descendantForm = `:where(${rootSelector}) ${s}`;
 
   // Never emit a self-match form when `rest` starts with a sibling combinator (`+` or `~`), because matching
@@ -415,10 +422,10 @@ export function scopeCssToRoot(
       } else if (UNTRUSTED_ALLOWED_AT_RULES.has(atName)) {
         out += prelude + "{" + scopeCssToRoot(body, rootSelector, options) + "}";
       } else if (UNTRUSTED_UNWRAP_AT_RULES.has(atName)) {
-        // Unwrap untrusted `@scope` and `@layer` blocks and constrain their inner rules directly to `rootSelector`.
+        // Unwrap untrusted `@layer` blocks and constrain their inner rules directly to `rootSelector`.
         out += scopeCssToRoot(body, rootSelector, options);
       }
-      // All other at-rules (@property, @font-face, @keyframes, @page, etc.) are dropped for untrusted theme CSS.
+      // All other at-rules (@scope, @property, @font-face, @keyframes, @page, etc.) are dropped for untrusted theme CSS.
     } else {
       const scopedSelector = scopeSelectorList(prelude, rootSelector, options);
       const safeBody = trusted ? body : stripNestedBlocks(body);

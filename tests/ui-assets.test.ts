@@ -88,7 +88,10 @@ describe("the UI font stack", () => {
 @font-face { font-family: "Inter"; src: local("Arial"); }
 @keyframes spin { to { opacity: 0; } }
 @page { margin: 0; }
-@scope (.host) { .in-scope { color: green; } }
+@scope (.host) { ~ .host-escape-scope { display: none; } .in-scope { color: green; } }
+@layer custom { .in-layer { color: teal; } }
+~ .leading-sibling { display: none; }
++ .leading-adj { display: none; }
 body { background: red; }
 :root + .host-next { opacity: 0; }
 .host-banner { display: none; }
@@ -105,7 +108,11 @@ body { background: red; }
     expect(untrusted).not.toContain("@keyframes");
     expect(untrusted).not.toContain("@page");
     expect(untrusted).not.toContain("@scope");
-    expect(untrusted).toContain(".in-scope:where(.nuocad-root), :where(.nuocad-root) .in-scope");
+    expect(untrusted).not.toContain(".host-escape-scope");
+    expect(untrusted).not.toContain(".in-scope");
+    expect(untrusted).not.toContain(".leading-sibling");
+    expect(untrusted).not.toContain(".leading-adj");
+    expect(untrusted).toContain(".in-layer:where(.nuocad-root), :where(.nuocad-root) .in-layer");
     expect(untrusted).toContain(".nuocad-root { background: red; }");
     expect(untrusted).toContain(":where(.nuocad-root) .nuocad-root + .host-next");
     expect(untrusted).toContain(".host-banner:where(.nuocad-root), :where(.nuocad-root) .host-banner");

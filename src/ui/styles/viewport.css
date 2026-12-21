@@ -39,6 +39,7 @@
     max-width: 70%;
     cursor: default;
     background: color-mix(in oklch, var(--color-popover) 92%, transparent);
+    color: var(--color-popover-foreground);
     backdrop-filter: blur(10px);
     border: 1px solid var(--color-border);
     border-radius: 8px;
@@ -193,6 +194,7 @@
     gap: 6px;
     padding: 3px 6px;
     background: var(--color-popover);
+    color: var(--color-popover-foreground);
     border: 1px solid var(--color-border);
     border-radius: 6px;
     box-shadow: 0 4px 14px rgb(0 0 0 / 24%);
