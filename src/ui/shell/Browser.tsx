@@ -26,7 +26,7 @@ import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
 import { extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
-import { unported } from "../unported";
+import { SHOW_UNPORTED, unported } from "../unported";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -59,6 +59,7 @@ interface RowProps {
   lit?: boolean;
   dim?: boolean;
   editing?: boolean;
+  unported?: boolean;
   title?: string;
   onClick?: (e: React.MouseEvent) => void;
   onDoubleClick?: () => void;
@@ -73,8 +74,9 @@ interface RowProps {
 function Row(p: RowProps) {
   return (
     <div
-      className={`brow ${p.selected ? "selected" : ""} ${p.lit ? "lit" : ""} ${p.dim ? "dim" : ""} ${p.editing ? "editing" : ""}`}
+      className={`brow ${p.selected ? "selected" : ""} ${p.lit ? "lit" : ""} ${p.dim ? "dim" : ""} ${p.editing ? "editing" : ""} ${p.unported ? "unported" : ""}`}
       style={{ paddingLeft: 2 + p.depth * 14 }}
+      aria-disabled={p.unported || undefined}
       title={p.title}
       onClick={p.onClick}
       onDoubleClick={p.onDoubleClick}
@@ -333,7 +335,19 @@ export function Browser() {
 
     if (isRoot) {
       rows.push(<Row key="settings" depth={depth + 1} icon="settings" label="Document Settings" open={isOpen("settings")} onFold={() => fold("settings")} />);
-      if (isOpen("settings")) rows.push(<Row key="units" depth={depth + 2} icon="settings" label="Units: mm" title={unported().otherUnits} />);
+      if (isOpen("settings")) {
+        rows.push(
+          <Row
+            key="units"
+            depth={depth + 2}
+            icon="settings"
+            label="Units: mm"
+            unported={SHOW_UNPORTED}
+            title={SHOW_UNPORTED ? unported().otherUnits : "Design units: millimetres"}
+            {...(SHOW_UNPORTED ? { onClick: () => s.say(unported().otherUnits) } : {})}
+          />,
+        );
+      }
       rows.push(<Row key="views" depth={depth + 1} icon="folder" label="Named Views" open={isOpen("views")} onFold={() => fold("views")} />);
       if (isOpen("views")) {
         const view = (name: string, d: readonly [number, number, number] | null) => (

@@ -7,7 +7,8 @@
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
-import { COMMANDS } from "./commands";
+import { COMMANDS, IMPLEMENTED } from "./commands";
+import { SHOW_UNPORTED } from "./unported";
 import { openPreferences, usePrefsWindow } from "./dialogs/prefsPages";
 import { useDemos } from "./dialogs/demosState";
 import { useAbout } from "./about";
@@ -284,7 +285,7 @@ function runsEverywhere(c: (typeof COMMANDS)[number]): boolean {
  *  a sketch (E, F) runs nothing, nor a sketch tool's in the model. */
 export function commandForKey(key: string, sketching: boolean, keysOnly = prefs().sketch_keys_only): (typeof COMMANDS)[number] | undefined {
   const k = key.toUpperCase();
-  const bound = COMMANDS.filter((c) => c.shortcut === k);
+  const bound = COMMANDS.filter((c) => c.shortcut === k && (SHOW_UNPORTED || IMPLEMENTED.has(c.id)));
   const mine = bound.find((c) => (c.tab === "SKETCH") === sketching);
   return keysOnly ? (mine ?? bound.find(runsEverywhere)) : (mine ?? bound[0]);
 }

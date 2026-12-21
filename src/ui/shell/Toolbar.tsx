@@ -7,12 +7,12 @@
 import { prefs } from "../prefs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
-import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
+import { COMMAND_HELP, IMPLEMENTED, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Icon } from "../icons/Icon";
 import { endTool, TOOLS } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
 import { Menu, type MenuItem } from "./Menu";
-import { unported } from "../unported";
+import { SHOW_UNPORTED, unported } from "../unported";
 import { fit, PANELS_LEFT, PANELS_RIGHT_MARGIN, planLabels, planWidth, type Plan } from "./toolbarFit";
 
 /** A button's tooltip: its name and shortcut, or why it is disabled, with its written help below (command_help.rs). */
@@ -96,9 +96,10 @@ function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride
   useStore((s) => s.snapshot);
   const active = useStore(() => activeCommand()) === c.id;
   const why = disabledReason(c.id);
+  const isUnported = SHOW_UNPORTED && !IMPLEMENTED.has(c.id);
   return (
     <button
-      className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${active ? "active" : ""}`}
+      className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${isUnported ? "unported" : ""} ${active ? "active" : ""}`}
       style={{ width: stride - 2 }}
       title={tooltip(c, why)}
       aria-label={c.label}
@@ -117,21 +118,24 @@ function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride
 /** A panel's drop-down rows: every command of the panel (the buttons it shows too), or the selection filter. */
 function panelItems(tab: string, name: string): MenuItem[] {
   const all = panelCommands(tab, name);
-  return name === "SELECT"
+  return SHOW_UNPORTED && name === "SELECT"
       ? [
           { heading: "Selection filter" },
-          { label: "Select bodies (a face picks its body)", disabled: unported().selectionFilter },
-          { label: "Faces", checked: true, disabled: unported().selectionFilter },
-          { label: "Edges", checked: true, disabled: unported().selectionFilter },
+          { label: "Select bodies (a face picks its body)", unported: unported().selectionFilter },
+          { label: "Faces", checked: true, unported: unported().selectionFilter },
+          { label: "Edges", checked: true, unported: unported().selectionFilter },
         ]
       : all.length
         ? all.map((c) => {
             const why = disabledReason(c.id);
+            const isUnported = SHOW_UNPORTED && !IMPLEMENTED.has(c.id);
             // A drop-down row's tooltip (command_help.rs row_tip): why it is disabled, and its help when it has some.
             const tip = COMMAND_HELP[c.id] ? (why ? `${why}\n\n${COMMAND_HELP[c.id]}` : tooltip(c, null)) : undefined;
-            return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, ...(tip ? { tip } : {}), run: () => void start(c.id) };
+            return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), ...(isUnported ? { unported: why ?? unported().command } : { disabled: why }), ...(tip ? { tip } : {}), run: () => void start(c.id) };
           })
-        : [{ label: "Not available yet", disabled: "no command of this panel is in the port scope yet" }]; // toolbar.rs: cmds.is_empty()
+        : SHOW_UNPORTED
+          ? [{ label: "Not available yet", unported: "no command of this panel is in the port scope yet" }] // toolbar.rs: cmds.is_empty()
+          : [];
 }
 
 function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
@@ -144,7 +148,9 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
   const collapsed = plan.fit === "collapsed";
   // Sketch > Create's buttons carry their label while there is room for one.
   const labelled = tab === "SKETCH" && name === "CREATE" && planLabels(plan);
-  const enabled = all.length > 0 || name === "SELECT";
+  const enabled = all.length > 0 || (SHOW_UNPORTED && name === "SELECT");
+  const isUnportedPanel = SHOW_UNPORTED && all.every((c) => !IMPLEMENTED.has(c.id));
+  const unportedPanelReason = isUnportedPanel ? (name === "SELECT" ? unported().selectionFilter : unported().control) : undefined;
   // Both the label and a collapsed panel's button open the drop-down below the label; either closes it again.
   const toggle = () => {
     const r = label.current!.getBoundingClientRect();
@@ -154,24 +160,25 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
   const first = promotedAll[0] ?? all[0];
   const opens = { "aria-haspopup": "menu", "aria-expanded": menu !== null } as const;
   return (
-    <div className={`panel ${labelled ? "sketchcreate" : ""} ${collapsed ? "collapsed" : ""}`} style={{ width: planWidth(plan) }}>
+    <div className={`panel ${labelled ? "sketchcreate" : ""} ${collapsed ? "collapsed" : ""} ${isUnportedPanel ? "unported" : ""}`} style={{ width: planWidth(plan) }}>
       <div className="buttons">
         {collapsed ? (
           // One button: the panel's first command's icon over a caret; it opens the drop-down of every command.
-          <button ref={fold} className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
+          <button ref={fold} className="tbbtn fold" title={unportedPanelReason ? `${name} (${count})\n${unportedPanelReason}` : `${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
             {first && <Icon id={first.icon} size={26} />}
             <span className="caret" aria-hidden="true">▼</span>
           </button>
         ) : shown.length ? (
           shown.map((c) => <Button key={c.id} c={c} labelled={labelled} stride={plan.stride} />)
         ) : (
-          <span className="dash">—</span>
+          <button type="button" className="dash" aria-disabled={Boolean(unportedPanelReason) || undefined} title={unportedPanelReason} onClick={() => unportedPanelReason && useStore.getState().say(`${name}: ${unportedPanelReason}`)}>—</button>
         )}
       </div>
       <button
         ref={label}
         className={`plabel ${enabled ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
         style={{ maxWidth: planWidth(plan) - 6 }}
+        title={unportedPanelReason}
         {...opens}
         onClick={toggle}
       >
@@ -250,9 +257,16 @@ export function Toolbar() {
   const more = panels.filter((_, i) => plans[i]!.fit === "more");
   return (
     <div className="toolbar" ref={bar}>
-      <div className="workspace" title="Change workspace (only DESIGN is in the port scope)">
+      <div
+        className="workspace"
+        title={SHOW_UNPORTED ? unported().workspaces : undefined}
+        onClick={SHOW_UNPORTED ? () => useStore.getState().say(unported().workspaces) : undefined}
+      >
         <Icon id="ws_design" size={26} />
-        <span className="name">DESIGN ▾</span>
+        <span className="name">
+          DESIGN
+          {SHOW_UNPORTED && <> <span className="unported" aria-disabled="true">▾</span></>}
+        </span>
         <span className="sub">workspace</span>
       </div>
       <div className="tbtabs">

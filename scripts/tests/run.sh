@@ -1171,7 +1171,12 @@ expect "release: ... whose licences.txt carries the written offer of source, for
 # it, or build-release.sh stops setting it; why_new=the visitor wording is new (Erik, 2026-12-20); seam=none;
 # no_claim=each control shows it (tests/ui-unported.test.ts). (test.sh's app build checks a plain build bundles none.)
 expect "release: ... whose app bundles the visitor wording for what is not there yet" 0 "" -- \
-  grep -rqF "Coming later: rolling back the history" "$TMP/release/public/assets"
+  grep -rqF "(formulas are not supported yet)" "$TMP/release/public/assets"
+# Value: protects=production builds compile out dev-only unported UI placeholders (SHOW_UNPORTED = import.meta.env.DEV),
+# so deployed visitors never see dead tabs, buttons, menus or disabled dialog controls; fails_when=SHOW_UNPORTED stops
+# folding to false in vite build; why_new=compile-out strategy (Erik, 2026-12-21); seam=none; no_claim=runtime rendering.
+expect "release: ... and compiles out dev-only unported UI placeholders" 0 "" -- \
+  bash "$S/lib/check-unported-bundle.sh" "$TMP/release/public/assets"
 # Value: protects=build-release.sh refuses a build the host would refuse or serve broken: a failed build, a missing
 # notice or favicon.ico, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
 # assets/ (either quote) or missing from the build, an index.html with no script, a tar over 100 MB;

@@ -5,9 +5,10 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
-import { searchCommands } from "../commands";
+import { IMPLEMENTED, searchCommands } from "../commands";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
+import { SHOW_UNPORTED } from "../unported";
 import { focusToRestore } from "./focus";
 
 export function SBox() {
@@ -78,8 +79,9 @@ export function SBox() {
       <div className="list" role="listbox" id={`${id}-list`} aria-label="Commands">
         {rows.map((c, i) => {
           const why = disabledReason(c.id);
+          const isUnported = SHOW_UNPORTED && !IMPLEMENTED.has(c.id);
           return (
-            <div key={c.id} id={`${id}-${i}`} role="option" aria-selected={i === lit} aria-disabled={why ? true : undefined} className={`row ${i === lit ? "lit" : ""} ${why ? "disabled" : ""}`} title={why ?? c.id} onPointerEnter={() => setLit(i)} onClick={() => run(c.id)}>
+            <div key={c.id} id={`${id}-${i}`} role="option" aria-selected={i === lit} aria-disabled={why ? true : undefined} className={`row ${i === lit ? "lit" : ""} ${why ? "disabled" : ""} ${isUnported ? "unported" : ""}`} title={why ?? c.id} onPointerEnter={() => setLit(i)} onClick={() => run(c.id)}>
               <Icon id={c.icon} size={16} opacity={why ? 0.5 : 1} />
               <span className="name">{c.label}</span>
               <span className="where">

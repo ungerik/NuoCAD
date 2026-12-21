@@ -59,6 +59,7 @@ case "$LANE" in
       { ! grep -qF "Written offer of source" "$out/licences.txt" || { echo "a plain build carries nuocad.com'"'"'s offer of source (vite.config.ts)" >&2; false; }; } &&
       { ! grep -rqF "/legal-notice/" "$out/assets" || { echo "a plain build links nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } &&
       { ! grep -rqF "Coming later:" "$out/assets" || { echo "a plain build bundles nuocad.com'"'"'s visitor wording (main.tsx)" >&2; false; }; } &&
+      bash scripts/lib/check-unported-bundle.sh "$out/assets" &&
       grep -rqF "ledger: not_started" "$out/assets" && rm -rf "$out"'
     ;;
 esac

@@ -8,6 +8,11 @@
 // Only the app's own UI reads it. The refusals agents get (MCP and command errors in src/ops/) stay precise in every
 // build and are not here.
 
+/** Whether unported solidcraft placeholders are shown in the UI: kept in local development (`bun run dev` and tests)
+ *  with a visible `.unported` marker, and compiled out of production builds (`vite build`, `build-release.sh`,
+ *  `build:distribution`, `build:lib`) because Vite statically folds `import.meta.env.DEV` to `false`. */
+export const SHOW_UNPORTED: boolean = import.meta.env.DEV;
+
 export const DEVELOPER_WORDING = {
   /** A command of the registry NuoCAD has not ported (actions.ts disabledReason): tooltips and the status line. */
   command: "not ported to NuoCAD yet (ledger: not_started)",
@@ -17,6 +22,8 @@ export const DEVELOPER_WORDING = {
   option: "(not ported)",
   startPage: "The start page is not ported to NuoCAD yet",
   closeDesign: "Closing a design is not ported to NuoCAD yet",
+  workspaces: "Changing workspace is not ported to NuoCAD yet (only DESIGN is in the port scope)",
+  translucent: "Translucent visual style is not ported to NuoCAD yet",
   rollHistory: "rolling the history marker is not ported to NuoCAD yet (timeline.roll_to)",
   renameFeature: "renaming a feature is not ported to NuoCAD yet (timeline.rename)",
   suppressFeatures: "suppressing is not ported to NuoCAD yet (timeline.suppress)",

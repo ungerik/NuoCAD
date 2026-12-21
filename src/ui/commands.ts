@@ -1,10 +1,10 @@
 // The UI's command model: solidcraft's registry (label, tab, panel, shortcut, icon, in registry order, which is
-// toolbar order upstream) for the in-scope commands, and which of them NuoCAD's core implements yet. A command the
-// core does not implement is shown, disabled, with the reason; nothing is hidden that the port scope includes.
+// toolbar order upstream) for the in-scope commands, and which of them NuoCAD's core implements yet. In local dev
+// (SHOW_UNPORTED), unported commands stay visible as highlighted placeholders; in production builds they are omitted.
 
 import registry from "./generated/commands.json";
 import { OWN_COMMANDS } from "../ops/own-commands";
-import { unported } from "./unported";
+import { SHOW_UNPORTED, unported } from "./unported";
 
 export interface Command {
   readonly id: string;
@@ -168,8 +168,14 @@ export function label(id: string): string {
 }
 
 /** Tabs and panels of the DESIGN workspace (ui-egui workspace.rs:99, toolbar.rs:26). */
-export const SOLID_PANELS = ["CREATE", "MODIFY", "ASSEMBLE", "CONFIGURE", "CONSTRUCT", "INSPECT", "INSERT", "SELECT"] as const;
-export const SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INSPECT", "INSERT", "SELECT", "FINISH SKETCH"] as const;
+const ALL_SOLID_PANELS = ["CREATE", "MODIFY", "ASSEMBLE", "CONFIGURE", "CONSTRUCT", "INSPECT", "INSERT", "SELECT"] as const;
+const ALL_SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INSPECT", "INSERT", "SELECT", "FINISH SKETCH"] as const;
+
+/** The panels drawn for a tab: all upstream panels in local dev, or only panels with implemented commands in production. */
+export function panelsFor(tab: "SOLID" | "SKETCH"): readonly string[] {
+  const all = tab === "SKETCH" ? ALL_SKETCH_PANELS : ALL_SOLID_PANELS;
+  return SHOW_UNPORTED ? all : all.filter((p) => panelCommands(tab, p).length > 0);
+}
 
 /** Promoted buttons per panel (toolbar.rs:38-47, workspace.rs:109-124); explicit lists where upstream names them. */
 const PROMOTED_COUNT: Record<string, number> = {
@@ -202,9 +208,10 @@ export function panelCommands(tab: string, panel: string): readonly Command[] {
   const key = `${tab}/${panel}`;
   let all = PANEL_COMMANDS.get(key);
   if (!all) {
-    all = tab === "SOLID" && panel === "CONFIGURE"
+    const raw = tab === "SOLID" && panel === "CONFIGURE"
       ? ["parameters.change"].flatMap((id) => (BY_ID.has(id) ? [BY_ID.get(id)!] : []))
       : COMMANDS.filter((c) => c.tab === tab && c.panel === panel);
+    all = SHOW_UNPORTED ? raw : raw.filter((c) => IMPLEMENTED.has(c.id));
     PANEL_COMMANDS.set(key, all);
   }
   return all;
@@ -217,11 +224,15 @@ export function promoted(tab: string, panel: string): readonly Command[] {
   if (!shown) {
     const all = panelCommands(tab, panel);
     const ids = PROMOTED_IDS[key];
-    shown = ids ? ids.flatMap((id) => all.filter((c) => c.id === id)) : all.slice(0, PROMOTED_COUNT[key] ?? 2);
+    const picked = ids ? ids.flatMap((id) => all.filter((c) => c.id === id)) : [];
+    shown = picked.length > 0 || (ids && SHOW_UNPORTED) ? picked : all.slice(0, PROMOTED_COUNT[key] ?? 2);
     PROMOTED.set(key, shown);
   }
   return shown;
 }
+
+export const SOLID_PANELS: readonly string[] = panelsFor("SOLID");
+export const SKETCH_PANELS: readonly string[] = panelsFor("SKETCH");
 
 /** The S box's score (ui-egui shortcut_box.rs:63-130): prefix, word start, substring, letters in order. */
 export function matchScore(text: string, query: string): number {
@@ -268,7 +279,7 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
 export const AGENT_ONLY: ReadonlySet<string> = new Set(["sketch.solve", "sketch.move3d", "surface.offset_curve", "view.toolbar_reset_all"]);
 
 export function searchCommands(query: string, enabled: (id: string) => boolean, recent: readonly string[]): Command[] {
-  const scored = COMMANDS.filter((c) => !AGENT_ONLY.has(c.id)).map((c) => {
+  const scored = COMMANDS.filter((c) => !AGENT_ONLY.has(c.id) && (SHOW_UNPORTED || IMPLEMENTED.has(c.id))).map((c) => {
     let s = query
       ? Math.max(matchScore(c.label, query), matchScore(c.id, query) * 0.9, matchScore(c.tab, query) / 3, matchScore(c.panel, query) / 3)
       : 0;
