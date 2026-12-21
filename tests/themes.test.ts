@@ -2,10 +2,14 @@
 // Stage T1 tests: unified multi-theme engine, OKLCH color parsing & contrast derivation, T3 Code v1 JSON and VS Code
 // JSONC theme importers, fetch-blocking CSS sanitizer, two-tier CAD token bridge, cross-tab sync, and host themes.
 
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolvedThemeId } from "../src/ui/mount.js";
-import type { PrefsStorage } from "../src/ui/prefs.js";
+import { configurePrefsStorage, setPref, usePrefs, type PrefsStorage } from "../src/ui/prefs.js";
+import { useStore } from "../src/ui/store.js";
 import { activeCadTokens, applyTheme, FIXED, resolveCadTokens, THEMES, uiThemeCssVariables } from "../src/ui/theme.js";
+import { selectTheme, useCadTokens } from "../src/ui/theme/hooks.js";
 import {
   createVividThemeColors,
   parseThemeColor,
@@ -328,6 +332,52 @@ describe("two-tier CAD token bridge and DOM application", () => {
       expect(activeCadTokens("dark", "ocean").accent).toBe(themeColorToHex(resolved.colors.accent));
     } finally {
       document.documentElement.style.removeProperty("--background");
+    }
+  });
+
+  it("auto-switches appearance in selectTheme for single-mode themes and updates useCadTokens reactively", () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const stopPrefs = configurePrefsStorage({ storage: null });
+    const stopThemes = configureThemes({ storage: null });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      setPref("theme", "dark");
+      const lightOnly = installCustomTheme({
+        id: "paper-only",
+        label: "Paper Only",
+        appearance: "light",
+        colors: createVividThemeColors("light", "#fafaf9", "#2563eb"),
+      });
+      // Selecting a light-only theme while in explicit dark mode switches appearance to light automatically.
+      selectTheme(lightOnly);
+      expect(usePrefs.getState().prefs.theme_id).toBe("paper-only");
+      expect(usePrefs.getState().prefs.theme).toBe("light");
+
+      // In system mode, selectTheme preserves system mode instead of overriding it.
+      setPref("theme", "system");
+      selectTheme(lightOnly);
+      expect(usePrefs.getState().prefs.theme).toBe("system");
+
+      // useCadTokens reacts to store themeId changes.
+      let seenAccent = "";
+      function Probe() {
+        const tokens = useCadTokens();
+        seenAccent = tokens.accent;
+        return createElement("span", null, tokens.accent);
+      }
+      act(() => root.render(createElement(Probe)));
+      const before = seenAccent;
+      act(() => useStore.setState({ theme: "dark", themeId: "ember" }));
+      expect(seenAccent).toBe(activeCadTokens("dark", "ember").accent);
+      expect(seenAccent).not.toBe(before);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      useStore.setState({ theme: "dark", themeId: DEFAULT_THEME_ID });
+      stopThemes();
+      stopPrefs();
     }
   });
 });

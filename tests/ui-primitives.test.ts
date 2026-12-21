@@ -16,6 +16,9 @@ import {
   Badge,
   Button,
   Checkbox,
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
   Combobox,
   ComboboxEmpty,
   ComboboxInput,
@@ -33,18 +36,36 @@ import {
   InputGroupAddon,
   InputGroupInput,
   Kbd,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
   NumberField,
   NumberFieldDecrement,
   NumberFieldGroup,
   NumberFieldIncrement,
   NumberFieldInput,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
   PortalContainerProvider,
+  RadioGroup,
+  RadioItem,
+  ScrollArea,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
   Separator,
   Sheet,
   SheetBody,
   SheetHeader,
   SheetPopup,
   SheetTitle,
+  Skeleton,
+  Spinner,
   Switch,
   Tabs,
   TabsList,
@@ -55,12 +76,18 @@ import {
   ToastRoot,
   ToastTitle,
   ToastViewport,
+  Tooltip,
+  TooltipPopup,
+  TooltipProvider,
+  TooltipTrigger,
 } from "../src/ui/components/ui/index.js";
 import { PreferencesWindow } from "../src/ui/dialogs/Preferences.js";
 import { openPreferences, pressPrefsButton } from "../src/ui/dialogs/prefsPages.js";
 import { configurePrefsStorage, usePrefs } from "../src/ui/prefs.js";
 import { AppBar } from "../src/ui/shell/AppBar.js";
 import { SideDock, useSideDock } from "../src/ui/shell/SideDock.js";
+import { DEFAULT_THEME_ID } from "../src/ui/theme/palettes.js";
+import { configureThemes, findTheme } from "../src/ui/theme/registry.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -149,6 +176,90 @@ describe("Base UI primitives (Stage T2)", () => {
     expect(onCheck).toHaveBeenCalledWith(true, expect.anything());
     expect(onSwitch).toHaveBeenCalledWith(true, expect.anything());
     expect(el.querySelector('[role="separator"]')?.getAttribute("aria-orientation")).toBe("vertical");
+  });
+
+  it("renders RadioGroup, Popover, Menu, Select, Tooltip, Collapsible, ScrollArea, Skeleton, and Spinner", () => {
+    const portalHost = document.createElement("div");
+    portalHost.className = "nuocad-root";
+    document.body.appendChild(portalHost);
+    const onRadio = vi.fn();
+    try {
+      const el = render(
+        createElement(
+          PortalContainerProvider,
+          { value: portalHost },
+          createElement(
+            TooltipProvider,
+            null,
+            createElement(
+              RadioGroup,
+              { defaultValue: "mm", onValueChange: onRadio },
+              createElement(RadioItem, { value: "mm", "aria-label": "Millimeters" }),
+              createElement(RadioItem, { value: "in", "aria-label": "Inches" }),
+            ),
+            createElement(
+              Popover,
+              { open: true },
+              createElement(PopoverTrigger, null, "Options"),
+              createElement(PopoverPopup, null, "Popover body"),
+            ),
+            createElement(
+              Menu,
+              { open: true },
+              createElement(MenuTrigger, null, "Actions"),
+              createElement(
+                MenuPopup,
+                null,
+                createElement(MenuItem, null, "Rename"),
+                createElement(MenuSeparator),
+                createElement(MenuItem, null, "Delete"),
+              ),
+            ),
+            createElement(
+              Select,
+              { open: true, defaultValue: "solid" },
+              createElement(SelectTrigger, null, createElement(SelectValue)),
+              createElement(
+                SelectPopup,
+                null,
+                createElement(SelectItem, { value: "solid" }, "Solid"),
+                createElement(SelectItem, { value: "surface" }, "Surface"),
+              ),
+            ),
+            createElement(
+              Tooltip,
+              { open: true },
+              createElement(TooltipTrigger, null, "Hover"),
+              createElement(TooltipPopup, null, "Extrude (E)"),
+            ),
+            createElement(
+              Collapsible,
+              { defaultOpen: false },
+              createElement(CollapsibleTrigger, null, "More"),
+              createElement(CollapsiblePanel, null, "Extra fields"),
+            ),
+            createElement(ScrollArea, { className: "h-12" }, "Scrollable content"),
+            createElement(Skeleton, { className: "h-3 w-12" }),
+            createElement(Spinner, { "aria-label": "Loading" }),
+          ),
+        ),
+      );
+      const inRadio = el.querySelector<HTMLElement>('[aria-label="Inches"]');
+      act(() => inRadio?.click());
+      expect(onRadio).toHaveBeenCalledWith("in", expect.anything());
+      expect(portalHost.textContent).toContain("Popover body");
+      expect(portalHost.textContent).toContain("Rename");
+      expect(portalHost.textContent).toContain("Surface");
+      expect(portalHost.textContent).toContain("Extrude (E)");
+      expect(el.querySelector('[data-slot="scroll-area"]')).not.toBeNull();
+      expect(el.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+      expect(el.querySelector('[data-slot="spinner"]')).not.toBeNull();
+      const trigger = el.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]');
+      act(() => trigger?.click());
+      expect(el.textContent).toContain("Extra fields");
+    } finally {
+      portalHost.remove();
+    }
   });
 
   it("scopes portaled Dialog, AlertDialog, Sheet, Combobox, and Toast inside PortalContainerProvider (.nuocad-root)", () => {
@@ -338,6 +449,103 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
       const emberItem = findItem("Ember")!;
       act(() => emberItem.click());
       expect(findItem("Ember")?.getAttribute("aria-checked")).toBe("true");
+    } finally {
+      stopPrefs();
+    }
+  });
+
+  it("imports, exports, and deletes custom themes in ThemeGallery and surfaces invalid JSON errors", async () => {
+    const stopPrefs = configurePrefsStorage({ storage: null });
+    const stopThemes = configureThemes({ storage: null });
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:nuocad-test");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      const el = render(createElement(PreferencesWindow));
+      act(() => openPreferences("Appearance"));
+
+      const fileInput = el.querySelector<HTMLInputElement>('input[type="file"]')!;
+      expect(fileInput).not.toBeNull();
+
+      // Invalid JSON surfaces an error alert without modifying registry.
+      const badFile = new File(["{ not valid json"], "broken.json", { type: "application/json" });
+      Object.defineProperty(fileInput, "files", { value: [badFile], configurable: true });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(el.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+
+      // Valid T3 Code v1 theme JSON installs and selects the theme.
+      const validJson = JSON.stringify({
+        version: 1,
+        id: "cobalt-studio",
+        name: "Cobalt Studio",
+        appearance: "dark",
+        colors: { canvas: "#0d1526", accent: "#38bdf8" },
+      });
+      const goodFile = new File([validJson], "cobalt-studio.json", { type: "application/json" });
+      Object.defineProperty(fileInput, "files", { value: [goodFile], configurable: true });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(findTheme("cobalt-studio")?.label).toBe("Cobalt Studio");
+      expect(usePrefs.getState().prefs.theme_id).toBe("cobalt-studio");
+
+      // Export triggers a blob download and revokes the URL.
+      const exportBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Export Cobalt Studio theme"]')!;
+      act(() => exportBtn.click());
+      expect(createUrl).toHaveBeenCalledTimes(1);
+      expect(anchorClick).toHaveBeenCalledTimes(1);
+      expect(revokeUrl).toHaveBeenCalledWith("blob:nuocad-test");
+
+      // Delete removes the custom theme and falls back to DEFAULT_THEME_ID.
+      const deleteBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Delete Cobalt Studio theme"]')!;
+      act(() => deleteBtn.click());
+      expect(findTheme("cobalt-studio")).toBeNull();
+      expect(usePrefs.getState().prefs.theme_id).toBe(DEFAULT_THEME_ID);
+      act(() => pressPrefsButton("ok"));
+    } finally {
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+      anchorClick.mockRestore();
+      stopThemes();
+      stopPrefs();
+    }
+  });
+
+  it("enables System light/dark palette selects only in system appearance mode and persists theme_id_light/dark", () => {
+    const stopPrefs = configurePrefsStorage({ storage: null });
+    try {
+      const el = render(createElement(PreferencesWindow));
+      act(() => openPreferences("Appearance"));
+
+      const lightSel = () => el.querySelector<HTMLSelectElement>('select[aria-label="System light palette"]')!;
+      const darkSel = () => el.querySelector<HTMLSelectElement>('select[aria-label="System dark palette"]')!;
+
+      // Default mode is dark -> system palette slots are disabled.
+      expect(lightSel().disabled).toBe(true);
+      expect(darkSel().disabled).toBe(true);
+
+      // Switch Appearance to System -> slots become enabled and update prefs.
+      const systemBtn = [...el.querySelectorAll<HTMLButtonElement>('[aria-label="Theme"] [role="radio"]')].find((b) =>
+        b.textContent?.includes("System"),
+      )!;
+      act(() => systemBtn.click());
+      expect(lightSel().disabled).toBe(false);
+      expect(darkSel().disabled).toBe(false);
+
+      act(() => {
+        lightSel().value = "grove";
+        lightSel().dispatchEvent(new Event("change", { bubbles: true }));
+        darkSel().value = "ocean";
+        darkSel().dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(usePrefs.getState().prefs.theme_id_light).toBe("grove");
+      expect(usePrefs.getState().prefs.theme_id_dark).toBe("ocean");
+      act(() => pressPrefsButton("ok"));
     } finally {
       stopPrefs();
     }

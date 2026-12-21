@@ -1,6 +1,17 @@
 // Collapsible, resizable right-hand side dock (Stage T5 of docs/plans/2026-12-21-t3-ui-stack-and-themes.md):
 // stays unmounted until an embedded chat harness (or host panel) opens it, reserving the clean flex slot beside
 // Viewport using T3 Code's sidebar/message/code semantic CSS tokens.
+//
+// Future T3 Code chat component porting checklist (MIT, pingdotgg/t3code `apps/web/src/components/`):
+//   Port into this dock (uses `data-chat-header=""` and `data-workspace-area="conversation"` slots below):
+//     - Message timeline: `chat/MessagesTimeline.tsx`, `chat/ExpandedImagePreview.tsx` (virtualized list + image lightbox)
+//     - Markdown / code / math: `ChatMarkdown.tsx`, `CodeBlock.tsx` (reads `--chat-code-bg`, `--chat-code-header-bg`, `--chat-code-border`)
+//     - Tool-call cards: `chat/ToolCallCard.tsx` (reads `--surface-raised`, `--border`, `--muted-foreground`)
+//     - Prompt composer: `chat/PromptInput.tsx` (TipTap + `@` mentions wired to NuoCAD bodies, sketches, parameters, faces)
+//     - Message bubbles: user/assistant surfaces read `--chat-user-bg`, `--chat-user-border`, `--chat-user-text`
+//   Leave out when porting:
+//     - Electron desktop bridge, WebSocket/RPC transport, git diff viewer, worktree/branch controls, terminal drawer,
+//       and any T3 Code branding/logos/names (see `TRADEMARK.md` / `ATTRIBUTION.md`).
 
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
