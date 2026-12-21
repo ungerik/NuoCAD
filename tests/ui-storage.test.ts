@@ -342,10 +342,10 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(useStore.getState().doc.name).toBe("Bracket");
   });
 
-  // File > Load… (Ctrl+O) and Save As… (Ctrl+Shift+S) open the storage dialogs, so GitHub, Dropbox and the rest are
+  // File > Open… (Ctrl+O) and Save As… (Ctrl+Shift+S) open the storage dialogs, so GitHub, Dropbox and the rest are
   // reachable from the usual menu items; Save (Ctrl+S) saves back where the design came from, and asks with the Save
   // dialog when it came from nowhere. A FileIO stand-in keeps the local file pickers the other file tests rely on.
-  it("routes File > Load…, Save and Save As… through the storage dialogs", async () => {
+  it("routes File > Open…, Save and Save As… through the storage dialogs", async () => {
     const rt = new CadRuntime(kernel, solver);
     box(rt.ops);
     useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
