@@ -229,8 +229,6 @@ export interface VersionedStorageBackend extends StorageBackend {
   listBranches(scope: Readonly<Record<string, unknown>>): Promise<readonly string[]>;
   history(locator: ProjectLocator, limit?: number): Promise<readonly CommitSummary[]>;
   loadAt(locator: ProjectLocator, ref: string, signal?: AbortSignal): Promise<LoadedProject>;
-```
-  openAt(locator: ProjectLocator, ref: string): Promise<LoadedProject>;
   createBranch?(scope: Readonly<Record<string, unknown>>, name: string, fromRef: string): Promise<void>;
 }
 ```
