@@ -231,7 +231,7 @@ session of its own; the bridge only forwards while a tab is linked (without one 
 "No tab" below). Its transport is the one GATE-LOCAL-BRIDGE chose
 (`scripts/gates/local-bridge/README.md`): the tab holds an event stream open and posts its answers.
 
-- **Turning it on.** Preferences › Compute › Agent access, with the tab paired (the same pairing as compute). The tab
+- **Turning it on.** Preferences › Compute & MCP › MCP & Agent access, with the tab paired (the same pairing as compute). The tab
   then links; Chrome asks once whether the site may reach devices on the local network. A status chip in the app bar
   says whether the link holds and names the call the agent is making. One tab holds the link; another tab says so
   and offers Take Over.
@@ -303,7 +303,7 @@ The tap keeps the last 500 calls in memory, their pictures within 64 MB (the old
 
 **Access.** A debug link carries a one-time code in its fragment (never sent in a request or a Referer); the page
 trades it for a debug token, which reads the tap and the agent view and takes looks, and does nothing else. The bridge prints a link
-at start and a fresh one each time the printed one is used; Preferences › Compute › Agent access › Open MCP Debug
+at start and a fresh one each time the printed one is used; Preferences › Compute & MCP › MCP & Agent access › Open MCP Debug
 Window asks the bridge for one (good for a minute) and opens it. Debug tokens live as long as the bridge: after a
 restart the page says to open it again. Only the bridge's own origin may call `/debug/*` (403 otherwise); the page
 runs under `Content-Security-Policy: default-src 'none'; script-src 'self'; …` and writes agent data as text only.
@@ -485,7 +485,7 @@ main process holds the tokens, which the renderer then never sees:
 - **The page's policy** lets it reach no web server any more, and no local port either: since EL6 agents reach the
   window over IPC from the main process's own MCP listener (`src/electron/agentServer.ts`), not through nuocad-bridge.
 - **Agents** (EL6): the main process serves the MCP relay itself (above, "MCP relay": `/mcp`, `/mcp/status`, `/debug`,
-  the Host check and the client credential), on the port Preferences › Compute › Agent access names (8765 by default),
+  the Host check and the client credential), on the port Preferences › Compute & MCP › MCP & Agent access names (8765 by default),
   and its window answers over IPC as a linked tab does. No pairing and no `/v1/tab/` or `/v1/jobs` routes;
   `/v1/health` answers `nuocad-desktop`. It keeps its client credential and port file where nuocad-bridge does
   (`bridge-mcp-token`, `bridge-current.port`), so an agent set up for one reaches the other; only one can listen on a

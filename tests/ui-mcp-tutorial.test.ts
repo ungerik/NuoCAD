@@ -145,23 +145,26 @@ describe("scripts/gen-mcp-tutorial.ts", () => {
 });
 
 describe("Web vs Electron edition detection and HTML rendering", () => {
-  // Each way the desktop edition shows itself (preload, user agent, process.versions) picks the Electron text, and
-  // unmounting a host restores the override it replaced, also when it passed no options.
-  it("detects Electron from nuocadDesktop, userAgent, or process.versions.electron and restores config on cleanup", () => {
-    expect(detectMcpEdition({ userAgent: "Mozilla/5.0 Chrome/140.0.0.0 Safari/537.36", electronVersion: null, desktopEdition: null })).toBe("web");
-    expect(detectMcpEdition({ userAgent: "Mozilla/5.0", electronVersion: null, desktopEdition: "desktop" })).toBe("electron");
-    expect(detectMcpEdition({ userAgent: "Mozilla/5.0 NuoCAD/0.1.0 Electron/35.0.0 Chrome/134.0.0.0", electronVersion: null, desktopEdition: null })).toBe("electron");
-    expect(detectMcpEdition({ userAgent: "CustomDesktopApp/1.0", electronVersion: "35.1.0", desktopEdition: null })).toBe("electron");
+  // Only NuoCAD Desktop's preload picks the Electron text: another Electron host (VS Code's Simple Browser sends
+  // "Electron/" in its user agent) runs NuoCAD as the web app, with no built-in listener. Unmounting a host restores
+  // the override it replaced, also when it passed no options.
+  it("picks the Electron edition only for NuoCAD Desktop's preload and restores config on cleanup", () => {
+    expect(detectMcpEdition({ desktopEdition: null })).toBe("web");
+    expect(detectMcpEdition({ desktopEdition: "desktop" })).toBe("electron");
+    expect(detectMcpEdition({ desktopEdition: "web" })).toBe("web");
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 Code/1.99.0 Chrome/134.0.0.0 Electron/35.0.0 Safari/537.36" });
+    expect(detectMcpEdition()).toBe("web");
+    vi.unstubAllGlobals();
 
     const stopOuter = configureMcpTutorial({ edition: "electron" });
     expect(detectMcpEdition()).toBe("electron");
     // Unmounting a nested mount with `undefined` must restore the outer config cleanly (no `{}` identity mismatch).
     const stopInner = configureMcpTutorial(undefined);
-    expect(detectMcpEdition({ userAgent: "Mozilla/5.0", electronVersion: null, desktopEdition: null })).toBe("web");
+    expect(detectMcpEdition({ desktopEdition: null })).toBe("web");
     stopInner();
     expect(detectMcpEdition()).toBe("electron");
     stopOuter();
-    expect(detectMcpEdition({ userAgent: "Mozilla/5.0", electronVersion: null, desktopEdition: null })).toBe("web");
+    expect(detectMcpEdition({ desktopEdition: null })).toBe("web");
   });
 
   // The web edition shows the bridge address the user set, the allowedOrigins caveat on a non-default origin, and
@@ -240,7 +243,8 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(pill(statusCards("electron", { ...base, server: { state: "taken", port: 8765, holder: null, free: null } }))).toEqual(["warn", "Port 8765 in use"]);
     expect(pill(statusCards("electron", { ...base, linked: true, server: { state: "failed", port: 8765, message: "EACCES" } }))).toEqual(["warn", "Listener error"]);
     expect(pill(statusCards("electron", { ...base, server: { state: "starting", port: 8765 } }))).toEqual(["warn", "Starting listener…"]);
-    expect(pill(statusCards("electron", { ...base, server: { state: "listening", port: 8765, linked: false, sessions: 0 } }))).toEqual(["ok", "Listening &amp; Linked"]);
+    expect(pill(statusCards("electron", { ...base, server: { state: "listening", port: 8765, linked: false, sessions: 0 } }))).toEqual(["warn", "Listening · No window linked"]);
+    expect(pill(statusCards("electron", { ...base, server: { state: "listening", port: 8765, linked: true, sessions: 1 } }))).toEqual(["ok", "Listening &amp; Linked"]);
     expect(pill(statusCards("electron", base))).toEqual(["warn", "Enabled"]);
 
     expect(pill(statusCards("web", { ...base, agentAccess: false, linked: true }))).toEqual(["ok", "Linked"]);

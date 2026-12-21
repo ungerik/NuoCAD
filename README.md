@@ -172,7 +172,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`nuocad/mcp/server`), and the `nuocad-mcp` CLI.
 - **Agent views** (`src/mcp/view.ts`, `src/ui/agent/`, `src/view/`, `src/bridge/`,
   [docs/plans/2026-12-18-agent-views.md](docs/plans/2026-12-18-agent-views.md)): a local agent (Claude Code, Codex)
-  works in the open tab through `nuocad-bridge` (Preferences › Compute › Agent access), or in the desktop app's window
+  works in the open tab through `nuocad-bridge` (Preferences › Compute & MCP › MCP & Agent access), or in the desktop app's window
   with no bridge (its own listener, the same Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the

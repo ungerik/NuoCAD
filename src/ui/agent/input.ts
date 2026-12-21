@@ -5,7 +5,7 @@
 // app's window listeners hear too; typed text goes into a focused field through its native value setter, so React
 // sees the change.
 //
-// Off unless the app runs in development mode or Preferences › Compute › Agent access › "Let the agent use the mouse
+// Off unless the app runs in development mode or Preferences › Compute & MCP › MCP & Agent access › "Let the agent use the mouse
 // and keyboard" is on (the plan's decision): input moves the user's focus and types into whatever has it.
 
 import { toWorld } from "../../geom/frame.js";
@@ -164,7 +164,7 @@ export function tabUiEndpoint(o: TabUiOptions = {}): UiEndpoint {
   return {
     async input(i: UiInput): Promise<UiAnswer> {
       if (!inputAllowed(o.dev)) {
-        throw new UiRefused("Disabled", "the user does not let the agent use the mouse and keyboard", "use execute for the change, or ask the user to turn input on", 'Preferences › Compute › Agent access › "Let the agent use the mouse and keyboard"');
+        throw new UiRefused("Disabled", "the user does not let the agent use the mouse and keyboard", "use execute for the change, or ask the user to turn input on", 'Preferences › Compute & MCP › MCP & Agent access › "Let the agent use the mouse and keyboard"');
       }
       switch (i.id) {
         case "ui.click": {

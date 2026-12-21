@@ -24,7 +24,7 @@ Connect a local AI coding agent directly to your open NuoCAD Desktop window with
    - The main process copies the full `claude mcp add` and `codex mcp add` commands (including your bearer credential from `~/.config/nuocad/bridge-mcp-token`) directly to your clipboard.
    - Preferences shows a redacted preview with `<credential>` so the live token never enters the renderer page.
 5. Paste and run the command for your agent in a terminal.
-6. *(Optional)* Enable **Let the agent move my view to show its work** or **Let the agent use the mouse and keyboard** in **Preferences › Compute › Agent access**.
+6. *(Optional)* Enable **Let the agent move my view to show its work** or **Let the agent use the mouse and keyboard** in **Preferences › Compute & MCP › MCP & Agent access**.
 
 ### Verification
 
@@ -57,11 +57,11 @@ Watch every MCP request, reply, screenshot, and tool list an agent sees in real 
 
 ### Prerequisites
 
-- Agent access enabled and listening in **Preferences › Compute › Agent access**.
+- Agent access enabled and listening in **Preferences › Compute & MCP › MCP & Agent access**.
 
 ### Steps
 
-1. Open **Preferences › Compute › Agent access**.
+1. Open **Preferences › Compute & MCP › MCP & Agent access**.
 2. Click **Open MCP Debug Window**.
    - NuoCAD opens a dedicated `NuoCAD MCP Debug` window served from `http://127.0.0.1:<port>/debug` using a one-time access code in the URL fragment.
 3. Inspect live calls under **Calls**, inspect each agent's latest screenshot or trigger a **Look** snapshot under **Agent canvases**, or check **What an agent sees now**.

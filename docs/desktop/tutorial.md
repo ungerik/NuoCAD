@@ -58,7 +58,7 @@ You should see:
 
 ## Step 4: Connect Your AI Agent
 
-Back in **Preferences › Compute › Agent access**:
+Back in **Preferences › Compute & MCP › MCP & Agent access**:
 
 1. Click **Copy Setup Commands**.
    - NuoCAD copies the ready-to-run `claude mcp add` and `codex mcp add` commands (including your local bearer token from `~/.config/nuocad/bridge-mcp-token`) to your clipboard and displays a redacted preview with `<credential>`.

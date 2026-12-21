@@ -1,6 +1,5 @@
 // Help › MCP Tutorial (docs/mcp-tutorial.md, compiled into generated/mcp-tutorial.ts): detects whether NuoCAD is
-// running in a web browser or an Electron desktop app (via src/ui/desktop.ts `desktop()`, process.versions.electron,
-// or Electron user agents), builds a live-customized tutorial view, and opens it in a new tab/window — or falls back
+// running in a web browser or in NuoCAD Desktop (src/ui/desktop.ts `desktop()`), builds a live-customized tutorial view, and opens it in a new tab/window — or falls back
 // to the CSP-safe in-app modal (dialogs/McpTutorialWindow.tsx) when window.open is blocked.
 
 import { create } from "zustand";
@@ -80,27 +79,13 @@ export function configureMcpTutorial(options: McpTutorialOptions | undefined): (
   };
 }
 
-/** Detects whether NuoCAD is running inside Electron or a normal web browser. Recognizes NuoCAD Desktop's preload
- *  API (`desktop()`), `process.versions.electron`, and Electron user agents. */
-export function detectMcpEdition(env?: {
-  readonly userAgent?: string;
-  readonly electronVersion?: string | null;
-  readonly desktopEdition?: string | null;
-}): TutorialEdition {
+/** Which tutorial fits: the Electron edition only in NuoCAD Desktop (its preload, `desktop()`), the one Electron app
+ *  with the built-in MCP listener. Any other Electron host (VS Code's Simple Browser, an app embedding `nuocad/ui`)
+ *  runs NuoCAD as the web app, so it gets the web edition unless it sets `MountOptions.mcpTutorial.edition`. */
+export function detectMcpEdition(env?: { readonly desktopEdition?: string | null }): TutorialEdition {
   if (!env && configuredOptions.edition) return configuredOptions.edition;
-  if (env && "desktopEdition" in env) {
-    if (env.desktopEdition === "desktop") return "electron";
-  } else if (desktop()) {
-    return "electron";
-  }
-  const electronVersion =
-    env && "electronVersion" in env
-      ? env.electronVersion
-      : (globalThis as { process?: { versions?: { electron?: string } } }).process?.versions?.electron;
-  if (typeof electronVersion === "string" && electronVersion.length > 0) return "electron";
-  const ua = env?.userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
-  if (/\bElectron\/\d/i.test(ua)) return "electron";
-  return "web";
+  if (env) return env.desktopEdition === "desktop" ? "electron" : "web";
+  return desktop() ? "electron" : "web";
 }
 
 function normalizeBaseUrl(url: string): string {

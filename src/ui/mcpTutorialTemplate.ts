@@ -85,8 +85,10 @@ export function statusCards(edition: TutorialEdition, info: TutorialStatusInfo):
       accessLabel = `<span class="pill warn">Listener error</span>`;
     } else if (info.server?.state === "starting") {
       accessLabel = '<span class="pill warn">Starting listener…</span>';
-    } else if (info.linked || info.server?.state === "listening") {
+    } else if (info.linked || (info.server?.state === "listening" && info.server.linked)) {
       accessLabel = '<span class="pill ok">Listening &amp; Linked</span>';
+    } else if (info.server?.state === "listening") {
+      accessLabel = '<span class="pill warn">Listening · No window linked</span>';
     } else {
       accessLabel = '<span class="pill warn">Enabled</span>';
     }

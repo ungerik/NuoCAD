@@ -179,6 +179,40 @@ describe("compute in the desktop edition", () => {
     }
   });
 
+  // Enter in the Port field commits the port inside the Preferences window too, whose capture-phase key handler lets
+  // Enter through to text fields; a port the listener cannot take puts the field back to the one in use.
+  it("commits the agent port on Enter inside the Preferences window and reverts an invalid one", async () => {
+    const { PreferencesWindow } = await import("../src/ui/dialogs/Preferences");
+    const { openPreferences } = await import("../src/ui/dialogs/prefsPages");
+    const { useAgent } = await import("../src/ui/agent/agent");
+    m.setComputeSettings({ agentAccess: true, agentPort: 8765 });
+    useAgent.setState({ server: { state: "listening", port: 8765, linked: false, sessions: 0 } });
+    openPreferences("Compute");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(PreferencesWindow)));
+    try {
+      const input = host.querySelector<HTMLInputElement>('input[aria-label="Port"]')!;
+      const typeAndEnter = (value: string) => {
+        input.focus();
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        act(() => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+      };
+      typeAndEnter("8799");
+      expect(m.useCompute.getState().settings.agentPort).toBe(8799);
+      typeAndEnter("abc");
+      expect(m.useCompute.getState().settings.agentPort).toBe(8799);
+      expect(input.value).toBe("8799");
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
   // Value: protects=the AppBar's Agent chip never glows green while the desktop listener's port is taken or failed;
   // fails_when=AgentChip reads only link state and ignores server state; why_new=EL6 review regression; seam=useAgent.
   it("shows Agent chip as bad when the desktop port is taken or failed, and linked only when listening", async () => {
