@@ -463,6 +463,7 @@ function ProjectGrid({
             tabIndex={0}
             onClick={() => onSelect(item.locator)}
             onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
                 onSelect(item.locator);
@@ -484,6 +485,7 @@ function ProjectGrid({
                     e.stopPropagation();
                     onDelete(item.locator);
                   }}
+                  onKeyDown={(e) => e.stopPropagation()}
                 >
                   ×
                 </button>

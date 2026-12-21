@@ -25,6 +25,7 @@ import {
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
   orderEntriesForWrite,
+  PREVIEW_FILE,
   projectToEntries,
 } from "../project/tree";
 import {
@@ -261,7 +262,17 @@ function mergeMeanwhileProject(origProject: Project | null, savedProject: Projec
   const latest = useStore.getState().doc.project;
   const meanwhile = latest !== origProject && latest !== null;
   if (!meanwhile) return { project: savedProject, meanwhile: false };
-  const mergedFiles = new Map([...savedProject.files, ...latest.files]);
+  // Start from `latest.files` so voice notes, screenshots, or assets deleted mid-save are NEVER resurrected; only
+  // carry over session tracks produced by this save and `preview.png` when untouched meanwhile.
+  const mergedFiles = new Map(latest.files);
+  for (const [name, bytes] of savedProject.files) {
+    if (name.startsWith("sessions/")) mergedFiles.set(name, bytes);
+  }
+  const latestPreview = latest.files.get(PREVIEW_FILE);
+  const origPreview = origProject?.files.get(PREVIEW_FILE);
+  if (latestPreview === origPreview && savedProject.files.has(PREVIEW_FILE)) {
+    mergedFiles.set(PREVIEW_FILE, savedProject.files.get(PREVIEW_FILE)!);
+  }
   return { project: { ...latest, log: savedProject.log, files: mergedFiles }, meanwhile: true };
 }
 

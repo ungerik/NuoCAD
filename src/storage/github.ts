@@ -46,8 +46,21 @@ export const GITHUB_BACKEND_ID = "github";
 const DEFAULT_API_BASE = "https://api.github.com";
 const MAX_IGNORE_BYTES = 64 * 1024;
 
+function assertSafeSegment(val: string, label: string): void {
+  if (!val || val === "." || val === ".." || val.includes("/") || val.includes("\\") || /[\0\r\n]/.test(val)) {
+    throw new StorageError("BadFormat", `invalid GitHub ${label} ${JSON.stringify(val)}`);
+  }
+}
+
 function encodeRefPath(ref: string): string {
-  return ref.split("/").map(encodeURIComponent).join("/");
+  if (!ref || /[\0\r\n\\]/.test(ref)) {
+    throw new StorageError("BadFormat", `invalid GitHub ref ${JSON.stringify(ref)}`);
+  }
+  const segs = ref.split("/");
+  if (segs.some((s) => !s || s === "." || s === "..")) {
+    throw new StorageError("BadFormat", `invalid GitHub ref ${JSON.stringify(ref)}`);
+  }
+  return segs.map(encodeURIComponent).join("/");
 }
 
 /** GitHub blob limits: warn at 50 MiB, refuse above 100 MiB (GitHub pre-receive hard cap). */
@@ -157,12 +170,16 @@ function parseParams(locator: ProjectLocator): GitHubLocatorParams {
   if (typeof owner !== "string" || !owner || typeof repo !== "string" || !repo) {
     throw new StorageError("BadFormat", "github locator requires owner and repo");
   }
+  assertSafeSegment(owner, "owner");
+  assertSafeSegment(repo, "repo");
   const clean = typeof subpath === "string" ? normalizeSubpath(subpath) : "";
   if (clean.split("/").some((s) => s === "..")) throw new StorageError("BadFormat", `invalid subpath ${JSON.stringify(subpath)}`);
+  const resolvedBranch = typeof branch === "string" && branch ? branch : "main";
+  encodeRefPath(resolvedBranch);
   return {
     owner,
     repo,
-    branch: typeof branch === "string" && branch ? branch : "main",
+    branch: resolvedBranch,
     subpath: clean,
     ...(typeof previewSha === "string" && previewSha ? { previewSha } : {}),
   };
@@ -222,6 +239,8 @@ export class GitHubBackend implements VersionedStorageBackend {
   }
 
   private repoApi(owner: string, repo: string): string {
+    assertSafeSegment(owner, "owner");
+    assertSafeSegment(repo, "repo");
     return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   }
 
@@ -463,6 +482,7 @@ export class GitHubBackend implements VersionedStorageBackend {
 
   async loadAt(locator: ProjectLocator, ref: string, signal?: AbortSignal): Promise<LoadedProject> {
     const p = parseParams(locator);
+    assertSafeSegment(ref, "commit ref");
     const commit = await this.requestJson<{ sha: string; tree: { sha: string } }>(
       `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/commits/${encodeURIComponent(ref)}`,
       {},
@@ -786,6 +806,8 @@ export class GitHubBackend implements VersionedStorageBackend {
     const owner = scope["owner"];
     const repo = scope["repo"];
     if (typeof owner !== "string" || typeof repo !== "string") throw new StorageError("BadFormat", "listBranches requires owner and repo");
+    assertSafeSegment(owner, "owner");
+    assertSafeSegment(repo, "repo");
     const raw = await this.requestJson<Array<{ name: string }>>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches?per_page=100`,
       {},
@@ -799,6 +821,9 @@ export class GitHubBackend implements VersionedStorageBackend {
     const owner = scope["owner"];
     const repo = scope["repo"];
     if (typeof owner !== "string" || typeof repo !== "string") throw new StorageError("BadFormat", "createBranch requires owner and repo");
+    assertSafeSegment(owner, "owner");
+    assertSafeSegment(repo, "repo");
+    encodeRefPath(name);
     const base = await this.requestJson<{ object: { sha: string } }>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeRefPath(fromRef)}`,
       {},

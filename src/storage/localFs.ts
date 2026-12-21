@@ -512,16 +512,22 @@ export function saveDirectory(
   const removedPaths: string[] = [];
   for (const rel of stale) {
     if (entries.has(rel) || templateKeys.has(rel) || matcher.ignores(rel, false)) continue;
+    assertConfinedWritePath(rootReal, rel);
     const abs = path.join(rootReal, ...rel.split("/"));
     try {
+      const parentReal = fs.realpathSync(path.dirname(abs));
+      if (!isBelowOrEqual(rootReal, parentReal)) {
+        throw new StorageError("Forbidden", `${rel}: parent directory escapes project directory`);
+      }
       const lst = fs.lstatSync(abs);
       if (lst.isFile()) {
         fs.rmSync(abs, { force: true });
         pruneEmptyParents(path.dirname(abs), rootReal);
         removedPaths.push(rel);
       }
-    } catch {
-      // Best-effort cleanup
+    } catch (e) {
+      if (e instanceof StorageError) throw e;
+      // Best-effort cleanup for ENOENT
     }
   }
 
