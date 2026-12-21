@@ -46,7 +46,8 @@ import { createGoogleDriveAuthUrl, GDRIVE_SCOPE, gdriveLocator, GoogleDriveBacke
 import { createOneDriveAuthUrl, OneDriveBackend, onedriveLocator } from "../src/storage/onedrive.js";
 import { parseListObjectsXml, S3Backend, s3Locator, signS3Request } from "../src/storage/s3.js";
 import { StorageError, StorageRegistry } from "../src/storage/types.js";
-import { base64ToBytes, bytesToBase64 } from "../src/storage/http.js";
+import { base64ToBytes, bytesToBase64, httpStatusToCode, safeFetch, throwHttpError } from "../src/storage/http.js";
+import { main as mcpCliMain } from "../src/mcp/cli.js";
 import { box, kernel, solver } from "./support.js";
 
 const SAMPLE_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -1155,6 +1156,100 @@ describe("Code-review regression suite: ignore escapes, confinement, concurrency
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
       fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  // Value: protects=StorageRegistry routing/default/unregister and http.ts status/abort/cloud Conflict error mapping;
+  // fails_when=unknown backends do not throw NotFound, HTTP 401/403/404/409/412/413/500 map to wrong codes, or cloud 409/412 conflicts fail silently;
+  // why_new=Step 7 coverage audit flagged StorageRegistry (★) and http.ts/cloud conflict paths ([GAP]); seam=none; no_claim=live cloud API responses (mocked fetch).
+  it("StorageRegistry manages defaults/errors and http.ts + cloud backends map abort, status, and Conflict errors", async () => {
+    const reg = new StorageRegistry();
+    expect(() => reg.require("missing")).toThrow(StorageError);
+    expect(() => reg.setDefault("missing")).toThrow(StorageError);
+
+    const a = new OpfsBackend(async () => memoryOpfsDir("a"));
+    const b = new DropboxBackend({ getToken: () => "tok" });
+    reg.register(a, { isDefault: true });
+    reg.register(b);
+    expect(reg.defaultBackend()?.id).toBe("opfs");
+    reg.setDefault("dropbox");
+    expect(reg.defaultBackend()?.id).toBe("dropbox");
+    reg.unregister("dropbox");
+    expect(reg.get("dropbox")).toBeUndefined();
+    expect(reg.defaultBackend()?.id).toBe("opfs");
+
+    // httpStatusToCode & throwHttpError & safeFetch (abort + network error)
+    expect(httpStatusToCode(401)).toBe("Unauthorized");
+    expect(httpStatusToCode(403)).toBe("Forbidden");
+    expect(httpStatusToCode(404)).toBe("NotFound");
+    expect(httpStatusToCode(409)).toBe("Conflict");
+    expect(httpStatusToCode(412)).toBe("Conflict");
+    expect(httpStatusToCode(413)).toBe("TooLarge");
+    expect(httpStatusToCode(503)).toBe("Network");
+
+    await expect(
+      throwHttpError(new Response(JSON.stringify({ error_summary: "path/conflict/file/.." }), { status: 409 }), "dropbox"),
+    ).rejects.toMatchObject({ code: "Conflict", message: expect.stringContaining("path/conflict/file/..") });
+
+    await expect(
+      safeFetch(async () => {
+        const err = new Error("aborted");
+        err.name = "AbortError";
+        throw err;
+      }, "https://api.example.com"),
+    ).rejects.toMatchObject({ code: "Cancelled" });
+
+    await expect(
+      safeFetch(async () => {
+        throw new Error("ECONNRESET");
+      }, "https://api.example.com"),
+    ).rejects.toMatchObject({ code: "Network" });
+
+    // Dropbox 409 Conflict, OneDrive 412 Conflict, and S3 412 Conflict on stale revisionToken
+    const proj = sampleProject(false);
+    const dbxConflict = new DropboxBackend({
+      getToken: () => "tok",
+      fetch: async () => new Response(JSON.stringify({ error_summary: "path/conflict/file" }), { status: 409 }),
+    });
+    await expect(
+      dbxConflict.save(dropboxLocator("/part.nuocad"), proj, { previous: { revisionToken: "rev_old" } }),
+    ).rejects.toMatchObject({ code: "Conflict" });
+
+    const odConflict = new OneDriveBackend({
+      getToken: () => "tok",
+      fetch: async () => new Response(JSON.stringify({ error: { message: "ETag mismatch" } }), { status: 412 }),
+    });
+    await expect(
+      odConflict.save(onedriveLocator("part.nuocad"), proj, { previous: { revisionToken: '"old-etag"' } }),
+    ).rejects.toMatchObject({ code: "Conflict" });
+
+    const s3Conflict = new S3Backend({
+      getConfig: () => ({ endpoint: "https://s3.example.com", bucket: "b", region: "auto", accessKeyId: "k", secretAccessKey: "s" }),
+      fetch: async () => new Response("<Error><Code>PreconditionFailed</Code></Error>", { status: 412 }),
+    });
+    await expect(
+      s3Conflict.save(s3Locator("part.nuocad", "b"), proj, { previous: { revisionToken: '"old-etag"' } }),
+    ).rejects.toMatchObject({ code: "Conflict" });
+  });
+
+  // Value: protects=nuocad-mcp CLI rejects an invalid unpacked project directory with exit code 1 and structured error;
+  // fails_when=src/mcp/cli.ts crashes with EISDIR or exits 0 when given a directory missing manifest.json/log.jsonl;
+  // why_new=Step 7 coverage audit flagged src/mcp/cli.ts unpacked directory startup ([GAP]); seam=none; no_claim=stdio transport startup after load (covered in tests/mcp-extensions.test.ts).
+  it("nuocad-mcp CLI handles unpacked directory validation errors cleanly with exit code 1", async () => {
+    const tmp = makeTempDir("nuocad-cli-dir-");
+    const chunks: string[] = [];
+    const origWrite = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    try {
+      const code = await mcpCliMain([tmp, "--headless"]);
+      expect(code).toBe(1);
+      expect(chunks.join("")).toContain("BadFormat");
+    } finally {
+      process.stderr.write = origWrite;
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 });
