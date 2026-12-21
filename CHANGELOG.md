@@ -39,7 +39,13 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   `ComputeHost` runs there over Electron's `net.fetch`; the page sends the provider's fields and its tasks over IPC and
   gets the results, progress and cancel as before. The HF token goes to the main process once and stays there,
   encrypted by the system's keychain (`safeStorage`), or in a file only the user can read where there is none; a token
-  left in the page's storage moves there at start. **This computer** replaces Local bridge in the desktop app: the
+  left in the page's storage moves there at start (once), and leaves the page only once the main process kept it;
+  Keep or Forget replaces it. The token goes only to huggingface.co, the default Space, or the one address it was
+  kept for (a Space or an Inference Endpoint runs its maker's code), over https or on this computer; an address that
+  does not parse gets none. Preferences says when it could not be kept or removed, and no copy is left beside the
+  file. A job reads the settings once and waits its turn on a program that runs a set number of jobs; a cancel, a
+  timeout and quitting end everything the program started, its process group (`taskkill /T` on Windows), before the
+  job ends or the app goes; a crash or reload of the window cancels its jobs. **This computer** replaces Local bridge in the desktop app: the
   programs of nuocad-bridge's config file run in the app itself, no bridge, no pairing. The page's policy no longer
   lets it reach web servers. `wireOutput` (`src/compute/bridgeClient.ts`) reads a job's result for the bridge client and
   the desktop alike.
@@ -52,7 +58,8 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   `src/electron/resources/icon.png`).
 - **The release (`.github/workflows/release.yml`):** a version tag also builds the desktop app on macOS, Windows and
   Linux runners; the release starts as a draft, gets the tarball and every desktop file, and is published as the latest
-  only once the source archives' release its `licences.txt` links is public.
+  only once the source archives' release its `licences.txt` links is public, and marked Latest only when it is the
+  highest `vX.Y.Z`; a release with only some of the desktop files fails rather than being filled in.
 - **`.nuocad` files open the app:** the system hands the file to the main process (macOS's open-file event, the
   arguments on Windows and Linux, also to the running app), which reads it and gives the page its bytes; the page asks
   before dropping unsaved changes, as File › Open does (`openGiven` in `src/ui/file.ts`).
@@ -64,7 +71,8 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   short while after the start and then daily, downloads a new version in the background, and installs it on quit or
   by Help › Restart to Update; Help › Check for Updates asks at once. Preferences › General (desktop only) has Check
   for updates automatically. A build that cannot replace itself (macOS signed ad hoc) says a new version is out and
-  offers its download; a local package never updates. The privacy policy says what the checks send to GitHub and how
+  offers its download; a local package never updates; a downloaded version that fails to install says so in a dialog,
+  the window opens again, and Check for Updates fetches it again. The privacy policy says what the checks send to GitHub and how
   to turn them off.
 - **The release's wording:** the build for GitHub Releases (`--release`) words what is not ported yet for users, as
   nuocad.com does (`VISITOR_WORDING`); a local package keeps the developer wording. The package script refuses a
@@ -84,7 +92,10 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   and the desktop's IPC both use, and every request it forwards has an upper bound (a batch's hour and 15 minutes),
   past which it answers Unavailable, side effects unknown. An answer too large for the link goes back as an error for
   the same request (`src/ui/agent/answerer.ts`, the answering code both links share). Before, either left the call
-  Running and its session's changes refused Busy until the tab reloaded (PR #69's review).
+  Running and its session's changes refused Busy until the tab reloaded (PR #69's review). At the bound the relay also
+  tells the tab to drop the change, so a change still waiting its turn never runs after the agent was told Unavailable;
+  queued changes are dropped when the link ends; an answer that cannot be carried, or an error too long, comes back as
+  a short error at once.
 - **Checks:** `tests/electron-agent.test.ts` (the listener and the window's link), a smoke run of the real window with
   an agent's call (`tests/electron.test.ts`, `NUOCAD_SMOKE_AGENT_PORT`), and the bridge's upper bound and too-large
   answer (`tests/bridge-long-calls.test.ts`); by hand, Claude Code and Codex against the window.
