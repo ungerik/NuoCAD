@@ -69,7 +69,7 @@ import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } f
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
-import { entityRefsIn, heldRefs, importSource, parseSources, recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
+import { entityRefsIn, heldRefs, importSource, parseImportSource, parseSources, recordedSources, refKey, SOURCES, type RefSource, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
 import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
@@ -5233,9 +5233,8 @@ export class PilotCadOps implements CadOps {
       if (!STEP_ASSET.test(u.path) || !this.assets.has(u.path)) return fail(badParams(id, `${at}/path`, "a STEP asset of this design, assets/<sha256>.step: put the file's bytes in first (asset.add)", u.path));
     }
     // Every revision stays in the project: the new copies together must still fit in a project file.
-    const limit = this.assets.refusalWith(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
+    const { refusal: limit, warning: near } = this.assets.checkLimits(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
     if (limit) return fail(disabled(id, `with these files ${limit}`, "fewer files at once, or Break Link on a link whose revisions the project need not keep"));
-    const near = this.assets.nearLimits(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
     const matcher = new LinkMatcher({ stepFile: (a, up, frame) => this.replayer.stepFile(a, up, frame), measure: (b) => this.replayer.measure(b), faceDescriptors: (b) => this.replayer.faceDescriptors(b) });
     const failed: { component: string; name: string; step: string; error: string }[] = [];
     const work: { u: (typeof updates)[number]; step: FoldedStep; comp: string; name: string; values: InsertStepParams; plan: LinkPlan | null }[] = [];
@@ -5259,12 +5258,19 @@ export class PilotCadOps implements CadOps {
     if (!work.length) return fail(disabled(id, `no import could be updated: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}`, "pick the body with body_index, or Relink to another file"));
     const prior = this.state;
     return this.inUnit(meta, (next) => {
-      // What each import left before: its generated steps by local, the placements the user moved since.
-      const before = new Map(work.map((w) => [w.step.stepId, this.generatedByLocal(w.step.stepId)]));
-      const userMoved = new Map(work.map((w) => [w.step.stepId, this.movedPlacements(insert, w.step)]));
+      // What each import left before: its generated steps by local, the placements the user moved since, and root properties.
+      const beforeSnap = new Map(
+        work.map((w) => [
+          w.step.stepId,
+          {
+            generated: this.generatedByLocal(w.step.stepId),
+            userMoved: this.movedPlacements(insert, w.step),
+            oldProps: this.stepRootProperties(matcher, w.values.path, w.values.up ?? "z"),
+          },
+        ]),
+      );
       // How each body step read its file before the rebuild (an amend of `up` reads the new file another way).
       const readBefore = new Map(this.folded.steps.filter((s) => s.command === "file.import_body" && s.owner !== undefined && work.some((w) => w.step.stepId === s.owner)).map((s) => [s.stepId, { frame: s.params["frame"] === "part" ? ("part" as const) : ("file" as const), up: s.params["up"] === "y" ? ("y" as const) : ("z" as const) }]));
-      const oldProps = new Map(work.map((w) => [w.step.stepId, this.stepRootProperties(matcher, w.values.path, w.values.up ?? "z")]));
       let last: OpResult | null = null;
       for (const w of work) {
         const values: Record<string, unknown> = w.plan
@@ -5282,7 +5288,7 @@ export class PilotCadOps implements CadOps {
       if (!rebinds.ok) return rebinds;
       if (rebinds.value.last) last = rebinds.value.last;
       if (!last) return fail(disabled(id, "nothing to change: each copy and record is the import's already", "an update with another file"));
-      const report = work.map((w) => this.linkReport(w, before.get(w.step.stepId)!, userMoved.get(w.step.stepId)!, oldProps.get(w.step.stepId)!, matcher, rebinds.value.moved));
+      const report = work.map((w) => this.linkReport(w, beforeSnap.get(w.step.stepId)!, matcher, rebinds.value.moved));
       return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near ? { warnings: [near] } : {}) } });
     });
   }
@@ -5334,10 +5340,23 @@ export class PilotCadOps implements CadOps {
       const s = this.folded.steps.find((x) => x.stepId === stepId);
       const now = importSource(s);
       if (!s || now === null) return null;
-      const [hash, solid] = (file ?? now).split("#");
+      const parsed = parseImportSource(file ?? now);
+      if (!parsed) return null;
       // The file a reference was picked on is read as the step read it before this update, the new one as it reads now.
       const was = file !== undefined ? readBefore.get(stepId) : undefined;
-      return { asset: `assets/${hash}.step`, solid: Number(solid), frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z") };
+      return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z") };
+    };
+    const changedMatches = (sources: RefSource, look: SourceLookup): Map<string, FaceMatch> | "none" | "unmatched" => {
+      const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importSource(look.step(imp)) !== was);
+      if (!changed.length) return "none";
+      const matches = new Map<string, FaceMatch>();
+      for (const [imp, was] of changed) {
+        const from = siteOf(imp, was), to = siteOf(imp);
+        const m = from && to ? matcher.faceMatch(from, to) : null;
+        if (!m) return "unmatched";
+        matches.set(imp, m);
+      }
+      return matches;
     };
     const done = new Set<string>();
     let last: OpResult | null = null;
@@ -5347,24 +5366,17 @@ export class PilotCadOps implements CadOps {
       let owner = "";
       for (const s of this.folded.steps) {
         if (this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || importOf.has(s.stepId) || (s.owner !== undefined && imports.has(s.owner))) continue;
-        const own = new Map(recordedSources(s).map((x) => [`${x.step}\u0000${x.role ?? `#${x.index}`}`, x]));
+        const own = new Map(recordedSources(s).map((x) => [refKey(x), x]));
         for (const ref of heldRefs(s)) {
           const key = conflictKey(s.stepId, ref);
           if (done.has(key)) continue;
           const res = this.folded.resolutions.get(key);
           if (res && "retract" in res) continue;
           const binding: EntityRef = res && "rebind" in res ? res.rebind : this.meantRef(s, ref);
-          const sources = res && "rebind" in res ? parseSources(this.folded.resolutionSources?.get(key))[0] : own.get(`${ref.step}\u0000${ref.role ?? `#${ref.index}`}`);
+          const sources = res && "rebind" in res ? parseSources(this.folded.resolutionSources?.get(key))[0] : own.get(refKey(ref));
           if (!sources) continue;
-          const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importSource(look.step(imp)) !== was);
-          if (!changed.length) continue;
-          const matches = new Map<string, FaceMatch>();
-          for (const [imp, was] of changed) {
-            const from = siteOf(imp, was), to = siteOf(imp);
-            const m = from && to ? matcher.faceMatch(from, to) : null;
-            if (m) matches.set(imp, m);
-          }
-          if (matches.size !== changed.length) continue;
+          const matches = changedMatches(sources, look);
+          if (typeof matches === "string") continue;
           const after = topologyOf(this.state, binding.step);
           // Not built yet: its step waits on a rebind of its own, tried in the next pass.
           if (!after) continue;
@@ -5400,39 +5412,33 @@ export class PilotCadOps implements CadOps {
     const amends: Entry[] = [];
     for (const req of this.folded.requirements ?? []) {
       if (this.folded.retracted.has(req.stepId)) continue;
-      const own = new Map(recordedSources(req).map((x) => [`${x.step}\u0000${x.role ?? `#${x.index}`}`, x]));
+      const own = new Map(recordedSources(req).map((x) => [refKey(x), x]));
       if (!own.size) continue;
       const roles = new Map<string, string>();
       const matched: { step: string; from: string; to: string }[] = [];
       const turned: { step: string; from: string; to: string; tops: string[] }[] = [];
       let whole = true;
       for (const ref of entityRefsIn(req.params)) {
-        const key = `${ref.step}\u0000${ref.role ?? `#${ref.index}`}`;
+        const key = refKey(ref);
         const sources = own.get(key);
         if (!sources) continue;
-        const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importSource(look.step(imp)) !== was);
-        if (!changed.length) continue;
-        const matches = new Map<string, FaceMatch>();
-        for (const [imp, was] of changed) {
-          const from = siteOf(imp, was), to = siteOf(imp);
-          const m = from && to ? matcher.faceMatch(from, to) : null;
-          if (m) matches.set(imp, m);
-        }
-        const mapped = matches.size === changed.length ? mapReference(ref, matches, topologyOf(prior, ref.step), topologyOf(this.state, ref.step)) : null;
+        const matches = changedMatches(sources, look);
+        if (matches === "none") continue;
+        const mapped = matches !== "unmatched" ? mapReference(ref, matches, topologyOf(prior, ref.step), topologyOf(this.state, ref.step)) : null;
         if (!mapped) {
           whole = false;
           break;
         }
         roles.set(key, mapped.role);
         matched.push({ step: ref.step, from: named(ref), to: mapped.role });
-        if (mapped.moved) turned.push({ step: req.stepId, from: named(ref), to: mapped.role, tops: [...matches.keys()].map((imp) => importOf.get(imp)!) });
+        if (mapped.moved) turned.push({ step: req.stepId, from: named(ref), to: mapped.role, tops: [...(matches as Map<string, FaceMatch>).keys()].map((imp) => importOf.get(imp)!) });
       }
       if (!whole || !roles.size) continue;
       const moveRefs = (v: unknown): unknown => {
         if (Array.isArray(v)) return v.map(moveRefs);
         if (v === null || typeof v !== "object") return v;
         const o = v as Record<string, unknown>;
-        if (typeof o["step"] === "string" && typeof o["role"] === "string") return { ...o, role: roles.get(`${o["step"]}\u0000${o["role"]}`) ?? o["role"] };
+        if (typeof o["step"] === "string" && typeof o["role"] === "string") return { ...o, role: roles.get(refKey({ step: o["step"], role: o["role"] })) ?? o["role"] };
         return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, moveRefs(x)]));
       };
       const params = Object.fromEntries((["a_faces", "b_faces", "along"] as const).filter((k) => req.params[k] !== undefined && req.params[k] !== null).map((k) => [k, moveRefs(req.params[k])]));
@@ -5467,7 +5473,13 @@ export class PilotCadOps implements CadOps {
   }
 
   /** One import's report (decision 56): what the matching kept, added and lost, by name, and what the update left to pick. */
-  private linkReport(w: { step: FoldedStep; comp: string; name: string; plan: LinkPlan | null; u: { link?: LinkRecord | null } }, before: ReadonlyMap<string, FoldedStep>, userMoved: ReadonlySet<string>, oldProps: Record<string, string>, matcher: LinkMatcher, moved: ReadonlyMap<string, { step: string; from: string; to: string }[]>): LinkReport {
+  private linkReport(
+    w: { step: FoldedStep; comp: string; name: string; plan: LinkPlan | null; u: { link?: LinkRecord | null } },
+    snap: { readonly generated: ReadonlyMap<string, FoldedStep>; readonly userMoved: ReadonlySet<string>; readonly oldProps: Record<string, string> },
+    matcher: LinkMatcher,
+    moved: ReadonlyMap<string, { step: string; from: string; to: string }[]>,
+  ): LinkReport {
+    const { generated: before, userMoved, oldProps } = snap;
     const after = this.generatedByLocal(w.step.stepId);
     const nameOf = (s: FoldedStep | undefined) => (s && typeof s.params["name"] === "string" ? s.params["name"] : s?.stepId ?? "");
     const bodyName = (local: string, map: ReadonlyMap<string, FoldedStep>) => {
@@ -5603,8 +5615,8 @@ export class PilotCadOps implements CadOps {
     const looked = entry.kind === "op" && isAppearanceStep(entry.command) ? (entry.decided?.["faces"] as unknown[] | undefined) : undefined;
     // A requirement has no resolutions: an amend that sends a face again picks it again, on the file its import reads now
     // (a step's face is picked again by a rebind, and an amend that copies its params keeps the file they were picked on).
-    const resent = requirement ? new Set(entityRefsIn(entry.params).map((r) => `${r.step}\u0000${r.role ?? `#${r.index}`}`)) : null;
-    const before = held ? recordedSources(held).filter((x) => !resent?.has(`${x.step}\u0000${x.role ?? `#${x.index}`}`)) : [];
+    const resent = requirement ? new Set(entityRefsIn(entry.params).map((r) => refKey(r))) : null;
+    const before = held ? recordedSources(held).filter((x) => !resent?.has(refKey(x))) : [];
     const sources = sourcesFor(looked ? [params, looked.map((f) => (f as { ref?: unknown }).ref ?? null)] : params, this.sourceLookup(), before);
     // The files are those of the references the entry holds now: an amend that copies the step's decision (a canvas's)
     // carries no record of a face it moved off.

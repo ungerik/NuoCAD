@@ -548,10 +548,14 @@ input, select, textarea { font: inherit; }
 .dialog .links { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; max-width: 300px; }
 .dialog .links .link { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; row-gap: 3px; align-items: center; }
 .dialog .links .link .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dialog .links .link .file { grid-column: 2 / span 2; color: var(--text_dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog .links .link .file { grid-column: 2; color: var(--text_dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog .links .link .read { grid-column: 3; color: var(--text_dim); font-size: 11.5px; white-space: nowrap; }
 .dialog .links .link .acts { grid-column: 2 / span 2; display: flex; gap: 6px; }
 .dialog .links .link .acts .btn { min-width: 0; font-size: 12px; }
-.dialog .results .steps { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.dialog .results .steps { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
+.dialog .results .steps .pick-again { min-width: 0; font-size: 11.5px; padding: 0 6px; }
+.dialog .results .group.warn .head { color: var(--accent); }
+.dialog .results .row span.warning { white-space: normal; overflow: visible; }
 .dialog .results .linkish { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
 /* Change Parameters (src/ui/dialogs/ParametersDialog.tsx): a window docked left as Design Properties, wider for its table. */
 .dialog.parameters-dialog { z-index: 19; max-width: min(760px, calc(100% - 24px)); right: auto; left: 0; top: 36px; max-height: calc(100% - 92px); border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }

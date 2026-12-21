@@ -17,7 +17,7 @@ import type { ExportedStep } from "../ops/commands/file.export_step";
 import { confirmUnmet, pickFile, recordExport, saveExport, STEP_FILES } from "./file";
 import { fileStem } from "./meshExport";
 import { useStore, type Sel } from "./store";
-import { linkRecordFor } from "./links";
+import { forgetHandle, linkRecordFor } from "./links";
 import { errorText } from "../util/error";
 
 /** The bodies Export STEP writes: those selected (a body, or one of its faces or edges), else every body. */
@@ -91,6 +91,7 @@ export async function insertStep(): Promise<void> {
   const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name, link } }, `insert ${picked.name}`);
   if (!r.ok) {
     await s.dropAsset(added.value.asset);
+    await forgetHandle(link.handle);
     return s.say(`Insert STEP: ${r.error.what.replace(/^file\.insert_step: /, "")}`, true);
   }
   const bodies = r.result.created_bodies;

@@ -51,8 +51,9 @@ stage 2.
 
 **NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
 `requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body,
-`file.import_mesh`, the step `file.insert_mesh` makes per mesh, and `component.mirror.body`, the step
-`component.mirror` makes per body of an opposite-hand mirror, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
+`file.import_mesh`, the step `file.insert_mesh` makes per mesh, `component.mirror.body`, the step
+`component.mirror` makes per body of an opposite-hand mirror, and `component.apply_link_update`, the registry command
+that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
@@ -94,7 +95,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+`component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
 and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
 `appearance.pick_up`, `appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
@@ -353,8 +354,9 @@ upstream at `b01cd951`):
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
 solids of one product, by OCCT's STEP reader and writer; a mesh body read and written as AP242 tessellated geometry;
-2026-12-20), with readStep's `part` frame (each body in its own part's frame) and writeStepAssembly (an assembly, each
+2026-12-20), with readStep's `part` frame (each body in its own part's frame), writeStepAssembly (an assembly, each
 product written once and placed by its occurrences; 2026-12-20, the extensions plan's "STEP assemblies (after A1)"),
+faceDescriptors (surface type, area, axis and radius per face, for matching imported faces across revisions; 2026-12-20),
 and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).

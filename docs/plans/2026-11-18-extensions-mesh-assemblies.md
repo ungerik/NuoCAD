@@ -1151,18 +1151,21 @@ and answers most of those conflicts itself:
 
 Recommended, not put to the owner: the app reads a linked file again only through a file handle the browser keeps.
 Chromium's File System Access API gives one with Insert STEP's picker (`src/ui/file.ts` uses it for Open and Save);
-it is kept in IndexedDB under the link's `handle` id, which each insert and Relink writes anew, so undoing a Relink
-brings back the record that names the handle before it. Reading it needs the user's permission, which
-Chromium asks for when a handle is first read after the page loaded; the app asks on Update Links, never on open, so
-links not yet granted are Unchecked until then. In a browser without the API (Firefox, Safari) the badge is Unchecked
-and Update Links asks the user to pick the file. The MCP server reads paths directly, below its root ("Where a link
-lives").
+it is kept in IndexedDB under the link's `handle` id (`src/ui/linkHandles.ts`), which each insert and Relink writes
+anew, so undoing a Relink brings back the record that names the handle before it. Handles are pruned only when no
+saved file can name them (`HandleRecord`: refused/cancelled inserts drop at once; saves mark every handle their log
+names as saved and never drop them; replacing an unsaved design drops this tab's unsaved handles; opening a design
+drops unsaved handles written by tabs whose Web Lock is gone and not named in the opened log). Reading a handle needs
+the user's permission, which Chromium asks for when a handle is first read after the page loaded; the app asks on
+Update Links, never on open, so links not yet granted are Unchecked until then. In a browser without the API (Firefox,
+Safari) the badge is Unchecked and Update Links asks the user to pick the file. The MCP server reads paths directly,
+below its root ("Where a link lives").
 
 #### A3a as built (2026-12-20)
 
 What the build settled that the plan above left open, and where it departs from the wording above:
 
-- **The maps are lists.** The schema has no record type, so `bodies` is `[{local, solid, name?, part?}]`, `parts`
+- **The maps are lists.** The schema has no record type, so `bodies` is `[{local, solid, name?}]`, `parts`
   `[{local, product}]` and `uses` `[{local, usage}]`, beside `next`; each local appears once (`check` refuses a
   repeat). A body's `name` is the name the matching kept; a body new to the file takes a name clear of the names the
   matched bodies keep.
@@ -1212,16 +1215,22 @@ What the build settled that the plan above left open, and where it departs from 
   could not carry.
 - **The MCP server** writes `relative` against its root, the design's folder, and reads links only below it
   (`nodeLinkFiles`, `src/mcp/files.ts`; `linkHandlers`, `src/mcp/links.ts`).
-- **The app** (`src/ui/links.ts`): a browser without file handles (Firefox, Safari, the file input) still links an
-  inserted STEP file, by its name only, as "In the browser" has it (its badge Unchecked, Relink… gives it a handle);
-  "Where a link lives" had `link` default to false without a way to read the file again, and the owner chose the
-  link by name on 2026-12-21. Update does not open a
+- **The app** (`src/ui/linkHandles.ts`, `src/ui/links.ts`, `src/ui/dialogs/UpdateLinksDialog.tsx`): a browser without
+  file handles (Firefox, Safari, the file input) still links an inserted STEP file, by its name only, as "In the
+  browser" has it (its badge Unchecked, Relink… gives it a handle); "Where a link lives" had `link` default to false
+  without a way to read the file again, and the owner chose the link by name on 2026-12-21. Update does not open a
   picker for such a link (a browser allows one picker per click): it lists it as not updated and points at the row's
-  Relink…. A file whose size and time did not change is not read again when the window regains focus. The notice is
-  drawn over the viewport, as the wheel hint is, since the status line has no action.
-- **Agent parity in the app:** an agent connected through the app's Agent access reads `component.links` and runs
-  `component.apply_link_update` and `component.break_link`, but not `component.update_links` or `component.relink`:
-  the app registers no file-io handlers, as reading a linked file needs the person's permission, given by a click
+  Relink…. A file whose size and time did not change is not read again when the window regains focus. The dialog shows
+  the Read column (`read_at`), warnings in the report, and a `Pick again…` button on each conflict row (opening the
+  step's editor). The notice is drawn over the viewport, as the wheel hint is, since the status line has no action,
+  and updates on File › Open, Take over and New Design (clearing on New Design); handles are pruned under the four
+  rules in "In the browser".
+- **Agent parity in the app** (`src/ui/agent/links.ts`): an agent connected through the app's Agent access reads
+  `component.links` with its host fields (`found`, `changed`, `state`, `reason`), runs `component.update_links`
+  through the `file` tool for handles the browser lets the page read without asking (`queryPermission: "granted"`),
+  and runs `component.apply_link_update` and `component.break_link`. Ungranted or missing handles report
+  `needs_permission` / land in `failed` naming what the person clicks, and `component.relink` is refused `Unavailable`
+  because a browser gives a page no file by its path and opens its file picker only on the person's click
   (`TODOS.md`). The MCP server runs all of them.
 
 #### Linked designs (A3b)

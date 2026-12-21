@@ -127,8 +127,6 @@ export function conflictKey(ownerStepId: string, ref: EntityRef): string {
   return `${ownerStepId}:${ref.step}:${ref.role ?? `#${ref.index ?? "?"}`}`;
 }
 
-/** The reference a conflict key of `ownerStepId` names (conflictKey read back), or null for a key of another step or of
- *  another shape. A role may hold colons (an operand's face a boolean qualified); a step id holds none. */
 /** Whether `params` name `ref` anywhere: an object whose `step` is the ref's and whose `role` (or `index`) is too. */
 function holdsRef(v: unknown, ref: EntityRef, depth: number): boolean {
   if (depth > 12 || v === null || typeof v !== "object") return false;
@@ -138,6 +136,8 @@ function holdsRef(v: unknown, ref: EntityRef, depth: number): boolean {
   return Object.values(o).some((x) => holdsRef(x, ref, depth + 1));
 }
 
+/** The reference a conflict key of `ownerStepId` names (conflictKey read back), or null for a key of another step or of
+ *  another shape. A role may hold colons (an operand's face a boolean qualified); a step id holds none. */
 export function refOfConflictKey(key: string, ownerStepId: string): EntityRef | null {
   if (!key.startsWith(`${ownerStepId}:`)) return null;
   const rest = key.slice(ownerStepId.length + 1);

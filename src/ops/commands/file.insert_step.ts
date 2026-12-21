@@ -116,7 +116,7 @@ const params = object({
       "keep the file linked, so Update Links (component.update_links) reads it again when it changes: default true where the host can read the file again (the MCP server given a file path, the app with a file handle), false elsewhere; the design keeps a copy either way, so it opens and builds without the file",
     ),
   ),
-  bodies: optional(array(object({ local: localOf("body", "the body's step's local name"), solid: whole("the body in the file: 1-based, in the kernel's order (its solids, then its surface bodies)"), name: optional(text(MAX_IMPORTED_NAME, "the name the body keeps (a matched body keeps the one it had); absent: named from the file, as a new body is")), part: optional(localOf("part", "the part it belongs to, by its component's local name; absent: the import's own component")) }), { max: MAX_MAP_ENTRIES }, "written by the matching of a changed file (component.apply_link_update): each body's local name, so a body matched across revisions keeps its step; every body of the file has one")),
+  bodies: optional(array(object({ local: localOf("body", "the body's step's local name"), solid: whole("the body in the file: 1-based, in the kernel's order (its solids, then its surface bodies)"), name: optional(text(MAX_IMPORTED_NAME, "the name the body keeps (a matched body keeps the one it had); absent: named from the file, as a new body is")) }), { max: MAX_MAP_ENTRIES }, "written by the matching of a changed file (component.apply_link_update): each body's local name, so a body matched across revisions keeps its step; every body of the file has one")),
   parts: optional(array(object({ local: localOf("part", "the part's component.create's local name"), product: whole("its product definition's entity number in the file", -1_000_000) }), { max: MAX_MAP_ENTRIES }, "written by the matching of a changed file: each part's local name, by its product definition in the current file")),
   uses: optional(array(object({ local: localOf("use", "the further placement's occurrence.copy's local name"), usage: whole("its NEXT_ASSEMBLY_USAGE_OCCURRENCE's entity number in the file", -1_000_000) }), { max: MAX_MAP_ENTRIES }, "written by the matching of a changed file: each further placement's local name, by its usage in the current file")),
   next: optional(whole("written by the matching of a changed file: the next free number of a new local name")),
@@ -200,7 +200,7 @@ export function importPlan(v: Pick<InsertStepParams, "flatten" | "body_index">, 
 /** The local names the matching of a changed file wrote (`bodies`, `parts`, `uses`), by the file's entities; null for an
  *  import without them, which names its steps by place and entity number. */
 export interface LocalMaps {
-  readonly bodies: ReadonlyMap<number, { readonly local: string; readonly name?: string; readonly part?: string }>;
+  readonly bodies: ReadonlyMap<number, { readonly local: string; readonly name?: string }>;
   readonly parts: ReadonlyMap<number, string>;
   readonly uses: ReadonlyMap<number, string>;
 }
@@ -208,7 +208,7 @@ export interface LocalMaps {
 export function localMaps(v: Pick<InsertStepParams, "bodies" | "parts" | "uses">): LocalMaps | null {
   if (v.bodies === undefined) return null;
   return {
-    bodies: new Map(v.bodies.map((b) => [b.solid, { local: b.local, ...(b.name !== undefined ? { name: b.name } : {}), ...(b.part !== undefined ? { part: b.part } : {}) }])),
+    bodies: new Map(v.bodies.map((b) => [b.solid, { local: b.local, ...(b.name !== undefined ? { name: b.name } : {}) }])),
     parts: new Map((v.parts ?? []).map((p) => [p.product, p.local])),
     uses: new Map((v.uses ?? []).map((u) => [u.usage, u.local])),
   };

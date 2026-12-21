@@ -74,7 +74,7 @@ function linkedStepOf(selection: readonly Sel[]): string | null {
     if (x.kind !== "component" || !snap) continue;
     const owner = ownerOfComponent(snap, x.id);
     const step = owner ? snap.steps.find((st) => st.stepId === owner) : undefined;
-    if (step?.command === "file.insert_step" && typeof step.params["link"] === "object") return step.stepId;
+    if (step?.command === "file.insert_step" && !step.retracted && typeof step.params["link"] === "object" && step.params["link"] !== null) return step.stepId;
   }
   return null;
 }

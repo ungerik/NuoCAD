@@ -48,6 +48,15 @@ export function importSource(step: { readonly command: string; readonly params: 
   return m && typeof solid === "number" ? `${m[1]}#${solid}` : null;
 }
 
+/** Splits an import source (`<sha256>#<solid>`) back into its STEP asset path and 1-based solid number. */
+export function parseImportSource(file: string): { readonly asset: string; readonly solid: number } | null {
+  const hash = file.indexOf("#");
+  if (hash <= 0) return null;
+  const solid = Number(file.slice(hash + 1));
+  if (!Number.isInteger(solid) || solid < 1) return null;
+  return { asset: `assets/${file.slice(0, hash)}.step`, solid };
+}
+
 /** The imports a reference's role reaches, with the file each reads now: the import step itself, an operand's face a
  *  boolean qualified (`<step>:<role>`, followed to that step), and an imported face a step kept by its number (followed
  *  to the maker of the body the step changed). Empty for a reference to faces no import numbered. */
@@ -119,7 +128,8 @@ export function heldRefs(step: { readonly params: unknown; readonly decided?: Re
   return entityRefsIn(Array.isArray(faces) ? [step.params, faces.map((f) => (f !== null && typeof f === "object" ? ((f as { ref?: unknown }).ref ?? null) : null))] : step.params);
 }
 
-function refKey(r: { readonly step: string; readonly role?: string | undefined; readonly index?: number | undefined }): string {
+/** Stable map key for a face, edge or corner reference (`step` + role or `#index`). */
+export function refKey(r: { readonly step: string; readonly role?: string | undefined; readonly index?: number | undefined }): string {
   return `${r.step}\u0000${r.role ?? `#${r.index}`}`;
 }
 

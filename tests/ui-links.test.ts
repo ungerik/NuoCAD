@@ -9,14 +9,20 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops";
-import { setFileIO } from "../src/ui/file";
-import { breakLink, linkNotice, linkStates, noticeLinksOnOpen, openUpdateLinks, refreshLinks, relinkLink, setLinkHandles, updateLinks, useLinks, type LinkHandle, type LinkView } from "../src/ui/links";
+import { newDesign, openHandedOver, saveDesign, setFileIO } from "../src/ui/file";
+import { breakLink, bringIn, linkNotice, linkStates, noticeLinksOnOpen, openUpdateLinks, pruneLinkHandles, readAtText, refreshLinks, relinkLink, setLinkHandles, TAB, updateLinks, useLinks, type LinkHandle, type LinkHost, type LinkOutcome, type LinkView } from "../src/ui/links";
 import { insertStep } from "../src/ui/stepFile";
 import { Browser } from "../src/ui/shell/Browser";
 import { DialogDock } from "../src/ui/dialogs/Dialogs";
 import { useStore } from "../src/ui/store";
 import { box, kernel, must, solver } from "./support";
 import { connected, mutated } from "./ui-support";
+import { newProject } from "../src/project/container";
+import { toolContext } from "../src/mcp/context";
+import { nuocadResources } from "../src/mcp/resources";
+import { nuocadTools } from "../src/mcp/tools";
+import { callTool, wrapTools } from "../src/mcp/tool";
+import { APP_FILE_TOOL, appLinkHandlers, withAppLinkStates } from "../src/ui/agent/links";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -94,10 +100,11 @@ function handle(bytes: () => Uint8Array, o: { permission?: string; grant?: strin
   return h;
 }
 
-/** A stand-in for the IndexedDB store of handles. */
-function handleStore(): Map<string, unknown> {
+/** A stand-in for the IndexedDB store of handles; `live` the pages it says are open (default this one; null: the
+ *  browser cannot tell). */
+function handleStore(live: () => ReadonlySet<string> | null = () => new Set([TAB])): Map<string, unknown> {
   const map = new Map<string, unknown>();
-  setLinkHandles({ put: async (id, h) => void map.set(id, h), get: async (id) => map.get(id) });
+  setLinkHandles({ put: async (id, h) => void map.set(id, h), get: async (id) => map.get(id), delete: async (id) => void map.delete(id), entries: async () => [...map], liveTabs: async () => live() });
   return map;
 }
 
@@ -131,7 +138,7 @@ describe("Insert STEP keeps a link", () => {
     const link = step.params["link"] as { file: string; handle: string };
     expect(link.file).toBe("bracket.step");
     expect(link.handle).toMatch(/^[0-9a-f-]{16,}$/u);
-    expect(kept.get(link.handle)).toBe(h);
+    expect(kept.get(link.handle)).toEqual({ handle: h, tab: TAB, saved: false });
     expect(useStore.getState().status?.text).toContain("linked to the file");
     expect(await states()).toEqual([expect.objectContaining({ step: step.stepId, file: "bracket.step", badge: "linked" })]);
   });
@@ -236,7 +243,7 @@ describe("Update Links, Relink and Break Link", () => {
     const out = await updateLinks(await states());
     expect(out.report.map((r) => r.name)).toEqual(["Bracket"]);
     expect(out.unchanged.map((u) => u.name)).toEqual(["Same"]);
-    expect(out.failed).toEqual([{ component: base.component, name: "Base", error: expect.stringMatching(/^keeps its bodies: base\.step: the file is gone/u) }]);
+    expect(out.failed).toEqual([{ component: base.component, name: "Base", step: base.step, error: expect.stringMatching(/^keeps its bodies: base\.step: the file is gone/u) }]);
     expect(stepParams(base.step)["path"]).toBe(base.asset);
     expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("1 linked file updated; 1 linked file unchanged; Base keeps its bodies") });
   });
@@ -259,7 +266,7 @@ describe("Update Links, Relink and Break Link", () => {
     const link = stepParams(base.step)["link"] as { file: string; handle: string };
     expect(link.file).toBe("base-v2.step");
     expect(link.handle).not.toBe("c");
-    expect(kept.get(link.handle)).toBe(moved);
+    expect(kept.get(link.handle)).toMatchObject({ handle: moved, saved: false });
     expect(stepParams(base.step)["path"]).not.toBe(base.asset);
     expect((await states())[0]!.badge).toBe("linked");
     await mutated({ op: "undo" }, "undo the relink");
@@ -302,5 +309,274 @@ describe("the browser's badges and the Update Links dialog", () => {
     const boxes = [...el.querySelectorAll<HTMLInputElement>(".dialog .links input[type=checkbox]")].map((b) => [b.getAttribute("aria-label"), b.checked]);
     expect(boxes).toEqual([["Update Bracket", true], ["Update Same", false]]);
     expect(el.querySelector<HTMLButtonElement>(".dialog .btn.ok")!.disabled).toBe(false);
+  });
+});
+
+describe("the dialog's Read column, warnings and conflicts", () => {
+  // Value: protects=each row says when its copy was read in (component.links read_at), in the person's locale, and
+  // nothing when the log does not say; fails_when=read_at is dropped between the core and the dialog, or an unknown time
+  // shows as "Invalid Date"; seam=linkStates and the dialog over the store; no_claim=the locale's own format.
+  it("shows when each copy was read in", async () => {
+    await connected();
+    handleStore().set("a", handle(() => FIRST));
+    await linkedImport("Same", FIRST, { file: "same.step", handle: "a" });
+    const [view] = await states();
+    expect(view!.read_at).toMatch(/^\d{4}-\d\d-\d\dT/u);
+    expect(readAtText(undefined)).toBe("");
+    expect(readAtText("not a time")).toBe("");
+    const el = render(() => createElement(DialogDock));
+    await act(async () => openUpdateLinks());
+    await until(() => el.querySelector(".dialog .links .link .read") !== null, "the dialog's row");
+    expect(el.querySelector(".dialog .links .link .read")!.textContent).toBe(`read ${readAtText(view!.read_at)}`);
+  });
+
+  // Value: protects=the update's warnings (the project's assets near the project file's limits, decision 56) reach the
+  // report, and each conflict row offers Pick again…, which selects the step and opens it as a double-click does;
+  // fails_when=link_update.warnings is dropped, or a conflict can only be found by double-clicking; seam=updateLinks over
+  // the store's mutate, and the dialog's report; no_claim=when the core warns (tests/link-update.test.ts).
+  it("reports the update's warnings and picks a conflict again", async () => {
+    await connected();
+    handleStore().set("b", handle(() => SECOND));
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [5, 5] } }, "a square");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const sketch = useStore.getState().snapshot!.steps.find((x) => x.command === "sketch.create")!.stepId;
+    await linkedImport("Bracket", FIRST, { file: "bracket.step", handle: "b" });
+    const real = useStore.getState().mutate;
+    const near = "the project's parts are 900 bytes together, 90% of the 1000 a project may hold";
+    useStore.setState({
+      mutate: async (call, intent) => {
+        const r = await real(call, intent);
+        return r.ok && r.result.link_update ? { ...r, result: { ...r.result, link_update: { ...r.result.link_update, warnings: [near], report: r.result.link_update.report.map((x) => ({ ...x, conflicts: [sketch] })) } } } : r;
+      },
+    });
+    let out: LinkOutcome;
+    try {
+      out = await updateLinks(await states());
+    } finally {
+      useStore.setState({ mutate: real });
+    }
+    expect(out.warnings).toEqual([near]);
+    const el = render(() => createElement(DialogDock));
+    await act(async () => useStore.getState().openDialog({ kind: "updateLinks", ticked: null }));
+    await act(async () => useLinks.setState({ outcome: out }));
+    await until(() => el.querySelector(".dialog .results .group.warn") !== null, "the warnings");
+    expect(el.querySelector(".dialog .results .group.warn .warning")!.textContent).toBe(near);
+    const again = el.querySelector<HTMLButtonElement>(".dialog .results .conflict .pick-again")!;
+    expect(again.textContent).toBe("Pick again…");
+    await act(async () => again.click());
+    await until(() => useStore.getState().snapshot?.state.activeSketch === sketch, "the sketch open again");
+    expect(useStore.getState().selection).toEqual([{ kind: "feature", step: sketch }]);
+  });
+
+  // Value: protects=what an update did not take is told by its import's step, not its component (two imports may share
+  // one): only that import's copy is let go and the other counts as updated; fails_when=notTaken is keyed by component,
+  // dropping both copies and counting neither; seam=bringIn with a stand-in host; no_claim=how the core matches.
+  it("tells the updates not taken by their step", async () => {
+    const entry = (step: string) => ({ component: "C1", name: "Shared", step, path: `assets/${"0".repeat(64)}.step`, file: `${step}.step`, importer: { format: "step" as const } });
+    const dropped: string[] = [];
+    const host: LinkHost = {
+      add: async (b) => `assets/${String(b[0]).padStart(64, "0")}.step`,
+      drop: async (a) => void dropped.push(a),
+      apply: async () => ({ ok: true, report: [], failed: [{ component: "C1", name: "Shared", step: "s2", error: "keeps its bodies: its one body is not in the new file" }], warnings: ["near"] }),
+    };
+    const b = await bringIn([{ l: entry("s1"), r: { bytes: new Uint8Array([1]), hash: "1" } }, { l: entry("s2"), r: { bytes: new Uint8Array([2]), hash: "2" } }], host, () => "");
+    expect(b.updated).toEqual([{ component: "C1", name: "Shared" }]);
+    expect(b.failed.map((f) => f.step)).toEqual(["s2"]);
+    expect(dropped).toEqual([`assets/${"2".padStart(64, "0")}.step`]);
+    expect(b.warnings).toEqual(["near"]);
+  });
+});
+
+describe("the notice after Take over and New Design", () => {
+  // Value: protects=the links notice follows every way a design is put in place, not only File › Open: a taken-over
+  // design with a gone file names it, and New Design (no links) clears it; fails_when=Take over opens silently or New
+  // Design keeps the old design's notice; seam=openHandedOver and newDesign over the store; no_claim=the demo banner.
+  it("names a taken-over design's missing file and clears on New Design", async () => {
+    await connected();
+    handleStore().set("c", handle(() => FIRST, { gone: "NotFoundError" }));
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
+    await linkedImport("Base", FIRST, { file: "base.step", handle: "c" });
+    const log = await useStore.getState().fetchLog();
+    if (!log.ok) throw new Error(log.error.what);
+    const project = { ...newProject(log.log), files: new Map(Object.entries(log.assets)) };
+    await act(async () => void (await newDesign()));
+    await until(() => useStore.getState().snapshot?.steps.length === 0, "the new design");
+    expect(useLinks.getState().notice).toBeNull();
+    expect(await openHandedOver(project, "Base (from demo)")).not.toBeNull();
+    await until(() => useLinks.getState().notice !== null, "the notice");
+    expect(useLinks.getState().notice).toBe("1 linked file missing: base.step");
+    await act(async () => void (await newDesign()));
+    await until(() => useLinks.getState().notice === null && useLinks.getState().links.length === 0, "the notice cleared");
+  });
+});
+
+describe("pruning kept file handles", () => {
+  const OTHER = "another-page";
+  const rec = (tab: string, saved: boolean) => ({ handle: handle(() => FIRST), tab, saved });
+
+  // Value: protects=rules 1 to 3 of src/ui/links.ts HandleRecord: a refused Insert STEP's handle goes at once; a Save
+  // marks the handles its log names and they stay; the handles of a design dropped unsaved go when another is put in its
+  // place; fails_when=handles pile up for refused or unsaved inserts, or one a saved file names is deleted;
+  // seam=insertStep, saveDesign and newDesign over a stand-in store; no_claim=IndexedDB itself.
+  it("drops a refused insert's handle, keeps saved ones and drops a dropped design's unsaved ones", async () => {
+    await connected();
+    const kept = handleStore();
+    let saves = 0;
+    setFileIO({ pick: async () => ({ name: "bracket.step", bytes: FIRST, handle: handle(() => FIRST) }), save: async (n) => (saves++, { name: n, handle: null }), confirm: () => true });
+    const real = useStore.getState().mutate;
+    useStore.setState({ mutate: async (call, intent) => (call.op === "execute" && call.id === "file.insert_step" ? { ok: false, error: { code: "Disabled", what: "file.insert_step: refused here", recovery: "none", sideEffects: "none", context: {} } } : real(call, intent)) });
+    try {
+      await insertStep();
+    } finally {
+      useStore.setState({ mutate: real });
+    }
+    expect(kept.size).toBe(0);
+    await insertStep();
+    const first = [...kept.keys()];
+    expect(first.length).toBe(1);
+    expect(await saveDesign()).toBe(true);
+    expect(saves).toBe(1);
+    expect(kept.get(first[0]!)).toMatchObject({ tab: TAB, saved: true });
+    await insertStep();
+    const second = [...kept.keys()].find((k) => k !== first[0])!;
+    expect(kept.get(second)).toMatchObject({ saved: false });
+    await act(async () => void (await newDesign()));
+    await until(() => !kept.has(second), "the unsaved handle gone");
+    expect(kept.has(first[0]!)).toBe(true);
+  });
+
+  // Value: protects=rule 4: another page's handle no save marked goes only when that page is gone and the opened log
+  // does not name it; a live page's, a saved one, one the log names, a value kept before records, and everything of other
+  // pages where the browser cannot tell which live, stay; fails_when=a handle another open tab still needs, or one a
+  // saved file names, is deleted; seam=pruneLinkHandles over a stand-in store; no_claim=Web Locks.
+  it("drops a gone page's unsaved handles the opened log does not name", async () => {
+    let live: ReadonlySet<string> | null = new Set([TAB, "live-page"]);
+    const kept = handleStore(() => live);
+    kept.set("gone", rec(OTHER, false)).set("named", rec(OTHER, false)).set("saved", rec(OTHER, true)).set("live", rec("live-page", false)).set("bare", handle(() => FIRST));
+    await pruneLinkHandles('{"entry":{"params":{"link":{"file":"a.step","handle":"named"}}}}');
+    expect([...kept.keys()].sort()).toEqual(["bare", "live", "named", "saved"]);
+    kept.set("gone", rec(OTHER, false));
+    live = null;
+    await pruneLinkHandles("");
+    expect(kept.has("gone")).toBe(true);
+  });
+});
+
+describe("an agent on the app's Agent access", () => {
+  const tools = () => wrapTools(nuocadTools({ files: appLinkHandlers(), override: { file: APP_FILE_TOOL } }), withAppLinkStates);
+
+  // Value: protects=agent parity: component.links answers the host's found, changed, state and reason from the handles the
+  // page may read without asking, as the MCP server's do, and never prompts; fails_when=the agent sees no host fields, or
+  // reading them opens a permission prompt; seam=the read tool over the app's tools and an agent session (toolContext);
+  // no_claim=the MCP server's own reader (tests/link-update.test.ts).
+  it("reads component.links with what the page finds of each file", async () => {
+    const rt = await connected();
+    const kept = handleStore();
+    const asked = handle(() => SECOND, { permission: "prompt" });
+    kept.set("a", handle(() => FIRST)).set("b", handle(() => SECOND)).set("c", handle(() => FIRST, { gone: "NotFoundError" })).set("d", asked);
+    await linkedImport("Same", FIRST, { file: "same.step", handle: "a" });
+    await linkedImport("Bracket", FIRST, { file: "bracket.step", handle: "b" });
+    await linkedImport("Base", FIRST, { file: "base.step", handle: "c" });
+    await linkedImport("Lid", FIRST, { file: "lid.step", handle: "d" });
+    await linkedImport("Cover", FIRST, { file: "cover.step" });
+    const ctx = toolContext(rt);
+    try {
+      const r = await callTool(tools(), "read", { id: "component.links" }, ctx);
+      expect(r.isError).toBeFalsy();
+      const links = (r.structured as { value: { links: Record<string, unknown>[] } }).value.links;
+      const by = Object.fromEntries(links.map((l) => [l["name"], { found: l["found"], changed: l["changed"], state: l["state"] }]));
+      expect(by).toEqual({
+        Same: { found: true, changed: false, state: undefined },
+        Bracket: { found: true, changed: true, state: undefined },
+        Base: { found: false, changed: null, state: "missing" },
+        Lid: { found: null, changed: null, state: "needs_permission" },
+        Cover: { found: null, changed: null, state: "needs_permission" },
+      });
+      expect(links.find((l) => l["name"] === "Lid")!["reason"]).toContain("Update in File › Update Links…");
+      expect(links.find((l) => l["name"] === "Cover")!["reason"]).toContain("Relink…");
+      expect(asked.asked).toBe(0);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  // Value: protects=component.update_links from an agent reads the granted files, adds the changed copies and lands ONE
+  // component.apply_link_update in the agent's session; a file that needs the person's permission is named in failed
+  // with its step and the click that gives it, never prompted; the result has the MCP server's shape; fails_when=the
+  // app refuses the command, prompts, or updates per file; seam=the file tool over an agent session; no_claim=matching.
+  it("updates the granted files and names the ones that need the person's permission", async () => {
+    const rt = await connected();
+    const kept = handleStore();
+    const asked = handle(() => SECOND, { permission: "prompt" });
+    kept.set("b", handle(() => SECOND)).set("a", handle(() => FIRST)).set("d", asked);
+    const bracket = await linkedImport("Bracket", FIRST, { file: "bracket.step", handle: "b" });
+    await linkedImport("Same", FIRST, { file: "same.step", handle: "a" });
+    const lid = await linkedImport("Lid", FIRST, { file: "lid.step", handle: "d" });
+    const ctx = toolContext(rt);
+    try {
+      const r = await callTool(tools(), "file", { id: "component.update_links", params: {} }, ctx);
+      expect(r.isError).toBeFalsy();
+      const out = r.structured as { updated: unknown[]; unchanged: unknown[]; failed: { step: string; error: string }[]; warnings: string[]; report: { name: string }[]; revision: number };
+      expect(out.updated).toEqual([{ component: bracket.component, name: "Bracket" }]);
+      expect(out.unchanged).toEqual([expect.objectContaining({ name: "Same" })]);
+      expect(out.failed).toEqual([{ component: lid.component, name: "Lid", step: lid.step, error: expect.stringContaining("the person's permission") }]);
+      expect(out.warnings).toEqual([]);
+      expect(out.report.map((x) => x.name)).toEqual(["Bracket"]);
+      expect(typeof out.revision).toBe("number");
+      expect(asked.asked).toBe(0);
+      // The agent's session holds the design the person's view is pushed (not relayed by this test's transport).
+      const after = await ctx.read("component.links", {});
+      if (!after.ok) throw new Error(after.error.what);
+      const paths = Object.fromEntries((after.value.value as { links: { step: string; path: string }[] }).links.map((l) => [l.step, l.path]));
+      expect(paths[bracket.step]).not.toBe(bracket.asset);
+      expect(paths[lid.step]).toBe(lid.asset);
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  // Value: protects=component.relink from an agent is refused with a recovery the person can act on (a browser opens its
+  // picker only on the person's click and reads no path), clipping long inputs per cad-api.md §3 and carrying
+  // Unavailable's context fields (id, effects); fails_when=the app hides the command, leaks unclipped paths or omits
+  // context fields, or changes the link; seam=the file tool; no_claim=none.
+  it("refuses component.relink, naming the person's Relink… and clipping long paths", async () => {
+    const rt = await connected();
+    handleStore();
+    const base = await linkedImport("Base", FIRST, { file: "base.step" });
+    const ctx = toolContext(rt);
+    const longPath = `/parts/${"a".repeat(350)}.step`;
+    try {
+      const r = await callTool(tools(), "file", { id: "component.relink", params: { component: "Base", path: longPath } }, ctx);
+      expect(r.isError).toBe(true);
+      const e = (r.structured as { error: { code: string; what: string; recovery: string; context: Record<string, unknown> } }).error;
+      expect(e.code).toBe("Unavailable");
+      expect(e.recovery).toContain("Relink… in File › Update Links…");
+      expect(e.what).not.toContain(longPath);
+      expect(e.what).toContain("… (");
+      expect(e.context).toMatchObject({ id: "component.relink", effects: "file-io", component: "Base" });
+      expect(String(e.context["path"])).not.toContain(longPath);
+      expect(stepParams(base.step)["link"]).toEqual({ file: "base.step" });
+    } finally {
+      ctx.dispose();
+    }
+  });
+
+  // Value: protects=nuocad://commands served with appLinkHandlers() lists the app's linked-file commands alongside
+  // list_commands; fails_when=nuocadResources omits files and nuocad://commands hides component.update_links/relink;
+  // seam=nuocadResources({ files: appLinkHandlers() }); no_claim=bridge transport.
+  it("lists component.update_links and component.relink in nuocad://commands", async () => {
+    const rt = await connected();
+    const ctx = toolContext(rt);
+    try {
+      const res = nuocadResources({ files: appLinkHandlers() }).find((r) => r.uri === "nuocad://commands")!;
+      const raw = await res.read("nuocad://commands", {}, ctx);
+      const body = (typeof raw === "string" ? JSON.parse(raw) : (raw as { json: unknown }).json) as { commands: { id: string }[] };
+      const ids = body.commands.map((c) => c.id);
+      expect(ids).toContain("component.update_links");
+      expect(ids).toContain("component.relink");
+    } finally {
+      ctx.dispose();
+    }
   });
 });

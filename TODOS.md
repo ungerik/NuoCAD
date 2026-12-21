@@ -152,25 +152,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — Linked files: what step A3a left (2026-12-20)
 
 - **What:** A3a (linked STEP files) landed (CHANGELOG "linked STEP files"). Left:
-  - **A3b, linked designs** (`component.insert_design` of a `.nuocad`, `component.set_link_parameters`): to be planned
-    in full in the plan's "Linked designs (A3b)", its open points put to the owner first. L.
-  - **The report's asset warning:** "when the project's assets near the project file's limits, the report says so"
-    (decision 56). Today an update over the limits is refused whole, naming the size (`refusalWith`,
-    `src/ops/assets.ts`); one that lands close to them says nothing. S.
+  - **A3b, linked designs** (`component.insert_design` of a `.nuocad`, `component.set_link_parameters`): planned in full
+    in the plan's "Linked designs (A3b)" (decisions 64 to 67), waiting on A2 (references across components, #78). L.
   - **The app's Update Links** leaves out, as smaller than the plan: a picker for a link with no handle inside Update
-    (one picker per click; Relink… does it), the "when it was read" column (`component.links` keeps no time), the
-    notice after Take over and New Design (it follows File › Open only), a conflict picked from the report (the app
-    has no conflict-picking flow; a double click opens the step's editor), and pruning kept handles from IndexedDB
-    (undoing a Relink needs the old one). S each.
-  - **Agent parity in the app:** an agent on the app's Agent access cannot run `component.update_links` or
-    `component.relink`, nor sees `component.links`' host fields (found, changed, state): the app registers no file-io
-    handlers, as reading a linked file needs the person's permission click. The MCP server runs them. A way: the app
-    answers them from the handles it may read without asking and names the rest as needing permission. S to M.
-  - **`apply_link_update`'s `failed`** names the component but not the step; `component.links` falls back to the root
-    component for an import whose own component is gone. S.
-  - **References that do not follow:** a reference by index, an edge with a `#2` sibling and a bare face role with two
-    changed imports behind it stay conflicts ("A3a as built"). A face split in two or two merged are not found, by
-    design. S to M each, if a fixture asks for it.
+    (a browser allows one picker per click; Relink… does it), and an in-viewport conflict-picking flow beyond opening
+    the conflicting step's editor (`Pick again…` in the report opens it). S each.
+  - **Agent parity in the app:** an agent on the app's Agent access sees `component.links`' host fields (found,
+    changed, state, reason) and runs `component.update_links` for files whose browser handle is already granted without
+    prompting, but cannot run `component.relink` (refused `Unavailable`) or grant ungranted handles: a browser gives a
+    page no file by its path and opens its file picker or permission prompt only on the person's click. The MCP server
+    runs all of them. (Browser limitation, not fixable in a web page; an Electron edition can read paths directly.)
+  - **`component.links` for an import whose own component is gone** falls back to the root component. A2 (#78) keeps
+    such an import when its component is deleted while another component uses its bodies (decision 63): fix it, and
+    test Update Links on such an import, when this branch is rebased on A2. S.
+  - **References that do not follow:** a reference by index its step recorded no role for (a fillet's edge picks
+    follow), an `edge:<k>`, and a bare face role with two changed imports behind it stay conflicts ("A3a as built"). A
+    face split in two or two merged are not found, by design. S to M each, if a fixture asks for it.
+  - **A test of the part numbering on a first update:** the fix that moves new part and placement numbers past the
+    old ones when an import has no maps yet has no test; no fixture found so far makes them clash. S.
 - **Why:** linked files are how a supplier's revised part comes into a design; A3b is the same for a design of one's
   own.
 - **Effort:** see each.

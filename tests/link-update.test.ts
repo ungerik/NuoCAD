@@ -549,6 +549,27 @@ describe("the MCP server's linked files", () => {
     expect(rl).toMatchObject({ path: fs.realpathSync(path.join(dir, "moved.step")), previous_path: real });
     expect(await links()).toEqual([expect.objectContaining({ relative: "moved.step", found: true, changed: false })]);
 
+    // Relink to a non-STEP file (both plain text rejected by asset.add and a PNG accepted by asset.add as non-STEP)
+    // returns a structured BadParams pointing at /path (cad-api.md §3).
+    fs.writeFileSync(path.join(dir, "not-step.txt"), "hello, not ISO-10303-21");
+    const badText = await callTool(tools, "file", { id: "component.relink", params: { component: "fixture", path: "not-step.txt" } }, ctx);
+    expect(badText.isError).toBe(true);
+    expect((badText.structured as { error: Record<string, unknown> }).error).toMatchObject({
+      code: "BadParams",
+      sideEffects: "none",
+      context: { id: "component.relink", pointer: "/path" },
+    });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 4, 0, 0, 0, 4, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    fs.writeFileSync(path.join(dir, "pic.png"), png);
+    const badPng = await callTool(tools, "file", { id: "component.relink", params: { component: "fixture", path: "pic.png" } }, ctx);
+    expect(badPng.isError).toBe(true);
+    expect((badPng.structured as { error: Record<string, unknown> }).error).toMatchObject({
+      code: "BadParams",
+      sideEffects: "none",
+      fix: expect.stringContaining("/path"),
+      context: { id: "component.relink", pointer: "/path", expected: "a STEP file (ISO 10303-21 text)", got: "pic.png" },
+    });
+
     // An amend to another file by its path keeps the import linked, to that file: the next Update Links reads it, not
     // the old one back over it.
     fs.writeFileSync(path.join(dir, "v2.step"), first);

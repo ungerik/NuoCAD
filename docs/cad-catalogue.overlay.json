@@ -8690,13 +8690,6 @@
                   "maxLength": 190,
                   "x-kind": "text",
                   "description": "the name the body keeps (a matched body keeps the one it had); absent: named from the file, as a new body is"
-                },
-                "part": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 40,
-                  "x-kind": "text",
-                  "description": "the part it belongs to, by its component's local name; absent: the import's own component"
                 }
               },
               "required": [

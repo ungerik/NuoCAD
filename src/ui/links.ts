@@ -1,25 +1,19 @@
 // Linked STEP files in the app (step A3a, "Linked files (A3)" of docs/plans/2026-11-18-extensions-mesh-assemblies.md,
-// decisions 56 and 57, and its "In the browser"). The core reads no files: the app is the host that does, as the MCP
-// server is for an agent (src/mcp/links.ts). A browser knows no path, so the app keeps each linked file's handle (the File
-// System Access API's, from Insert STEP's or Relink's picker) in IndexedDB under the link's `handle` id, which each insert
-// and Relink writes anew; undoing a Relink brings back the record that names the handle before it, which stays kept.
-//
-// - linkStates reads component.links and, for each link whose handle the browser lets the page read without asking
-//   (queryPermission, never a prompt), reads the file and compares its SHA-256 with the copy's asset name: Linked or
-//   Changed; Missing when the file is gone; Unchecked when there is no handle here, or the browser wants permission.
-// - updateLinks (Update in File › Update Links…, a click) asks for permission, reads each ticked file, adds the changed
-//   ones as assets and makes one component.apply_link_update of them all, so one undo takes the whole update back.
-// - relinkLink picks a file (its new place) and applies it as an update with the new link record; breakLink is
-//   component.break_link. Every change to the design is a registry command (AGENTS.md, agent parity).
-// - A notice on open names the changed and missing files and counts those not checked, with Update Links as its action.
+// decisions 56 and 57, and its "In the browser"): UI state (badges, focus watcher, notice on open), dialog actions
+// (Update, Relink…, Break Link) and report formatting. Handle storage and file reading live in ./linkHandles.ts; the
+// host-agnostic update workflow (bringInLinks) lives in ../mcp/links.ts so the app UI, the app's Agent access
+// (src/ui/agent/links.ts) and the MCP server share it.
 
 import { create } from "zustand";
-import type { LinkEntry } from "../mcp/links";
+import { bringInLinks, NOT_STEP, stepAssetHash, type BroughtIn, type LinkEntry, type LinkFailed, type LinkHost, type LinkRead } from "../mcp/links";
 import type { LinkReport } from "../ops/linkUpdate";
-import { sha256Bytes } from "../util/sha256";
 import { errorText } from "../util/error";
 import { pickFile, STEP_FILES, type PickedFile } from "./file";
+import { forgetHandle, grantLink, hashOf, linkRecordFor, readLink, type Read } from "./linkHandles";
 import { useStore, type AppState } from "./store";
+
+export { forgetHandle, handlesNamed, hashOf, linkRecordFor, markSavedHandles, pruneLinkHandles, readLink, setLinkHandles, TAB, type HandleRecord, type LinkHandle, type LinkHandles, type Read, type Unread } from "./linkHandles";
+export { NOT_STEP, stepAssetHash as assetHash, type BroughtIn, type LinkFailed, type LinkHost };
 
 /** What the browser tree's badge says of a linked import (decision 56). */
 export type LinkBadge = "linked" | "changed" | "missing" | "unchecked";
@@ -42,155 +36,18 @@ export interface LinkView extends LinkEntry {
   readonly reason?: string;
 }
 
-/** The part of a File System Access file handle the app reads a link through (FileSystemFileHandle). */
-export interface LinkHandle {
-  readonly name?: string;
-  queryPermission?(d: { mode: "read" }): Promise<string>;
-  requestPermission?(d: { mode: "read" }): Promise<string>;
-  getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer>; readonly size?: number; readonly lastModified?: number }>;
-}
-
-/** Where the app keeps the handles of linked files, by the id a link's `handle` names; replaceable in tests, as setFileIO
- *  replaces the file pickers. */
-export interface LinkHandles {
-  put(id: string, handle: unknown): Promise<void>;
-  get(id: string): Promise<unknown>;
-}
-
-let handles: LinkHandles | null = null;
-
-/** Sets the handle store (tests pass a stand-in; null goes back to the browser's). */
-export function setLinkHandles(x: LinkHandles | null): void {
-  handles = x;
-  seen.clear();
-}
-
-function linkHandles(): LinkHandles {
-  return (handles ??= browserHandles());
-}
-
-/** IndexedDB's, where the browser has it (a handle is structured-cloneable there); else a map for the page's lifetime. */
-function browserHandles(): LinkHandles {
-  const idb = (globalThis as { indexedDB?: IDBFactory }).indexedDB;
-  if (!idb) {
-    const map = new Map<string, unknown>();
-    return { put: async (id, h) => void map.set(id, h), get: async (id) => map.get(id) };
-  }
-  const STORE = "handles";
-  let db: Promise<IDBDatabase> | null = null;
-  const open = () =>
-    (db ??= new Promise((resolve, reject) => {
-      const r = idb.open("nuocad-linked-files", 1);
-      r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    }));
-  const run = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
-    const d = await open();
-    return new Promise<T>((resolve, reject) => {
-      const req = f(d.transaction(STORE, mode).objectStore(STORE));
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  };
-  return { put: async (id, h) => void (await run("readwrite", (s) => s.put(h, id))), get: (id) => run("readonly", (s) => s.get(id)) };
-}
-
-/** A fresh handle id (the link record's `handle`, at most 100 characters). */
-function freshId(): string {
-  const c = globalThis.crypto;
-  if (typeof c?.randomUUID === "function") return c.randomUUID();
-  return Array.from(c.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** The link record Insert STEP writes for a picked file: its name as `file` (a browser knows no path) and, where the
- *  picker gave a handle, the id it is kept under. A browser without the API (Firefox, Safari, the file input) gives no
- *  handle: the import is still linked, with only `file`, so its badge is Unchecked and Update Links asks for the file
- *  (Relink…), as the plan's "In the browser" has it. A handle the store refuses to keep leaves the same record. */
-export async function linkRecordFor(picked: PickedFile): Promise<{ file: string; handle?: string }> {
-  if (!picked.handle) return { file: picked.name };
-  const id = freshId();
-  try {
-    await linkHandles().put(id, picked.handle);
-    return { file: picked.name, handle: id };
-  } catch {
-    return { file: picked.name };
-  }
-}
-
-/** The SHA-256 a copy's asset name holds (assets/<sha256>.step), or null. */
-export function assetHash(path: string): string | null {
-  return /^assets\/([0-9a-f]{64})\.step$/u.exec(path)?.[1] ?? null;
-}
-
-/** Bytes' SHA-256 in hex: the browser's (off the page's thread), or NuoCAD's own where it has none (an insecure page). */
-export async function hashOf(bytes: Uint8Array): Promise<string> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return sha256Bytes(bytes);
-  const d = new Uint8Array(await subtle.digest("SHA-256", bytes as BufferSource));
-  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+/** When a link's copy was read in (component.links `read_at`), as the Update Links dialog's Read column shows it: the
+ *  date and time, short, in the person's own locale and time zone; blank when the log does not say. */
+export function readAtText(iso: string | undefined): string {
+  if (iso === undefined) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" }).format(d);
 }
 
 /** A link's file name as the notice and the dialog show it: the last part of a path (an MCP server's link), else as is. */
 export function fileName(file: string): string {
   return file.split(/[\\/]/u).filter(Boolean).at(-1) ?? file;
-}
-
-/** What reading a link's file gave: its bytes and hash, or the badge and why. */
-type Read = { readonly bytes: Uint8Array; readonly hash: string } | { readonly badge: "missing" | "unchecked"; readonly reason: string };
-
-/** Hashes of files read before, by handle id, with the size and time they had: a file that kept both is not read again
- *  each time the window regains focus. */
-const seen = new Map<string, { size: number; modified: number; hash: string }>();
-
-const NO_HANDLE = "this browser keeps no handle for the file (inserted elsewhere, or in a browser without file handles): Relink… picks it";
-
-/** The handle a link names, or why there is none. */
-async function handleOf(l: LinkEntry): Promise<LinkHandle | string> {
-  if (l.handle === undefined) return NO_HANDLE;
-  let h: unknown;
-  try {
-    h = await linkHandles().get(l.handle);
-  } catch (e) {
-    return `the browser's store of file handles did not answer (${errorText(e)})`;
-  }
-  return h && typeof (h as LinkHandle).getFile === "function" ? (h as LinkHandle) : NO_HANDLE;
-}
-
-/** Reads a link's file through its handle, never asking for permission: a file not granted stays unread. `update`: the
- *  bytes are wanted (Update Links, which asked for permission first, grant), not only the hash. */
-async function readLink(l: LinkEntry, update: boolean): Promise<Read | { readonly hash: string }> {
-  const h = await handleOf(l);
-  if (typeof h === "string") return { badge: "unchecked", reason: h };
-  const bytes = update;
-  try {
-    const perm = (await h.queryPermission?.({ mode: "read" })) ?? "granted";
-    if (perm !== "granted") return { badge: "unchecked", reason: update ? "reading the file was not allowed" : "the browser asks for permission to read the file: Update Links asks" };
-    const f = await h.getFile();
-    const known = l.handle !== undefined ? seen.get(l.handle) : undefined;
-    if (!bytes && known && known.size === f.size && known.modified === f.lastModified) return { hash: known.hash };
-    const b = new Uint8Array(await f.arrayBuffer());
-    const hash = await hashOf(b);
-    if (l.handle !== undefined && typeof f.size === "number" && typeof f.lastModified === "number") seen.set(l.handle, { size: f.size, modified: f.lastModified, hash });
-    return { bytes: b, hash };
-  } catch (e) {
-    const name = e instanceof Error || (typeof e === "object" && e !== null) ? (e as { name?: unknown }).name : undefined;
-    if (name === "NotFoundError") return { badge: "missing", reason: "the file is gone (moved, renamed or deleted): Relink… picks its new place" };
-    if (name === "NotAllowedError" || name === "SecurityError") return { badge: "unchecked", reason: "reading the file was not allowed" };
-    return { badge: "unchecked", reason: `the file could not be read: ${errorText(e)}` };
-  }
-}
-
-/** Asks the browser for permission to read a link's file, where it has a handle not granted yet (a prompt: only in a
- *  click). What it answers is read again by readLink. */
-async function grant(l: LinkEntry): Promise<void> {
-  const h = await handleOf(l);
-  if (typeof h === "string" || !h.requestPermission) return;
-  try {
-    if ((await h.queryPermission?.({ mode: "read" })) !== "granted") await h.requestPermission({ mode: "read" });
-  } catch {
-    // readLink says why the file cannot be read.
-  }
 }
 
 /** The design's links (component.links), or why not. */
@@ -209,7 +66,7 @@ export async function linkStates(): Promise<LinkView[] | { error: string }> {
   const out: LinkView[] = [];
   for (const l of links) {
     const r = await readLink(l, false);
-    out.push("badge" in r ? { ...l, badge: r.badge, reason: r.reason } : { ...l, badge: r.hash === assetHash(l.path) ? "linked" : "changed" });
+    out.push("badge" in r ? { ...l, badge: r.badge, reason: r.reason } : { ...l, badge: r.hash === stepAssetHash(l.path) ? "linked" : "changed" });
   }
   return out;
 }
@@ -299,13 +156,18 @@ export function linkNotice(links: readonly LinkView[]): string | null {
   return parts.length ? parts.join("; ") : null;
 }
 
-/** After a design opened: its links looked at, and the notice shown when any file changed, is gone or was not checked.
- *  Nothing is read into the design on its own. */
+let opened = 0;
+
+/** After a design was put in place (File › Open, Take over, New Design): its links looked at, and the notice shown when
+ *  any file changed, is gone or was not checked; cleared when it has none (New Design). Nothing is read into the design
+ *  on its own. A look overtaken by another design put in place shows nothing. */
 export async function noticeLinksOnOpen(): Promise<string | null> {
+  const seq = ++opened;
   useLinks.setState({ notice: null });
   // Looked at afresh: the same design opened again may find its files changed since (a file read before and not
   // changed since is not read again, `seen`).
   const links = await refreshLinks(true);
+  if (seq !== opened) return null;
   const notice = linkNotice(links);
   useLinks.setState({ notice });
   return notice;
@@ -341,8 +203,10 @@ export interface LinkOutcome {
   readonly text: string;
   readonly error: boolean;
   readonly report: readonly LinkReport[];
-  readonly failed: readonly { readonly component: string; readonly name: string; readonly error: string }[];
+  readonly failed: readonly LinkFailed[];
   readonly unchanged: readonly { readonly component: string; readonly name: string }[];
+  /** What the update warns of: the project's assets near the project file's limits (decision 56), say. */
+  readonly warnings: readonly string[];
 }
 
 const settle = (o: LinkOutcome): LinkOutcome => {
@@ -352,16 +216,33 @@ const settle = (o: LinkOutcome): LinkOutcome => {
   return o;
 };
 
-/** A changed file's bytes in the design's assets: the asset's name, or why not (an image the picker let through goes). */
-async function addCopy(bytes: Uint8Array): Promise<string | { error: string }> {
-  const s = useStore.getState();
-  const added = await s.addAsset(bytes);
-  if (!added.ok) return { error: added.error.what };
-  if (added.value.format !== "step") {
-    await s.dropAsset(added.value.asset);
-    return { error: "the file is no STEP file (ISO 10303-21 text) any more" };
-  }
-  return added.value.asset;
+/** The app's store as a LinkHost: the person's own edits, in their undo history. */
+const storeHost: LinkHost = {
+  async add(bytes) {
+    const s = useStore.getState();
+    const added = await s.addAsset(bytes);
+    if (!added.ok) return { error: added.error.what };
+    if (added.value.format !== "step") {
+      await s.dropAsset(added.value.asset);
+      return { error: NOT_STEP };
+    }
+    return added.value.asset;
+  },
+  drop: (asset) => useStore.getState().dropAsset(asset),
+  async apply(updates, intent) {
+    const r = await useStore.getState().mutate({ op: "execute", id: "component.apply_link_update", params: { updates } }, intent);
+    if (!r.ok) return r;
+    const lu = r.result.link_update;
+    return { ok: true, report: lu?.report ?? [], failed: lu?.failed ?? [], warnings: [...(r.result.warnings ?? []), ...(lu?.warnings ?? [])], revision: r.result.revision };
+  },
+};
+
+/** Brings browser-read links in through `bringInLinks` (src/mcp/links.ts). */
+export function bringIn(reads: readonly { readonly l: LinkEntry; readonly r: Read }[], host: LinkHost, unreadWhy: (l: LinkEntry, r: Extract<Read, { badge: unknown }>) => string): Promise<BroughtIn> {
+  return bringInLinks(
+    reads.map(({ l, r }) => ({ link: l, read: ("badge" in r ? { error: unreadWhy(l, r) } : r) as LinkRead })),
+    host,
+  );
 }
 
 /** The status line's summary of an update. */
@@ -374,88 +255,60 @@ function updateText(updated: number, unchanged: number, failed: readonly { reado
   return `Update Links: ${parts.join("; ") || "nothing to update"}`;
 }
 
-/** Update in the Update Links dialog: the ticked links' files read again (asking for permission where the browser wants
- *  it, which needs the click), each changed one added as an asset and all of them brought in by one
- *  component.apply_link_update, so one undo restores every import. A file that cannot be read keeps its bodies and is
- *  named in `failed`, as upstream's; the others are updated. */
+/** Update in the Update Links dialog: the ticked links' files read again, asking for permission where the browser wants
+ *  it (which needs the click), and brought in (bringIn). */
 export async function updateLinks(links: readonly LinkEntry[]): Promise<LinkOutcome> {
-  const failed: { component: string; name: string; error: string }[] = [];
-  const unchanged: { component: string; name: string }[] = [];
   // Permission first, one file after another, while the click still counts (reading a large file could outlast it);
   // then the reads.
-  for (const l of links) await grant(l);
-  const reads: { l: LinkEntry; r: Read | { readonly hash: string } }[] = [];
+  for (const l of links) await grantLink(l);
+  const reads: { l: LinkEntry; r: Read }[] = [];
   for (const l of links) reads.push({ l, r: await readLink(l, true) });
-  const updates: { step: string; path: string }[] = [];
-  const assets: string[] = [];
-  for (const { l, r } of reads) {
-    if ("badge" in r) {
-      failed.push({ component: l.component, name: l.name, error: `keeps its bodies: ${fileName(l.file)}: ${r.reason}` });
-      continue;
-    }
-    // The asset's name is the bytes' hash: the same bytes are unchanged without a read by the kernel.
-    if (r.hash === assetHash(l.path) || !("bytes" in r)) {
-      unchanged.push({ component: l.component, name: l.name });
-      continue;
-    }
-    const asset = await addCopy(r.bytes);
-    if (typeof asset !== "string") {
-      failed.push({ component: l.component, name: l.name, error: `keeps its bodies: ${asset.error}` });
-      continue;
-    }
-    assets.push(asset);
-    updates.push({ step: l.step, path: asset });
-  }
-  if (!updates.length) return settle({ text: updateText(0, unchanged.length, failed), error: failed.length > 0, report: [], failed, unchanged });
-  const s = useStore.getState();
-  const one = links.find((l) => l.step === updates[0]!.step)!;
-  const r = await s.mutate({ op: "execute", id: "component.apply_link_update", params: { updates } }, `Update Links: ${updates.length === 1 ? one.name : `${updates.length} linked files`}`);
-  if (!r.ok) {
-    for (const a of assets) await s.dropAsset(a);
-    return settle({ text: `Update Links: ${r.error.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, report: [], failed, unchanged });
-  }
-  const lu = r.result.link_update;
-  // The copy of a file the update did not take is let go (dropAsset keeps an asset the log names).
-  const notTaken = new Set((lu?.failed ?? []).map((f) => f.component));
-  for (const u of updates) if (notTaken.has(links.find((l) => l.step === u.step)?.component ?? "")) await s.dropAsset(u.path);
-  const all = [...failed, ...(lu?.failed ?? [])];
-  const updated = updates.length - (lu?.failed.length ?? 0);
-  return settle({ text: updateText(updated, unchanged.length, all), error: all.length > 0, report: lu?.report ?? [], failed: all, unchanged });
+  const b = await bringIn(reads, storeHost, (l, r) => `${fileName(l.file)}: ${r.reason}`);
+  if (b.refused) return settle({ text: `Update Links: ${b.refused.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, report: [], failed: b.failed, unchanged: b.unchanged, warnings: [] });
+  return settle({ text: updateText(b.updated.length, b.unchanged.length, b.failed), error: b.failed.length > 0, report: b.report, failed: b.failed, unchanged: b.unchanged, warnings: b.warnings });
 }
 
 /** Relink…: the file picked (its new place) becomes the link's, its handle kept under a new id; when its bytes differ
  *  from the copy's, it is matched as an update is (component.apply_link_update with the new record). Cancelled: nothing
  *  changes. The picker opens before anything else is awaited: a browser allows it only straight after the click. */
 export async function relinkLink(l: LinkEntry): Promise<LinkOutcome | null> {
+  const none = { report: [], failed: [], unchanged: [], warnings: [] };
   let picked: PickedFile | null;
   try {
     picked = await pickFile(STEP_FILES);
   } catch (e) {
-    return settle({ text: `Relink ${l.name}: ${errorText(e)}`, error: true, report: [], failed: [], unchanged: [] });
+    return settle({ text: `Relink ${l.name}: ${errorText(e)}`, error: true, ...none });
   }
   if (!picked) return null;
   const link = await linkRecordFor(picked);
-  const same = (await hashOf(picked.bytes)) === assetHash(l.path);
-  const asset = same ? l.path : await addCopy(picked.bytes);
-  if (typeof asset !== "string") return settle({ text: `Relink ${l.name}: ${picked.name}: ${asset.error}`, error: true, report: [], failed: [], unchanged: [] });
-  const s = useStore.getState();
-  const r = await s.mutate({ op: "execute", id: "component.apply_link_update", params: { updates: [{ step: l.step, path: asset, link }] } }, `Relink ${l.name} to ${picked.name}`);
-  if (!r.ok) {
-    if (!same) await s.dropAsset(asset);
-    return settle({ text: `Relink ${l.name}: ${r.error.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, report: [], failed: [], unchanged: [] });
+  const same = (await hashOf(picked.bytes)) === stepAssetHash(l.path);
+  const asset = same ? l.path : await storeHost.add(picked.bytes);
+  if (typeof asset !== "string") {
+    await forgetHandle(link.handle);
+    return settle({ text: `Relink ${l.name}: ${picked.name}: ${asset.error}`, error: true, ...none });
   }
-  const lu = r.result.link_update;
-  const failed = lu?.failed ?? [];
+  const r = await storeHost.apply([{ step: l.step, path: asset, link }], `Relink ${l.name} to ${picked.name}`);
+  if (!r.ok) {
+    if (!same) await storeHost.drop(asset);
+    await forgetHandle(link.handle);
+    return settle({ text: `Relink ${l.name}: ${r.error.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, ...none });
+  }
+  const failed = r.failed;
+  // Not taken: its new record is not written either, so the handle kept for it goes (and the copy, unless the log names it).
+  if (failed.length) {
+    if (!same) await storeHost.drop(asset);
+    await forgetHandle(link.handle);
+  }
   const text = failed.length ? `Relink ${l.name}: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}` : `Relinked ${l.name} to ${picked.name}${same ? " (the same file as its copy)" : ""}`;
-  return settle({ text, error: failed.length > 0, report: same ? [] : (lu?.report ?? []), failed, unchanged: same ? [{ component: l.component, name: l.name }] : [] });
+  return settle({ text, error: failed.length > 0, report: same ? [] : r.report, failed, unchanged: same ? [{ component: l.component, name: l.name }] : [], warnings: r.warnings });
 }
 
 /** Break Link: the component keeps its bodies, faces and every reference, no longer read again (component.break_link). */
 export async function breakLink(l: Pick<LinkEntry, "component" | "name">): Promise<LinkOutcome> {
   const r = await useStore.getState().mutate({ op: "execute", id: "component.break_link", params: { component: l.component } }, `Break Link ${l.name}`);
-  if (!r.ok) return settle({ text: `Break Link: ${r.error.what.replace(/^component\.break_link: /u, "")}`, error: true, report: [], failed: [], unchanged: [] });
+  if (!r.ok) return settle({ text: `Break Link: ${r.error.what.replace(/^component\.break_link: /u, "")}`, error: true, report: [], failed: [], unchanged: [], warnings: [] });
   const notices = r.result.break_link?.notices ?? [];
-  return settle({ text: `Broke the link of ${l.name}${notices.length ? `: ${notices.join("; ")}` : ""}`, error: false, report: [], failed: [], unchanged: [] });
+  return settle({ text: `Broke the link of ${l.name}${notices.length ? `: ${notices.join("; ")}` : ""}`, error: false, report: [], failed: [], unchanged: [], warnings: [] });
 }
 
 /** A report's rows (decision 56), as label and value, for the dialog: parts and placements when the file has any, then

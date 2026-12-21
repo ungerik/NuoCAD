@@ -329,19 +329,3 @@ export function matchFaces(old: readonly FaceDesc[], neu: readonly FaceDesc[], d
     added: neu.filter((n) => !taken.has(n.role)).map((n) => n.role),
   };
 }
-
-/** A role of the import's body in the new file: a face's match, an edge's or a corner's when every face that names it
- *  matched and the old body had exactly one such edge (corner) and the new body has exactly one (no `#2` sibling); null
- *  when it does not follow. `moved`: one of its faces matched in the moved tier. */
-export function mapImportRole(role: string, m: FaceMatch, oldRoles: ReadonlySet<string>, newRoles: ReadonlySet<string>): { role: string; moved: boolean } | null {
-  if (role.includes("#") || role.startsWith("edge:")) return null;
-  const parts = role.split("|");
-  const mapped = parts.map((p) => m.map.get(p));
-  if (mapped.some((p) => p === undefined)) return null;
-  const moved = parts.some((p) => m.moved.has(p));
-  if (parts.length === 1) return { role: mapped[0]!, moved };
-  const next = (mapped as string[]).slice().sort().join("|");
-  // Exactly one such edge (corner) on each side: a sibling `#2` names a second.
-  if (!oldRoles.has(role) || oldRoles.has(`${role}#2`) || !newRoles.has(next) || newRoles.has(`${next}#2`)) return null;
-  return { role: next, moved };
-}

@@ -1,12 +1,13 @@
 // UPDATE LINKS (File › Update Links…, step A3a, decision 56 of docs/plans/2026-11-18-extensions-mesh-assemblies.md):
-// every linked file with its import, its file and its state, the Changed ones ticked; Relink… and Break Link on each
-// row; Update brings the ticked ones in as one undo step. After it, a report per file: parts, placements, bodies and
-// faces kept, new and gone, the properties the file changed, the steps that now conflict and the references rebound to
-// a moved face (each selects its step; a conflict opens its step to pick again on a double-click), and the files that
-// failed. The logic is src/ui/links.ts.
+// every linked file with its import, its file, its state and when its copy was read in, the Changed ones ticked;
+// Relink… and Break Link on each row; Update brings the ticked ones in as one undo step. After it, a report per file:
+// parts, placements, bodies and faces kept, new and gone, the properties the file changed, the steps that now conflict
+// (each selects its step; Pick again… opens it to pick its reference again, as a double-click does) and the references
+// rebound to a moved face, the files that failed, and what the update warns of (the project near its limits). The logic
+// is src/ui/links.ts.
 
 import { useState } from "react";
-import { BADGE_TEXT, BADGE_TIP, breakLink, fileName, relinkLink, reportRows, tickedLinks, updateLinks, useLinks, type LinkOutcome, type UpdateLinksState } from "../links";
+import { BADGE_TEXT, BADGE_TIP, breakLink, fileName, readAtText, relinkLink, reportRows, tickedLinks, updateLinks, useLinks, type LinkOutcome, type UpdateLinksState } from "../links";
 import { featureList } from "../shell/features";
 import { editFeature } from "../shell/Browser";
 import { useStore } from "../store";
@@ -43,6 +44,7 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
               <span className="name" title={l.file}>{l.name}</span>
               <span className={`link-badge ${l.badge}`} title={l.reason ?? BADGE_TIP[l.badge]}>{BADGE_TEXT[l.badge]}</span>
               <span className="file" title={l.file}>{fileName(l.file)}</span>
+              <span className="read" title={l.read_at ? `when its copy was last read in: ${l.read_at}` : "when its copy was last read in: the design does not say"}>{readAtText(l.read_at) && `read ${readAtText(l.read_at)}`}</span>
               <span className="acts">
                 <button className="btn" disabled={!idle} title="pick the file's new place (or another file): its parts, bodies and faces are matched as an update's" onClick={() => void run(() => relinkLink(l))}>Relink…</button>
                 <button className="btn" disabled={!idle} title="keep the bodies, faces and every reference as imported bodies, no longer read again" onClick={() => void run(() => breakLink(l))}>Break Link</button>
@@ -60,7 +62,12 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
 function LinkReportView({ outcome, stepName }: { outcome: LinkOutcome; stepName: (step: string) => string }) {
   const s = useStore.getState();
   const pick = (step: string) => s.select({ kind: "feature", step });
-  const nothing = outcome.report.length === 0 && outcome.failed.length === 0;
+  // A conflict's step opened to pick its reference again: selected, and its editor open (a double-click does the same).
+  const pickAgain = (step: string) => {
+    pick(step);
+    void editFeature(step);
+  };
+  const nothing = outcome.report.length === 0 && outcome.failed.length === 0 && outcome.warnings.length === 0;
   return (
     <div className="full results" role="table" aria-label="Update Links report">
       {nothing && <div className="hint">{outcome.text}</div>}
@@ -73,16 +80,15 @@ function LinkReportView({ outcome, stepName }: { outcome: LinkOutcome; stepName:
               <span role="cell">{row.value}</span>
             </div>
           ))}
-          {r.conflicts.length > 0 && (
-            <div className="row" role="row">
-              <span role="cell">Conflicts</span>
+          {r.conflicts.map((step) => (
+            <div key={`c${step}`} className="row conflict" role="row">
+              <span role="cell">Conflict</span>
               <span role="cell" className="steps">
-                {r.conflicts.map((step) => (
-                  <button key={step} className="linkish" title="select it; double-click to open it and pick its reference again" onClick={() => pick(step)} onDoubleClick={() => void editFeature(step)}>{stepName(step)}</button>
-                ))}
+                <button className="linkish" title="select it; double-click to open it and pick its reference again" onClick={() => pick(step)} onDoubleClick={() => pickAgain(step)}>{stepName(step)}</button>
+                <button className="btn pick-again" title={`open ${stepName(step)} to pick its reference into the import again`} onClick={() => pickAgain(step)}>Pick again…</button>
               </span>
             </div>
-          )}
+          ))}
           {r.moved_refs.map((m, k) => (
             <div key={`m${k}`} className="row" role="row" title={`rebound from ${m.from} to ${m.to}, a face that moved a little`}>
               <span role="cell">Moved reference</span>
@@ -94,10 +100,20 @@ function LinkReportView({ outcome, stepName }: { outcome: LinkOutcome; stepName:
       {outcome.failed.length > 0 && (
         <div className="group error" role="rowgroup">
           <div className="head" role="row">Not updated</div>
-          {outcome.failed.map((f, k) => (
-            <div key={k} className="row" role="row" title={f.error}>
+          {outcome.failed.map((f) => (
+            <div key={f.step} className="row" role="row" title={f.error}>
               <span role="cell">{f.name}</span>
               <span role="cell">{f.error}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {outcome.warnings.length > 0 && (
+        <div className="group warn" role="rowgroup" aria-label="Warnings">
+          <div className="head" role="row">Warning</div>
+          {outcome.warnings.map((w, k) => (
+            <div key={k} className="row" role="row">
+              <span role="cell" className="warning">{w}</span>
             </div>
           ))}
         </div>
