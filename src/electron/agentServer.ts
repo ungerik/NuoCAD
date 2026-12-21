@@ -21,10 +21,10 @@ import { timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { createDebug, type Debug } from "../bridge/debug.js";
 import { mcpClientToken, mcpSetupText, mcpTokenFile } from "../bridge/mcpToken.js";
-import { portFile, readPortFile, removePortFile, writePortFile } from "../bridge/portFile.js";
+import { portFile, removePortFile, writePortFile } from "../bridge/portFile.js";
 import { createRelay, type Relay, type TabLink } from "../bridge/relay.js";
 import { Tap } from "../bridge/tap.js";
-import { BRIDGE_NAME, BRIDGE_PORT_RANGE, DESKTOP_NAME } from "../compute/bridgeProtocol.js";
+import { BRIDGE_PORT_RANGE, DESKTOP_NAME } from "../compute/bridgeProtocol.js";
 import { errorText } from "../util/error.js";
 import type { AgentDelivered, AgentDown, AgentServerState } from "./api.js";
 
@@ -166,9 +166,6 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
 
   let server: http.Server | null = null;
   let port: number | null = null;
-  /** The port the port file named before this listener wrote its own (a bridge running beside the app), to name again
-   *  when it stops while that one still answers. */
-  let portBefore: number | null = null;
   /** The configure in progress: one at a time, in the order asked. */
   let configureQueue: Promise<unknown> = Promise.resolve();
 
@@ -199,21 +196,16 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
   };
 
   const stop = async () => {
-    const s = server, p = port, before = portBefore;
+    const s = server, p = port;
     server = null;
     port = null;
-    portBefore = null;
     if (!s) return;
     debug.close();
     debug = newDebug();
-    const file = portFile(stateFile);
-    if (p !== null && removePortFile(file, p) && file && before !== null && before !== p && (await portHolder(before)) === BRIDGE_NAME) {
-      try {
-        writePortFile(file, before);
-      } catch (e) {
-        o.log(`could not name port ${before} in the port file again: ${errorText(e)}`);
-      }
-    }
+    // Its own port leaves the file, and no other is written in its place: whatever answers an earlier port now (a
+    // bridge, or a program that took its port and says it is one) cannot prove it is the bridge without being sent the
+    // credential, so a running bridge is named again only when it writes the file itself (TODOS.md).
+    if (p !== null) removePortFile(portFile(stateFile), p);
     await new Promise<void>((resolve) => {
       s.close(() => resolve());
       s.closeAllConnections();
@@ -251,7 +243,6 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
     });
     try {
       const file = portFile(stateFile);
-      portBefore = readPortFile(file);
       if (file) writePortFile(file, port);
     } catch (e) {
       o.log(`could not write the port file: ${errorText(e)}`);

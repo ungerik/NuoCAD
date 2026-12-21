@@ -217,29 +217,12 @@ describe("the desktop's agent listener", () => {
     }
   });
 
-  // Value: protects=nuocad-bridge running beside the app keeps being found: the app's listener names its own port in the
-  // shared port file while it runs and names the bridge's again when it stops; fails_when=stop deletes the file, or
-  // names nothing back while the bridge still answers; why_new=adversarial review (auto mode lost a live bridge);
-  // seam=a stand-in bridge answering /v1/health; no_claim=two bridges at once.
-  it("names a bridge running beside it in the port file again when it stops", async () => {
+  // Value: protects=the bridge's client credential never goes to a stranger: a program that took a gone bridge's port is
+  // not named in the port file when the app's listener stops, even if it says it is the bridge, so nuocad-mcp does not
+  // send it the credential; fails_when=stop writes an earlier port back; why_new=ship review rounds 2 and 3 (targeted,
+  // Codex, red team: a name the holder reports proves nothing); seam=none; no_claim=a bridge writing the file itself.
+  it("names no other listener in the port file when it stops, even one calling itself the bridge", async () => {
     const held = http.createServer((_req, res) => (res.writeHead(200, { "Content-Type": "application/json" }), res.end(JSON.stringify({ ok: true, name: "nuocad-bridge" }))));
-    await new Promise<void>((r) => held.listen(0, "127.0.0.1", () => r()));
-    closers.push(() => new Promise<void>((r) => held.close(() => r())));
-    const bridgePort = (held.address() as AddressInfo).port;
-    const dir = tmp();
-    fs.writeFileSync(path.join(dir, "bridge-current.port"), `${bridgePort}\n`);
-    const { server, port } = await desktopServer({ stateDir: dir });
-    expect(fs.readFileSync(path.join(dir, "bridge-current.port"), "utf8").trim()).toBe(String(port));
-    await server.configure({ on: false, port });
-    expect(fs.readFileSync(path.join(dir, "bridge-current.port"), "utf8").trim()).toBe(String(bridgePort));
-  });
-
-  // Value: protects=the bridge's client credential never goes to a stranger: a program that took a gone bridge's port and
-  // answers /v1/health with another name is not named in the port file, so nuocad-mcp does not send it the credential;
-  // fails_when=stop restores the earlier port for any holder; why_new=ship review pass 2 (targeted, Codex); seam=none;
-  // no_claim=a stranger that calls itself nuocad-bridge.
-  it("names no stranger in the port file when it stops", async () => {
-    const held = http.createServer((_req, res) => (res.writeHead(200, { "Content-Type": "application/json" }), res.end(JSON.stringify({ ok: true, name: "other-service" }))));
     await new Promise<void>((r) => held.listen(0, "127.0.0.1", () => r()));
     closers.push(() => new Promise<void>((r) => held.close(() => r())));
     const dir = tmp();

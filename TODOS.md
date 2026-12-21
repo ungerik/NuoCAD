@@ -27,8 +27,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `.nuocad` file near `MAX_OPEN_BYTES` (512 MiB, `src/electron/api.ts`) goes to the window as one IPC message, and
   Electron's message limit is lower, so such a file fails with an IPC error and no named message box (lower the cap
   or stream the file); the port file names only one listener, so with the bridge and the desktop both running the
-  CLI's `nuocad-mcp` reaches whichever wrote it last (the desktop writes the bridge's port back when it stops, but
-  a bridge started while the desktop listens takes the file over). Tests not written yet: the redaction of the
+  CLI's `nuocad-mcp` reaches whichever wrote it last, and after the desktop's listener stops, a bridge running beside
+  it is found again only once it writes the file anew (restart it, or pass `nuocad-mcp` its port). The desktop does
+  not write the bridge's port back: whatever answers that port could only prove it is the bridge by being sent the
+  credential (a challenge the bridge answers without it would allow that). Tests not written yet: the redaction of the
   credential in Copy Setup Commands (`setupText` in `src/electron/main.ts`) and the update mode chosen per platform
   in `scripts/electron-package.ts`.
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a

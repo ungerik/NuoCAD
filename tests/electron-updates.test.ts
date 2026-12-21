@@ -102,7 +102,7 @@ describe("updates in the main process", () => {
     const up = createUpdates({ updater: u, mode: "install", send: () => undefined, installFailed: (m) => void failed.push(m) });
     expect((await up.check()).phase).toBe("ready");
     u.installFails = true;
-    up.install();
+    expect(up.install()).toBe(false);
     expect(up.state()).toMatchObject({ phase: "error", message: expect.stringContaining("could not be installed") });
     // The window closed for the install, so the main process is told too (it says so in a dialog, and opens a window).
     expect(failed).toEqual([expect.stringContaining("could not be installed")]);

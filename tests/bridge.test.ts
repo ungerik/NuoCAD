@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main, parseArgs } from "../src/bridge/cli.js";
-import { openAiChatAdapter, vectorizeInput } from "../src/bridge/adapters.js";
+import { openAiChatAdapter, stopTree, vectorizeInput, watchGroup } from "../src/bridge/adapters.js";
 import { defaultSettings, parseSettings, takesKind, type AdapterConfig, type BridgeSettings, type OpenAiChatAdapterConfig } from "../src/bridge/config.js";
 import { Pairing } from "../src/bridge/pairing.js";
 import { createBridge, type Bridge } from "../src/bridge/server.js";
@@ -638,5 +638,51 @@ describe("config and command line", () => {
     expect(parseArgs(["--config"])).toMatchObject({ ok: false });
     expect(parseArgs(["--bogus"])).toMatchObject({ ok: false, error: "unknown argument --bogus" });
     expect(parseArgs(["-h"])).toMatchObject({ ok: false, help: true });
+  });
+});
+
+describe.skipIf(process.platform === "win32")("stopping a program's process group", () => {
+  const started: ChildProcess[] = [];
+  afterEach(() => {
+    for (const c of started.splice(0)) if (c.pid !== undefined) try { process.kill(-c.pid, "SIGKILL"); } catch { /* gone */ }
+  });
+  const run = (code: string) => {
+    const c = spawn(process.execPath, ["-e", code], { stdio: "ignore", detached: true });
+    started.push(c);
+    watchGroup(c);
+    return c;
+  };
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Value: protects=a stopped job frees its slot only once its program is really gone, also one that ignores SIGTERM;
+  // fails_when=stopTree settles right after sending SIGKILL, before the process left; why_new=ship review round 3
+  // (Codex); seam=none; no_claim=Windows (taskkill).
+  it("settles only once a program that ignores SIGTERM is gone", async () => {
+    const c = run("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
+    await new Promise((r) => setTimeout(r, 200));
+    await stopTree(c, 200);
+    expect(alive(c.pid!)).toBe(false);
+  });
+
+  // Value: protects=a program that exited long ago is not signalled through its process id, which may be another
+  // program's by now; fails_when=stopTree signals -pid although the group was empty when its program exited; why_new=
+  // ship review round 3 (red team); seam=a spy on process.kill; no_claim=the reuse itself, which cannot be staged.
+  it("sends nothing to a group that was empty when its program exited", async () => {
+    const c = run("");
+    await new Promise<void>((r) => c.once("exit", () => r()));
+    const kill = vi.spyOn(process, "kill");
+    try {
+      await stopTree(c, 200);
+      expect(kill.mock.calls.filter(([pid, sig]) => pid === -c.pid! && sig !== 0)).toEqual([]);
+    } finally {
+      kill.mockRestore();
+    }
   });
 });

@@ -311,7 +311,8 @@ export async function setDesktopToken(token: string): Promise<void> {
   const d = desktop();
   if (!d) return;
   useCompute.setState({ desktopToken: await d.compute.setToken(token.trim() || null), check: { state: "idle" } });
-  if (computeSettings().hfToken) setComputeSettings({ hfToken: "" });
+  // As Forget Token: Preferences' Cancel never puts it back (restoreComputeSettings).
+  if (computeSettings().hfToken) forgetToken("hfToken");
 }
 
 /** The desktop edition follows the settings: the main process is told each change, and a token an earlier
@@ -319,14 +320,14 @@ export async function setDesktopToken(token: string): Promise<void> {
 function followDesktop(d: DesktopApi, s: ComputeSettings): void {
   tellDesktop(d, s);
   if (s.hfToken && !movedToken) {
-    // Once a start, for the destination set at the start: a later settings change does not send it again (to where
-    // it then points). It leaves the page's storage only once the main process kept it: a token it could not keep stays
-    // where it was, for the next start.
+    // Once, for the destination set at the start, and out of the page's storage as soon as the main process has it,
+    // even if it could not keep it on disk (it then says the token lasts until the app quits): a copy left in the page
+    // would be kept at a later start for whatever address is set by then.
     movedToken = true;
     const t = s.hfToken;
     void d.compute.setToken(t).then((k) => {
       useCompute.setState({ desktopToken: k });
-      if (!k.problem && computeSettings().hfToken === t) setComputeSettings({ hfToken: "" });
+      if (k.hasToken && computeSettings().hfToken === t) forgetToken("hfToken");
     });
   }
 }

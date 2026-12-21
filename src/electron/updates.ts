@@ -148,9 +148,9 @@ export function createUpdates(o: UpdatesOptions): Updates {
         u.quitAndInstall();
       } catch (e) {
         installFailed(e);
-        return false;
       }
-      return true;
+      // False too when it reported its failure as an error event before returning (installFailed cleared it).
+      return installing;
     },
     close: stopTimers,
   };

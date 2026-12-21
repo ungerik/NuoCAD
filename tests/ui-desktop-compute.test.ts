@@ -213,28 +213,33 @@ describe("compute in the desktop edition", () => {
     expect(policy).toContain("Help › Check for Updates");
   });
 
-  // Value: protects=a token the main process could not keep is sent once a start, for the address set at the start,
-  // and the user's Forget (or Keep) replaces the copy left in the page, so it never comes back later bound to another
-  // address; fails_when=followDesktop sends it again at each settings change, or Forget leaves the page's copy;
-  // why_new=adversarial review (Codex: the sequence demo, null, demo); seam=a fresh start of the module; no_claim=the
-  // main process's own refusal (tests/electron-compute.test.ts).
-  it("sends a token it could not move once, and Forget removes the page's copy", async () => {
+  // Value: protects=a token from the page's storage goes to the main process once, and leaves the page even when the
+  // main process could not keep it on disk, so no later start keeps it for another address; the user's Forget stays a
+  // Forget through Preferences' Cancel; fails_when=followDesktop sends it again at a settings change, leaves the page's
+  // copy after a failed save, or setDesktopToken clears it without forgetting it; why_new=ship review rounds 2 and 3
+  // (Codex, targeted); seam=a fresh start of the module; no_claim=the main process's own refusal
+  // (tests/electron-compute.test.ts).
+  it("moves a token once and out of the page even when it could not be kept, and Cancel never brings it back", async () => {
     keepProblem = "The token could not be kept on this computer (EACCES): it lasts until the app quits.";
     fake.tokens.length = 0;
     vi.resetModules();
     const fresh = (await import("../src/ui/compute")) as ComputeModule;
     const prefs = (await import("../src/ui/prefs")) as { configurePrefsStorage: typeof configurePrefsStorage };
     data.set("nuocad.compute", JSON.stringify({ provider: "hfSpace", space: "a/b", hfToken: HF }));
+    const opened = { provider: "hfSpace", space: "a/b", hfToken: HF } as const;
     prefs.configurePrefsStorage({ storage: store });
     await new Promise((r) => setTimeout(r, 0));
     expect(fake.tokens).toEqual([HF]);
-    expect(fresh.computeSettings().hfToken).toBe(HF);
+    expect(fresh.computeSettings().hfToken).toBe("");
+    expect(data.get("nuocad.compute")).not.toContain(HF);
     fresh.setComputeSettings({ space: "c/d" });
-    fresh.setComputeSettings({ provider: "local" });
     await new Promise((r) => setTimeout(r, 0));
     expect(fake.tokens).toEqual([HF]);
+    // Preferences was opened with the token in its snapshot; Forget, then Cancel.
+    const snapshot = { ...fresh.computeSettings(), ...opened };
+    fresh.setComputeSettings({ hfToken: HF });
     await fresh.setDesktopToken("");
-    expect(fake.tokens).toEqual([HF, null]);
+    fresh.restoreComputeSettings(snapshot);
     expect(fresh.computeSettings().hfToken).toBe("");
     expect(data.get("nuocad.compute")).not.toContain(HF);
     keepProblem = undefined;

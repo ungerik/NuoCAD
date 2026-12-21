@@ -197,6 +197,12 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
     await tokenLoad;
     return token ?? "";
   };
+  /** The token as it is once loaded, with the origin it was kept for, read together: a Keep that ran meanwhile changed
+   *  both, so neither the old token goes to the new origin nor the new one to the old. */
+  const keptToken = async (): Promise<{ readonly t: string; readonly keptFor: string | null }> => {
+    await loadToken();
+    return { t: token ?? "", keptFor };
+  };
   const state = (): TokenState => ({ hasToken: !!token, encrypted: token ? stored === "encrypted" : available, ...(problem ? { problem } : {}) });
 
   /** Waits for a place among `adapter`'s running jobs; the returned function gives it back. */
@@ -327,8 +333,8 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
             done();
           }
         }
-        const t = await loadToken();
-        const c = cloudConfig(cfg, tokenFor(cfg, t, keptFor))!;
+        const k = await keptToken();
+        const c = cloudConfig(cfg, tokenFor(cfg, k.t, k.keptFor))!;
         const output = await createComputeHost(c, { fetch: o.fetch }).run(task, { signal: abort.signal, onProgress: progress });
         return { ok: true, output };
       } catch (e) {
@@ -355,8 +361,8 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
           const lines = await Promise.all(adapters.map(async (a) => `${a.name} (${a.kinds.join(", ")}): ${(await a.health().then((h) => `${h.status}${h.detail ? `, ${h.detail}` : ""}`))}`));
           return { ok: true, output: lines.length ? `This computer runs: ${lines.join("; ")}.` : "The bridge config has no adapters: add one (docs/compute-bridge.md)." };
         }
-        const t = await loadToken();
-        const c = cloudConfig(cfg, tokenFor(cfg, t, keptFor))!;
+        const k = await keptToken();
+        const c = cloudConfig(cfg, tokenFor(cfg, k.t, k.keptFor))!;
         const missing = missingSetting(c);
         if (missing) throw new ComputeError("not_configured", `It needs ${missing}.`);
         return { ok: true, output: redact(await createComputeHost(c, { fetch: o.fetch }).check({ signal: AbortSignal.timeout(30_000) }), secrets()) };

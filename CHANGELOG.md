@@ -39,13 +39,14 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   `ComputeHost` runs there over Electron's `net.fetch`; the page sends the provider's fields and its tasks over IPC and
   gets the results, progress and cancel as before. The HF token goes to the main process once and stays there,
   encrypted by the system's keychain (`safeStorage`), or in a file only the user can read where there is none; a token
-  left in the page's storage moves there at start (once), and leaves the page only once the main process kept it;
-  Keep or Forget replaces it. The token goes only to huggingface.co, the default Space, or the one address it was
+  left in the page's storage moves there at start (once) and leaves the page then, even if it could not be kept on
+  disk; Preferences' Cancel never brings a forgotten one back. The token goes only to huggingface.co, the default Space, or the one address it was
   kept for (a Space or an Inference Endpoint runs its maker's code), over https or on this computer; an address that
   does not parse gets none. Preferences says when it could not be kept or removed, and no copy is left beside the
   file. A job reads the settings once and waits its turn on a program that runs a set number of jobs; a cancel, a
   timeout and quitting end everything the program started, its process group (`taskkill /T` on Windows), before the
-  job ends or the app goes; a crash or reload of the window cancels its jobs. **This computer** replaces Local bridge in the desktop app: the
+  job ends or the app goes (nuocad-bridge's own shutdown too); a crash or reload of the window cancels its jobs.
+  **This computer** replaces Local bridge in the desktop app: the
   programs of nuocad-bridge's config file run in the app itself, no bridge, no pairing. The page's policy no longer
   lets it reach web servers. `wireOutput` (`src/compute/bridgeClient.ts`) reads a job's result for the bridge client and
   the desktop alike.
@@ -59,7 +60,8 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
 - **The release (`.github/workflows/release.yml`):** a version tag also builds the desktop app on macOS, Windows and
   Linux runners; the release starts as a draft, gets the tarball and every desktop file, and is published as the latest
   only once the source archives' release its `licences.txt` links is public, and marked Latest only when it is the
-  highest `vX.Y.Z`; a release with only some of the desktop files fails rather than being filled in.
+  highest `vX.Y.Z` (one release published at a time); a release with only some of the desktop files fails rather
+  than being filled in.
 - **`.nuocad` files open the app:** the system hands the file to the main process (macOS's open-file event, the
   arguments on Windows and Linux, also to the running app), which reads it and gives the page its bytes; the page asks
   before dropping unsaved changes, as File › Open does (`openGiven` in `src/ui/file.ts`).

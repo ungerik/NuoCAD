@@ -147,6 +147,29 @@ describe("where the HF token may go", () => {
     expect(seen[0]).toMatch(/^https:\/\/gpu\.example\.com\//);
   });
 
+  // Value: protects=a job never sends the token kept before to the address a newer Keep was for: the token and its
+  // origin are read together once loaded; fails_when=run or check use loadToken's resolved value with keptFor read
+  // later; why_new=ship review round 3 (Codex reproduced the old token reaching the new address); seam=a slow keychain
+  // at the start; no_claim=the UI.
+  it("reads the token and the address it was kept for together", async () => {
+    const userData = tmp();
+    const first = createDesktopCompute({ userData, box: keychain, fetch: noFetch });
+    first.configure(at("https://gpu.example.com/v1"));
+    await first.setToken("hf_old0000000000000000");
+    const seen: string[] = [];
+    const record = (async (_url: unknown, init?: RequestInit) => (seen.push(String(new Headers(init?.headers).get("authorization"))), new Response("{}", { status: 500 }))) as typeof fetch;
+    let release = () => {};
+    const slow: SecretBox = { ...keychain, decrypt: (b) => new Promise((r) => (release = () => void keychain.decrypt(b).then(r))) };
+    const c = createDesktopCompute({ userData, box: slow, fetch: record });
+    c.configure(at("https://elsewhere.example/v1"));
+    const kept = c.setToken(TOKEN);
+    const checked = c.check();
+    for (let i = 0; i < 20; i++) (release(), await new Promise((r) => setTimeout(r, 5)));
+    await kept;
+    await checked;
+    expect(seen.every((h) => h === `Bearer ${TOKEN}`)).toBe(true);
+  });
+
   // Value: protects=Keep binds the token to the address set when it was asked, not to one set while it waited its turn
   // behind another token operation; fails_when=setToken reads the settings inside its queued turn again; why_new=
   // adversarial review (the token was bound to the address set after Keep); seam=a slow keychain; no_claim=the UI.
@@ -328,6 +351,24 @@ describe("This computer", () => {
     await c.close();
     expect(await gone(b.worker)).toBe(true);
     expect(await b.run).toMatchObject({ ok: false });
+  }, 20_000);
+
+  // Value: protects=a quit right after a cancel still waits for the cancelled program's worker, which its wrapper left
+  // behind; fails_when=the program leaves the owned set when it exits, while its group is still being stopped; why_new=
+  // ship review round 3 (adversarial, specialist, Codex); seam=fake-runner's wrapper mode; no_claim=Windows.
+  it.skipIf(process.platform === "win32")("waits at quit for a program still being stopped after a cancel", async () => {
+    const dir = tmp();
+    const pidFile = path.join(dir, "pid");
+    const c = createDesktopCompute({ userData: dir, box: keychain, fetch: noFetch, configFile: config(dir) });
+    c.configure({ provider: "local", endpointUrl: "", endpointModel: "", space: "" });
+    const run = c.run("j1", { kind: "aero.polar", input: { mode: "wrapper", pidFile } }, () => undefined);
+    for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+    const worker = Number(fs.readFileSync(pidFile, "utf8"));
+    c.cancel("j1");
+    await new Promise((r) => setTimeout(r, 200)); // the wrapper has gone, its worker not
+    await c.close();
+    expect(() => process.kill(worker, 0)).toThrow();
+    expect(await run).toMatchObject({ ok: false, code: "cancelled" });
   }, 20_000);
 
   // Value: protects=quitting the app ends the programs it started for This computer before it goes, so none keeps a GPU

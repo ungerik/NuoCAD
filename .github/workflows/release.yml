@@ -121,6 +121,11 @@ jobs:
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: [package, desktop]
+    # One release published at a time: two tags pushed together would each see the other still a draft and both take
+    # Latest, the older one last. Queued, never cancelled: each release still gets published.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
