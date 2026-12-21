@@ -39,6 +39,10 @@ describe("the UI font stack", () => {
     expect(css).not.toMatch(/^\s*:root\s*\{/m);
     expect(css).toContain(".nuocad-root {");
     expect(read("src/ui/index.html")).toContain("html,");
+    const cfg = JSON.parse(read("src/ui/components.json")) as { style: string; iconLibrary: string; registries: Record<string, string> };
+    expect(cfg.style).toBe("base-mira");
+    expect(cfg.iconLibrary).toBe("lucide");
+    expect(cfg.registries["@coss"]).toContain("coss.com");
   });
 });
 
