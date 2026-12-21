@@ -46,48 +46,6 @@ export function historyTip(base: string, next: HistoryStepView | null | undefine
   return name ? `${base}\n${name}` : base;
 }
 
-/** The agent chip's look as inline `!important` styles, which beat every stylesheet rule: an imported theme's CSS may
- *  restyle the app (src/ui/theme/cssSanitizer.ts keeps it cosmetic), but never hide or blank this chip, the user's only
- *  sign that a local agent is linked. Its colours are fixed for the same reason (a theme's colours, `#ffffff00`
- *  included, would reach it through inheritance and the colour variables). */
-const CHIP_PINNED: Readonly<Record<string, string>> = {
-  display: "inline-flex",
-  visibility: "visible",
-  opacity: "1",
-  color: "#f4f4f5",
-  "background-color": "#262a33",
-  "border-color": "#4b5263",
-  "font-family": "system-ui, sans-serif",
-  "letter-spacing": "normal",
-  "word-spacing": "normal",
-  "text-shadow": "none",
-  "text-transform": "none",
-};
-const CHIP_TEXT_PINNED: Readonly<Record<string, string>> = {
-  visibility: "visible",
-  opacity: "1",
-  color: "#f4f4f5",
-  "font-family": "system-ui, sans-serif",
-  "letter-spacing": "normal",
-  "word-spacing": "normal",
-  "text-shadow": "none",
-};
-/** The chip's dot by the link's state: linked, the agent at work (FIXED.agent's purple), not linked, or connecting. */
-const CHIP_DOT = { linked: "#22c55e", busy: "#b84cf0", bad: "#ef4444", waiting: "#9ca3af" } as const;
-
-function pinStyles(el: Element | null, styles: Readonly<Record<string, string>>): void {
-  if (!(el instanceof HTMLElement)) return;
-  for (const [name, value] of Object.entries(styles)) el.style.setProperty(name, value, "important");
-}
-
-/** Pins the chip, its label and its dot (CHIP_PINNED). */
-function pinChip(chip: HTMLElement | null, dot: keyof typeof CHIP_DOT): void {
-  if (!chip) return;
-  pinStyles(chip, CHIP_PINNED);
-  pinStyles(chip.querySelector(".what"), CHIP_TEXT_PINNED);
-  pinStyles(chip.querySelector(".dot"), { visibility: "visible", opacity: "1", "background-color": CHIP_DOT[dot] });
-}
-
 /** Agent access's chip: the link's state, and the call the agent is making (its intent when it gave one). */
 function AgentChip() {
   const on = useCompute((c) => c.settings.agentAccess);
@@ -97,7 +55,7 @@ function AgentChip() {
     const heard = desktopServerText(server);
     const label = server.state === "starting" ? "Agent…" : server.state === "taken" ? "Agent: port in use" : "Agent: not listening";
     return (
-      <button ref={(el) => pinChip(el, server.state === "starting" ? "waiting" : "bad")} className={`agentchip ${server.state === "starting" ? "" : "bad"}`} title={`${heard.text} (Preferences › Compute › Agent access)`} onClick={() => openPreferences("Compute")}>
+      <button className={`agentchip ${server.state === "starting" ? "" : "bad"}`} title={`${heard.text} (Preferences › Compute › Agent access)`} onClick={() => openPreferences("Compute")}>
         <span className="dot" />
         <span className="what">{label}</span>
       </button>
@@ -108,7 +66,6 @@ function AgentChip() {
   const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
   return (
     <Button
-      ref={(el: HTMLButtonElement | null) => pinChip(el, link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "waiting" : "bad")}
       variant="unstyled"
       size="unstyled"
       className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`}

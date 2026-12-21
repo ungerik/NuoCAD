@@ -8,11 +8,11 @@ import type { Transport } from "../runtime/client.js";
 import { App } from "./App.js";
 import { attachAgentAccess } from "./agent/agent.js";
 import { pressPrefsButton } from "./dialogs/prefsPages.js";
-import { configurePrefsStorage, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
+import { chosenPrefs, configurePrefsStorage, prefs, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
 import { ALL_THEME_CSS_PROPERTIES } from "./theme.js";
 import { detachThemeCss } from "./theme/cssSanitizer.js";
-import { configureThemes, findTheme, useThemeRegistry } from "./theme/registry.js";
+import { configureThemes, findTheme, paletteForAppearance, useThemeRegistry } from "./theme/registry.js";
 import type { ThemeDefinition } from "./theme/types.js";
 import type { ThemeName } from "./themeName.js";
 import { recorder } from "./track.js";
@@ -82,10 +82,19 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
     if (found) themeDefaults.theme = found.appearance;
   }
 
-  const stopPrefs = configurePrefsStorage({
-    ...options.preferences,
-    defaults: { ...themeDefaults, ...options.preferences?.defaults },
-  });
+  const prefsOptions = { ...options.preferences, defaults: { ...themeDefaults, ...options.preferences?.defaults } };
+  let stopPrefs = configurePrefsStorage(prefsOptions);
+  // A saved Light or Dark under a default palette the user did not choose and that lacks it (a host's dark-only
+  // default palette for a user who chose Light): the default palette becomes the one Light or Dark would switch to
+  // (paletteForAppearance, as selectAppearance does), so the UI shows the appearance Preferences shows. Only the
+  // default changes: nothing is written, and a palette the user chose stays.
+  const initial = prefs();
+  if (initial.theme !== "system" && !chosenPrefs().has("theme_id")) {
+    const palette = paletteForAppearance(initial, initial.theme);
+    if (palette !== initial.theme_id) {
+      stopPrefs = configurePrefsStorage({ ...prefsOptions, defaults: { ...prefsOptions.defaults, theme_id: palette } });
+    }
+  }
   const stopTheme = followThemePreference();
   const stopAgent = attachAgentAccess(options.runtime);
 

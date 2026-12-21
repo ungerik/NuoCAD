@@ -369,6 +369,27 @@ describe("mountNuoCAD", () => {
     }
   });
 
+  // Value: protects=a saved Light (or Dark) wins over a host's default palette that lacks it: the UI shows the
+  // appearance Preferences shows, with the palette Light would switch to, and nothing is written for it; a user
+  // without a saved appearance still gets the host palette; fails_when=initial preference resolution keeps the
+  // single-mode default palette and resolveActiveTheme forces its appearance; why_new=review round 2 (Codex,
+  // mount.tsx); seam=none.
+  it("keeps a saved appearance when the host's default palette lacks it", async () => {
+    const { STORAGE_KEY, prefs } = await import("../src/ui/prefs.js");
+    const brand = { id: "brand-night", label: "Brand Night", appearance: "dark" as const, colors: createVividThemeColors("dark", "#0b0e14", "#f59e0b") };
+    const saved = mapStorage({ [STORAGE_KEY]: JSON.stringify({ preferences: { theme: "light" } }) });
+    const runtime = heldRuntime().transport;
+    const m = mount(runtime, "brand-night", { themes: [brand], preferences: { storage: saved } });
+    expect(prefs().theme).toBe("light");
+    expect(useStore.getState().theme).toBe("light");
+    expect(useStore.getState().themeId).toBe("nuocad");
+    expect(JSON.parse(saved.data.get(STORAGE_KEY)!).preferences).toEqual({ theme: "light" });
+    m.unmount();
+    mount(runtime, "brand-night", { themes: [brand], preferences: { storage: mapStorage({}) } });
+    expect(useStore.getState().theme).toBe("dark");
+    expect(useStore.getState().themeId).toBe("brand-night");
+  });
+
   // Value: protects=mounting again on a runtime whose worker has died shows why (startError) and resolves ready, rather
   // than reusing a dead client silently or waiting; fails_when=the reused client's dead state is not reported, or connect
   // makes a fresh client that waits for a hello the dead worker never sends; why_new=the per-transport client of the

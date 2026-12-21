@@ -35,13 +35,16 @@ export function ThemeGallery() {
   // Subscribe to registry changes and active store themeId so imported/removed themes and OS system-slot toggles
   // update active indicators immediately.
   useThemeRegistry();
-  // A change the registry could not save (storage full, or the saved themes unreadable) shows where import errors do.
-  const saveError = useThemeRegistry((s) => s.saveError);
+  // An import, delete or Cancel the registry refused (storage unreadable or full, or the theme changed in another tab)
+  // shows where import errors do.
+  const storageError = useThemeRegistry((s) => s.storageError);
   const activeAppearance = useStore((s) => s.theme);
   useStore((s) => s.themeId);
   const prefs = usePrefs((s) => s.prefs);
   const activeThemeId = effectiveThemeId(prefs, activeAppearance);
   const [importError, setImportError] = useState<string | null>(null);
+  // Set when the last imported file had CSS, which a theme from a file does not keep (only host themes carry CSS).
+  const [cssNote, setCssNote] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
   const importSeqRef = useRef(0);
@@ -55,12 +58,14 @@ export function ThemeGallery() {
 
   const onSelect = (theme: ThemeDefinition) => {
     setImportError(null);
+    setCssNote(false);
     selectTheme(theme);
   };
 
   const onImportFile = async (file: File | undefined) => {
     if (!file) return;
     setImportError(null);
+    setCssNote(false);
     if (file.size > MAX_THEME_FILE_BYTES) {
       setImportError(`Theme file is too large (max ${Math.round(MAX_THEME_FILE_BYTES / 1024)} KB).`);
       return;
@@ -84,11 +89,15 @@ export function ThemeGallery() {
       return;
     }
     const installed = installCustomTheme(res.theme);
+    if (!installed) return;
+    setCssNote(res.cssIgnored === true);
     selectTheme(installed);
   };
 
   const onDelete = (theme: ThemeDefinition) => {
-    removeCustomTheme(theme.id);
+    setImportError(null);
+    setCssNote(false);
+    if (!removeCustomTheme(theme.id)) return;
     const cur = usePrefs.getState().prefs;
     const patch = {
       ...(cur.theme_id === theme.id ? { theme_id: DEFAULT_THEME_ID } : {}),
@@ -218,9 +227,15 @@ export function ThemeGallery() {
         <span className="text-2xs text-muted-foreground">Supports T3 Code v1 &amp; VS Code theme JSON</span>
       </div>
 
-      {(importError ?? saveError) && (
+      {(importError ?? storageError) && (
         <div role="alert" className="rounded-md border border-error/40 bg-error-surface px-2.5 py-1.5 text-xs text-error-foreground">
-          {importError ?? saveError}
+          {importError ?? storageError}
+        </div>
+      )}
+
+      {cssNote && (
+        <div role="status" className="text-2xs text-muted-foreground">
+          The file's custom CSS was not imported: a theme from a file keeps its colors only.
         </div>
       )}
     </div>

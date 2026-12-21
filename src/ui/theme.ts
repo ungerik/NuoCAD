@@ -157,7 +157,7 @@ export function applyTheme(name: ThemeName, themeId: string = DEFAULT_THEME_ID):
   root.dataset["themeId"] = resolved.theme.id;
   root.style.colorScheme = resolved.appearance;
   root.style.accentColor = cad.accent;
-  // A host's theme CSS is the host's own (trusted); an imported theme's keeps only cosmetic declarations.
-  applyThemeCss(resolved.theme.css, { trusted: resolved.theme.source === "host" });
+  // Only a host theme's CSS applies (the embedding page's own); a theme imported from a file carries none.
+  applyThemeCss(resolved.theme.source === "host" ? resolved.theme.css : undefined);
   return resolved;
 }

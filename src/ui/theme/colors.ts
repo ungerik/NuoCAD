@@ -123,15 +123,24 @@ export function themeRgbToThemeColor(color: ThemeRgbColor, alpha = 1): string {
   return formatOklchThemeColor(themeRgbToOklch(color), alpha);
 }
 
+// A whole CSS <number> token: `12`, `-.5`, `1e3`. Number.parseFloat would take `12px` or `0.5garbage` by its prefix.
+const NUMBER_TOKEN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/** `text` as a number when it is a whole number token, else NaN. */
+function cssNumber(text: string): number {
+  return NUMBER_TOKEN.test(text) ? Number(text) : Number.NaN;
+}
+
+/** A number, or a percentage scaled so that 100% is `full`; NaN for anything else. */
+function cssNumberOrPercent(text: string, full: number): number {
+  return text.endsWith("%") ? (cssNumber(text.slice(0, -1)) / 100) * full : cssNumber(text);
+}
+
 function parseAlpha(raw: string | undefined): number | null {
   if (raw === undefined) return 1;
   const s = raw.trim().toLowerCase();
   if (s === "none") return 0;
-  if (s.endsWith("%")) {
-    const n = Number.parseFloat(s.slice(0, -1));
-    return Number.isFinite(n) ? clamp(n / 100, 0, 1) : null;
-  }
-  const n = Number.parseFloat(s);
+  const n = cssNumberOrPercent(s, 1);
   return Number.isFinite(n) ? clamp(n, 0, 1) : null;
 }
 
@@ -178,7 +187,9 @@ function splitColorArgs(body: string): { readonly channels: readonly [string, st
     if (parts.length !== 3 && parts.length !== 4) return null;
     return { channels: [parts[0]!, parts[1]!, parts[2]!], alphaRaw: parts[3] };
   }
-  const [channelsPart, a] = body.split("/");
+  const slashParts = body.split("/");
+  if (slashParts.length > 2) return null;
+  const [channelsPart, a] = slashParts;
   const channels = (channelsPart ?? "").trim().split(/\s+/).filter(Boolean);
   if (channels.length !== 3) return null;
   return { channels: [channels[0]!, channels[1]!, channels[2]!], alphaRaw: a };
@@ -223,14 +234,16 @@ export function parseThemeColor(value: unknown): ParsedThemeColor | null {
   const body = fnMatch[2]!.trim();
 
   if (fn === "oklch") {
-    const [channelsPart, alphaPart] = body.split("/");
+    const slashParts = body.split("/");
+    if (slashParts.length > 2) return null;
+    const [channelsPart, alphaPart] = slashParts;
     const parts = (channelsPart ?? "").trim().split(/\s+/).filter(Boolean);
     if (parts.length !== 3) return null;
-    const rawL = parts[0]!;
-    const rawC = parts[1]!;
+    const rawL = parts[0]!.toLowerCase();
+    const rawC = parts[1]!.toLowerCase();
     const rawH = parts[2]!;
-    const L = rawL === "none" ? 0 : rawL.endsWith("%") ? Number.parseFloat(rawL) / 100 : Number.parseFloat(rawL);
-    const C = rawC === "none" ? 0 : rawC.endsWith("%") ? (Number.parseFloat(rawC) / 100) * 0.4 : Number.parseFloat(rawC);
+    const L = rawL === "none" ? 0 : cssNumberOrPercent(rawL, 1);
+    const C = rawC === "none" ? 0 : cssNumberOrPercent(rawC, 0.4);
     const h = parseAngle(rawH);
     const alpha = parseAlpha(alphaPart);
     if (!Number.isFinite(L) || !Number.isFinite(C) || h === null || alpha === null) return null;
@@ -241,11 +254,7 @@ export function parseThemeColor(value: unknown): ParsedThemeColor | null {
     const split = splitColorArgs(body);
     if (!split) return null;
     const { channels, alphaRaw } = split;
-    const parseCh = (s: string) => {
-      if (s.toLowerCase() === "none") return 0;
-      if (s.endsWith("%")) return (Number.parseFloat(s) / 100) * 255;
-      return Number.parseFloat(s);
-    };
+    const parseCh = (s: string) => (s.toLowerCase() === "none" ? 0 : cssNumberOrPercent(s, 255));
     const r = parseCh(channels[0]);
     const g = parseCh(channels[1]);
     const b = parseCh(channels[2]);
@@ -259,8 +268,8 @@ export function parseThemeColor(value: unknown): ParsedThemeColor | null {
     if (!split) return null;
     const { channels, alphaRaw } = split;
     const h = parseAngle(channels[0]);
-    const s = channels[1].endsWith("%") ? Number.parseFloat(channels[1]) / 100 : Number.parseFloat(channels[1]);
-    const l = channels[2].endsWith("%") ? Number.parseFloat(channels[2]) / 100 : Number.parseFloat(channels[2]);
+    const s = cssNumberOrPercent(channels[1], 1);
+    const l = cssNumberOrPercent(channels[2], 1);
     const alpha = parseAlpha(alphaRaw);
     if (h === null || !Number.isFinite(s) || !Number.isFinite(l) || alpha === null) return null;
     return { color: themeRgbToOklch(hslToRgb(h, clamp(s, 0, 1), clamp(l, 0, 1))), alpha };
@@ -356,13 +365,15 @@ export function readableThemeForeground(surface: ThemeRgbColor): string {
   return themeRgbToThemeColor(lightContrast >= darkContrast ? THEME_LIGHT_FOREGROUND : THEME_DARK_FOREGROUND);
 }
 
-/** `color` when it reads on `surface` with at least `minContrast`, else an opaque colour of its hue that does. A
- *  translucent `color` is measured as it shows: composited over `surface` (a VS Code `#ffffff00` is invisible). */
-export function readableThemeColorOn(color: string, surface: string, minContrast: number): string {
+/** `color` when it reads on `surface` with at least `minContrast`, else an opaque colour of its hue that does. Both
+ *  are measured as they show: a translucent `color` composited over the surface (a VS Code `#ffffff00` is invisible),
+ *  and a translucent `surface` composited over `backdrop` (what is behind it, the canvas; black when not given). */
+export function readableThemeColorOn(color: string, surface: string, minContrast: number, backdrop?: string): string {
   const parsedColor = parseThemeColor(color);
   const parsedSurface = parseThemeColor(surface);
   if (!parsedColor || !parsedSurface) return color;
-  const surfaceRgb = themeOklchToRgb(parsedSurface.color);
+  const behind = backdrop === undefined ? THEME_BLACK_FOREGROUND : parseThemeRgbColor(backdrop, THEME_BLACK_FOREGROUND);
+  const surfaceRgb = mixThemeRgbColors(behind, themeOklchToRgb(parsedSurface.color), parsedSurface.alpha);
   const shown = mixThemeRgbColors(surfaceRgb, themeOklchToRgb(parsedColor.color), parsedColor.alpha);
   if (themeContrastRatio(shown, surfaceRgb) >= minContrast) return color;
   const direction = themeRelativeLuminance(surfaceRgb) < 0.179 ? "lighter" : "darker";

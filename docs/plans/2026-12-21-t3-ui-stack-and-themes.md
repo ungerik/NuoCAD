@@ -12,8 +12,8 @@
   agent chat components** adapted from `pingdotgg/t3code` (message lists, markdown/code/math blocks, tool-call cards,
   composer, diff/plan previews) drop into NuoCAD with zero styling friction.
 - Add a **multi-theme loading engine** modeled on T3 Code's MIT theme architecture: built-in themes (re-branded for
-  NuoCAD), **T3 Code v1 JSON theme file** import/export, **VS Code / OpenVSX color-theme JSON** import, sanitized
-  optional theme CSS, and host-provided themes via `mountNuoCAD` (unlocking step E7 of the extensions plan for
+  NuoCAD), **T3 Code v1 JSON theme file** import/export, **VS Code / OpenVSX color-theme JSON** import, and
+  host-provided themes via `mountNuoCAD` (the only themes that may carry sanitized CSS) (unlocking step E7 of the extensions plan for
   Wingwright Studio).
 - Keep a clean **two-tier token bridge** so UI chrome follows the active theme while Three.js, 2D sketch overlays,
   CAD icons (`src/ui/icons/`), and the headless software renderer (`tests/headless-view.test.ts`) stay legible and
@@ -120,7 +120,9 @@ NuoCAD has two distinct visual consumers that must stay in sync:
      `bg-sidebar`, `bg-message`, `bg-code`, etc.).
    * Uses OKLCH contrast derivation (adapted from `pingdotgg/t3code` `packages/shared/src/themeColors.ts`) so custom or
      partial themes automatically achieve readable foregrounds, borders, hover states, and focus rings.
-   * Sets `.dark` class, `data-theme="dark" | "light"`, `data-theme-id="<id>"`, and `color-scheme` on the root element.
+   * Sets `data-theme="dark" | "light"`, `data-theme-id="<id>"`, and `color-scheme` on the page's root element; the
+     `.dark` class sits on NuoCAD's own `.nuocad-root` (App.tsx), never on the page's `<html>`, so an embedding host's
+     dark mode stays its own (review 2026-12-21).
 2. **CAD Viewport, Sketch Overlays, Icons & Headless Renderer:**
    * Keeps `CadTokens` (`src/ui/theme.ts`, backed by `src/ui/generated/theme-tokens.json` light/dark baselines) for
      Three.js (`scene.tsx`, `CanvasImages.tsx`, `InsertSvgGhost.tsx`), SVG overlays (`SketchOverlay.tsx`,
@@ -143,7 +145,7 @@ export interface ThemeDefinition {
   readonly colors: ThemeColors; // T3 Code's 61 semantic roles
   readonly variants?: Partial<Record<"light" | "dark", ThemeColors>>;
   readonly syntax?: Partial<Record<"light" | "dark", ThemeSyntax>>;
-  readonly css?: string; // optional custom CSS, sanitized before adoption
+  readonly css?: string; // host themes only: sanitized before adoption; ignored in imported theme files
   readonly cad?: Partial<CadTokens>; // NuoCAD extension for viewport/sketch overrides
 }
 ```
@@ -165,11 +167,17 @@ Four loading paths:
 4. **Programmatic host themes (`mountNuoCAD`, step E7):**
    * Extend `MountOptions` (`src/ui/mount.tsx`) with `themes?: readonly ThemeDefinition[]` and keep `theme?: string`
      (accepting `"dark" | "light"` as before, or any built-in/host theme id).
-   * `mountNuoCAD().unmount()` snapshots and restores every root CSS custom property, `.dark` class, `data-theme`,
+   * `mountNuoCAD().unmount()` snapshots and restores every root CSS custom property, `data-theme`,
      `data-theme-id`, and adopted `CSSStyleSheet` so embedding hosts stay clean (`tests/mount.test.ts`).
 
 **Security & storage:**
-* Optional `theme.css` is applied via a dedicated `CSSStyleSheet` passed through T3 Code's fetch-blocking sanitizer
+* *(Decided 2026-12-21, owner.)* A theme imported from a file keeps its colours only: its `css` is ignored, not stored
+  or applied (also for themes an earlier build stored with CSS), and the gallery notes it. Free-form CSS from a file
+  could hide or cover the app and its agent indicator. Only host themes (`mountNuoCAD`'s `themes`) carry CSS.
+* *(Decided 2026-12-21, owner.)* Storage is the source of truth for custom themes: every import, delete and Cancel
+  re-reads it, computes the new list from that read and writes it back; a failed read or write refuses the action
+  (nothing changes) and the gallery shows why. Delete refuses a theme another tab changed meanwhile.
+* A host theme's `css` is applied via a dedicated `CSSStyleSheet` passed through T3 Code's fetch-blocking sanitizer
   (adapted from `apps/web/src/themeCss.ts`: parses through the browser CSSOM, strips `@import` and any `url(...)` /
   network-fetching values, enforces max length).
 * **Preferences (`src/ui/prefs.ts`):** Keep `theme: "dark" | "light" | "system"` as the appearance mode (preserving all

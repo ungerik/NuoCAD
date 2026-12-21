@@ -92,8 +92,17 @@ import { useStore } from "../src/ui/store.js";
 import { createVividThemeColors } from "../src/ui/theme/colors.js";
 import { DEFAULT_THEME_ID } from "../src/ui/theme/palettes.js";
 import { configureThemes, findTheme, installCustomTheme, resolveActiveTheme } from "../src/ui/theme/registry.js";
-import { setComputeSettings } from "../src/ui/compute.js";
-import { useAgent } from "../src/ui/agent/agent.js";
+
+/** Imports `theme` as a JSON file through ThemeGallery's file input in `el`. */
+async function importFile(el: HTMLElement, theme: unknown): Promise<void> {
+  const fileInput = el.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const file = new File([JSON.stringify(theme)], "theme.json", { type: "application/json" });
+  Object.defineProperty(fileInput, "files", { value: [file], configurable: true });
+  await act(async () => {
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    await Promise.resolve();
+  });
+}
 
 function freshPrefsStorage(): PrefsStorage {
   const map = new Map<string, string>();
@@ -618,7 +627,7 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
           label: "Night Only",
           appearance: "dark",
           colors: createVividThemeColors("dark", "#0b0e14", "#38bdf8"),
-        });
+        })!;
         act(() => setPrefs({ theme_id_light: darkOnly.id }));
         expect(lightSel().value).toBe("night-only");
         expect([...lightSel().options].some((o) => o.value === "night-only")).toBe(true);
@@ -706,37 +715,9 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
   });
 });
 
-// Review findings on the theme UI (2026-12-21): the agent chip stays visible whatever an imported theme's CSS says,
-// Light and Dark always take effect, and a theme that could not be saved says so.
+// Review findings on the theme UI (2026-12-21): Light and Dark always take effect, a theme import or delete the
+// registry refused says why in the gallery, and a file's ignored CSS is mentioned.
 describe("the theme UI after the 2026-12-21 review", () => {
-  // Value: protects=the agent chip, the user's only sign a local agent is linked, carries inline !important display,
-  // visibility, opacity and colours (they beat every stylesheet rule, theme CSS included), and its dot follows the
-  // link's state; fails_when=the chip is styled by stylesheets only, so `.agentchip{display:none!important}` or a
-  // transparent colour in theme CSS hides it; why_new=no test looked at the chip's own styles; seam=none.
-  it("pins the agent chip's visibility and colours with inline !important styles", () => {
-    setComputeSettings({ agentAccess: true });
-    useAgent.setState({ server: null, link: { state: "linked" }, call: null, showing: null });
-    try {
-      const el = render(createElement(AppBar));
-      const chip = el.querySelector<HTMLElement>(".agentchip")!;
-      expect(chip).not.toBeNull();
-      for (const [property, value] of [["display", "inline-flex"], ["visibility", "visible"], ["opacity", "1"]] as const) {
-        expect(chip.style.getPropertyValue(property), property).toBe(value);
-        expect(chip.style.getPropertyPriority(property), property).toBe("important");
-      }
-      expect(chip.style.getPropertyPriority("color")).toBe("important");
-      expect(chip.querySelector<HTMLElement>(".what")!.style.getPropertyPriority("color")).toBe("important");
-      const dot = () => chip.querySelector<HTMLElement>(".dot")!.style;
-      expect(dot().getPropertyPriority("background-color")).toBe("important");
-      const linked = dot().getPropertyValue("background-color");
-      act(() => useAgent.setState({ link: { state: "off" } }));
-      expect(dot().getPropertyValue("background-color")).not.toBe(linked);
-    } finally {
-      setComputeSettings({ agentAccess: false });
-      useAgent.setState({ link: { state: "off" } });
-    }
-  });
-
   // Value: protects=Light or Dark under a palette without that variant also changes the palette (to the System slot
   // of that appearance when it has the variant, else to the default), from the app bar's menu and from Preferences ›
   // Appearance › Theme alike, so the UI turns light when Light shows checked; fails_when=the choosers only set
@@ -746,7 +727,7 @@ describe("the theme UI after the 2026-12-21 review", () => {
     const stopPrefs = configurePrefsStorage({ storage: freshPrefsStorage() });
     const stopThemes = configureThemes({ storage: freshPrefsStorage() });
     try {
-      const darkOnly = installCustomTheme({ id: "night-only", label: "Night Only", appearance: "dark", colors: createVividThemeColors("dark", "#0b0e14", "#38bdf8") });
+      const darkOnly = installCustomTheme({ id: "night-only", label: "Night Only", appearance: "dark", colors: createVividThemeColors("dark", "#0b0e14", "#38bdf8") })!;
       act(() => setPrefs({ theme: "dark", theme_id: darkOnly.id, theme_id_light: null }));
       const el = render(createElement("div", null, createElement(AppBar), createElement(PreferencesWindow)));
       const menuItem = (label: string) => [...el.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((item) => item.textContent?.includes(label));
@@ -779,9 +760,9 @@ describe("the theme UI after the 2026-12-21 review", () => {
     }
   });
 
-  // Value: protects=an import that could not be saved (storage full) shows why in ThemeGallery's alert, so it does not
-  // look kept when it is gone after a reload; fails_when=the registry swallows setItem errors or ThemeGallery does not
-  // read saveError; why_new=the gallery tests use storage that always writes; seam=none.
+  // Value: protects=an import that could not be saved (storage full) is refused and ThemeGallery's alert says why, so
+  // it does not look kept; fails_when=the registry swallows setItem errors, keeps the theme in memory only, or
+  // ThemeGallery does not read storageError; why_new=the gallery tests use storage that always writes; seam=none.
   it("shows in ThemeGallery that an imported theme could not be saved", async () => {
     const stopPrefs = configurePrefsStorage({ storage: freshPrefsStorage() });
     const full: PrefsStorage = {
@@ -794,15 +775,40 @@ describe("the theme UI after the 2026-12-21 review", () => {
     try {
       const el = render(createElement(PreferencesWindow));
       act(() => openPreferences("Appearance"));
-      const fileInput = el.querySelector<HTMLInputElement>('input[type="file"]')!;
-      const file = new File([JSON.stringify({ version: 1, name: "Too Big", appearance: "dark", colors: { canvas: "#101010" } })], "too-big.json", { type: "application/json" });
-      Object.defineProperty(fileInput, "files", { value: [file], configurable: true });
-      await act(async () => {
-        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-        await Promise.resolve();
-      });
+      await importFile(el, { version: 1, name: "Too Big", appearance: "dark", colors: { canvas: "#101010" } });
       await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent).toContain("could not be saved"));
-      expect(findTheme("too-big")?.label).toBe("Too Big");
+      expect(findTheme("too-big")).toBeNull();
+      expect(usePrefs.getState().prefs.theme_id).not.toBe("too-big");
+      act(() => pressPrefsButton("ok"));
+    } finally {
+      stopThemes();
+      stopPrefs();
+    }
+  });
+
+  // Value: protects=a theme file's CSS is ignored with a note in the gallery (its colours import), and the gallery's
+  // Delete of a theme another tab changed is refused with the reason, keeping the palette selected; fails_when=the
+  // gallery gives no sign the CSS was dropped, or resets the palette preference after a refused delete; why_new=owner
+  // decision A and review round 2 (Codex, Delete); seam=none.
+  it("notes a file's ignored CSS and refuses to delete a theme another tab changed", async () => {
+    const stopPrefs = configurePrefsStorage({ storage: freshPrefsStorage() });
+    const themes = freshPrefsStorage();
+    const stopThemes = configureThemes({ storage: themes });
+    try {
+      const el = render(createElement(PreferencesWindow));
+      act(() => openPreferences("Appearance"));
+      await importFile(el, { version: 1, name: "Styled", appearance: "dark", colors: { canvas: "#101010" }, css: ".nuocad-root { display: none; }" });
+      await vi.waitFor(() => expect(el.querySelector('[role="status"]')?.textContent).toContain("custom CSS was not imported"));
+      expect(findTheme("styled")?.css).toBeUndefined();
+      expect(usePrefs.getState().prefs.theme_id).toBe("styled");
+
+      // Another tab edits the theme; this tab's Delete is refused, the gallery shows that version and says why.
+      const stored = JSON.parse(themes.getItem("nuocad.themes")!) as { name: string }[];
+      themes.setItem("nuocad.themes", JSON.stringify([{ ...stored[0]!, name: "Styled, edited" }]));
+      act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Delete Styled theme"]')!.click());
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain("changed in another tab");
+      expect(findTheme("styled")?.label).toBe("Styled, edited");
+      expect(usePrefs.getState().prefs.theme_id).toBe("styled");
       act(() => pressPrefsButton("ok"));
     } finally {
       stopThemes();

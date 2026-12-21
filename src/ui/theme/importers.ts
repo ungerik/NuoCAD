@@ -11,12 +11,10 @@ import {
   themeRelativeLuminance,
   toCanonicalThemeColor,
 } from "./colors.js";
-import { themeCssLoadsRemoteFiles } from "./cssSanitizer.js";
 import { getStandardThemeColors, RESERVED_THEME_IDS } from "./palettes.js";
 import {
   CAD_TOKEN_OVERRIDE_KEYS,
   THEME_COLOR_ROLES,
-  THEME_CSS_MAX_LENGTH,
   THEME_FILE_VERSION,
   type CadTokenOverrides,
   type ThemeAppearance,
@@ -142,9 +140,19 @@ function completeColors(appearance: ThemeAppearance, overrides: ThemeColorOverri
   return { ...base, ...overrides };
 }
 
-export type ThemeImportResult = { readonly ok: true; readonly theme: ThemeDefinition } | { readonly ok: false; readonly error: string };
+export type ThemeImportResult =
+  | {
+      readonly ok: true;
+      readonly theme: ThemeDefinition;
+      /** The file had a `css` field, which was left out: a theme from a file keeps its colours only. */
+      readonly cssIgnored?: true;
+    }
+  | { readonly ok: false; readonly error: string };
 
-/** Parses a T3 Code v1 JSON theme file (also supporting NuoCAD's optional `cad` overrides). */
+/** Parses a T3 Code v1 JSON theme file (also supporting NuoCAD's optional `cad` overrides). A file's `css` is
+ *  ignored, never stored or applied (owner decision, 2026-12-21): free-form CSS from a file could hide or cover the
+ *  app, so only host themes (mountNuoCAD's `themes`, given by the embedding page) carry CSS. This covers themes stored
+ *  by an earlier version with CSS too, as they are read back through here. */
 export function parseThemeFile(raw: unknown): ThemeImportResult {
   if (!isRecord(raw)) return { ok: false, error: "Theme file must be a JSON object." };
   if (raw["version"] !== THEME_FILE_VERSION) {
@@ -173,16 +181,8 @@ export function parseThemeFile(raw: unknown): ThemeImportResult {
     if (Object.keys(next).length > 0) variants = next;
   }
 
-  let css: string | undefined;
-  if (raw["css"] !== undefined) {
-    if (typeof raw["css"] !== "string" || raw["css"].length > THEME_CSS_MAX_LENGTH) {
-      return { ok: false, error: `Theme CSS must be a string up to ${THEME_CSS_MAX_LENGTH} characters.` };
-    }
-    if (themeCssLoadsRemoteFiles(raw["css"])) {
-      return { ok: false, error: "Theme CSS cannot use @import, image-set(), or remote url() fetches." };
-    }
-    if (raw["css"].trim()) css = raw["css"];
-  }
+  const rawCss = raw["css"];
+  const cssIgnored = typeof rawCss === "string" ? rawCss.trim() !== "" : rawCss !== undefined && rawCss !== null;
 
   const parsedCad = parseCadOverrides(raw["cad"]);
   if (!parsedCad.ok) return parsedCad;
@@ -197,10 +197,10 @@ export function parseThemeFile(raw: unknown): ThemeImportResult {
       colors,
       ...(variants ? { variants } : {}),
       ...(syntax ? { syntax } : {}),
-      ...(css ? { css } : {}),
       ...(parsedCad.cad ? { cad: parsedCad.cad } : {}),
       source: "custom",
     },
+    ...(cssIgnored ? { cssIgnored: true as const } : {}),
   };
 }
 
@@ -365,16 +365,22 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
   set("terminalCursor", pick("terminalCursor.foreground", "editorCursor.foreground"));
   set("terminalSelection", pick("terminal.selectionBackground", "editor.selectionBackground"));
 
-  // Ensure readable contrast on sidebar text and muted text if VS Code theme omitted or had low-contrast values.
+  // Ensure readable contrast on sidebar, muted and label text if the VS Code theme omitted them or gave low-contrast or
+  // translucent values. A translucent surface is measured as it shows, over the canvas behind it; dialog field labels
+  // (secondaryLabel, dialogs.css .lbl) sit on the popover surface (surfaceOverlay).
   const finalColors: ThemeColors = { ...derived, ...overrides };
-  const checkedSidebarFg = toCanonicalThemeColor(readableThemeColorOn(finalColors.sidebarForeground, finalColors.sidebar, 4.5));
-  const checkedMutedFg = toCanonicalThemeColor(readableThemeColorOn(finalColors.mutedForeground, finalColors.muted, 4.5));
-  const checkedTextMuted = toCanonicalThemeColor(readableThemeColorOn(finalColors.textMuted, finalColors.canvas, 4.5));
+  const readable = (color: string, surface: string) =>
+    toCanonicalThemeColor(readableThemeColorOn(color, surface, 4.5, finalColors.canvas));
+  const checkedSidebarFg = readable(finalColors.sidebarForeground, finalColors.sidebar);
+  const checkedMutedFg = readable(finalColors.mutedForeground, finalColors.muted);
+  const checkedTextMuted = readable(finalColors.textMuted, finalColors.canvas);
+  const checkedSecondaryLabel = readable(finalColors.secondaryLabel, finalColors.surfaceOverlay);
   const safeColors: ThemeColors = {
     ...finalColors,
     ...(checkedSidebarFg ? { sidebarForeground: checkedSidebarFg } : {}),
     ...(checkedMutedFg ? { mutedForeground: checkedMutedFg } : {}),
     ...(checkedTextMuted ? { textMuted: checkedTextMuted } : {}),
+    ...(checkedSecondaryLabel ? { secondaryLabel: checkedSecondaryLabel } : {}),
   };
 
   return {

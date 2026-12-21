@@ -98,11 +98,15 @@ Give the mount element a size: `nuocad/ui/style.css` scopes its resets and seman
 so it does not resize `html`, `body`, or `#root` or override an embedding host's own `:root` tokens. One NuoCAD is
 mounted per page (its state is one store; `mountNuoCAD` throws while another is mounted). It mounts again only on the
 runtime it was first mounted on (it throws for another), since the store holds that runtime's design; a host that
-replaces its worker reloads the page. Unmount puts the page root's theme properties, `.dark` class, `data-theme`,
+replaces its worker reloads the page. NuoCAD's `dark` class sits on its own `.nuocad-root`, never on the page's
+`<html>`, so a host's own dark mode stays the host's. Unmount puts the page root's theme properties, `data-theme`,
 `data-theme-id`, and adopted theme `CSSStyleSheet` back as they were and leaves the runtime running: the host owns it
 and terminates its worker itself. Host-provided themes (`MountOptions.themes`, E7) are registered while mounted and
-cleared on unmount; custom themes imported in Preferences › Appearance persist under `nuocad.themes` in the configured
-`preferences.storage` (or in memory when `storage: null`) and sync across tabs. NuoCAD's viewport and tools as
+cleared on unmount; only they may carry CSS (`css`, applied with remote fetches stripped and every rule scoped to
+`.nuocad-root`). Custom themes imported in Preferences › Appearance keep their colours only: an imported file's `css`
+is ignored, not stored or applied. They persist under `nuocad.themes` in the configured `preferences.storage` (or in
+memory when `storage: null`), which is their source of truth: an import, delete or Cancel re-reads it and is refused,
+with the reason in the gallery, when it cannot be read or written. They sync across tabs. NuoCAD's viewport and tools as
 components in a host's own shell are step E8 of the extensions plan.
 
 ```ts

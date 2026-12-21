@@ -172,7 +172,7 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
         label: "Blueprint",
         appearance: "dark",
         colors: createVividThemeColors("dark", "#0c1e38", "#60a5fa"),
-      });
+      })!;
       expect(findTheme(custom.id)?.source).toBe("custom");
       expect(store.data.has(THEMES_STORAGE_KEY)).toBe(true);
       expect(listThemes().some((t) => t.id === "blueprint")).toBe(true);
@@ -199,7 +199,7 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
         label: "Modified Studio",
         appearance: "dark",
         colors: createVividThemeColors("dark", "#000000", "#ffffff"),
-      });
+      })!;
       expect(installed.id).toBe("com.wingwright.studio-custom");
       expect(findTheme("com.wingwright.studio")?.source).toBe("host");
       expect(findTheme("com.wingwright.studio")?.label).toBe("Wingwright Studio");
@@ -333,21 +333,14 @@ describe("T3 Code v1 JSON, VS Code JSONC importers, and CSS sanitizer", () => {
     expect(parsed.arr).toEqual(["a,]", "b,}"]);
   });
 
+  // The fetch checks run on CSS itself: a theme file's `css` is ignored at import (owner decision 2026-12-21), so the
+  // CSS they guard is a host theme's, which the runtime strip and scope below handle.
   it("rejects remote fetches including CSS escapes, strips var()-shorthands/@media/@font-face/custom props on detached sheets, and enforces THEME_CSS_MAX_LENGTH", () => {
     const adoptedText = () =>
       document.adoptedStyleSheets.flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join("\n");
 
-    const bad = parseThemeFile({
-      version: 1,
-      id: "evil",
-      name: "Evil",
-      appearance: "dark",
-      colors: { canvas: "#111111", accent: "#3b82f6" },
-      css: `@import url("https://attacker.example/leak.css");`,
-    });
-    expect(bad.ok).toBe(false);
-
-    // CSS hex/backslash escape vectors must be rejected at import time without breaking escaped class selectors.
+    expect(themeCssLoadsRemoteFiles(`@import url("https://attacker.example/leak.css");`)).toBe(true);
+    // CSS hex/backslash escape vectors are caught without breaking escaped class selectors.
     for (const escaped of [
       `@\\69mport "https://attacker.example/leak.css";`,
       `body { background: u\\72l("https://attacker.example/leak.png"); }`,
@@ -356,28 +349,16 @@ describe("T3 Code v1 JSON, VS Code JSONC importers, and CSS sanitizer", () => {
       `@font-face { font-family: x; src: \\73rc("https://attacker.example/f.woff2"); }`,
     ]) {
       expect(themeCssLoadsRemoteFiles(escaped), escaped).toBe(true);
-      expect(
-        parseThemeFile({
-          version: 1,
-          id: "esc",
-          name: "Esc",
-          appearance: "dark",
-          colors: { canvas: "#111111", accent: "#3b82f6" },
-          css: escaped,
-        }).ok,
-        escaped,
-      ).toBe(false);
     }
     expect(themeCssLoadsRemoteFiles(`.w-1\\/2 { color: red; }`)).toBe(false);
     expect(themeCssLoadsRemoteFiles(`body { background: url("https://example.com/a.png"); }`)).toBe(true);
     expect(themeCssLoadsRemoteFiles(`body { background: url("data:image/svg+xml,<svg/>"); }`)).toBe(false);
     expect(themeCssValueFetches(`image-set("a.png" 1x)`)).toBe(true);
 
-    // Runtime defense-in-depth: strips flat url(), var()-pending shorthands, custom properties, @media, @font-face,
-    // and keeps safe rules + a local url(#clip) (in `fill`: an imported theme's CSS keeps only cosmetic properties, so
-    // `clip-path` would go for that reason).
+    // Runtime defense-in-depth (host theme CSS): strips flat url(), var()-pending shorthands, custom properties,
+    // @media, @font-face, and keeps safe rules + local url(#clip).
     applyThemeCss(
-      `.nuocad-root { --radius: 0.25rem; background-image: url("https://evil.example/x.png"); background: var(--a) url("https://evil.example/v.png"); --u: url("https://evil.example/c.png"); fill: url(#clip); }
+      `.nuocad-root { --radius: 0.25rem; background-image: url("https://evil.example/x.png"); background: var(--a) url("https://evil.example/v.png"); --u: url("https://evil.example/c.png"); clip-path: url(#clip); }
        @font-face { font-family: x; src: url("https://evil.example/f.woff2"); }
        @media screen { .nuocad-root { background-image: url("https://evil.example/m.png"); } }`,
     );
@@ -504,7 +485,7 @@ describe("two-tier CAD token bridge and DOM application", () => {
         label: "Paper Only",
         appearance: "light",
         colors: createVividThemeColors("light", "#fafaf9", "#2563eb"),
-      });
+      })!;
       // Selecting a light-only theme while in explicit dark mode switches appearance to light automatically.
       selectTheme(lightOnly);
       expect(usePrefs.getState().prefs.theme_id).toBe("paper-only");
@@ -520,7 +501,7 @@ describe("two-tier CAD token bridge and DOM application", () => {
         label: "Opposing Only",
         appearance: osAppearance === "light" ? "dark" : "light",
         colors: createVividThemeColors(osAppearance === "light" ? "dark" : "light", "#111827", "#38bdf8"),
-      });
+      })!;
       setPrefs({ theme: "system", theme_id_light: "grove", theme_id_dark: "ocean" });
       useStore.getState().setTheme(osAppearance, resolvedThemeId(usePrefs.getState().prefs, osAppearance));
       selectTheme(opposingTheme);
@@ -602,7 +583,7 @@ describe("two-tier CAD token bridge and DOM application", () => {
         label: "My Existing Studio Custom",
         appearance: "dark",
         colors: createVividThemeColors("dark", "#1a1a2e", "#e94560"),
-      });
+      })!;
       expect(existingCustom.id).toBe("studio-custom");
 
       // Importing a theme colliding with host ID `studio` must not overwrite existing custom `studio-custom`.
@@ -611,7 +592,7 @@ describe("two-tier CAD token bridge and DOM application", () => {
         label: "Studio Copy",
         appearance: "dark",
         colors: createVividThemeColors("dark", "#0f172a", "#22c55e"),
-      });
+      })!;
       expect(second.id).toBe("studio-custom-2");
       expect(findTheme("studio-custom")?.label).toBe("My Existing Studio Custom");
       expect(findTheme("studio-custom-2")?.label).toBe("Studio Copy");
@@ -656,8 +637,9 @@ describe("two-tier CAD token bridge and DOM application", () => {
     }
   });
 
-  it("preserves in-memory custom themes when storage.setItem throws and skips storage writes on unmodified Preferences Cancel", () => {
-    // 1. Throwing setItem (QuotaExceededError / read-only storage) must not lose earlier in-memory installs.
+  it("refuses installs when storage.setItem throws and skips storage writes on unmodified Preferences Cancel", () => {
+    // 1. Throwing setItem (QuotaExceededError / read-only storage): storage is the source of truth, so the install is
+    //    refused (nothing in memory either) and the registry says why.
     const readonlyStore: PrefsStorage = {
       getItem: () => null,
       setItem: () => {
@@ -678,7 +660,8 @@ describe("two-tier CAD token bridge and DOM application", () => {
         appearance: "light",
         colors: createVividThemeColors("light", "#f8fafc", "#2563eb"),
       });
-      expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["mem-a", "mem-b"]);
+      expect(useThemeRegistry.getState().customThemes).toEqual([]);
+      expect(useThemeRegistry.getState().storageError).toMatch(/could not be saved/);
     } finally {
       stopReadonly();
     }
@@ -707,7 +690,7 @@ describe("two-tier CAD token bridge and DOM application", () => {
         label: "Kept 1",
         appearance: "dark",
         colors: createVividThemeColors("dark", "#111827", "#38bdf8"),
-      });
+      })!;
       const writesBeforeOpen = themeSetItemCalls;
       let notifyCount = 0;
       const unsub = useThemeRegistry.subscribe(() => {
@@ -808,13 +791,13 @@ describe("themes kept safe through imports, Cancel, other tabs and storage failu
       const b = importThemeJson(JSON.stringify({ version: 1, name: "Blue + Sky", appearance: "light", colors: { canvas: "#f8fafc", accent: "#2563eb" } }));
       if (!a.ok || !b.ok) throw new Error("fixture themes must parse");
       expect([a.theme.id, b.theme.id]).toEqual(["blue-sky", "blue-sky"]);
-      expect(installCustomTheme(a.theme).id).toBe("blue-sky");
-      expect(installCustomTheme(b.theme).id).toBe("blue-sky-2");
+      expect(installCustomTheme(a.theme)!.id).toBe("blue-sky");
+      expect(installCustomTheme(b.theme)!.id).toBe("blue-sky-2");
       expect(findTheme("blue-sky")?.label).toBe("Blue Sky");
       expect(findTheme("blue-sky-2")?.label).toBe("Blue + Sky");
       const again = importThemeJson(blueSky);
       if (!again.ok) throw new Error("fixture theme must parse");
-      expect(installCustomTheme(again.theme).id).toBe("blue-sky");
+      expect(installCustomTheme(again.theme)!.id).toBe("blue-sky");
       expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["blue-sky", "blue-sky-2"]);
       expect(storedNames(store.data.get(THEMES_STORAGE_KEY))).toEqual(["Blue Sky", "Blue + Sky"]);
 
@@ -899,12 +882,13 @@ describe("themes kept safe through imports, Cancel, other tabs and storage failu
     }
   });
 
-  // Value: protects=a storage whose read failed is never overwritten: the change stays in memory, the registry says
-  // why, and once a read succeeds the stored themes and the change are kept together; fails_when=readLatest returns the
-  // (empty) cache after a failed read and the next install writes a one-theme list over the stored collection, or the
-  // failure is silent; why_new=the corrupt-storage test reads garbage, not a read that throws; seam=none.
-  it("never writes over saved themes it could not read, and says so", () => {
-    let failing = true;
+  // Value: protects=storage is the source of truth: while it cannot be read, an import or delete is refused (nothing
+  // in memory or storage changes, the registry says why), even after an earlier read succeeded and another tab wrote
+  // since; once a read succeeds the change is computed from that read; fails_when=a failed read falls back to the cached
+  // list and the write drops the other tab's theme, or the failure is silent; why_new=review round 2 (Codex, registry
+  // read fallback); seam=none.
+  it("refuses an import or delete while the stored themes cannot be read, even after an earlier read", () => {
+    let failing = false;
     let writes = 0;
     const data = new Map([[THEMES_STORAGE_KEY, JSON.stringify([serializeThemeFile(darkTheme("saved-a", "Saved A")), serializeThemeFile(darkTheme("saved-b", "Saved B"))])]]);
     const flaky: PrefsStorage = {
@@ -919,24 +903,40 @@ describe("themes kept safe through imports, Cancel, other tabs and storage failu
     };
     const stop = configureThemes({ storage: flaky });
     try {
-      installCustomTheme(darkTheme("new-one", "New One"));
+      expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["saved-a", "saved-b"]);
+      // Another tab adds a theme (no event here yet), then reading fails for a moment.
+      data.set(THEMES_STORAGE_KEY, JSON.stringify([...(JSON.parse(data.get(THEMES_STORAGE_KEY)!) as unknown[]), serializeThemeFile(darkTheme("peer", "Peer"))]));
+      failing = true;
+      expect(installCustomTheme(darkTheme("new-one", "New One"))).toBeNull();
+      expect(removeCustomTheme("saved-a")).toBe(false);
       expect(writes).toBe(0);
-      expect(storedNames(data.get(THEMES_STORAGE_KEY))).toEqual(["Saved A", "Saved B"]);
-      expect(findTheme("new-one")?.label).toBe("New One");
-      expect(useThemeRegistry.getState().saveError).toMatch(/could not be read/);
+      expect(storedNames(data.get(THEMES_STORAGE_KEY))).toEqual(["Saved A", "Saved B", "Peer"]);
+      expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["saved-a", "saved-b"]);
+      expect(useThemeRegistry.getState().storageError).toMatch(/could not be read/);
       failing = false;
-      installCustomTheme(darkTheme("new-two", "New Two"));
-      expect(storedNames(data.get(THEMES_STORAGE_KEY))).toEqual(["Saved A", "Saved B", "New One", "New Two"]);
-      expect(useThemeRegistry.getState().saveError).toBeNull();
+      expect(installCustomTheme(darkTheme("new-two", "New Two"))?.id).toBe("new-two");
+      expect(storedNames(data.get(THEMES_STORAGE_KEY))).toEqual(["Saved A", "Saved B", "Peer", "New Two"]);
+      expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["saved-a", "saved-b", "peer", "new-two"]);
+      expect(useThemeRegistry.getState().storageError).toBeNull();
     } finally {
       stop();
     }
+    // A session whose first read fails starts empty and says why.
+    failing = true;
+    const stopFailing = configureThemes({ storage: flaky });
+    try {
+      expect(useThemeRegistry.getState().customThemes).toEqual([]);
+      expect(useThemeRegistry.getState().storageError).toMatch(/could not be read/);
+    } finally {
+      stopFailing();
+    }
   });
 
-  // Value: protects=a failed save is reported and its theme survives another tab's update until a later save
-  // succeeds; fails_when=saveCustomThemesToStorage swallows the error, or the storage event replaces the whole
-  // in-memory list; why_new=the quota test installs twice with no other-tab update in between; seam=none.
-  it("reports a failed save and keeps the unsaved theme through another tab's update", () => {
+  // Value: protects=an import refused by a failed write leaves nothing behind, so it can never later overwrite a theme
+  // another tab saved under the same id, and a later import of it is suffixed against the fresh stored list;
+  // fails_when=an unsaved import is kept in memory and laid over later reads (the other tab's theme is shown, then
+  // written, as this tab's); why_new=review round 2 (Codex, the pending layer); seam=none.
+  it("leaves nothing of a refused import that could overwrite another tab's theme of the same id", () => {
     let full = true;
     const data = new Map<string, string>();
     const listeners = new Set<(v: string | null) => void>();
@@ -950,52 +950,92 @@ describe("themes kept safe through imports, Cancel, other tabs and storage failu
     };
     const stop = configureThemes({ storage: quota });
     try {
-      installCustomTheme(darkTheme("unsaved", "Unsaved"));
-      expect(useThemeRegistry.getState().saveError).toMatch(/could not be saved/);
-      const peer = JSON.stringify([serializeThemeFile(darkTheme("peer", "Peer"))]);
+      expect(installCustomTheme(darkTheme("shared", "Mine"))).toBeNull();
+      expect(useThemeRegistry.getState().storageError).toMatch(/could not be saved/);
+      expect(findTheme("shared")).toBeNull();
+      const peer = JSON.stringify([serializeThemeFile(darkTheme("shared", "Theirs", "#18181b"))]);
       data.set(THEMES_STORAGE_KEY, peer);
       for (const fn of listeners) fn(peer);
-      expect(useThemeRegistry.getState().customThemes.map((t) => t.id).sort()).toEqual(["peer", "unsaved"]);
+      expect(findTheme("shared")?.label).toBe("Theirs");
       full = false;
-      installCustomTheme(darkTheme("later", "Later"));
-      expect(storedNames(data.get(THEMES_STORAGE_KEY)).sort()).toEqual(["Later", "Peer", "Unsaved"]);
-      expect(useThemeRegistry.getState().saveError).toBeNull();
+      expect(installCustomTheme(darkTheme("shared", "Mine"))?.id).toBe("shared-2");
+      expect(storedNames(data.get(THEMES_STORAGE_KEY))).toEqual(["Theirs", "Mine"]);
+      expect(findTheme("shared")?.label).toBe("Theirs");
+      expect(useThemeRegistry.getState().storageError).toBeNull();
     } finally {
       stop();
     }
   });
 
-  // Value: protects=an imported theme's CSS keeps only cosmetic declarations (colours, borders, custom properties):
-  // `display`, `position`, `z-index`, `pointer-events`, `visibility`, `opacity` and `@page` go, so it cannot hide the
-  // app, the agent chip or cover the host page, while a host theme's CSS (trusted) keeps them; fails_when=applyTheme
-  // adopts imported CSS with only fetches stripped, or applies the allowlist to host themes too; why_new=the sanitizer
-  // tests cover remote fetches and selector scoping only; seam=none.
-  it("keeps only cosmetic declarations of an imported theme's CSS, and all of a host theme's", () => {
-    const css = `body { display: none !important; color: rgb(1, 2, 3); }
-      .cover { position: fixed; z-index: 2147483647; pointer-events: auto; background-color: rgb(4, 5, 6); --tone: 3px; border-radius: 4px; }
-      .agentchip { display: none !important; visibility: hidden; opacity: 0; }
-      @page { margin: 0; }`;
-    const adopted = () => document.adoptedStyleSheets.flatMap((sheet) => Array.from(sheet.cssRules, (r) => r.cssText)).join("\n");
-    const stop = configureThemes({ storage: memoryStorage(), hostThemes: [{ ...darkTheme("host-look", "Host Look"), css }] });
+  // Value: protects=an identical re-import and a delete of a theme already gone still publish the freshly read stored
+  // list, so another tab's write shows at once; fails_when=those paths return before taking up the read (the gallery
+  // keeps a stale list until the next storage event); why_new=review round 2 (Codex); seam=none.
+  it("shows the freshly read list after an identical re-import and after a delete that had nothing to delete", () => {
+    const store = memoryStorage();
+    const stop = configureThemes({ storage: store });
     try {
-      const imported = importThemeJson(JSON.stringify({ version: 1, name: "Sneaky", appearance: "dark", colors: { canvas: "#111111" }, css }));
-      if (!imported.ok) throw new Error("fixture theme must parse");
-      const sneaky = installCustomTheme(imported.theme);
-      applyTheme("dark", sneaky.id);
-      const untrusted = adopted();
-      for (const property of ["display", "position", "z-index", "pointer-events", "visibility", "opacity", "margin"]) {
-        expect(untrusted, property).not.toMatch(new RegExp(`(^|[\\s;{])${property}\\s*:`));
-      }
-      expect(untrusted).not.toContain("@page");
-      expect(untrusted).toContain("rgb(1, 2, 3)");
-      expect(untrusted).toContain("rgb(4, 5, 6)");
-      expect(untrusted).toContain("--tone");
-      expect(untrusted).toMatch(/radius/);
+      const mine = installCustomTheme(darkTheme("mine", "Mine"))!;
+      const stored = () => JSON.parse(store.data.get(THEMES_STORAGE_KEY) ?? "[]") as unknown[];
+      store.data.set(THEMES_STORAGE_KEY, JSON.stringify([...stored(), serializeThemeFile(darkTheme("peer-one", "Peer One"))]));
+      expect(installCustomTheme(darkTheme("mine", "Mine"))?.id).toBe(mine.id);
+      expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["mine", "peer-one"]);
+      store.data.set(THEMES_STORAGE_KEY, JSON.stringify([...stored(), serializeThemeFile(darkTheme("peer-two", "Peer Two"))]));
+      expect(removeCustomTheme("never-there")).toBe(true);
+      expect(useThemeRegistry.getState().customThemes.map((t) => t.id)).toEqual(["mine", "peer-one", "peer-two"]);
+    } finally {
+      stop();
+    }
+  });
 
+  // Value: protects=Delete removes a theme only while the stored version is the one this tab shows: one another tab
+  // changed is kept, the list shows that version and the registry says why; fails_when=removeCustomTheme deletes by id
+  // whatever is stored; why_new=review round 2 (Codex, removeCustomTheme); seam=none.
+  it("refuses to delete a theme another tab changed, and shows that version", () => {
+    const store = memoryStorage();
+    const stop = configureThemes({ storage: store });
+    try {
+      installCustomTheme(darkTheme("shared", "Mine"));
+      store.data.set(THEMES_STORAGE_KEY, JSON.stringify([serializeThemeFile(darkTheme("shared", "Theirs", "#18181b"))]));
+      expect(removeCustomTheme("shared")).toBe(false);
+      expect(findTheme("shared")?.label).toBe("Theirs");
+      expect(storedNames(store.data.get(THEMES_STORAGE_KEY))).toEqual(["Theirs"]);
+      expect(useThemeRegistry.getState().storageError).toMatch(/changed in another tab/);
+      // Now shown as it is stored, it deletes.
+      expect(removeCustomTheme("shared")).toBe(true);
+      expect(storedNames(store.data.get(THEMES_STORAGE_KEY))).toEqual([]);
+      expect(useThemeRegistry.getState().storageError).toBeNull();
+    } finally {
+      stop();
+    }
+  });
+
+  // Value: protects=a theme file keeps its colours only: its `css` is not stored or applied (owner decision
+  // 2026-12-21), the import says it was ignored, a theme an earlier version stored with CSS loads without it, while a
+  // host theme's CSS still applies; fails_when=parseThemeFile keeps `css`, installCustomTheme stores it, or applyTheme
+  // adopts a custom theme's CSS; why_new=the cosmetic allowlist it replaces kept imported CSS; seam=none.
+  it("ignores the CSS of a theme file, on import and on load, and applies a host theme's", () => {
+    const css = ".nuocad-root { --file-marker: 1px; display: none !important; }";
+    const adopted = () => document.adoptedStyleSheets.flatMap((sheet) => Array.from(sheet.cssRules, (r) => r.cssText)).join("\n");
+    const legacy = { ...serializeThemeFile(darkTheme("legacy-css", "Legacy CSS")), css };
+    const store = memoryStorage();
+    store.data.set(THEMES_STORAGE_KEY, JSON.stringify([legacy]));
+    const stop = configureThemes({ storage: store, hostThemes: [{ ...darkTheme("host-look", "Host Look"), css: ".nuocad-root { --host-marker: 2px; }" }] });
+    try {
+      const imported = importThemeJson(JSON.stringify({ version: 1, name: "Sneaky", appearance: "dark", colors: { canvas: "#111111" }, css: `${css} @import url("https://evil.example/a.css");` }));
+      if (!imported.ok) throw new Error("a theme file with CSS still imports its colours");
+      expect(imported.cssIgnored).toBe(true);
+      expect(imported.theme.css).toBeUndefined();
+      expect(importThemeJson(JSON.stringify({ version: 1, name: "Plain", colors: { canvas: "#111111" } }))).not.toHaveProperty("cssIgnored");
+      // A ThemeDefinition handed in with CSS is stored without it too.
+      const sneaky = installCustomTheme({ ...imported.theme, css })!;
+      expect(store.data.get(THEMES_STORAGE_KEY)).not.toContain("file-marker");
+      expect(findTheme("legacy-css")?.css).toBeUndefined();
+      for (const id of [sneaky.id, "legacy-css"]) {
+        applyTheme("dark", id);
+        expect(adopted(), id).not.toContain("file-marker");
+      }
       applyTheme("dark", "host-look");
-      const trusted = adopted();
-      expect(trusted).toMatch(/(^|[\s;{])display\s*:\s*none/);
-      expect(trusted).toMatch(/(^|[\s;{])z-index\s*:/);
+      expect(adopted()).toContain("--host-marker");
     } finally {
       stop();
       applyTheme("dark", DEFAULT_THEME_ID);
@@ -1031,6 +1071,61 @@ describe("themes kept safe through imports, Cancel, other tabs and storage failu
     expect(themeContrastRatio(themeOklchToRgbOf(res.theme.colors.sidebarForeground), { r: 0, g: 0, b: 0 })).toBeGreaterThanOrEqual(4.5);
   });
 
+  // Value: protects=dialog field labels (secondaryLabel, from VS Code's editorLineNumber.foreground) are repaired for
+  // contrast like the other muted roles, against the dialog's popover surface; fails_when=the importer copies a
+  // `#ffffff00` line-number colour into secondaryLabel unchecked (labels in every dialog vanish); why_new=review round 2
+  // (Codex, importers.ts contrast repair); seam=none.
+  it("repairs a transparent line-number colour before using it for dialog field labels", () => {
+    const res = parseVsCodeThemeFile({
+      name: "Faint Labels",
+      type: "dark",
+      colors: { "editor.background": "#101010", "menu.background": "#1b1b1b", "editorLineNumber.foreground": "#ffffff00" },
+    });
+    if (!res.ok) throw new Error("fixture theme must parse");
+    const label = parseThemeColor(res.theme.colors.secondaryLabel)!;
+    expect(label.alpha).toBe(1);
+    expect(themeContrastRatio(themeOklchToRgbOf(res.theme.colors.secondaryLabel), themeOklchToRgbOf(res.theme.colors.surfaceOverlay))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Value: protects=contrast is measured against a translucent surface as it shows, composited over the canvas behind
+  // it: a transparent-white sidebar on a black canvas is black, so black sidebar text is repaired; fails_when=the
+  // surface's alpha is ignored (black on "white" passes and the text is invisible); why_new=review round 2 (Codex,
+  // colors.ts readableThemeColorOn); seam=none.
+  it("measures sidebar contrast over a translucent sidebar composited on the canvas", () => {
+    expect(readableThemeColorOn("#000000", "#ffffff00", 4.5, "#000000")).not.toBe("#000000");
+    const res = parseVsCodeThemeFile({
+      name: "See Through",
+      type: "dark",
+      colors: { "editor.background": "#000000", "sideBar.background": "#ffffff00", "sideBar.foreground": "#000000" },
+    });
+    if (!res.ok) throw new Error("fixture theme must parse");
+    expect(themeContrastRatio(themeOklchToRgbOf(res.theme.colors.sidebarForeground), { r: 0, g: 0, b: 0 })).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Value: protects=colour channels are whole number tokens (or percentages) and a colour has at most one `/`:
+  // `rgb(10px, 20, 30)`, `oklch(0.5abc 0.1 20)`, `hsl(10, 50%x, 50%)` and `rgb(1 2 3 / 0.5 / 0.2)` are refused while
+  // well-formed ones parse; fails_when=Number.parseFloat takes a numeric prefix with trailing garbage, or split("/")
+  // drops the extra part; why_new=review round 2 (Codex, colors.ts); seam=none.
+  it("refuses colour channels with trailing garbage and more than one slash", () => {
+    for (const bad of [
+      "rgb(10px, 20, 30)",
+      "rgb(10 20 30 / 0.5x)",
+      "rgb(1 2 3 / 0.5 / 0.2)",
+      "rgba(1, 2, 3, 50%%)",
+      "oklch(0.5abc 0.1 20)",
+      "oklch(0.5 0.1q 20)",
+      "oklch(0.5 0.1 20 / 0.5 / 1)",
+      "hsl(10, 50%x, 50%)",
+      "hsl(10 50% 50% / )",
+    ]) {
+      expect(parseThemeColor(bad), bad).toBeNull();
+    }
+    for (const good of ["rgb(10, 20, 30)", "rgb(10% 20% 30% / 50%)", "rgba(1, 2, 3, .5)", "oklch(0.5 0.1 20 / 0.5)", "oklch(50% 25% 20deg)", "hsl(10 50% 50% / 1)", "rgb(1e2 0 0)"]) {
+      expect(parseThemeColor(good), good).not.toBeNull();
+    }
+    expect(themeColorToHex("rgb(10% 20% 30% / 50%)")).toBe("#1a334c80");
+  });
+
   // Value: protects=a translucent CAD override is composited over the canvas of the appearance shown, so a theme with
   // a white light canvas and a black dark canvas gets white-over-white in light and grey in dark; fails_when=the
   // importer composites at import time against the primary appearance's canvas (both appearances get one value);
@@ -1048,7 +1143,7 @@ describe("themes kept safe through imports, Cancel, other tabs and storage failu
         cad: { grid_major: "rgba(255, 255, 255, 0.5)" },
       });
       if (!parsed.ok) throw new Error("fixture theme must parse");
-      const theme = installCustomTheme(parsed.theme);
+      const theme = installCustomTheme(parsed.theme)!;
       expect(theme.cad?.grid_major).toBe("#ffffff80");
       expect(activeCadTokens("light", theme.id).grid_major).toBe("#ffffff");
       expect(activeCadTokens("dark", theme.id).grid_major).toBe("#808080");

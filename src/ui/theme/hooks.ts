@@ -5,8 +5,8 @@ import { setPref, setPrefs, usePrefs, type Prefs, type ThemePref } from "../pref
 import { useStore } from "../store.js";
 import { activeCadTokens, type Tokens } from "../theme.js";
 import type { ThemeName } from "../themeName.js";
-import { DEFAULT_THEME_ID, themeSupportsAppearance } from "./palettes.js";
-import { findTheme, useThemeRegistry } from "./registry.js";
+import { themeSupportsAppearance } from "./palettes.js";
+import { paletteForAppearance, useThemeRegistry } from "./registry.js";
 import type { ThemeDefinition } from "./types.js";
 
 /** Reads the OS light/dark preference using the exact same `matchMedia` query and fallback as
@@ -64,17 +64,12 @@ export function selectTheme(theme: ThemeDefinition): void {
 }
 
 /** Chooses Dark, Light or System (the app bar's theme menu and Preferences › Appearance › Theme). Dark or Light under a
- *  palette that has no such variant (a dark-only imported theme) also changes the palette, or the choice would show
- *  checked while nothing changes: to the System palette of that appearance when one is set and has the variant, else
- *  to the default `nuocad` palette. The reverse of selectTheme, which changes the appearance for a single-mode palette. */
+ *  palette that has no such variant (a dark-only imported theme) also changes the palette (paletteForAppearance), or
+ *  the choice would show checked while nothing changes. The reverse of selectTheme, which changes the appearance for a
+ *  single-mode palette. */
 export function selectAppearance(mode: ThemePref): void {
   const p = usePrefs.getState().prefs;
-  const current = findTheme(p.theme_id);
-  if (mode === "system" || !current || themeSupportsAppearance(current, mode)) {
-    setPref("theme", mode);
-    return;
-  }
-  const slotId = mode === "light" ? p.theme_id_light : p.theme_id_dark;
-  const slot = slotId ? findTheme(slotId) : null;
-  setPrefs({ theme: mode, theme_id: slot && themeSupportsAppearance(slot, mode) ? slot.id : DEFAULT_THEME_ID });
+  const palette = mode === "system" ? p.theme_id : paletteForAppearance(p, mode);
+  if (palette === p.theme_id) setPref("theme", mode);
+  else setPrefs({ theme: mode, theme_id: palette });
 }
