@@ -71,6 +71,7 @@ export interface SavedState {
   readonly revisionToken?: string | undefined;
   readonly entryDigests?: ReadonlyMap<string, string> | undefined;
   readonly commitSha?: string | undefined;
+  readonly totalBytes?: number | undefined;
   readonly warnings?: readonly string[] | undefined;
 }
 

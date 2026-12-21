@@ -89,6 +89,8 @@ export interface ModelOptions {
   readonly ids: IdKind | null;
   /** No background: clear pixels around the scene. */
   readonly transparent?: boolean;
+  /** Hide construction chrome (origin, planes, canvases, sketches, tool previews, highlights) so only design bodies draw. */
+  readonly cleanModel?: boolean;
   /** The bodies the picture shows, when it shows others than the viewport or fades some (view/shown.ts). */
   readonly shown?: ViewScene;
   /** A body's display mesh where it stands (BodyView.placement): the faces' and edges' passes draw from it. */
@@ -166,7 +168,14 @@ export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvas
   const off: THREE.Object3D[] = [];
   scene.traverse((x) => {
     const k = x.userData["agentView"];
-    if (x.visible && ((k === AGENT_VIEW_GRID && !o.grid) || (k === AGENT_VIEW_AXES && !o.axes))) off.push(x);
+    if (
+      x.visible &&
+      ((k === AGENT_VIEW_GRID && !o.grid) ||
+        (k === AGENT_VIEW_AXES && !o.axes) ||
+        (o.cleanModel && x.userData["previewChrome"] === true))
+    ) {
+      off.push(x);
+    }
   });
   const shown = o.shown?.picture ? showAs(scene, o.shown, o.shown.picture) : null;
   for (const x of off) x.visible = false;

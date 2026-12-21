@@ -38,17 +38,26 @@ no account, and you are not asked for any personal data.</p>
 <p><strong>Pages and files.</strong> The server sends the app to your browser as files. Your browser's requests reach
 it with your IP address, which it uses only to send the files back; the server keeps no access log.</p>
 <p><strong>No tracking.</strong> nuocad.com sets no cookies, uses no analytics, has no forms and, unless you choose a
-Vectorize service (below), loads nothing from other servers.</p>
+Vectorize or external storage service (below), loads nothing from other servers.</p>
 <p><strong>Hosting.</strong> The site runs on a server of Hetzner Online GmbH in Germany, which processes data on our
-behalf under a data processing agreement (Art. 28 GDPR). No data leaves the EU unless you choose a Vectorize service
-(below).</p>
+behalf under a data processing agreement (Art. 28 GDPR). No data leaves the EU unless you choose a Vectorize or
+external storage service (below).</p>
 
 <h2>The app</h2>
-<p><strong>Your designs stay on your computer.</strong> You open and save them through your browser, as files on your
-own computer. They are never sent to the server.</p>
+<p><strong>Your designs stay on your computer.</strong> By default you load and save them in your browser's private
+storage (Origin Private File System) or as local files and folders on your own computer. They are never sent to our
+server.</p>
 <p><strong>In your browser.</strong> NuoCAD keeps your preferences, such as its settings and the keyboard key and mouse
 button that record voice notes, in your browser's local storage, because you set them. Voice notes are recorded only
 while you record one, with your browser's permission for the microphone, and are saved in your design.</p>
+<p><strong>Cloud and GitHub storage.</strong> If you choose to load or save a design with GitHub, Dropbox, Google
+Drive, OneDrive, or an S3-compatible service (none is used unless you choose it in Load or Save), your design files,
+preview image, IP address, and the token or access keys you enter are sent directly from your browser to that service.
+GitHub (GitHub, Inc.), Dropbox (Dropbox, Inc.), Google Drive (Google LLC), and OneDrive (Microsoft Corporation) are
+operated in the USA and their own privacy policies apply; an S3-compatible endpoint is run by whoever operates that
+server. We do not see your designs or credentials. The legal basis is your consent by choosing the service
+(Art. 6(1)(a) GDPR). Tokens and S3 secret keys stay in memory for the current page session only unless you tick
+"Remember tokens in browser storage", in which case they are stored in your browser's local storage only.</p>
 <p><strong>Your own computer.</strong> If you turn on agent access or local compute, NuoCAD connects to nuocad-bridge, a
 program on your own computer (127.0.0.1), so that an AI agent you run there can read and edit the open design, or the
 program can compute for it. Nothing goes to us; what the programs you run do with the design is up to them. The token

@@ -15,6 +15,8 @@ import { recompressPngMax } from "./png.js";
 import { isRecord } from "../util/json.js";
 
 export { PREVIEW_FILE };
+export const PREVIEW_WIDTH = 640;
+export const PREVIEW_HEIGHT = 400;
 export const SCREENSHOTS_INDEX = "screenshots.jsonl";
 export const SCREENSHOTS_SCHEMA = 1;
 export const MAX_SCREENSHOTS = 1_000;

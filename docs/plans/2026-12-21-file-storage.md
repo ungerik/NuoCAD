@@ -200,13 +200,13 @@ export interface StorageBackend {
   readonly label: string;
   readonly capabilities: StorageCapabilities;
 
-  open(locator: ProjectLocator, signal?: AbortSignal): Promise<LoadedProject>;
+  load(locator: ProjectLocator, signal?: AbortSignal): Promise<LoadedProject>;
   save(locator: ProjectLocator, project: Project, options?: SaveOptions, signal?: AbortSignal): Promise<SavedState>;
 
-  /** Fast path for Open dialogs: returns preview.png bytes (or null if none) without loading assets/log. */
+  /** Fast path for Load dialogs: returns preview.png bytes (or null if none) without loading assets/log. */
   readPreview?(locator: ProjectLocator, signal?: AbortSignal): Promise<Uint8Array | null>;
 
-  /** Browse projects within a folder, repo, or cloud account (for the NuoCAD Open/Save browser). */
+  /** Browse projects within a folder, repo, or cloud account (for the NuoCAD Load/Save browser). */
   list?(scope?: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<readonly ProjectSummary[]>;
 
   /** Write/read sibling files (Also save as exports; future linked STEP/design files). */
@@ -228,6 +228,8 @@ export interface CommitSummary {
 export interface VersionedStorageBackend extends StorageBackend {
   listBranches(scope: Readonly<Record<string, unknown>>): Promise<readonly string[]>;
   history(locator: ProjectLocator, limit?: number): Promise<readonly CommitSummary[]>;
+  loadAt(locator: ProjectLocator, ref: string, signal?: AbortSignal): Promise<LoadedProject>;
+```
   openAt(locator: ProjectLocator, ref: string): Promise<LoadedProject>;
   createBranch?(scope: Readonly<Record<string, unknown>>, name: string, fromRef: string): Promise<void>;
 }
@@ -412,7 +414,11 @@ Every storage and screenshot feature is designed to work through MCP as well as 
 
 ---
 
-## Part 3: Open decisions for the owner (with recommendations)
+## Part 3: Resolved owner decisions *(Decided 2026-12-21 — see D1–D7 above)*
+
+All seven open questions below were resolved by Decisions **D1–D7** at the top of this document (and agent-parity items
+not yet exposed through MCP — `project.screenshot.*`, `storage.list`/`storage.preview`, and `git.*` — are recorded in
+`TODOS.md` with their rationale). The original options are kept below for historical context:
 
 1. **Q1 — Unpacked directory naming convention for local saves.**
    - *Options:* (a) Plain directory containing `manifest.json` + `log.jsonl` (e.g., `servo-mount/manifest.json`), with `.nuocad/` suffix also recognized if the user names a folder `servo-mount.nuocad/`; (b) Always require `.nuocad/` bundle suffix (macOS package style).

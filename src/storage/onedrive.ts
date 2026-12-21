@@ -71,7 +71,7 @@ export class OneDriveBackend implements StorageBackend {
     encodings: ["zip"],
     defaultEncoding: "zip",
     canList: true,
-    canFastPreview: true,
+    canFastPreview: false,
     canWriteSiblings: false,
     canReadSiblings: false,
     versioned: false,
@@ -189,6 +189,15 @@ export class OneDriveBackend implements StorageBackend {
       if (!res.ok) await throwHttpError(res, `OneDrive upload ${locator.displayPath}`);
       saved = (await res.json()) as { id: string; name: string; eTag?: string };
     } else {
+      if (!options?.force && options?.previous?.revisionToken) {
+        const checkRes = await safeFetch(this.fetchFn, base, { headers: { Authorization: `Bearer ${tok}` }, signal });
+        if (checkRes.ok) {
+          const cur = (await checkRes.json()) as { eTag?: string };
+          if (cur.eTag && cur.eTag !== options.previous.revisionToken) {
+            throw new StorageError("Conflict", `${locator.displayPath} changed in OneDrive since it was loaded`, { remoteRevision: cur.eTag });
+          }
+        }
+      }
       const sessRes = await safeFetch(this.fetchFn, `${base}/createUploadSession`, {
         method: "POST",
         headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },

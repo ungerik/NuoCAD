@@ -34,6 +34,8 @@ import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { AssetStore } from "../src/ops/assets.js";
 import { assetsOf, newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
+import { loadDirectory, localLocator, saveDirectory } from "../src/storage/localFs.js";
+import { StorageError } from "../src/storage/types.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { addAudio, AUDIO_INDEX, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
 import { evidenceOf, findEvidence } from "../src/project/evidence.js";
@@ -53,8 +55,22 @@ function refuse(code: string, what: string): never {
   process.exit(1);
 }
 
-/** A file's project, read as Open reads it (src/project/container.ts readDesignFile). */
-function readFile(file: string): { project: Project; zip: boolean } {
+/** A file's or unpacked project directory's project, read as Open reads it. */
+function readFile(file: string): { project: Project; zip: boolean; isDirectory: boolean } {
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(file);
+  } catch (e) {
+    return usage(`cannot read ${file}: ${errorText(e)}`);
+  }
+  if (st.isDirectory()) {
+    try {
+      const loaded = loadDirectory(file, localLocator(file, "directory"));
+      return { project: loaded.project, zip: true, isDirectory: true };
+    } catch (e) {
+      return refuse(e instanceof StorageError ? e.code : "IO", errorText(e));
+    }
+  }
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(fs.readFileSync(file));
@@ -63,7 +79,7 @@ function readFile(file: string): { project: Project; zip: boolean } {
   }
   const r = readDesignFile(bytes);
   if (!r.ok) return refuse(r.code, r.what);
-  return { project: r.project, zip: r.zip };
+  return { project: r.project, zip: r.zip, isDirectory: false };
 }
 
 const [cmd, file, ...rest] = process.argv.slice(2);
@@ -201,7 +217,7 @@ function addAudioCommand(file: string | undefined, args: readonly string[]): nev
   // A blank value is no number (Number("") is 0): only digits name a revision.
   const at = /^\d+$/.test(opts.get("--at") ?? "") ? Number(opts.get("--at")) : NaN;
   if (!opts.has("--at") || !Number.isInteger(at) || at < 0) usage("audio needs --at <revision>: the log revision the note belongs to (0: before the first step)");
-  const { project, zip } = readFile(file);
+  const { project, zip, isDirectory } = readFile(file);
   if (!zip) usage(`audio adds to a project (.nuocad); ${file} is a bare log: open it in the app and Save it as a project first`);
   const parsed = parseLog(project.log, loadableCommands(), loadedParamsError);
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
@@ -219,7 +235,8 @@ function addAudioCommand(file: string | undefined, args: readonly string[]): nev
   if (durationMs === null || !Number.isFinite(durationMs)) usage(`audio: ${clipFile} needs --duration <seconds> (only a WAV's is read from the file)`);
   const r = addAudio(project, bytes, { mime, rev: at, durationMs, ...(opts.has("--id") ? { id: opts.get("--id")! } : {}) });
   if (!r.ok) refuse("E_AUDIO", `${clipFile}: ${r.what}`);
-  fs.writeFileSync(file, writeProject(r.project));
+  if (isDirectory) saveDirectory(file, localLocator(file, "directory"), r.project);
+  else fs.writeFileSync(file, writeProject(r.project));
   process.stdout.write(`added voice note ${r.clip.id} to ${file}: ${(r.clip.durationMs / 1000).toFixed(1)} s at revision ${at} (${r.clip.asset})\n`);
   process.exit(0);
 }
@@ -233,7 +250,7 @@ function storeOf(files: Readonly<Record<string, Uint8Array>>): AssetStore {
 
 /** Where a recording's golden file lives: beside it, `<name>.golden.json`. */
 function goldenPath(file: string): string {
-  return file.replace(/\.(nuocad|jsonl)$/, "") + ".golden.json";
+  return file.replace(/[\\/]+$/, "").replace(/\.(nuocad|jsonl)$/, "") + ".golden.json";
 }
 
 if (cmd === "golden" || cmd === "replay") {

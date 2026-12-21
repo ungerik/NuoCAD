@@ -73,7 +73,7 @@ export class GoogleDriveBackend implements StorageBackend {
     encodings: ["zip"],
     defaultEncoding: "zip",
     canList: true,
-    canFastPreview: true,
+    canFastPreview: false,
     canWriteSiblings: false,
     canReadSiblings: false,
     versioned: false,

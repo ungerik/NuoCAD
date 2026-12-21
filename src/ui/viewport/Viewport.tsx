@@ -77,6 +77,7 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { onDesignLeft, picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
+import { useStorageDialog } from "../dialogs/storageState";
 import { back, camera, fit, HOME, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -533,6 +534,9 @@ function orbitDragStep(d: Drag, x: number, y: number, dx: number, dy: number, sh
   d.orbit.shownAs(camera.get());
 }
 
+/** No selection drawn: one list for every render, so the memoised bodies stay as they are. */
+const NOTHING_SELECTED: readonly Sel[] = [];
+
 export function Viewport() {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -697,6 +701,7 @@ export function Viewport() {
   // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
   const splitCurve = dialog?.kind === "splitBody" && dialog.tools[0]?.kind === "curve" ? dialog.tools[0] : undefined;
   const pathSketchIds = dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "rib" ? dialog.path.map((p) => p.sketch).join(",") : (splitCurve?.sketch ?? "");
+  const savePreviewOpen = useStorageDialog((s) => s.dialog === "save");
   const sketches = useMemo(() => {
     const onPath = new Set(pathSketchIds.split(","));
     return (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || onPath.has(k.stepId) || (k.finished && !consumed.has(k.stepId)));
@@ -1248,25 +1253,29 @@ export function Viewport() {
         {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
             (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
         {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
-        <ConstructionPlanes xray={planesXray} />
-        <CanvasImages />
+        <group userData={{ previewChrome: true }}>
+          {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
+          <ConstructionPlanes xray={planesXray} />
+          <CanvasImages />
+        </group>
         {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : null} selection={litSelection} style={visualStyle} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}-${b.placement ?? 0}`} view={b} mesh={m} tint={tint} added={added} hover={!savePreviewOpen && hovered.body && "body" in hovered.body && hovered.body.body === b.name ? hovered.body : null} selection={savePreviewOpen ? NOTHING_SELECTED : litSelection} style={visualStyle} /> : null;
         })}
-        {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
-          ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
-          : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
-        {sketches.map((k) => {
-          const active = k.stepId === snap?.state.activeSketch;
-          const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : pathLit.get(k.stepId);
-          return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
-        })}
-        <ToolPreview />
-        <EvidenceOverlay />
-        <AgentMarks3D />
-        {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
+        <group userData={{ previewChrome: true }}>
+          {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
+            ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
+            : <FaceHover mesh={hoverOverMesh} index={hovered.over.index} tint={hoverOverTint} />)}
+          {sketches.map((k) => {
+            const active = k.stepId === snap?.state.activeSketch;
+            const lit = active ? sketchLit : k.stepId === dialogSketch && profileLit ? profileLit : pathLit.get(k.stepId);
+            return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(lit ? { lit } : {})} />;
+          })}
+          <ToolPreview />
+          <EvidenceOverlay />
+          <AgentMarks3D />
+          {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
+        </group>
       </Canvas>
       <Compass />
       <NavBar mode={mode} setMode={setMode} />
