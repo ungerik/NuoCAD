@@ -458,7 +458,14 @@ export function pressPrefsButton(button: WindowButton): void {
     case "ok":
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
     case "cancel":
-      if (s.customThemes !== null) restoreCustomThemes(s.customThemes);
+      // Themes first: when the storage refuses to put them back, Cancel is refused as a whole and the window stays
+      // open on the Appearance page, whose gallery says why, so a deleted theme is not lost with the snapshot. OK
+      // still closes, keeping the changes.
+      if (s.customThemes !== null && !restoreCustomThemes(s.customThemes)) {
+        const appearance = PAGES.findIndex((pg) => pg.id === "Appearance");
+        if (appearance >= 0) showPage(appearance);
+        return;
+      }
       if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
       if (s.compute) restoreComputeSettings(s.compute);
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });

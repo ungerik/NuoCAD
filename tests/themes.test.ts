@@ -5,11 +5,11 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyPending, openPreferences, pressPrefsButton } from "../src/ui/dialogs/prefsPages.js";
+import { applyPending, openPreferences, PAGES, pressPrefsButton, usePrefsWindow } from "../src/ui/dialogs/prefsPages.js";
 import { resolvedThemeId } from "../src/ui/mount.js";
 import { configurePrefsStorage, setPref, setPrefs, usePrefs, type PrefsStorage } from "../src/ui/prefs.js";
 import { useStore } from "../src/ui/store.js";
-import { activeCadTokens, applyTheme, FIXED, resolveCadTokens, THEMES } from "../src/ui/theme.js";
+import { activeCadTokens, applyTheme, detachCadVariables, FIXED, resolveCadTokens, THEMES } from "../src/ui/theme.js";
 import { effectiveThemeId, selectTheme, useCadTokens } from "../src/ui/theme/hooks.js";
 import {
   createVividThemeColors,
@@ -41,8 +41,10 @@ import {
   findTheme,
   installCustomTheme,
   listThemes,
+  RECENT_CHANGE_MS,
   removeCustomTheme,
   resolveActiveTheme,
+  restoreCustomThemes,
   THEMES_STORAGE_KEY,
   useThemeRegistry,
 } from "../src/ui/theme/registry.js";
@@ -177,7 +179,10 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
       expect(store.data.has(THEMES_STORAGE_KEY)).toBe(true);
       expect(listThemes().some((t) => t.id === "blueprint")).toBe(true);
 
-      // Simulate another tab writing a new custom theme to nuocad.themes.
+      // Simulate another tab writing a new custom theme to nuocad.themes, later than this tab's install: its list
+      // stands as written, without "blueprint" (it saw the theme and deleted it).
+      const now = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(now + RECENT_CHANGE_MS + 1);
       const otherTabTheme = serializeThemeFile({
         id: "solar-cad",
         label: "Solar CAD",
@@ -188,6 +193,7 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
       store.notify(THEMES_STORAGE_KEY, JSON.stringify([otherTabTheme]));
       expect(findTheme("solar-cad")?.label).toBe("Solar CAD");
       expect(findTheme("blueprint")).toBeNull();
+      vi.restoreAllMocks();
 
       expect(removeCustomTheme("solar-cad")).toBe(true);
       expect(findTheme("solar-cad")).toBeNull();
@@ -209,6 +215,143 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
       stop();
     }
     expect(findTheme("com.wingwright.studio")).toBeNull();
+  });
+
+  it("keeps this tab's change when another tab's write a moment later was made from the list before it", () => {
+    // Two tabs read the same stored list; this tab adds a theme and the other tab, a few milliseconds later, writes
+    // its own addition to the list it read. Without reconciling, the later write drops this tab's theme.
+    const store = memoryStorage();
+    const stop = configureThemes({ storage: store });
+    try {
+      const mine = installCustomTheme({
+        id: "blueprint",
+        label: "Blueprint",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#0c1e38", "#60a5fa"),
+      })!;
+      const theirs = serializeThemeFile({
+        id: "solar-cad",
+        label: "Solar CAD",
+        appearance: "light",
+        colors: createVividThemeColors("light", "#fdf6e3", "#268bd2"),
+        source: "custom",
+      });
+      store.notify(THEMES_STORAGE_KEY, JSON.stringify([theirs]));
+      expect(findTheme("solar-cad")?.label).toBe("Solar CAD");
+      expect(findTheme(mine.id)?.label).toBe("Blueprint");
+      const stored = JSON.parse(store.data.get(THEMES_STORAGE_KEY)!) as { id: string }[];
+      expect(stored.map((t) => t.id).sort()).toEqual(["blueprint", "solar-cad"]);
+
+      // A delete is kept the same way: the other tab's late write still carries the theme this tab just removed.
+      expect(removeCustomTheme("blueprint")).toBe(true);
+      store.notify(THEMES_STORAGE_KEY, JSON.stringify([theirs, serializeThemeFile({ ...mine, source: "custom" })]));
+      expect(findTheme("blueprint")).toBeNull();
+      expect(findTheme("solar-cad")).not.toBeNull();
+    } finally {
+      stop();
+    }
+  });
+
+  it("refuses to restore custom themes when storage cannot be read or written, and says so", () => {
+    let readable = true;
+    let writable = true;
+    const data = new Map<string, string>();
+    const store: PrefsStorage = {
+      getItem: (k) => {
+        if (!readable) throw new Error("SecurityError");
+        return data.get(k) ?? null;
+      },
+      setItem: (k, v) => {
+        if (!writable) throw new Error("QuotaExceededError");
+        data.set(k, v);
+      },
+    };
+    const stop = configureThemes({ storage: store });
+    try {
+      const snapshot = useThemeRegistry.getState().customThemes;
+      installCustomTheme({
+        id: "blueprint",
+        label: "Blueprint",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#0c1e38", "#60a5fa"),
+      });
+      readable = false;
+      expect(restoreCustomThemes(snapshot)).toBe(false);
+      expect(findTheme("blueprint")).not.toBeNull();
+      expect(useThemeRegistry.getState().storageError).toBeTruthy();
+      readable = true;
+      writable = false;
+      expect(restoreCustomThemes(snapshot)).toBe(false);
+      expect(findTheme("blueprint")).not.toBeNull();
+      writable = true;
+      expect(restoreCustomThemes(snapshot)).toBe(true);
+      expect(findTheme("blueprint")).toBeNull();
+      // Nothing to put back is a success.
+      expect(restoreCustomThemes(useThemeRegistry.getState().customThemes)).toBe(true);
+    } finally {
+      stop();
+    }
+  });
+
+  // Cancel would otherwise close the window and drop its snapshot even though the deleted theme was not put back:
+  // the theme would be gone for good. Found in review (Codex, both passes: P1).
+  it("keeps the Preferences window open on Appearance when Cancel cannot put a deleted theme back", () => {
+    let writable = true;
+    const data = new Map<string, string>();
+    const store: PrefsStorage = {
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => {
+        if (!writable && k === THEMES_STORAGE_KEY) throw new Error("QuotaExceededError");
+        data.set(k, v);
+      },
+    };
+    const stopPrefs = configurePrefsStorage({ storage: store });
+    const stopThemes = configureThemes({ storage: store });
+    try {
+      installCustomTheme({
+        id: "blueprint",
+        label: "Blueprint",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#0c1e38", "#60a5fa"),
+      });
+      openPreferences("Sketch");
+      setPref("angle_decimals", 3);
+      expect(removeCustomTheme("blueprint")).toBe(true);
+      writable = false;
+      pressPrefsButton("cancel");
+      const win = usePrefsWindow.getState();
+      expect(win.open).toBe(true);
+      expect(PAGES[win.page]?.id).toBe("Appearance");
+      expect(useThemeRegistry.getState().storageError).toBeTruthy();
+      // Nothing else was put back either: Cancel was refused as a whole.
+      expect(usePrefs.getState().prefs.angle_decimals).toBe(3);
+      writable = true;
+      pressPrefsButton("cancel");
+      expect(usePrefsWindow.getState().open).toBe(false);
+      expect(findTheme("blueprint")?.label).toBe("Blueprint");
+      expect(usePrefs.getState().prefs.angle_decimals).not.toBe(3);
+    } finally {
+      if (usePrefsWindow.getState().open) pressPrefsButton("ok");
+      stopThemes();
+      stopPrefs();
+    }
+  });
+
+  it("finishes the cleanup when a host's unsubscribe throws", () => {
+    const store = memoryStorage();
+    const throwing: PrefsStorage = {
+      ...store,
+      subscribe: (k, fn) => {
+        store.subscribe!(k, fn);
+        return () => {
+          throw new Error("host unsubscribe failed");
+        };
+      },
+    };
+    const stop = configureThemes({ storage: throwing, hostThemes: [{ ...BUILT_IN_THEMES[0]!, id: "host.one", label: "Host One" }] });
+    expect(findTheme("host.one")).not.toBeNull();
+    expect(() => stop()).not.toThrow();
+    expect(findTheme("host.one")).toBeNull();
   });
 
   it("handles corrupt storage, browser StorageEvent fallback, and never touches localStorage on custom/null storage unmount", () => {
@@ -363,13 +506,14 @@ describe("T3 Code v1 JSON, VS Code JSONC importers, and CSS sanitizer", () => {
        @media screen { .nuocad-root { background-image: url("https://evil.example/m.png"); } }`,
     );
     const applied = adoptedText();
-    expect(applied).toContain("--radius");
+    // `--radius:` and not `--radius`: the CAD variables' own sheet (theme.ts) carries `--radius_sm` and the like.
+    expect(applied).toMatch(/--radius:/);
     expect(applied).toContain("url(#clip)");
     expect(applied).not.toContain("evil.example");
 
     // Oversized CSS passed directly via host theme is refused and detaches the adopted sheet.
     applyThemeCss(`.nuocad-root { --radius: 0.5rem; } /* ${"x".repeat(THEME_CSS_MAX_LENGTH)} */`);
-    expect(adoptedText()).not.toContain("--radius");
+    expect(adoptedText()).not.toMatch(/--radius:/);
   });
 
   it("validates parseThemeFile error branches and rewrites reserved built-in IDs to *-custom", () => {
@@ -425,6 +569,27 @@ describe("T3 Code v1 JSON, VS Code JSONC importers, and CSS sanitizer", () => {
     expect(transparent.ok).toBe(false);
   });
 
+  // Many VS Code themes give the list selection and the buttons one colour; the selected Preferences page draws the
+  // accent (button.background) on the selection fill, so that page's name would vanish. Found in review (Codex).
+  it("keeps the selected row readable when a VS Code theme's selection and button colours are the same", () => {
+    const res = parseVsCodeThemeFile({
+      name: "Same Blue",
+      type: "dark",
+      colors: {
+        "editor.background": "#1a1b26",
+        "editor.foreground": "#c0caf5",
+        "list.activeSelectionBackground": "#7aa2f7",
+        "button.background": "#7aa2f7",
+      },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const backdrop = { r: 26, g: 27, b: 38 };
+    const accent = parseThemeRgbColor(themeColorToOpaqueHex(res.theme.colors.accent, backdrop)!, backdrop);
+    const selected = parseThemeRgbColor(themeColorToOpaqueHex(res.theme.colors.sidebarRowSelected, backdrop)!, backdrop);
+    expect(themeContrastRatio(accent, selected)).toBeGreaterThanOrEqual(3);
+  });
+
   it("infers light appearance when a VS Code theme omits `type`", () => {
     const res = parseVsCodeThemeFile({
       name: "Paper",
@@ -451,8 +616,23 @@ describe("two-tier CAD token bridge and DOM application", () => {
     expect(FIXED.axis_x).toBe(THEMES.light.axis_x);
   });
 
-  it("writes namespaced --app-theme-* and CAD variables to documentElement without clobbering a host's --background", () => {
+  // A host theme reaches resolveCadTokens without parseThemeFile's checks, so its `cad` section may name anything;
+  // only the documented CAD keys are taken. Found in review (Codex edge-case pass).
+  it("takes only the documented CAD keys from a host theme's cad section", () => {
+    const colors = createVividThemeColors("dark", "#0d1b2a", "#f97316");
+    const tokens = resolveCadTokens("dark", colors, {
+      viewport_top: "#010203",
+      background: "#ff0000",
+      "font-family": "Comic Sans",
+    } as unknown as Parameters<typeof resolveCadTokens>[2]) as unknown as Record<string, unknown>;
+    expect(tokens["viewport_top"]).toBe("#010203");
+    expect(tokens["background"]).toBeUndefined();
+    expect(tokens["font-family"]).toBeUndefined();
+  });
+
+  it("writes namespaced --app-theme-* to documentElement and scopes the CAD variables to .nuocad-root, leaving a host's --background and --accent alone", () => {
     document.documentElement.style.setProperty("--background", "#123456");
+    document.documentElement.style.setProperty("--accent", "#abcdef");
     try {
       const resolved = applyTheme("dark", "ocean");
       expect(resolved.theme.id).toBe("ocean");
@@ -462,12 +642,22 @@ describe("two-tier CAD token bridge and DOM application", () => {
       expect(document.documentElement.classList.contains("dark")).toBe(false);
       expect(document.documentElement.style.getPropertyValue("--app-theme-canvas")).not.toBe("");
       expect(document.documentElement.style.getPropertyValue("--app-theme-sidebar")).not.toBe("");
-      expect(document.documentElement.style.getPropertyValue("--viewport_top")).not.toBe("");
-      // Host's own generic --background on documentElement is untouched (Decision 5).
+      // The CAD tokens have generic names (--accent, --border, --text), so they live in an adopted sheet scoped to
+      // .nuocad-root rather than on <html>, where a host's own variables of the same name would be overwritten.
+      expect(document.documentElement.style.getPropertyValue("--viewport_top")).toBe("");
+      const cadRule = document.adoptedStyleSheets
+        .flatMap((sheet) => Array.from(sheet.cssRules, (r) => r.cssText))
+        .find((text) => text.startsWith(".nuocad-root") && text.includes("--viewport_top"));
+      expect(cadRule).toBeDefined();
+      expect(cadRule).toContain(`--accent: ${activeCadTokens("dark", "ocean").accent}`);
+      // Host's own generic variables on documentElement are untouched (Decision 5).
       expect(document.documentElement.style.getPropertyValue("--background").trim()).toBe("#123456");
+      expect(document.documentElement.style.getPropertyValue("--accent").trim()).toBe("#abcdef");
       expect(activeCadTokens("dark", "ocean").accent).toBe(themeColorToHex(resolved.colors.accent));
     } finally {
       document.documentElement.style.removeProperty("--background");
+      document.documentElement.style.removeProperty("--accent");
+      detachCadVariables();
     }
   });
 

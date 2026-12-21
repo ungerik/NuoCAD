@@ -49,6 +49,13 @@ function mapStorage(initial: Record<string, string>): { data: Map<string, string
   return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
 }
 
+/** The adopted `.nuocad-root` rule that carries the CAD variables (theme.ts), if one is adopted. */
+function cadRule(): string | undefined {
+  return document.adoptedStyleSheets
+    .flatMap((sheet) => Array.from(sheet.cssRules, (r) => r.cssText))
+    .find((text) => text.startsWith(".nuocad-root") && text.includes("--viewport_top"));
+}
+
 const live: MountedNuoCAD[] = [];
 
 /** mountNuoCAD into a fresh element, unmounted after the test. */
@@ -211,9 +218,12 @@ describe("mountNuoCAD", () => {
       const runtime = heldRuntime().transport;
       const m = mount(runtime, "light");
       expect(page.dataset["theme"]).toBe("light");
-      expect(page.style.getPropertyValue("--accent")).not.toBe("#123456");
+      // NuoCAD's own --accent is scoped to .nuocad-root (an adopted sheet), so the host's --accent on <html> stays.
+      expect(page.style.getPropertyValue("--accent").trim()).toBe("#123456");
+      expect(cadRule()).toContain("--accent:");
       page.style.setProperty("padding", "1px");
       m.unmount();
+      expect(cadRule()).toBeUndefined();
       expect(page.style.getPropertyValue("--accent").trim()).toBe("#123456");
       expect(page.style.getPropertyValue("--panel")).toBe("");
       expect(page.style.getPropertyValue("color-scheme")).toBe("");
@@ -388,6 +398,55 @@ describe("mountNuoCAD", () => {
     mount(runtime, "brand-night", { themes: [brand], preferences: { storage: mapStorage({}) } });
     expect(useStore.getState().theme).toBe("dark");
     expect(useStore.getState().themeId).toBe("brand-night");
+  });
+
+  // The host palette follows the preferences: the saved Light shows NuoCAD's palette, and once Restore page defaults
+  // puts the appearance back to the host's (dark), the host's dark-only palette is shown again. Found in review
+  // (Codex edge-case pass): the palette was fixed at mount, so Restore page defaults kept NuoCAD's.
+  it("shows the host's palette again after Restore page defaults on the Appearance page", async () => {
+    const { STORAGE_KEY, prefs } = await import("../src/ui/prefs.js");
+    const { openPreferences, pressPrefsButton } = await import("../src/ui/dialogs/prefsPages.js");
+    const brand = { id: "brand-night", label: "Brand Night", appearance: "dark" as const, colors: createVividThemeColors("dark", "#0b0e14", "#f59e0b") };
+    const saved = mapStorage({ [STORAGE_KEY]: JSON.stringify({ preferences: { theme: "light" } }) });
+    mount(heldRuntime().transport, "brand-night", { themes: [brand], preferences: { storage: saved } });
+    expect(useStore.getState().themeId).toBe("nuocad");
+    openPreferences("Appearance");
+    pressPrefsButton("defaults");
+    expect(prefs().theme).toBe("dark");
+    expect(prefs().theme_id).toBe("brand-night");
+    expect(useStore.getState().themeId).toBe("brand-night");
+    pressPrefsButton("ok");
+  });
+
+  // A host storage whose unsubscribe throws must not stop the unmount halfway: the mount guard is released, the
+  // page's root gets its theme back, and the next mount applies its theme afresh (the store still holds the last one,
+  // so an unforced apply would skip it).
+  it("unmounts fully when the host storage's unsubscribe throws, and applies the theme again on the next mount", () => {
+    const page = document.documentElement;
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      subscribe: () => () => {
+        throw new Error("host unsubscribe failed");
+      },
+    };
+    const runtime = heldRuntime().transport;
+    try {
+      const first = mountNuoCAD(Object.assign(document.createElement("div")), { runtime, theme: "light", preferences: { storage } });
+      expect(page.dataset["theme"]).toBe("light");
+      expect(() => first.unmount()).not.toThrow();
+      expect("theme" in page.dataset).toBe(false);
+      expect(cadRule()).toBeUndefined();
+      const second = mount(runtime, "light", { preferences: { storage } });
+      expect(page.dataset["theme"]).toBe("light");
+      expect(cadRule()).toContain("--accent:");
+      second.unmount();
+    } finally {
+      page.removeAttribute("style");
+      delete page.dataset["theme"];
+      delete page.dataset["themeId"];
+    }
   });
 
   // Value: protects=mounting again on a runtime whose worker has died shows why (startError) and resolves ready, rather

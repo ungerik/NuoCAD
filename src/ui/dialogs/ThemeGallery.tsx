@@ -179,8 +179,10 @@ export function ThemeGallery() {
                 </div>
               </button>
 
-              {/* Sibling card actions (never nested inside role="radio") */}
-              <div className="absolute right-1.5 bottom-6 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+              {/* Sibling card actions (never nested inside role="radio"). Hidden until the card is hovered or focused, and
+                  then not clickable either, so a tap on a touch screen can't press an invisible Delete; a screen
+                  without hover shows them always. */}
+              <div className="pointer-events-none absolute right-1.5 bottom-6 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
                 <Button
                   variant="ghost-muted"
                   size="icon-xs"

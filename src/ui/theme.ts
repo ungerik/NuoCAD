@@ -16,8 +16,12 @@ import {
 import { applyThemeCss } from "./theme/cssSanitizer.js";
 import { APP_THEME_VARIABLES, DEFAULT_THEME_ID } from "./theme/palettes.js";
 import { resolveActiveTheme, type ResolvedTheme } from "./theme/registry.js";
-import { THEME_COLOR_ROLES, type CadTokenOverrides, type ThemeColors } from "./theme/types.js";
+import { CAD_TOKEN_OVERRIDE_KEYS, THEME_COLOR_ROLES, type CadTokenOverrides, type ThemeColors } from "./theme/types.js";
 import type { ThemeName } from "./themeName.js";
+
+/** The CAD tokens a theme's `cad` section may set. A host theme reaches resolveCadTokens unparsed, so a key outside
+ *  this list (say `background`) would otherwise become a `--background` of its own inside .nuocad-root, over the UI's. */
+const CAD_OVERRIDE_KEYS: ReadonlySet<string> = new Set(CAD_TOKEN_OVERRIDE_KEYS);
 
 export type { ThemeName };
 export { DEFAULT_THEME_ID } from "./theme/palettes.js";
@@ -90,7 +94,7 @@ export function resolveCadTokens(
   const safeCadOverrides: Record<string, string> = {};
   if (cadOverrides) {
     for (const [k, v] of Object.entries(cadOverrides)) {
-      if (typeof v !== "string") continue;
+      if (typeof v !== "string" || !CAD_OVERRIDE_KEYS.has(k)) continue;
       const converted = themeColorToOpaqueHex(v, canvasRgb);
       if (converted) safeCadOverrides[k] = converted;
     }
@@ -144,19 +148,54 @@ export const ALL_THEME_CSS_PROPERTIES: readonly string[] = [
   ]),
 ];
 
-/** Applies both UI theme variables (`--app-theme-*`) and harmonized CAD tokens to `document.documentElement`. The
- *  `dark` class that Tailwind's `dark:` variant reads goes on NuoCAD's own `.nuocad-root` (App.tsx, from the store's
- *  theme), never on the page's `<html>`, whose dark mode belongs to an embedding host. */
+/** The CAD tokens' CSS variables, as one `.nuocad-root` rule in an adopted style sheet. Their names are generic
+ *  (`--accent`, `--border`, `--text`, `--error`), so on the page's root element they would restyle an embedding host
+ *  that uses the same names for as long as NuoCAD is mounted. Null until applyTheme first writes them. */
+let cadSheet: CSSStyleSheet | null = null;
+
+function canAdoptSheets(): boolean {
+  return typeof document !== "undefined" && typeof CSSStyleSheet !== "undefined" && "adoptedStyleSheets" in document;
+}
+
+/** Writes the CAD variables, color-scheme and accent-color scoped to `.nuocad-root`; false where the browser cannot
+ *  adopt a style sheet (the caller then writes them on the root element). */
+function applyScopedCadVariables(cad: Tokens, appearance: ThemeName): boolean {
+  if (!canAdoptSheets()) return false;
+  const declarations = [...cssVariables(cad), ["color-scheme", appearance], ["accent-color", cad.accent]] as const;
+  const text = `.nuocad-root { ${declarations.map(([k, v]) => `${k}: ${v};`).join(" ")} }`;
+  if (!cadSheet) {
+    cadSheet = new CSSStyleSheet();
+    // First, so a host theme's own CSS (applyThemeCss, adopted after it) can still override a variable.
+    document.adoptedStyleSheets = [cadSheet, ...document.adoptedStyleSheets];
+  }
+  cadSheet.replaceSync(text);
+  return true;
+}
+
+/** Removes the CAD variables' style sheet (mountNuoCAD's unmount). */
+export function detachCadVariables(): void {
+  if (!cadSheet || !canAdoptSheets()) return;
+  const sheet = cadSheet;
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
+  cadSheet = null;
+}
+
+/** Applies the UI theme variables (`--app-theme-*`) to `document.documentElement` and the harmonized CAD tokens to
+ *  `.nuocad-root` (applyScopedCadVariables). The `dark` class that Tailwind's `dark:` variant reads goes on NuoCAD's
+ *  own `.nuocad-root` (App.tsx, from the store's theme), never on the page's `<html>`, whose dark mode belongs to an
+ *  embedding host. */
 export function applyTheme(name: ThemeName, themeId: string = DEFAULT_THEME_ID): ResolvedTheme {
   const resolved = resolveActiveTheme(themeId, name);
   const cad = resolveCadTokens(resolved.appearance, resolved.colors, resolved.theme.cad);
   const root = document.documentElement;
-  for (const [k, v] of cssVariables(cad)) root.style.setProperty(k, v);
+  if (!applyScopedCadVariables(cad, resolved.appearance)) {
+    for (const [k, v] of cssVariables(cad)) root.style.setProperty(k, v);
+    root.style.colorScheme = resolved.appearance;
+    root.style.accentColor = cad.accent;
+  }
   for (const [k, v] of rootThemeCssVariables(resolved.colors)) root.style.setProperty(k, v);
   root.dataset["theme"] = resolved.appearance;
   root.dataset["themeId"] = resolved.theme.id;
-  root.style.colorScheme = resolved.appearance;
-  root.style.accentColor = cad.accent;
   // Only a host theme's CSS applies (the embedding page's own); a theme imported from a file carries none.
   applyThemeCss(resolved.theme.source === "host" ? resolved.theme.css : undefined);
   return resolved;

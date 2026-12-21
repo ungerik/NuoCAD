@@ -452,6 +452,16 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
       expect(radios.length).toBeGreaterThanOrEqual(6);
       // No nested buttons inside role="radio".
       for (const r of radios) expect(r.querySelector("button")).toBeNull();
+      // A card's hidden actions (Export, Delete) take no clicks until shown, so a tap can't press an invisible Delete;
+      // screens without hover show them always. Found in review (Codex).
+      const exports = group!.querySelectorAll<HTMLButtonElement>('button[aria-label^="Export "]');
+      expect(exports.length).toBe(radios.length);
+      for (const exportButton of exports) {
+        const actions = exportButton.parentElement!;
+        expect(actions.className).toContain("pointer-events-none");
+        expect(actions.className).toContain("group-hover:pointer-events-auto");
+        expect(actions.className).toContain("[@media(hover:none)]:pointer-events-auto");
+      }
 
       // Focusing a radio button and pressing Space must not be stolen by Preferences search input.
       const oceanRadio = [...radios].find((r) => r.getAttribute("aria-label") === "Color theme: Ocean")!;

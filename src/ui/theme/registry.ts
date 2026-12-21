@@ -41,6 +41,16 @@ let lastKnownRaw: string | null | undefined = undefined;
 // In-memory custom themes held across consecutive `storage: null` mounts (matching prefs.ts's `held` semantics): with
 // no storage, this list is the store.
 let heldCustomThemes: ThemeDefinition[] = [];
+/** This tab's recent changes to the stored list, kept for a short while. Storage has no transactions: two tabs can read
+ *  the same list and each write its own change, and the later write drops the earlier one. When another tab's write
+ *  arrives without a change this tab made within RECENT_CHANGE_MS, the change is applied to that list again and
+ *  written back (reconcileOwnChanges), so both survive. */
+type OwnChange = { readonly kind: "put" | "delete"; readonly theme: ThemeDefinition; readonly at: number };
+let ownChanges: OwnChange[] = [];
+/** How long this tab's own change outranks another tab's write that lacks it. Such a lost update takes two writes a few
+ *  milliseconds apart; a person who sees the new theme in another tab and deletes it there takes longer than this, and
+ *  that delete then stands. */
+export const RECENT_CHANGE_MS = 1_000;
 const otherTabThemeListeners = new Set<(before: readonly ThemeDefinition[], after: readonly ThemeDefinition[]) => void>();
 
 const NOT_READ = "The saved themes could not be read, so nothing was changed. Try again in a moment.";
@@ -148,14 +158,39 @@ function writeStored(themes: readonly ThemeDefinition[]): boolean {
 }
 
 /** Writes `next` and makes it the registry's custom themes; on a refused write nothing changes and the registry says
- *  why. Returns whether it was written. */
-function commit(next: readonly ThemeDefinition[]): boolean {
+ *  why. Returns whether it was written. `changes` are this tab's edits in it, remembered for reconcileOwnChanges. */
+function commit(next: readonly ThemeDefinition[], changes: readonly Omit<OwnChange, "at">[] = []): boolean {
   if (!writeStored(next)) {
     useThemeRegistry.setState({ storageError: NOT_SAVED });
     return false;
   }
+  const at = Date.now();
+  ownChanges = [...ownChanges.filter((c) => at - c.at < RECENT_CHANGE_MS), ...changes.map((c) => ({ ...c, at }))];
   useThemeRegistry.setState({ customThemes: next, storageError: null });
   return true;
+}
+
+/** After another tab's write (the storage watcher): puts this tab's recent changes back into the list it wrote, when
+ *  that list lost them (a theme this tab added is missing, or one it deleted is back as it was), and writes the result.
+ *  A change older than RECENT_CHANGE_MS is the other tab's to override. */
+function reconcileOwnChanges(): void {
+  const stored = readStored();
+  const now = Date.now();
+  ownChanges = ownChanges.filter((c) => now - c.at < RECENT_CHANGE_MS);
+  if (!stored || ownChanges.length === 0) return;
+  const merged = new Map(stored.map((t) => [t.id, t] as const));
+  let lost = false;
+  for (const c of ownChanges) {
+    const there = merged.get(c.theme.id);
+    if (c.kind === "put" && !there) {
+      merged.set(c.theme.id, c.theme);
+      lost = true;
+    } else if (c.kind === "delete" && there && sameThemeFile(there, c.theme)) {
+      merged.delete(c.theme.id);
+      lost = true;
+    }
+  }
+  if (lost && writeStored([...merged.values()])) useThemeRegistry.setState({ customThemes: [...merged.values()] });
 }
 
 /** The custom themes read afresh from storage, or null (the registry then says why) when they cannot be read. */
@@ -169,41 +204,50 @@ function readForChange(): ThemeDefinition[] | null {
  *  or subscribers when custom themes did not change locally. Puts back only what this tab changed since the snapshot,
  *  and of that only the themes the freshly read stored list still has as this tab left them: a theme another tab
  *  added, replaced or removed meanwhile keeps that tab's version. Refused (nothing changes) when storage cannot be read
- *  or written. */
-export function restoreCustomThemes(snapshot: readonly ThemeDefinition[]): void {
+ *  or written: then it returns false and the registry's `storageError` says why. True when it put the themes back or
+ *  had nothing to put back. */
+export function restoreCustomThemes(snapshot: readonly ThemeDefinition[]): boolean {
   const shown = useThemeRegistry.getState().customThemes;
-  if (sameThemeLists(snapshot, shown)) return;
+  if (sameThemeLists(snapshot, shown)) return true;
   const current = readForChange();
-  if (!current) return;
+  if (!current) return false;
   const snapById = new Map(snapshot.map((t) => [t.id, t] as const));
   const shownById = new Map(shown.map((t) => [t.id, t] as const));
   const merged = new Map(current.map((t) => [t.id, t] as const));
-  let changed = false;
+  const changes: Omit<OwnChange, "at">[] = [];
   for (const id of new Set([...snapById.keys(), ...shownById.keys()])) {
     const before = snapById.get(id);
     const local = shownById.get(id);
     if (sameThemeFile(before, local)) continue;
     if (!sameThemeFile(merged.get(id), local)) continue;
-    if (before) merged.set(id, before);
-    else merged.delete(id);
-    changed = true;
+    if (before) merged.set(id, before), changes.push({ kind: "put", theme: before });
+    else if (local) merged.delete(id), changes.push({ kind: "delete", theme: local });
   }
-  if (!changed) return;
+  if (changes.length === 0) return true;
   const order = new Map(snapshot.map((t, i) => [t.id, i] as const));
   const next = [...merged.values()].sort(
     (a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER),
   );
-  commit(next);
+  return commit(next, changes);
 }
 
 function watchThemeStorage(s: PrefsStorage | null, onUpdate: () => void): () => void {
   if (!s) return () => {};
   if (s.subscribe) {
+    let off: () => void;
     try {
-      return s.subscribe(THEMES_STORAGE_KEY, () => onUpdate());
+      off = s.subscribe(THEMES_STORAGE_KEY, () => onUpdate());
     } catch {
       return () => {};
     }
+    // A host's unsubscribe that throws must not stop the rest of an unmount (configureThemes' cleanup, mount.tsx).
+    return () => {
+      try {
+        off();
+      } catch {
+        // the host's subscription is the host's to clean up
+      }
+    };
   }
   const w = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
   if (!w.addEventListener || !w.removeEventListener) return () => {};
@@ -235,6 +279,7 @@ export function configureThemes(options: {
   readonly hostThemes?: readonly ThemeDefinition[];
 }): () => void {
   registryEpoch += 1;
+  ownChanges = [];
   const prevStorage = activeStorage;
   const prevConfigured = storageConfigured;
   const prevHostThemes = useThemeRegistry.getState().hostThemes;
@@ -246,9 +291,10 @@ export function configureThemes(options: {
   const hostThemes = (options.hostThemes ?? []).map((t) => ({ ...t, source: "host" as const }));
   useThemeRegistry.setState({ hostThemes, ...loadSession() });
   // Another tab's write is taken up as read; a read that fails leaves the list shown as it is.
-  const unwatch = watchThemeStorage(storage(), () => void readStored());
+  const unwatch = watchThemeStorage(storage(), reconcileOwnChanges);
   return () => {
     registryEpoch += 1;
+    ownChanges = [];
     unwatch();
     activeStorage = prevStorage;
     storageConfigured = prevConfigured;
@@ -309,7 +355,7 @@ export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition | nu
       return existing;
     }
     if (existing) continue;
-    return commit([...current, normalized]) ? normalized : null;
+    return commit([...current, normalized], [{ kind: "put", theme: normalized }]) ? normalized : null;
   }
 }
 
@@ -330,7 +376,10 @@ export function removeCustomTheme(id: string): boolean {
     useThemeRegistry.setState({ customThemes: current, storageError: CHANGED_ELSEWHERE });
     return false;
   }
-  return commit(current.filter((t) => t.id !== id));
+  return commit(
+    current.filter((t) => t.id !== id),
+    [{ kind: "delete", theme: stored }],
+  );
 }
 
 /** The palette to show in `mode`: `theme_id` when it has that variant (or is unknown, which falls back to the

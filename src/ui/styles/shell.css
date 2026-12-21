@@ -1113,7 +1113,7 @@
   /* ---- Tooltips ---- */
   .tip {
     position: fixed;
-    z-index: 70;
+    z-index: 80; /* above every window, the MCP Tutorial (70) included, whose title bar has tooltips too */
     max-width: 500px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -1138,8 +1138,11 @@
     color: var(--color-muted-foreground);
   }
 
-  /* ---- dev-only unported placeholder highlight (compiled out in production via SHOW_UNPORTED) ---- */
+  /* ---- dev-only unported placeholder highlight (compiled out in production via SHOW_UNPORTED) ----
+     dialogs.css comes after this file in the same layer, so its .btn would win over a bare .unported: .btn.unported
+     names the Sketch Palette's placeholder buttons (Centerline, Infinite) at the specificity that beats it. */
   .unported,
+  .btn.unported,
   .menu .row.unported,
   .navbar button.unported,
   .timeline .play.unported,
@@ -1151,6 +1154,7 @@
   }
 
   .nuocad-root:not(.dark) .unported,
+  .nuocad-root:not(.dark) .btn.unported,
   .nuocad-root:not(.dark) .menu .row.unported,
   .nuocad-root:not(.dark) .navbar button.unported,
   .nuocad-root:not(.dark) .timeline .play.unported {

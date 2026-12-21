@@ -9,9 +9,9 @@ import { App } from "./App.js";
 import { attachAgentAccess } from "./agent/agent.js";
 import { configureMcpTutorial, type McpTutorialOptions } from "./mcpTutorial.js";
 import { pressPrefsButton } from "./dialogs/prefsPages.js";
-import { chosenPrefs, configurePrefsStorage, prefs, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
+import { chosenPrefs, configurePrefsStorage, prefs, setDefault, usePrefs, withDefaults, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
-import { ALL_THEME_CSS_PROPERTIES } from "./theme.js";
+import { ALL_THEME_CSS_PROPERTIES, detachCadVariables } from "./theme.js";
 import { detachThemeCss } from "./theme/cssSanitizer.js";
 import { configureThemes, findTheme, paletteForAppearance, useThemeRegistry } from "./theme/registry.js";
 import type { ThemeDefinition } from "./theme/types.js";
@@ -87,18 +87,20 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   }
 
   const prefsOptions = { ...options.preferences, defaults: { ...themeDefaults, ...options.preferences?.defaults } };
-  let stopPrefs = configurePrefsStorage(prefsOptions);
+  const stopPrefs = configurePrefsStorage(prefsOptions);
   // A saved Light or Dark under a default palette the user did not choose and that lacks it (a host's dark-only
   // default palette for a user who chose Light): the default palette becomes the one Light or Dark would switch to
-  // (paletteForAppearance, as selectAppearance does), so the UI shows the appearance Preferences shows. Only the
-  // default changes: nothing is written, and a palette the user chose stays.
-  const initial = prefs();
-  if (initial.theme !== "system" && !chosenPrefs().has("theme_id")) {
-    const palette = paletteForAppearance(initial, initial.theme);
-    if (palette !== initial.theme_id) {
-      stopPrefs = configurePrefsStorage({ ...prefsOptions, defaults: { ...prefsOptions.defaults, theme_id: palette } });
-    }
-  }
+  // (paletteForAppearance, as selectAppearance does), so the UI shows the appearance Preferences shows. It follows
+  // the preferences: once the appearance fits the configured palette again (Restore page defaults, Dark chosen), the
+  // default is that palette again. Only the default changes: nothing is written, and a palette the user chose stays.
+  const configuredPalette = withDefaults(prefsOptions.defaults).theme_id;
+  const followSavedAppearance = () => {
+    const p = prefs();
+    const fits = p.theme === "system" || chosenPrefs().has("theme_id");
+    setDefault("theme_id", fits ? configuredPalette : paletteForAppearance({ ...p, theme_id: configuredPalette }, p.theme));
+  };
+  followSavedAppearance();
+  const stopThemeDefault = usePrefs.subscribe(followSavedAppearance);
   const stopTheme = followThemePreference();
   const stopAgent = attachAgentAccess(options.runtime);
   const stopTutorial = configureMcpTutorial(options.mcpTutorial);
@@ -119,27 +121,42 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
     unmount() {
       if (unmounted) return;
       unmounted = true;
-      recorder.dispose();
+      // Every step runs even when one throws (a host callback, say), so the page gets its root back and can mount
+      // again; the first failure is thrown once all of them ran.
+      const failures: unknown[] = [];
+      const step = (f: () => void) => {
+        try {
+          f();
+        } catch (e) {
+          failures.push(e);
+        }
+      };
+      step(() => recorder.dispose());
       // An open Preferences window ends with the session, keeping its changes: its Cancel snapshot belongs to this
       // mount's storage and would otherwise be written into the storage of a later mount.
-      pressPrefsButton("ok");
-      stopTutorial();
-      stopAgent();
-      stopTheme();
-      stopPrefs();
-      stopThemes();
-      detachThemeCss();
-      root.unmount();
-      for (const [name, value, priority] of pageProperties) {
-        if (value === "") page.style.removeProperty(name);
-        else page.style.setProperty(name, value, priority);
-      }
-      if (page.getAttribute("style") === "") page.removeAttribute("style");
-      if (pageTheme === undefined) delete page.dataset["theme"];
-      else page.dataset["theme"] = pageTheme;
-      if (pageThemeId === undefined) delete page.dataset["themeId"];
-      else page.dataset["themeId"] = pageThemeId;
+      step(() => pressPrefsButton("ok"));
+      step(stopTutorial);
+      step(stopAgent);
+      step(stopTheme);
+      step(stopThemeDefault);
+      step(stopPrefs);
+      step(stopThemes);
+      step(detachThemeCss);
+      step(detachCadVariables);
+      step(() => root.unmount());
+      step(() => {
+        for (const [name, value, priority] of pageProperties) {
+          if (value === "") page.style.removeProperty(name);
+          else page.style.setProperty(name, value, priority);
+        }
+        if (page.getAttribute("style") === "") page.removeAttribute("style");
+        if (pageTheme === undefined) delete page.dataset["theme"];
+        else page.dataset["theme"] = pageTheme;
+        if (pageThemeId === undefined) delete page.dataset["themeId"];
+        else page.dataset["themeId"] = pageThemeId;
+      });
       mounted = false;
+      if (failures.length > 0) throw failures[0];
     },
   };
 }
@@ -178,7 +195,9 @@ function followThemePreference(): () => void {
       st.setTheme(appearance, id);
     }
   };
-  apply();
+  // Forced: a remount finds the store's theme and maybe a host's own matching data-theme attributes, while the previous
+  // unmount took the root's theme properties and host theme CSS away, so nothing would be applied otherwise.
+  apply(true);
   const stopPrefs = usePrefs.subscribe((s, before) => {
     if (
       s.prefs.theme !== before.prefs.theme ||

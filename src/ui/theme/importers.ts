@@ -5,8 +5,11 @@
 import {
   createVividThemeColors,
   parseThemeColor,
+  parseThemeRgbColor,
   readableThemeColorOn,
   themeColorToHex,
+  themeColorToOpaqueHex,
+  themeContrastRatio,
   themeOklchToRgb,
   themeRelativeLuminance,
   toCanonicalThemeColor,
@@ -280,6 +283,10 @@ function firstValidColor(colors: Record<string, unknown>, keys: readonly string[
   return undefined;
 }
 
+/** The least contrast of the accent on the selected sidebar row an imported VS Code theme keeps (3:1, WCAG's for
+ *  large or bold text: the selected Preferences page is 12.5 px semibold). */
+const SELECTED_ROW_MIN_CONTRAST = 3;
+
 /** Parses a VS Code / OpenVSX color-theme JSON object and maps workbench colors into T3 Code's 61 roles. */
 export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme"): ThemeImportResult {
   if (!isRecord(raw)) return { ok: false, error: "VS Code theme must be a JSON object." };
@@ -382,6 +389,19 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
     ...(checkedTextMuted ? { textMuted: checkedTextMuted } : {}),
     ...(checkedSecondaryLabel ? { secondaryLabel: checkedSecondaryLabel } : {}),
   };
+  // The selected Preferences page (dialogs.css .prefs-page.on) draws the accent on sidebarRowSelected; VS Code themes
+  // often give list.activeSelectionBackground and button.background the same blue, which would hide that text. Such a
+  // selection fill gives way to the derived one, which is built around the accent.
+  const backdrop = parseThemeRgbColor(safeColors.canvas, appearance === "dark" ? { r: 20, g: 21, b: 25 } : { r: 252, g: 252, b: 252 });
+  const contrastOn = (fg: string, bg: string) => {
+    const bgHex = themeColorToOpaqueHex(bg, backdrop);
+    const fgHex = bgHex ? themeColorToOpaqueHex(fg, parseThemeRgbColor(bgHex, backdrop)) : null;
+    return fgHex && bgHex ? themeContrastRatio(parseThemeRgbColor(fgHex, backdrop), parseThemeRgbColor(bgHex, backdrop)) : 0;
+  };
+  const colors: ThemeColors =
+    contrastOn(safeColors.accent, safeColors.sidebarRowSelected) < SELECTED_ROW_MIN_CONTRAST
+      ? { ...safeColors, sidebarRowSelected: derived.sidebarRowSelected }
+      : safeColors;
 
   return {
     ok: true,
@@ -389,7 +409,7 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
       id: themeIdFromName(label),
       label: label.slice(0, 48),
       appearance,
-      colors: safeColors,
+      colors,
       source: "custom",
     },
   };

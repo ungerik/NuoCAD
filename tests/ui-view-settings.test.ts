@@ -456,6 +456,19 @@ describe("the navigation bar's menus", () => {
     }
   });
 
+  // Tooltips sit above every window: the MCP Tutorial's backdrop is the highest one (70), and its title bar has
+  // tooltips too, which drew under it before. Found in review (Codex).
+  it("draws tooltips above the MCP Tutorial window", () => {
+    const zIndex = (file: string, selector: string) => {
+      const css = fs.readFileSync(new URL(`../src/ui/styles/${file}`, import.meta.url), "utf8");
+      const rule = new RegExp(`^\\s*${selector.replaceAll(".", "\\.")} \\{([^}]*)\\}`, "m").exec(css)?.[1];
+      return Number(/z-index:\s*(\d+)/.exec(rule ?? "")?.[1]);
+    };
+    const tutorial = zIndex("dialogs.css", ".prefs-backdrop.tutorial-backdrop");
+    expect(tutorial).toBeGreaterThan(0);
+    expect(zIndex("shell.css", ".tip")).toBeGreaterThan(tutorial);
+  });
+
   // Value: protects=accented primary buttons (.btn.ok, .demo-btn.primary, .wheel-hint-btn.primary) keep an accented
   // background and foreground on hover instead of losing specificity to .btn:hover:not(:disabled) and turning pale
   // grey in light theme; fails_when=.btn.ok:hover:not(:disabled) drops var(--color-primary);

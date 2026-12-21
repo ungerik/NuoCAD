@@ -9,7 +9,7 @@ import type { DisplayTessellation, Frame } from "../../kernel/types";
 import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
-import { FIXED, type Tokens } from "../theme";
+import { FIXED, THEMES, type Tokens } from "../theme";
 import { useCadTokens } from "../theme/hooks";
 import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize } from "./camera";
 import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith } from "./lines";
@@ -250,10 +250,13 @@ export type { BodyTint } from "./previewLook";
  * shaded faces with 1.3 px edges in `body_edge` (Shaded with edges); the faces alone (Shaded); the edges and the
  * outlines of curved faces in `text`, no faces (Wireframe: a lit body still shows, as upstream draws a whole lit body
  * from its faces); or shaded with edges, and the edges behind the model 1 px in `text` at 35% (Shaded with hidden
- * edges).
+ * edges). That `text` is the appearance's baseline ink (THEMES), not the theme's: a palette changes the interface's text,
+ * never the model's edges (decision 2 of docs/plans/2026-12-21-t3-ui-stack-and-themes.md; a theme's `cad` section has no
+ * key for it).
  */
 export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; added?: readonly number[] | undefined; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
   const t = useTokens();
+  const ink = THEMES[useStore((s) => s.theme)].text;
   const draws = styleDraws(style);
   const bodySelected = selection.some((s) => s.kind === "body" && s.body === view.name);
   const bodyHover = hover?.kind === "body" && hover.body === view.name;
@@ -264,7 +267,7 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
     // Selected body: lit fill (110,170,235); hovered body: +40 per channel (viewport.rs:2062-2069).
     material.uniforms["base"]!.value = bodySelected ? srgb(FIXED.body_selected) : bodyHover ? lifted(baseCss, FIXED.hover_face_lift) : srgb(baseCss);
   }, [material, bodySelected, bodyHover, baseCss]);
-  const edgeColor = draws.faces ? t.body_edge : t.text;
+  const edgeColor = draws.faces ? t.body_edge : ink;
   // The edges' segment pairs, shared by the visible and the hidden pass.
   const edgePos = useMemo(() => (draws.edges ? edgePositions(mesh) : null), [mesh, draws.edges]);
   const edges = useMemo(() => (edgePos ? lineSegments(edgePos, { color: edgeColor, width: 1.3 }) : null), [edgePos, edgeColor]);
@@ -274,7 +277,7 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
   // fat line doubles its alpha where a curve's short segments overlap, beading every circle.
   const hiddenEdges = useMemo(() => {
     if (!draws.hiddenEdges || !edgePos) return null;
-    const c = srgb(baseCss).lerp(srgb(t.text), 0.35).multiplyScalar(255).round();
+    const c = srgb(baseCss).lerp(srgb(ink), 0.35).multiplyScalar(255).round();
     const l = lineSegments(edgePos, { color: `rgb(${c.x},${c.y},${c.z})`, width: 1 });
     l.material.depthFunc = THREE.GreaterDepth;
     l.material.depthWrite = false;
@@ -282,7 +285,7 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
     l.material.polygonOffsetFactor = -2;
     l.material.polygonOffsetUnits = -16;
     return l;
-  }, [edgePos, t.text, baseCss, draws.hiddenEdges]);
+  }, [edgePos, ink, baseCss, draws.hiddenEdges]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => untrack(material), [material]);
   useEffect(() => () => void (edges && disposeLine(edges)), [edges]);
@@ -305,7 +308,7 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
       {edges && <primitive object={edges} renderOrder={hiddenEdges ? 2 : 0} />}
       {/* After the face highlights (renderOrder 1), which hide nothing behind them from it either. */}
       {hiddenEdges && <primitive object={hiddenEdges} renderOrder={1.5} />}
-      {!draws.faces && <Silhouettes mesh={mesh} color={t.text} />}
+      {!draws.faces && <Silhouettes mesh={mesh} color={ink} />}
       {/* The faces a previewed feature adds to the body it changes, shaded in the added colour (preview.rs tint_new). */}
       {draws.faces && added && added.length > 0 && <FacesTint mesh={mesh} faces={added} color={t.preview_add} />}
       {faceSel.map((k) => (

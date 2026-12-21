@@ -37,7 +37,8 @@ formats, told apart by their content:
   VS Code names such as `editor.background`, or it has `type` or `tokenColors`. The editor background becomes the
   canvas, an accent is taken from the button, focus or badge colours, and the rest is derived from those two and
   mapped from the theme's workbench colours. Muted and label text is checked against its background and made
-  readable (contrast 4.5:1) when the theme left it too faint. Its `tokenColors` are not read.
+  readable (contrast 4.5:1) when the theme left it too faint, and a selection colour that would hide the accent text on
+  it (often the same blue as the buttons) gives way to one derived from the accent. Its `tokenColors` are not read.
 
 The imported theme is added to the gallery and selected. An import never replaces another theme:
 
@@ -54,7 +55,12 @@ Each imported tile has two buttons:
 Imported themes are stored with your preferences under the key `nuocad.themes` and are shared by every NuoCAD tab in
 the browser. The stored list is read again before every import, delete and Cancel, and the result is written back. If
 the storage can't be read or written, the action is refused and the gallery says why. A theme another tab changed in
-the meantime is kept, not deleted.
+the meantime is kept, not deleted. When two tabs change the themes at the same moment (within a second), both changes are kept; a later change in
+another tab, such as deleting the theme this tab just added, stands.
+
+Cancel in Preferences puts the imported themes back as they were when the window opened. If the storage refuses that,
+Cancel is refused too: the window stays open on the Appearance page, the gallery says why, and OK closes it keeping
+the changes.
 
 **Theme files keep colours only.** A file's `css` field is ignored: it is not stored or applied, and the gallery says
 so after the import. CSS from a file could hide or cover parts of the app, such as the indicator that shows an agent
@@ -101,15 +107,14 @@ colour that can't be read rejects the whole file and names the role.
 
 - When it gives `canvas` or `accent`, the missing roles are derived from those two (`createVividThemeColors`, with
   contrast checks).
-- Otherwise the missing roles come from the neutral palette.
+- Otherwise the missing roles come from the default NuoCAD palette.
 
 The roles that shape NuoCAD's own interface most:
 
 | Role | Used for |
 |---|---|
 | `canvas` | The window background; the viewport gradient is tinted towards it. |
-| `chrome` | The app bar. |
-| `toolbar`, `toolbarForeground`, `toolbarControl`, `toolbarControlHover` | The toolbar, its text, its buttons and their hover. |
+| `toolbar`, `toolbarForeground`, `toolbarBorder`, `toolbarControl`, `toolbarControlHover` | The app bar and the toolbar, their text and border, their buttons and the buttons' hover. |
 | `sidebar`, `sidebarForeground`, `sidebarRowHover`, `sidebarRowSelected`, `sidebarBorder` | The browser panel and its rows. |
 | `surface`, `surfaceRaised`, `surfaceOverlay` | Panels, raised panels, dialogs and menus. |
 | `text`, `mutedForeground`, `secondaryLabel` | Body text, dimmed text and dialog field labels. |
@@ -117,7 +122,8 @@ The roles that shape NuoCAD's own interface most:
 | `accent`, `accentForeground`, `accentSurface` | The accent colour, text on it, and the soft accent fill behind selected items. |
 | `error`, `errorForeground`, `warning`, `warningForeground` | Errors and warnings. |
 
-The `message*` and `terminal*` roles are for the chat dock, which is not built yet.
+The `message*` and `terminal*` roles are for the chat dock, which is not built yet; `chrome` (T3 Code's window frame)
+is kept for T3 Code compatibility, and NuoCAD draws nothing with it yet.
 
 ### The `cad` section
 
@@ -195,8 +201,14 @@ with these limits:
 - CSS longer than 100,000 characters is dropped.
 
 The theme's colours are written as `--app-theme-*` variables on the page's root element, and `.nuocad-root` maps them
-to its own Tailwind tokens. A host's own `--background`, `--primary` and similar tokens are left alone. Unmount
+to its own Tailwind tokens. The viewport and geometry colours, whose variable names are generic (`--accent`, `--border`,
+`--text`), and NuoCAD's `color-scheme` and `accent-color` go in a style sheet rule for `.nuocad-root` only. So a host's
+own `--background`, `--primary`, `--accent` and similar variables are left alone. Unmount removes that style sheet and
 restores everything NuoCAD set on the root element.
+
+When the app's `theme` names a palette that lacks the appearance the user saved (a dark-only palette for a user who
+chose Light), NuoCAD shows the default palette that has it, and goes back to the app's palette once the appearance
+fits it again (Restore page defaults, or choosing Dark).
 
 ## Helper functions
 

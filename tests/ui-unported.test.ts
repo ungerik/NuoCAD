@@ -121,6 +121,9 @@ describe("the wording for features not ported yet", () => {
     expect(css).toContain(".timeline .play.unported");
     expect(css).toContain(".appbar .doctab .close.unported");
     expect(css).toContain(".nuocad-root:not(.dark) .unported");
+    // dialogs.css's .btn comes later in the same layer: the Sketch Palette's placeholder buttons need .btn.unported.
+    expect(css).toContain(".btn.unported");
+    expect(css).toContain(".nuocad-root:not(.dark) .btn.unported");
 
     await connected();
     const rect = HTMLElement.prototype.getBoundingClientRect;
