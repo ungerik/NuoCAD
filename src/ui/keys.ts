@@ -3,7 +3,7 @@
 // dialog, else clears the selection, and with "Double Esc finishes the sketch" on (off by default) a second Esc within
 // ESCAPE_TWICE_MS finishes the open sketch (a blank one, nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
-// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
+// Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As…), Ctrl+O loads and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
@@ -22,7 +22,7 @@ import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./s
 import { dragCancel } from "./sketch/drag";
 import { canvasDragCancel } from "./viewport/canvasPick";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
-import { newDesign, openDesign, saveDesign } from "./file";
+import { loadCommand, newDesign, saveAsCommand, saveCommand } from "./file";
 import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
 import { voiceBusy } from "./voice";
@@ -93,7 +93,7 @@ export function installKeys(): () => void {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     // Ctrl+, opens Preferences (prefs.rs, the File menu's key), also from a field.
-    const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
+    const run = k === "s" ? (e.shiftKey ? saveAsCommand : saveCommand) : e.shiftKey ? null : k === "o" ? loadCommand : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
     if (!run) return;
     e.preventDefault();
     // Not behind any modal window (Preferences, Demos, About, MCP Tutorial, the storage Save and Open dialogs): Ctrl+,

@@ -149,6 +149,35 @@ let saves = 0;
  *  back on the design. A later Save cancelled, or still at its picker, has written nothing and stops none of that. */
 let lastWritten = 0;
 
+/** File > Save (Ctrl+S): the design back to where it was loaded from or last saved (its local file, or a
+ *  StorageBackend such as GitHub); a design saved nowhere yet opens the Save dialog, as Save As… does. With a FileIO
+ *  stand-in (tests) or no dialogs registered, the local file's Save. */
+export async function saveCommand(): Promise<boolean> {
+  const hooks = getStorageHooks();
+  if (io !== null || !hooks || useStore.getState().doc.handle !== null) return saveDesign();
+  const handled = await hooks.saveCurrent();
+  if (handled !== null) return handled;
+  hooks.openDialog("save");
+  return false;
+}
+
+/** File > Save As… (Ctrl+Shift+S): the Save dialog (Browser Workspace, local file or folder, GitHub, Dropbox, …); with
+ *  a FileIO stand-in (tests) or no dialogs registered, the local file picker. */
+export async function saveAsCommand(): Promise<boolean> {
+  const hooks = getStorageHooks();
+  if (io !== null || !hooks) return saveDesign(true);
+  hooks.openDialog("save");
+  return false;
+}
+
+/** File > Load… (Ctrl+O): the Load dialog; with a FileIO stand-in (tests) or no dialogs registered, the file picker. */
+export async function loadCommand(): Promise<boolean> {
+  const hooks = getStorageHooks();
+  if (io !== null || !hooks) return openDesign();
+  hooks.openDialog("load");
+  return false;
+}
+
 /** Save (or Save As…, `as`): the design to its file (or its active StorageBackend when opened from one). */
 export async function saveDesign(as = false, override?: { readonly name?: string | undefined; readonly previewPng?: Uint8Array | null | undefined }): Promise<boolean> {
   // When saving directly (not Save As) in the real browser (no test FileIO stand-in) for a design loaded from a

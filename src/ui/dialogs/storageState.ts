@@ -8,6 +8,8 @@ export const useStorageDialog = create<{ readonly dialog: "save" | "load" | null
 export interface StorageHooks {
   saveCurrent(): Promise<boolean | null>;
   clearCurrent(): void;
+  /** Opens the Save or Load dialog (File > Save As… and Load…). */
+  openDialog(kind: "save" | "load"): void;
 }
 
 let hooks: StorageHooks | null = null;

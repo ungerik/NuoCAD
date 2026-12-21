@@ -15,7 +15,7 @@ import type { Transport } from "../src/runtime/client.js";
 import type { Envelope, Request } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { OpfsBackend, StorageRegistry, opfsLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
-import { openHandedOver, saveDesign, setFileIO } from "../src/ui/file.js";
+import { loadCommand, openHandedOver, saveAsCommand, saveCommand, saveDesign, setFileIO } from "../src/ui/file.js";
 import { configurePrefsStorage, type PrefsStorage } from "../src/ui/prefs.js";
 import {
   addOpenDesignScreenshot,
@@ -340,6 +340,46 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     expect(loaded.ok).toBe(true);
     expect(useStore.getState().snapshot?.state.bodies.map((b) => b.name)).toEqual(["Box"]);
     expect(useStore.getState().doc.name).toBe("Bracket");
+  });
+
+  // File > Load… (Ctrl+O) and Save As… (Ctrl+Shift+S) open the storage dialogs, so GitHub, Dropbox and the rest are
+  // reachable from the usual menu items; Save (Ctrl+S) saves back where the design came from, and asks with the Save
+  // dialog when it came from nowhere. A FileIO stand-in keeps the local file pickers the other file tests rely on.
+  it("routes File > Load…, Save and Save As… through the storage dialogs", async () => {
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
+    await useStore.getState().connect(inProcessTransport(rt));
+    const workspace = fakeOpfsDir("workspace");
+    const reg = new StorageRegistry();
+    reg.register(new OpfsBackend(async () => workspace), { isDefault: true });
+    setStorageRegistry(reg);
+    const dialog = () => useStorageUI.getState().dialog;
+
+    expect(await loadCommand()).toBe(false);
+    expect(dialog()).toBe("load");
+    useStorageUI.getState().closeStorageDialog();
+    expect(await saveAsCommand()).toBe(false);
+    expect(dialog()).toBe("save");
+    useStorageUI.getState().closeStorageDialog();
+    // A design saved nowhere yet: Save asks where, as Save As… does.
+    expect(await saveCommand()).toBe(false);
+    expect(dialog()).toBe("save");
+    useStorageUI.getState().closeStorageDialog();
+
+    // Once saved to a backend, Save writes there again without a dialog; Save As… still asks.
+    expect((await saveDesignToBackend(opfsLocator("Bracket", "directory"))).ok).toBe(true);
+    expect(await saveCommand()).toBe(true);
+    expect(dialog()).toBeNull();
+    expect(await saveAsCommand()).toBe(false);
+    expect(dialog()).toBe("save");
+    useStorageUI.getState().closeStorageDialog();
+
+    // With a FileIO stand-in, Save As… is the local file's picker, as before the dialogs.
+    const saves: string[] = [];
+    setFileIO({ pick: async () => null, save: async (name: string) => (saves.push(name), null), confirm: () => true });
+    expect(await saveAsCommand()).toBe(false); // the picker was cancelled
+    expect([saves, dialog()]).toEqual([["Bracket.nuocad"], null]);
   });
 
   // Value: protects=saveLocalDirectoryInBrowser and loadLocalDirectoryInBrowser ignore rules, stale-file pruning, and MAX_PART_BYTES bounds;

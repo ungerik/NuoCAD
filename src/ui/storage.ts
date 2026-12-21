@@ -691,8 +691,13 @@ export function resetOpenDesignAutoPreview(): void {
   s.setDoc({ ...doc, project: setAutoPreview(doc.project), changed: true });
 }
 
-// Wire Ctrl+S / File > Save back to the active StorageBackend (and clear on New Design / Open Local File).
+// Wire Ctrl+S / File > Save back to the active StorageBackend (and clear on New Design or a local file loaded), and
+// File > Load… / Save As… to the dialogs.
 registerStorageHooks({
+  openDialog(kind) {
+    if (kind === "save") useStorageUI.getState().openSaveDialog();
+    else useStorageUI.getState().openLoadDialog();
+  },
   async saveCurrent() {
     const cur = useStorageUI.getState().currentSaved;
     if (!cur) return null;
