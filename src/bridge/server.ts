@@ -460,7 +460,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       for (const job of jobs.values()) cancel(job);
       // The programs the adapters started (and only those) are stopped; wait a little for them to go.
       const mine = [...owned];
-      for (const c of mine) stopTree(c, 2000);
+      for (const c of mine) void stopTree(c, 2000);
       await Promise.all(mine.map((c) => (c.exitCode !== null || c.signalCode !== null ? null : new Promise((r) => c.once("exit", r)))));
       for (const t of purgeTimers) clearTimeout(t);
       await new Promise<void>((resolve) => {

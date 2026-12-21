@@ -29,6 +29,8 @@ interface Fake {
 let setupCalls = 0;
 const fake: Fake = { configs: [], tokens: [], runs: [], cancelled: [], answer: async () => ({ ok: true, output: { svg: "<svg/>" } }) };
 let kept: TokenState = { hasToken: false, encrypted: true };
+/** What the main process says when it could not keep a token (the next start's test sets it). */
+let keepProblem: string | undefined;
 const api: DesktopApi = {
   edition: "desktop",
   version: "0.0.0",
@@ -37,7 +39,7 @@ const api: DesktopApi = {
   document: () => undefined,
   compute: {
     configure: (c) => void fake.configs.push(c),
-    setToken: async (t) => (fake.tokens.push(t), (kept = { hasToken: !!t, encrypted: true })),
+    setToken: async (t) => (fake.tokens.push(t), (kept = { hasToken: !!t, encrypted: true, ...(t && keepProblem ? { problem: keepProblem } : {}) })),
     tokenState: async () => kept,
     run: (job, task, onProgress) => (fake.runs.push({ job, task }), fake.answer(job, onProgress)),
     cancel: (job) => void fake.cancelled.push(job),
@@ -209,5 +211,32 @@ describe("compute in the desktop edition", () => {
     expect(policy).toContain(`Preferences › ${page.label} › ${row.label}`);
     expect(help).toContain("Check for Updates");
     expect(policy).toContain("Help › Check for Updates");
+  });
+
+  // Value: protects=a token the main process could not keep is sent once a start, for the address set at the start,
+  // and the user's Forget (or Keep) replaces the copy left in the page, so it never comes back later bound to another
+  // address; fails_when=followDesktop sends it again at each settings change, or Forget leaves the page's copy;
+  // why_new=adversarial review (Codex: the sequence demo, null, demo); seam=a fresh start of the module; no_claim=the
+  // main process's own refusal (tests/electron-compute.test.ts).
+  it("sends a token it could not move once, and Forget removes the page's copy", async () => {
+    keepProblem = "The token could not be kept on this computer (EACCES): it lasts until the app quits.";
+    fake.tokens.length = 0;
+    vi.resetModules();
+    const fresh = (await import("../src/ui/compute")) as ComputeModule;
+    const prefs = (await import("../src/ui/prefs")) as { configurePrefsStorage: typeof configurePrefsStorage };
+    data.set("nuocad.compute", JSON.stringify({ provider: "hfSpace", space: "a/b", hfToken: HF }));
+    prefs.configurePrefsStorage({ storage: store });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.tokens).toEqual([HF]);
+    expect(fresh.computeSettings().hfToken).toBe(HF);
+    fresh.setComputeSettings({ space: "c/d" });
+    fresh.setComputeSettings({ provider: "local" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.tokens).toEqual([HF]);
+    await fresh.setDesktopToken("");
+    expect(fake.tokens).toEqual([HF, null]);
+    expect(fresh.computeSettings().hfToken).toBe("");
+    expect(data.get("nuocad.compute")).not.toContain(HF);
+    keepProblem = undefined;
   });
 });

@@ -234,6 +234,21 @@ describe("the desktop's agent listener", () => {
     expect(fs.readFileSync(path.join(dir, "bridge-current.port"), "utf8").trim()).toBe(String(bridgePort));
   });
 
+  // Value: protects=the bridge's client credential never goes to a stranger: a program that took a gone bridge's port and
+  // answers /v1/health with another name is not named in the port file, so nuocad-mcp does not send it the credential;
+  // fails_when=stop restores the earlier port for any holder; why_new=ship review pass 2 (targeted, Codex); seam=none;
+  // no_claim=a stranger that calls itself nuocad-bridge.
+  it("names no stranger in the port file when it stops", async () => {
+    const held = http.createServer((_req, res) => (res.writeHead(200, { "Content-Type": "application/json" }), res.end(JSON.stringify({ ok: true, name: "other-service" }))));
+    await new Promise<void>((r) => held.listen(0, "127.0.0.1", () => r()));
+    closers.push(() => new Promise<void>((r) => held.close(() => r())));
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, "bridge-current.port"), `${(held.address() as AddressInfo).port}\n`);
+    const { server, port } = await desktopServer({ stateDir: dir });
+    await server.configure({ on: false, port });
+    expect(fs.existsSync(path.join(dir, "bridge-current.port"))).toBe(false);
+  });
+
   // Value: protects=a debug window left open after the listener stopped or moved holds a credential nothing answers to,
   // so a program that takes the old port learns nothing from it, and the new listener refuses it; fails_when=the debug
   // access survives stop; why_new=adversarial review; seam=none; no_claim=main.ts closing the debug window.

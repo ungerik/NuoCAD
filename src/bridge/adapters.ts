@@ -84,12 +84,48 @@ export function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-/** SIGTERM, then SIGKILL after `graceMs` if it is still there. */
-export function stopTree(child: ChildProcess, graceMs = 3000): void {
-  killTree(child, "SIGTERM");
-  const t = setTimeout(() => killTree(child, "SIGKILL"), graceMs);
-  t.unref?.();
-  child.once("exit", () => clearTimeout(t));
+/** Whether anything of the process group `pid` is left (a program it started may outlive it). */
+function groupLeft(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** SIGTERM to the program and what it started, then SIGKILL after `graceMs` to whatever of them is still there; the
+ *  program leaving first does not spare the rest of its group. Settles once all of it is gone (or was sent SIGKILL). */
+export function stopTree(child: ChildProcess, graceMs = 3000): Promise<void> {
+  const pid = child.pid;
+  if (pid === undefined) return Promise.resolve();
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  if (group) {
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {
+      if (!exited()) child.kill("SIGTERM");
+    }
+  } else killTree(child, "SIGTERM");
+  const left = () => (group ? groupLeft(pid) : !exited());
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const look = () => {
+      if (!left()) return resolve();
+      if (Date.now() - started >= graceMs) {
+        if (group) {
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
+            /* gone meanwhile */
+          }
+        } else killTree(child, "SIGKILL");
+        return resolve();
+      }
+      setTimeout(look, 50);
+    };
+    look();
+  });
 }
 
 /** The last `n` characters of a growing text. */
@@ -122,9 +158,13 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
           if ("ok" in r) resolve(r.ok);
           else reject(r.err);
         };
+        // A job ends once its program has: a slot (an adapter's concurrency) it frees is free, not still held by a
+        // program that is still stopping.
+        let stopping = false;
         const fail = (err: ComputeError) => {
-          stopTree(child);
-          finish({ err });
+          if (settled || stopping) return;
+          stopping = true;
+          void stopTree(child).then(() => finish({ err }));
         };
         const onAbort = () => fail(new ComputeError("cancelled", "Cancelled."));
         ctx.signal.addEventListener("abort", onAbort);
@@ -173,7 +213,8 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
           buf += outText.end();
           stderr = tail(stderr + errText.end());
           if (buf.trim()) line(buf.trim());
-          if (settled) return;
+          // Being stopped: the job ends with why it was (cancelled, a timeout), once all of the program has gone.
+          if (settled || stopping) return;
           if (result && "err" in result) return finish(result);
           if (result && code === 0) return finish(result);
           const why = signal ? `was killed (${signal})` : `exited with ${code}`;

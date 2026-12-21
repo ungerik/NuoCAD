@@ -17,7 +17,7 @@ import { defaultConfigPath, defaultSettings, parseSettings, takesKind, type Adap
 import { wireInput, wireOutput } from "../compute/bridgeClient.js";
 import { ComputeError, isComputeError, redact } from "../compute/errors.js";
 import { createComputeHost, missingSetting } from "../compute/host.js";
-import { spaceUrl } from "../compute/hfSpace.js";
+import { DEFAULT_SPACE, spaceUrl } from "../compute/hfSpace.js";
 import type { ComputeTask, Progress, ProviderConfig } from "../compute/types.js";
 import { errorText } from "../util/error.js";
 import type { DesktopComputeConfig, JobAnswer, TokenState } from "./api.js";
@@ -92,19 +92,33 @@ export function parseTask(v: unknown): ComputeTask | null {
 const TOKEN_FILE = "compute-token.json";
 
 /** Hugging Face's own hosts: the HF token may always go there. */
-const HF_HOST = /(^|\.)(huggingface\.co|hf\.space|huggingface\.cloud)$/i;
+/** Hugging Face's own hosts, which the token may always reach. A Space (`*.hf.space`) or an Inference Endpoint
+ *  (`*.huggingface.cloud`) runs whoever made it's code, so the token reaches one only if it was kept for it, or it is
+ *  the default Space the app names. */
+const HF_HOST = /(^|\.)huggingface\.co$/i;
+const DEFAULT_ORIGIN = (() => {
+  const u = spaceUrl(DEFAULT_SPACE);
+  return u ? new URL(u).origin : null;
+})();
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Where a provider's requests go, for the token's checks: the web address its settings give, or null (unset, or a
- *  Space id that is not one, which the provider itself then names). */
-function destinationOf(c: DesktopComputeConfig): URL | null {
+/** Where a provider's requests go, for the token's checks: the web address its settings give, null when unset (or a
+ *  Space id that is not one, which the provider itself then names), or "bad" for one that does not parse. */
+function destinationOf(c: DesktopComputeConfig): URL | null | "bad" {
   const raw = c.provider === "hfEndpoint" ? c.endpointUrl.trim() : c.provider === "hfSpace" ? spaceUrl(c.space) : null;
   if (!raw) return null;
   try {
-    return new URL(raw);
+    const u = new URL(raw);
+    return u.hostname ? u : "bad";
   } catch {
-    return null;
+    return "bad";
   }
+}
+
+/** The origin a token kept now is kept for: null where it needs none (unset, or Hugging Face's own hosts). */
+function keptOrigin(c: DesktopComputeConfig): string | null {
+  const to = destinationOf(c);
+  return to && to !== "bad" && !HF_HOST.test(to.hostname) ? to.origin : null;
 }
 
 /** The HF token the main process may send to `c`'s destination, or why not. The page sets the destination, so a page
@@ -113,18 +127,25 @@ function destinationOf(c: DesktopComputeConfig): URL | null {
 export function tokenFor(c: DesktopComputeConfig, token: string, keptFor: string | null): string {
   const to = destinationOf(c);
   if (!to) return token;
+  if (to === "bad") throw new ComputeError("not_configured", "The address in Preferences › Compute is not a web address: use an https address.");
   if (to.protocol !== "https:" && to.protocol !== "http:") throw new ComputeError("not_configured", `${to.protocol} is not a web address the app reaches: use an https address in Preferences › Compute.`);
   if (!token) return token;
   if (to.protocol === "http:" && !LOOPBACK.has(to.hostname)) throw new ComputeError("not_configured", `The Hugging Face token goes over https only, and ${to.origin} is http: use its https address.`);
-  if (HF_HOST.test(to.hostname) || to.origin === keptFor) return token;
+  if (HF_HOST.test(to.hostname) || to.origin === keptFor || to.origin === DEFAULT_ORIGIN) return token;
   throw new ComputeError("not_configured", `The Hugging Face token was kept for ${keptFor ?? "Hugging Face"}, not ${to.origin}: to send it there, Forget Token and keep it again with this address set.`);
 }
 
 /** Writes `text` to `file` whole or not at all, readable by this account only. */
 function writeWhole(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, text, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    // No copy of the token is left behind beside the file (a plaintext one where the system has no keychain).
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
@@ -162,7 +183,8 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
       try {
         const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { data?: unknown; encrypted?: unknown; for?: unknown };
         if (typeof saved.data !== "string") return;
-        token = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
+        const kept = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
+        token = kept;
         keptFor = typeof saved.for === "string" ? saved.for : null;
         stored = saved.encrypted === true ? "encrypted" : "file";
       } catch {
@@ -242,12 +264,12 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
     },
 
     setToken(v) {
+      // Kept for the destination set when Keep was asked, not when its turn comes: a settings change meanwhile does not
+      // move it elsewhere.
+      const origin = keptOrigin(config);
       const op = tokenOps.then(async () => {
         await loadToken();
         const t = typeof v === "string" ? v.trim().slice(0, 512) : "";
-        // Kept for the destination set now (an HF host needs none: tokenFor lets it through).
-        const to = destinationOf(config);
-        const origin = to && !HF_HOST.test(to.hostname) ? to.origin : null;
         token = t || null;
         keptFor = token ? origin : null;
         problem = null;
@@ -258,10 +280,17 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
             stored = null;
           }
         } catch (e) {
-          stored = token ? null : stored;
-          problem = token
-            ? `The token could not be kept on this computer (${errorText(e)}): it lasts until the app quits.`
-            : `The token could not be removed from this computer (${errorText(e)}): it comes back at the next start.`;
+          if (token) {
+            // The token kept before must not come back at the next start in its place (it may be kept elsewhere).
+            let gone = true;
+            try {
+              fs.rmSync(file, { force: true });
+            } catch {
+              gone = false;
+            }
+            stored = null;
+            problem = `The token could not be kept on this computer (${errorText(e)}): it lasts until the app quits${gone ? "" : ", and the one kept before comes back at the next start"}.`;
+          } else problem = `The token could not be removed from this computer (${errorText(e)}): it comes back at the next start.`;
         }
         return state();
       });
@@ -339,17 +368,7 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
     async close() {
       for (const a of jobs.values()) a.abort();
       // Waits for each program to exit: SIGTERM, then SIGKILL after 2 s, so none outlives the app.
-      await Promise.all(
-        [...owned].map(
-          (c) =>
-            new Promise<void>((resolve) => {
-              if (c.exitCode !== null || c.signalCode !== null) return resolve();
-              const t = setTimeout(resolve, 2500);
-              c.once("exit", () => (clearTimeout(t), resolve()));
-              stopTree(c, 2000);
-            }),
-        ),
-      );
+      await Promise.all([...owned].map((c) => stopTree(c, 2000)));
     },
   };
 }

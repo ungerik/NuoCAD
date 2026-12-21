@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_SPACE } from "../src/compute/hfSpace.js";
 import { createDesktopCompute, parseConfig, parseTask, tokenFor, type SecretBox } from "../src/electron/compute.js";
 
 const RUNNER = path.resolve(__dirname, "fixtures/bridge/fake-runner.mjs");
@@ -92,8 +93,8 @@ describe("the HF token", () => {
       return new Response(`refused for ${TOKEN}`, { status: 500 });
     }) as typeof fetch;
     const c = createDesktopCompute({ userData: tmp(), box: keychain, fetch: echo });
-    await c.setToken(TOKEN);
     c.configure({ provider: "hfEndpoint", endpointUrl: "https://example.endpoints.huggingface.cloud", endpointModel: "baidu/Unlimited-SVG", space: "" });
+    await c.setToken(TOKEN);
     const a = await c.run("j1", { kind: "svg.vectorize", input: { image: PNG } }, () => undefined);
     expect(seen[0]).toBe(`Bearer ${TOKEN}`);
     expect(a.ok).toBe(false);
@@ -106,12 +107,19 @@ describe("where the HF token may go", () => {
   const space = (s: string) => ({ provider: "hfSpace" as const, endpointUrl: "", endpointModel: "", space: s });
 
   // Value: protects=the page (or an agent typing into Preferences) cannot point the kept token at a host of its choosing,
-  // nor send it in plain text, nor make the main process read a local file; fails_when=tokenFor lets any origin, http to
-  // another computer, or a file: address through; why_new=adversarial review (the token reached an unrelated host);
-  // seam=none; no_claim=Hugging Face's own redirects.
-  it("goes to Hugging Face's hosts, or the address it was kept for, over https only", () => {
-    expect(tokenFor(at("https://x1.us-east-1.aws.endpoints.huggingface.cloud/v1"), TOKEN, null)).toBe(TOKEN);
-    expect(tokenFor(space("owner/name"), TOKEN, null)).toBe(TOKEN);
+  // nor send it in plain text, nor make the main process read a local file; fails_when=tokenFor lets any origin, any
+  // Space or Inference Endpoint (whoever made it runs its code), an address that does not parse, http to another
+  // computer, or a file: address through; why_new=adversarial review (the token reached an unrelated host, then a Space
+  // anyone can make, then an unparsable address); seam=none; no_claim=Hugging Face's own redirects.
+  it("goes to Hugging Face's hosts, the default Space, or the address it was kept for, over https only", () => {
+    expect(tokenFor(at("https://router.huggingface.co/v1"), TOKEN, null)).toBe(TOKEN);
+    expect(tokenFor(space(DEFAULT_SPACE), TOKEN, null)).toBe(TOKEN);
+    expect(tokenFor(space("owner/name"), TOKEN, "https://owner-name.hf.space")).toBe(TOKEN);
+    expect(() => tokenFor(space("attacker/x"), TOKEN, null)).toThrow(/kept for Hugging Face, not https:\/\/attacker-x\.hf\.space/);
+    expect(() => tokenFor(at("https://x1.us-east-1.aws.endpoints.huggingface.cloud/v1"), TOKEN, null)).toThrow(/kept for Hugging Face/);
+    expect(tokenFor(at("https://x1.us-east-1.aws.endpoints.huggingface.cloud/v1"), TOKEN, "https://x1.us-east-1.aws.endpoints.huggingface.cloud")).toBe(TOKEN);
+    expect(() => tokenFor(at("http://"), TOKEN, null)).toThrow(/not a web address/);
+    expect(() => tokenFor(at("not a url"), TOKEN, null)).toThrow(/not a web address/);
     expect(tokenFor(at("https://gpu.example.com/v1"), TOKEN, "https://gpu.example.com")).toBe(TOKEN);
     expect(tokenFor(at("http://127.0.0.1:10000/v1"), TOKEN, "http://127.0.0.1:10000")).toBe(TOKEN);
     expect(() => tokenFor(at("https://elsewhere.example/v1"), TOKEN, "https://gpu.example.com")).toThrow(/kept for https:\/\/gpu\.example\.com, not https:\/\/elsewhere\.example/);
@@ -137,6 +145,41 @@ describe("where the HF token may go", () => {
     c.configure(at("https://gpu.example.com/v1"));
     await c.run("j2", { kind: "svg.vectorize", input: { image: PNG } }, () => undefined);
     expect(seen[0]).toMatch(/^https:\/\/gpu\.example\.com\//);
+  });
+
+  // Value: protects=Keep binds the token to the address set when it was asked, not to one set while it waited its turn
+  // behind another token operation; fails_when=setToken reads the settings inside its queued turn again; why_new=
+  // adversarial review (the token was bound to the address set after Keep); seam=a slow keychain; no_claim=the UI.
+  it("is kept for the address set when Keep was asked, not one set while it waited", async () => {
+    const seen: string[] = [];
+    const record = (async (url: unknown) => (seen.push(String(url)), new Response("{}", { status: 500 }))) as typeof fetch;
+    let release = () => {};
+    const slow: SecretBox = { ...keychain, encrypt: (t) => new Promise((r) => (release = () => void keychain.encrypt(t).then(r))) };
+    const c = createDesktopCompute({ userData: tmp(), box: slow, fetch: record });
+    c.configure(at("https://gpu.example.com/v1"));
+    const first = c.setToken(TOKEN);
+    const second = c.setToken(TOKEN);
+    c.configure(at("https://elsewhere.example/v1"));
+    for (let i = 0; i < 20 && (await Promise.race([first.then(() => true), new Promise((r) => setTimeout(() => r(false), 5))])) === false; i++) release();
+    await first;
+    for (let i = 0; i < 20 && (await Promise.race([second.then(() => true), new Promise((r) => setTimeout(() => r(false), 5))])) === false; i++) release();
+    await second;
+    expect(await c.run("j1", { kind: "svg.vectorize", input: { image: PNG } }, () => undefined)).toMatchObject({ ok: false, code: "not_configured" });
+    expect(seen).toEqual([]);
+  });
+
+  // Value: protects=a token that could not be written leaves no copy of itself beside the file (plaintext where there is
+  // no keychain), and says whether the one kept before comes back; fails_when=writeWhole leaves its tmp file after a
+  // failed rename, or the message claims the token lasts only until quit while the old one stays; why_new=adversarial
+  // review; seam=a folder where the token file goes (the rename and the remove both fail); no_claim=EPERM on Windows.
+  it("leaves no copy behind when the token could not be written, and says the old one comes back", async () => {
+    const userData = tmp();
+    fs.mkdirSync(path.join(userData, "compute-token.json"));
+    fs.writeFileSync(path.join(userData, "compute-token.json", "x"), "");
+    const c = createDesktopCompute({ userData, box: noKeychain, fetch: noFetch });
+    const k = await c.setToken(TOKEN);
+    expect(k).toMatchObject({ hasToken: true, problem: expect.stringContaining("the one kept before comes back") });
+    expect(fs.readdirSync(userData).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
   // Value: protects=a token that could not be written says so instead of claiming it is kept, and a Forget is never
@@ -251,6 +294,41 @@ describe("This computer", () => {
     expect(await first).toMatchObject({ ok: false, code: "cancelled" });
     expect(await second).toMatchObject({ ok: true });
   });
+
+  // Value: protects=a cancelled job, and quitting, end everything the program started, not only the program: a worker
+  // that ignores SIGTERM under a wrapper that does not would keep a GPU busy, and a job's slot would be free while it
+  // still runs; fails_when=stopTree spares the group once its leader exits, or a job ends before its program's group
+  // has; why_new=adversarial review (Codex reproduced both); seam=fake-runner's wrapper mode; no_claim=Windows, where
+  // taskkill /T ends the tree.
+  it.skipIf(process.platform === "win32")("ends what the program started too, before the job or close() ends", async () => {
+    const gone = async (pid: number) => {
+      for (let i = 0; i < 20; i++) {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          return true;
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return false;
+    };
+    const dir = tmp();
+    const c = createDesktopCompute({ userData: dir, box: keychain, fetch: noFetch, configFile: config(dir) });
+    c.configure({ provider: "local", endpointUrl: "", endpointModel: "", space: "" });
+    const started = async (job: string, pidFile: string) => {
+      const run = c.run(job, { kind: "aero.polar", input: { mode: "wrapper", pidFile } }, () => undefined);
+      for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+      return { run, worker: Number(fs.readFileSync(pidFile, "utf8")) };
+    };
+    const a = await started("j1", path.join(dir, "pid1"));
+    c.cancel("j1");
+    expect(await a.run).toMatchObject({ ok: false, code: "cancelled" });
+    expect(await gone(a.worker)).toBe(true);
+    const b = await started("j2", path.join(dir, "pid2"));
+    await c.close();
+    expect(await gone(b.worker)).toBe(true);
+    expect(await b.run).toMatchObject({ ok: false });
+  }, 20_000);
 
   // Value: protects=quitting the app ends the programs it started for This computer before it goes, so none keeps a GPU
   // busy afterwards; fails_when=close() returns before the program exited; why_new=adversarial review; seam=none;

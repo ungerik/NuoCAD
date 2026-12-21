@@ -61,6 +61,8 @@ let pageReady = false;
 const toOpen: string[] = [];
 /** Restart to Update was chosen: the update installs once the window has closed (it asks about unsaved changes first). */
 let installOnClose = false;
+/** The installer was started: closing the last window does not quit, the install does (or its failure opens one). */
+let installStarted = false;
 /** Counts the window's pages: a design read for one page is not handed to the next (it waits for that one's ready). */
 let pageGeneration = 0;
 /** Whether openGiven is handing designs over now: one at a time, in the order given. */
@@ -90,8 +92,9 @@ async function openGiven(): Promise<void> {
         if (!stat.isFile()) throw new Error("not a file");
         if (stat.size > MAX_OPEN_BYTES) throw new Error(`larger than ${MAX_OPEN_BYTES / 2 ** 20} MiB`);
         const bytes = new Uint8Array(await fs.readFile(file));
-        // The page went while it was read: the design stays first in line for the next one.
-        if (page !== pageGeneration || !pageReady || target.isDestroyed()) return;
+        // The page went while it was read: the design stays first in line, and the loop gives it to the next page if that
+        // one is ready already (its own openGiven returned, as this one was running), or ends until its ready.
+        if (page !== pageGeneration || !pageReady || target.isDestroyed()) continue;
         target.webContents.send(CHANNELS.openFile, { name: path.basename(file), bytes });
       } catch (err) {
         if (!target.isDestroyed()) void dialog.showMessageBox(target, { type: "error", message: `${path.basename(file)} could not be opened.`, detail: errorText(err) });
@@ -223,7 +226,12 @@ function createWindow(): BrowserWindow {
   });
   w.on("closed", () => {
     if (win === w) (win = null), pageGone("the window closed");
-    if (installOnClose) (installOnClose = false), updates.install();
+    if (installOnClose) {
+      installOnClose = false;
+      // Set first: a failure reported at once (installFailed) clears it, and the window it opens stays.
+      installStarted = true;
+      if (!updates.install()) installStarted = false;
+    }
   });
   // A reload starts a page that has not taken given designs yet: they wait for its ready. Its agent link ends, and the
   // calls it held answer Unavailable at once.
@@ -306,6 +314,12 @@ const updates = createUpdates({
   updater: updateMode === "off" ? noUpdater : autoUpdater,
   mode: updateMode,
   send: (state) => win && !win.isDestroyed() && win.webContents.send(CHANNELS.updateState, state),
+  // The window closed for the install, so the app would end with nothing said: it says why, and opens its window again.
+  installFailed: (message) => {
+    installStarted = false;
+    dialog.showErrorBox("NuoCAD could not update", `${message[0]!.toUpperCase()}${message.slice(1)}. Help › Check for Updates fetches it again.`);
+    if (!win && app.isReady()) win = createWindow();
+  },
 });
 ipcMain.handle(CHANNELS.updateGet, (e) => (fromApp(e) ? updates.state() : null));
 ipcMain.on(CHANNELS.updateAuto, (e, auto: unknown) => fromApp(e) && updates.configure(auto));
@@ -432,6 +446,6 @@ app.on("activate", () => {
   if (!win && app.isReady()) win = createWindow();
 });
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (process.platform !== "darwin" && !installStarted) app.quit();
 });
 

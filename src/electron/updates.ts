@@ -28,6 +28,8 @@ export interface UpdatesOptions {
   readonly mode: UpdateMode;
   /** Tells the page each change of the state. */
   readonly send: (state: UpdateState) => void;
+  /** Restart to Update could not install (after the window closed for it): the app says so without a page. */
+  readonly installFailed?: (message: string) => void;
   /** The first automatic check after the page said it may (default 10 s), and the ones after it (default a day). */
   readonly firstDelayMs?: number;
   readonly intervalMs?: number;
@@ -39,8 +41,9 @@ export interface Updates {
   configure(auto: unknown): void;
   /** Help › Check for Updates: answers once the check has an answer. */
   check(): Promise<UpdateState>;
-  /** Help › Restart to Update: quits and installs the downloaded version (the window still asks about unsaved changes). */
-  install(): void;
+  /** Help › Restart to Update: quits and installs the downloaded version (the window still asks about unsaved changes).
+   *  False when it did not start (nothing downloaded, or the installer failed at once). */
+  install(): boolean;
   close(): void;
 }
 
@@ -86,6 +89,7 @@ export function createUpdates(o: UpdatesOptions): Updates {
   const installFailed = (err: unknown) => {
     installing = false;
     set({ phase: "error", message: `the downloaded version could not be installed: ${shortError(err)}` });
+    o.installFailed?.(state.message!);
   };
   // A background check's error never hides a downloaded version; an install's error does, so a check can fetch again.
   u.on("error", (err) => {
@@ -138,13 +142,15 @@ export function createUpdates(o: UpdatesOptions): Updates {
     },
     check,
     install() {
-      if (state.phase !== "ready" || o.mode !== "install") return;
+      if (state.phase !== "ready" || o.mode !== "install") return false;
       installing = true;
       try {
         u.quitAndInstall();
       } catch (e) {
         installFailed(e);
+        return false;
       }
+      return true;
     },
     close: stopTimers,
   };

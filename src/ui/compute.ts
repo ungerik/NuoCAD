@@ -305,32 +305,33 @@ function tellDesktop(d: DesktopApi, s: ComputeSettings): void {
   d.compute.configure({ provider: s.provider === "bridge" ? "none" : s.provider, endpointUrl: s.endpointUrl, endpointModel: s.endpointModel, space: s.space });
 }
 
-/** Keeps the HF token in the desktop app's main process (or, with "", forgets it). */
+/** Keeps the HF token in the desktop app's main process (or, with "", forgets it). A token an earlier browser-side
+ *  setting left in the page's storage goes too: the user's Keep or Forget replaces it, so it never comes back later. */
 export async function setDesktopToken(token: string): Promise<void> {
   const d = desktop();
   if (!d) return;
   useCompute.setState({ desktopToken: await d.compute.setToken(token.trim() || null), check: { state: "idle" } });
+  if (computeSettings().hfToken) setComputeSettings({ hfToken: "" });
 }
 
 /** The desktop edition follows the settings: the main process is told each change, and a token an earlier
  *  browser-side setting left in the page's storage goes to the main process and out of the page. */
 function followDesktop(d: DesktopApi, s: ComputeSettings): void {
   tellDesktop(d, s);
-  if (s.hfToken && !movingToken) {
-    // It leaves the page's storage only once the main process kept it: a token it could not keep stays where it was.
-    movingToken = true;
+  if (s.hfToken && !movedToken) {
+    // Once a start, for the destination set at the start: a later settings change does not send it again (to where
+    // it then points). It leaves the page's storage only once the main process kept it: a token it could not keep stays
+    // where it was, for the next start.
+    movedToken = true;
     const t = s.hfToken;
-    void d.compute
-      .setToken(t)
-      .then((k) => {
-        useCompute.setState({ desktopToken: k });
-        if (!k.problem && computeSettings().hfToken === t) setComputeSettings({ hfToken: "" });
-      })
-      .finally(() => (movingToken = false));
+    void d.compute.setToken(t).then((k) => {
+      useCompute.setState({ desktopToken: k });
+      if (!k.problem && computeSettings().hfToken === t) setComputeSettings({ hfToken: "" });
+    });
   }
 }
-/** A token from the page's storage is on its way to the main process. */
-let movingToken = false;
+/** The token from the page's storage was sent to the main process (this start). */
+let movedToken = false;
 
 {
   const d = desktop();

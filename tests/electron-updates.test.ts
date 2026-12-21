@@ -79,7 +79,7 @@ describe("updates in the main process", () => {
     up.configure(false);
     await vi.advanceTimersByTimeAsync(50_000);
     expect(u.checks).toBe(2);
-    up.install();
+    expect(up.install()).toBe(false);
     expect(u.installs).toBe(0); // nothing downloaded
     answer = { version: "0.2.0" };
     expect(await up.check()).toMatchObject({ phase: "ready", version: "0.2.0", percent: 100, auto: false });
@@ -87,7 +87,7 @@ describe("updates in the main process", () => {
     // Ready stays ready: nothing newer is fetched over it, and the restart installs it.
     answer = { version: "0.3.0" };
     expect((await up.check()).version).toBe("0.2.0");
-    up.install();
+    expect(up.install()).toBe(true);
     expect([u.checks, u.installs]).toEqual([3, 1]);
     up.close();
   });
@@ -98,11 +98,14 @@ describe("updates in the main process", () => {
   it("says when the downloaded version could not be installed, and checks again after", async () => {
     let answer: "none" | { version: string } = { version: "0.2.0" };
     const u = fakeUpdater(() => answer);
-    const up = createUpdates({ updater: u, mode: "install", send: () => undefined });
+    const failed: string[] = [];
+    const up = createUpdates({ updater: u, mode: "install", send: () => undefined, installFailed: (m) => void failed.push(m) });
     expect((await up.check()).phase).toBe("ready");
     u.installFails = true;
     up.install();
     expect(up.state()).toMatchObject({ phase: "error", message: expect.stringContaining("could not be installed") });
+    // The window closed for the install, so the main process is told too (it says so in a dialog, and opens a window).
+    expect(failed).toEqual([expect.stringContaining("could not be installed")]);
     answer = "none";
     await up.check();
     expect(u.checks).toBe(2);

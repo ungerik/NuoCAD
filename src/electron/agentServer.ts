@@ -24,7 +24,7 @@ import { mcpClientToken, mcpSetupText, mcpTokenFile } from "../bridge/mcpToken.j
 import { portFile, readPortFile, removePortFile, writePortFile } from "../bridge/portFile.js";
 import { createRelay, type Relay, type TabLink } from "../bridge/relay.js";
 import { Tap } from "../bridge/tap.js";
-import { BRIDGE_PORT_RANGE, DESKTOP_NAME } from "../compute/bridgeProtocol.js";
+import { BRIDGE_NAME, BRIDGE_PORT_RANGE, DESKTOP_NAME } from "../compute/bridgeProtocol.js";
 import { errorText } from "../util/error.js";
 import type { AgentDelivered, AgentDown, AgentServerState } from "./api.js";
 
@@ -207,7 +207,7 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
     debug.close();
     debug = newDebug();
     const file = portFile(stateFile);
-    if (p !== null && removePortFile(file, p) && file && before !== null && before !== p && (await portHolder(before)) !== null) {
+    if (p !== null && removePortFile(file, p) && file && before !== null && before !== p && (await portHolder(before)) === BRIDGE_NAME) {
       try {
         writePortFile(file, before);
       } catch (e) {
