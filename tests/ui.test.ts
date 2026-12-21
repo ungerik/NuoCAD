@@ -2609,6 +2609,37 @@ describe("app state and sketch tools", () => {
     setFileIO(null);
   });
 
+  // Value: protects=a design the desktop app is handed (a .nuocad file opened with it, src/electron/main.ts) asks before
+  // dropping unsaved work as Open does, opens under its file's name, and keeps no handle, so Save asks where;
+  // fails_when=openGiven skips dropChanges, or passes a handle Save would write through; why_new=the desktop's
+  // open-file path is new (EL4); seam=src/ui/file.ts openGiven with a stand-in FileIO; no_claim=the system's events.
+  it("opens a design handed over from outside the page as Open does", async () => {
+    const { openGiven, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const calls: string[] = [];
+    let agree = false;
+    let disk: Uint8Array | null = null;
+    setFileIO({ pick: async () => null, save: async (name, bytes, handle) => (calls.push(`save ${String(handle)}`), (disk = bytes), { name, handle: "h" }), confirm: () => (calls.push("confirm"), agree) });
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(await saveDesign()).toBe(true);
+    const given = disk!;
+    await connected();
+    useStore.setState({ doc: { ...UNTITLED, name: "plate" } });
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "unsaved work");
+    calls.length = 0;
+    expect(await openGiven({ name: "bracket.nuocad", bytes: given })).toBe(false);
+    expect([calls, useStore.getState().doc.name]).toEqual([["confirm"], "plate"]);
+    agree = true;
+    expect(await openGiven({ name: "bracket.nuocad", bytes: given, handle: "ignored" })).toBe(true);
+    expect(useStore.getState().doc.name).toBe("bracket");
+    calls.length = 0;
+    await mutated({ op: "sketch.finish", params: {} }, "an edit");
+    expect(await saveDesign()).toBe(true);
+    expect(calls).toEqual(["save null"]);
+    setFileIO(null);
+  });
+
   // Value: protects=a bare log (.jsonl) opens as the design it holds and is saved as a project in a new file: Save asks
   // where (the handle Open got names the log file) and writes a zip holding the same entries under a fresh manifest;
   // fails_when=the log's handle is kept (Save overwrites the .jsonl with a zip), or the bare log is kept as the design's

@@ -30,15 +30,16 @@ export async function cad(): Promise<CadRuntime> {
   return runtime;
 }
 
-export async function bridge(over: { relayTimeoutMs?: number; relayBatchTimeoutMs?: number; relayListTimeoutMs?: number; maxMcpSessions?: number; headlessRuntime?: boolean | (() => Promise<McpSurface>) } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
+export async function bridge(over: { relayTimeoutMs?: number; relayBatchTimeoutMs?: number; relayListTimeoutMs?: number; relayMaxCallMs?: number; maxMcpSessions?: number; headlessRuntime?: boolean | (() => Promise<McpSurface>); maxRequestBytes?: number } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
   const lines: string[] = [], codes: string[] = [];
+  const { maxRequestBytes, ...options } = over;
   const b = createBridge(
-    { ...defaultSettings(), stateFile: null },
+    { ...defaultSettings(), stateFile: null, ...(maxRequestBytes !== undefined ? { maxRequestBytes } : {}) },
     {
       version: "test",
       adapters: [],
       mcpToken: CREDENTIAL,
-      ...over,
+      ...options,
       log: (l) => {
         lines.push(l);
         const m = /Pairing code: (\w{4}-\w{4})/.exec(l);
@@ -62,14 +63,14 @@ export interface Tab {
   reach(state: LinkState["state"]): Promise<void>;
 }
 
-export function tab(url: string, token: string, ctx: ToolContext, opts: { takeover?: boolean; tools?: ReturnType<typeof nuocadTools>; resources?: ReturnType<typeof nuocadResources> } = {}): Tab {
+export function tab(url: string, token: string, ctx: ToolContext, opts: { takeover?: boolean; tools?: ReturnType<typeof nuocadTools>; resources?: ReturnType<typeof nuocadResources>; fetch?: typeof fetch } = {}): Tab {
   const states: LinkState[] = [];
   const calls: (AgentCall | null)[] = [];
   const waiters: { state: string; resolve: () => void }[] = [];
   const link = startAgentLink({
     bridgeUrl: url,
     token,
-    fetch: globalThis.fetch.bind(globalThis),
+    fetch: opts.fetch ?? globalThis.fetch.bind(globalThis),
     surface: { tools: opts.tools ?? nuocadTools(), resources: opts.resources ?? nuocadResources(), context: ctx },
     ...(opts.takeover ? { takeover: true } : {}),
     retryMs: [50, 100],

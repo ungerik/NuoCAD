@@ -31,8 +31,8 @@
 <p>The controller is Erik Unger, Franz Liszt Gasse 10, 7083 Purbach am Neusiedler See, Austria,
 <a href="mailto:contact@unger.software">contact@unger.software</a>.</p>
 
-<p>NuoCAD, the CAD app at nuocad.com, runs in your browser. You need no account, and you are not asked for any
-personal data.</p>
+<p>NuoCAD, the CAD app at nuocad.com, runs in your browser, and as the desktop app in a window of its own. You need
+no account, and you are not asked for any personal data.</p>
 
 <h2>The site</h2>
 <p><strong>Pages and files.</strong> The server sends the app to your browser as files. Your browser's requests reach
@@ -59,9 +59,34 @@ for it. A Hugging Face Space or Inference Endpoint is run by Hugging Face, Inc. 
 privacy policy applies; an endpoint at another address you enter is run by whoever runs that server. We do not see the
 picture. The legal basis is your consent by choosing the service (Art. 6(1)(a) GDPR). Your token is kept in your
 browser's local storage only.</p>
-<p><strong>Links to GitHub.</strong> NuoCAD's source, its licence and the source archives of the libraries it includes
-are on GitHub. Following such a link opens GitHub, run by GitHub, Inc. in the USA, whose own privacy statement
-applies.</p>
+<p><strong>Links to GitHub.</strong> NuoCAD's source, its licence, the downloads of the desktop app and the source
+archives of the libraries it includes are on GitHub. Following such a link, or downloading the desktop app, opens
+GitHub, run by GitHub, Inc. in the USA, whose own privacy statement applies.</p>
+
+<h2>The desktop app</h2>
+<p><strong>The same app.</strong> NuoCAD's desktop app for macOS, Windows and Linux is the app above in a window of its
+own; what this page says about your designs, voice notes, Vectorize services and GitHub links holds for it, with the
+differences below. It keeps your preferences in its own folder on your computer instead of your browser's local
+storage, and records voice notes using your operating system's permission for the microphone. External links (including
+GitHub and this site's legal pages) open in your browser.</p>
+<p><strong>Agent access and local compute.</strong> Unlike the browser app, the desktop app does not connect to
+nuocad-bridge and keeps no bridge pairing token in browser storage. If you turn on Agent access, the desktop app itself
+listens on your own computer (127.0.0.1) so that an AI agent you run there can read and edit the open design directly;
+it keeps a local client credential (and, while listening, its port) in files only your account can read on your
+computer, shared with nuocad-bridge if you also use it. Nothing goes to us; what the agents you run do with the design
+is up to them. If you choose This computer for Vectorize, the app runs the programs set up in nuocad-bridge's config
+file (or the default local server on your own computer) without nuocad-bridge; nothing goes to us.</p>
+<p><strong>Vectorize services.</strong> If you choose a Vectorize service, the picture goes from the app to the service
+you chose, with your IP address and token as above. Your token is kept by the app on your computer, encrypted by your
+system's keychain where it has one or otherwise in a file only your account can read, instead of your browser's local
+storage.</p>
+<p><strong>Updates.</strong> The desktop app looks for a newer version by itself: a short while after it starts and
+then once a day, it asks GitHub Releases, and downloads a new version from there where automatic installation is
+supported. You can also ask with Help › Check for Updates. Each check and download reaches GitHub, run by GitHub, Inc.
+in the USA, with your IP address, the app's version and your operating system (no install identifier is sent); GitHub's
+own privacy statement applies, and nothing of it reaches us. The legal basis is our legitimate interest in giving you
+security fixes and corrections in time (Art. 6(1)(f) GDPR). To stop the automatic checks, turn off
+Preferences › General › Check for updates automatically; the app then reaches GitHub only when you ask.</p>
 
 <h2>Your rights</h2>
 <p>You have the right to access, rectification, erasure, restriction of processing and objection, by writing to

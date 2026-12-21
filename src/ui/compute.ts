@@ -7,7 +7,7 @@
 // project file, and every message shown passes through compute/errors.ts `redact` with them.
 
 import { create } from "zustand";
-import { DEFAULT_BRIDGE_URL } from "../compute/bridgeProtocol.js";
+import { DEFAULT_BRIDGE_PORT, DEFAULT_BRIDGE_URL, isValidPort } from "../compute/bridgeProtocol.js";
 import { pairBridge } from "../compute/bridgeClient.js";
 import { isComputeError, redact } from "../compute/errors.js";
 import { DEFAULT_SPACE } from "../compute/hfSpace.js";
@@ -15,8 +15,12 @@ import { createComputeHost, missingSetting } from "../compute/host.js";
 import type { ComputeEnv, ComputeHost, ProviderConfig } from "../compute/types.js";
 import { appStorage, onStorageChanged } from "./prefs";
 import { errorText } from "../util/error";
+import { ComputeError, type ComputeErrorCode } from "../compute/errors.js";
+import { desktop } from "./desktop";
+import type { DesktopApi, TokenState } from "../electron/api.js";
 
-export type ProviderChoice = "none" | ProviderConfig["kind"];
+/** `local` is the desktop edition's: the bridge config's programs, run by the app itself (src/electron/compute.ts). */
+export type ProviderChoice = "none" | ProviderConfig["kind"] | "local";
 
 export interface ComputeSettings {
   readonly provider: ProviderChoice;
@@ -39,6 +43,9 @@ export interface ComputeSettings {
   /** The agent may use the mouse and keyboard in this tab (the `ui` tool; V8): clicks, drags, keys and typed text, as
    *  a person's. Off by default; development mode allows it regardless. */
   readonly agentInput: boolean;
+  /** The desktop app's: the port its MCP listener takes on 127.0.0.1 (EL6), the bridge's by default, so one agent
+   *  configuration reaches either. */
+  readonly agentPort: number;
 }
 
 export const DEFAULT_COMPUTE: ComputeSettings = {
@@ -53,6 +60,7 @@ export const DEFAULT_COMPUTE: ComputeSettings = {
   agentAccess: false,
   agentMovesView: true,
   agentInput: false,
+  agentPort: DEFAULT_BRIDGE_PORT,
 };
 
 export const COMPUTE_KEY = "nuocad.compute";
@@ -67,7 +75,7 @@ export function parseComputeSettings(text: string | null): ComputeSettings {
   }
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const str = (k: keyof ComputeSettings, max = 4096) => (typeof o[k] === "string" && (o[k] as string).length <= max ? (o[k] as string) : (DEFAULT_COMPUTE[k] as string));
-  const provider = ["none", "hfEndpoint", "hfSpace", "bridge"].includes(o["provider"] as string) ? (o["provider"] as ProviderChoice) : DEFAULT_COMPUTE.provider;
+  const provider = ["none", "hfEndpoint", "hfSpace", "bridge", "local"].includes(o["provider"] as string) ? (o["provider"] as ProviderChoice) : DEFAULT_COMPUTE.provider;
   const t = o["temperature"];
   return {
     provider,
@@ -81,6 +89,7 @@ export function parseComputeSettings(text: string | null): ComputeSettings {
     agentAccess: o["agentAccess"] === true,
     agentMovesView: o["agentMovesView"] !== false,
     agentInput: o["agentInput"] === true,
+    agentPort: isValidPort(o["agentPort"]) ? o["agentPort"] : DEFAULT_COMPUTE.agentPort,
   };
 }
 
@@ -92,6 +101,9 @@ interface ComputeState {
   readonly check: Check;
   /** Pairing's last answer. */
   readonly pairing: Check;
+  /** In the desktop edition: whether its main process keeps an HF token (the page never holds it); null elsewhere, or
+   *  before the main process answered. */
+  readonly desktopToken: TokenState | null;
 }
 
 function stored(): ComputeSettings {
@@ -102,7 +114,7 @@ function stored(): ComputeSettings {
   }
 }
 
-export const useCompute = create<ComputeState>(() => ({ settings: stored(), check: { state: "idle" }, pairing: { state: "idle" } }));
+export const useCompute = create<ComputeState>(() => ({ settings: stored(), check: { state: "idle" }, pairing: { state: "idle" }, desktopToken: null }));
 
 onStorageChanged(() => useCompute.setState({ settings: stored(), check: { state: "idle" }, pairing: { state: "idle" } }));
 
@@ -159,11 +171,15 @@ export function providerConfig(s: ComputeSettings = computeSettings()): Provider
       return { kind: "hfSpace", space: s.space, token: s.hfToken };
     case "bridge":
       return { kind: "bridge", url: s.bridgeUrl, token: s.bridgeToken };
+    case "local":
+      return null;
   }
 }
 
 /** Why the chosen provider cannot run yet (none chosen, a field empty, not paired), or null. */
 export function computeUnready(s: ComputeSettings = computeSettings()): string | null {
+  if (desktop()) return desktopUnready(s);
+  if (s.provider === "local") return "This computer runs compute in the desktop app only: choose another provider.";
   const c = providerConfig(s);
   if (!c) return "No compute provider is set up.";
   const missing = missingSetting(c);
@@ -179,6 +195,8 @@ export function setComputeEnv(e: ComputeEnv | null): void {
 
 /** A host for the settings now (a test may hand its own to the vectorize flow instead). */
 export function computeHost(s: ComputeSettings = computeSettings()): ComputeHost | null {
+  const d = desktop();
+  if (d) return desktopProviders.includes(s.provider) && s.provider !== "none" ? desktopHost(d, s) : null;
   const c = providerConfig(s);
   return c ? createComputeHost(c, env) : null;
 }
@@ -228,4 +246,106 @@ export function forgetToken(which: "hfToken" | "bridgeToken"): void {
   setComputeSettings({ [which]: "" });
   if (which === "hfToken" && held) forgottenHfTokens.add(held);
   if (which === "bridgeToken") useCompute.setState({ pairing: { state: "idle" } });
+}
+
+// The desktop edition (docs/plans/2026-12-20-electron-edition.md, step EL3; docs/compute-bridge.md "Electron"): the
+// compute host runs in the app's main process, which keeps the HF token; this page sends it the provider's fields and
+// its tasks, and gets the results. The bridge provider gives way to "This computer": the bridge config's programs, run
+// by the app itself.
+
+/** The providers the desktop edition offers. */
+export const desktopProviders: readonly ProviderChoice[] = ["none", "hfEndpoint", "hfSpace", "local"];
+
+function desktopUnready(s: ComputeSettings): string | null {
+  switch (s.provider) {
+    case "none":
+    case "bridge":
+      return "No compute provider is set up.";
+    case "hfEndpoint":
+      return !s.endpointUrl.trim() ? "The HF Endpoint needs the Endpoint's URL." : !s.endpointModel.trim() ? "The HF Endpoint needs the model name." : null;
+    case "hfSpace":
+      return !s.space.trim() ? "The HF Space needs the Space." : null;
+    case "local":
+      return null;
+  }
+}
+
+const DESKTOP_LABELS: Readonly<Record<string, string>> = { hfEndpoint: "HF Endpoint", hfSpace: "HF Space", local: "this computer" };
+
+function toComputeError(a: { code: ComputeErrorCode; message: string; retryable: boolean }): ComputeError {
+  return new ComputeError(a.code, a.message, { retryable: a.retryable });
+}
+
+function desktopHost(d: DesktopApi, s: ComputeSettings): ComputeHost {
+  return {
+    describe: () => (s.provider === "hfEndpoint" ? `HF Endpoint ${s.endpointUrl}` : s.provider === "hfSpace" ? `HF Space ${s.space}` : (DESKTOP_LABELS[s.provider] ?? s.provider)),
+    async run(task, options = {}) {
+      const job = crypto.randomUUID();
+      const cancel = () => d.compute.cancel(job);
+      if (options.signal?.aborted) throw new ComputeError("cancelled", "Cancelled.");
+      options.signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        // The provider these settings name (the ones this host was made with, maybe a while ago): the main process refuses
+        // the job if its own has changed since.
+        const a = await d.compute.run(job, task, (p) => options.onProgress?.(p), desktopProvider(s));
+        if (!a.ok) throw toComputeError(a);
+        return a.output as never;
+      } finally {
+        options.signal?.removeEventListener("abort", cancel);
+      }
+    },
+    async check() {
+      const a = await d.compute.check();
+      if (!a.ok) throw toComputeError(a);
+      return String(a.output);
+    },
+  };
+}
+
+/** The provider as the main process names it (it has no bridge: the page reaches that one itself). */
+const desktopProvider = (s: ComputeSettings) => (s.provider === "bridge" ? "none" : s.provider);
+
+/** The main process's view of the settings: the provider and its fields, never a token. */
+function tellDesktop(d: DesktopApi, s: ComputeSettings): void {
+  d.compute.configure({ provider: desktopProvider(s), endpointUrl: s.endpointUrl, endpointModel: s.endpointModel, space: s.space });
+}
+
+/** Keeps the HF token in the desktop app's main process (or, with "", forgets it). A token an earlier browser-side
+ *  setting left in the page's storage goes too: the user's Keep or Forget replaces it, so it never comes back later. */
+export async function setDesktopToken(token: string): Promise<void> {
+  const d = desktop();
+  if (!d) return;
+  useCompute.setState({ desktopToken: await d.compute.setToken(token.trim() || null), check: { state: "idle" } });
+  // As Forget Token: Preferences' Cancel never puts it back (restoreComputeSettings).
+  if (computeSettings().hfToken) forgetToken("hfToken");
+}
+
+/** The desktop edition follows the settings: the main process is told each change, and a token an earlier
+ *  browser-side setting left in the page's storage goes to the main process and out of the page. */
+function followDesktop(d: DesktopApi, s: ComputeSettings): void {
+  tellDesktop(d, s);
+  if (s.hfToken && !movedToken) {
+    // Once, for the destination set at the start, and out of the page's storage as soon as the main process has it,
+    // even if it could not keep it on disk (it then says the token lasts until the app quits): a copy left in the page
+    // would be kept at a later start for whatever address is set by then.
+    movedToken = true;
+    const t = s.hfToken;
+    void d.compute.setToken(t).then((k) => {
+      useCompute.setState({ desktopToken: k });
+      if (k.hasToken && computeSettings().hfToken === t) forgetToken("hfToken");
+    });
+  }
+}
+/** The token from the page's storage was sent to the main process (this start). */
+let movedToken = false;
+
+{
+  const d = desktop();
+  if (d) {
+    // Subscribed first: a token moved out of the page's storage at the start changes the settings, and the subscription
+    // then tells the main process the provider and its fields.
+    useCompute.subscribe((n, p) => n.settings !== p.settings && followDesktop(d, n.settings));
+    followDesktop(d, computeSettings());
+    void d.compute.tokenState().then((t) => useCompute.getState().desktopToken === null && useCompute.setState({ desktopToken: t }));
+  }
 }

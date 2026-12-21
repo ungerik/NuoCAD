@@ -93,10 +93,10 @@ function stillDoes(tool: string, changes: boolean): string {
 }
 
 /** The refusal a call answers past its wait: it has not failed, it still runs. */
-export function runningRefusal(id: string, tool: string, waitedMs: number, changes: boolean): ToolResult {
+export function runningRefusal(id: string, tool: string, waitedMs: number, changes: boolean, peer = "NuoCAD tab"): ToolResult {
   const e: ErrorBase = {
     code: "Running",
-    what: `${tool} is still running in the NuoCAD tab after ${formatWait(waitedMs)}: ${stillDoes(tool, changes)}`,
+    what: `${tool} is still running in the ${peer} after ${formatWait(waitedMs)}: ${stillDoes(tool, changes)}`,
     recovery: `call pending (id ${id}) for its reply; don't send it again${changes ? ", and this session's further changes are refused Busy until it lands; cancel takes it back if it has not started" : ""}`,
     sideEffects: changes ? "unknown" : "none",
     context: { pending: id, tool },

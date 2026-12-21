@@ -73,7 +73,7 @@ export interface ComputeHost {
   check(options?: { readonly signal?: AbortSignal }): Promise<string>;
 }
 
-export type ProviderKind = "hfEndpoint" | "hfSpace" | "bridge";
+export type ProviderKind = "hfEndpoint" | "hfSpace" | "bridge" | "local";
 
 /** A dedicated Hugging Face Inference Endpoint (vLLM, OpenAI-compatible), or any OpenAI-compatible server. */
 export interface HfEndpointConfig {

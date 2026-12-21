@@ -32,15 +32,22 @@ const watchDemos: Plugin = {
   },
 };
 
-/** Where nuocad.com offers the source archives of licenses/sources.txt: the GitHub release whose tag carries that
- *  file's hash (scripts/lgpl-sources.sh tag computes the same, docs/deploy.md). With `offer`, nuocad.com's release
- *  adds its written offer of the same source (sourceOffer). */
-export function lgplSources(sourcesTxt: string, { offer = false }: { offer?: boolean } = {}): string {
+/** The written offers' heading (sourceOffer, electronOffer), which scripts/build-release.sh looks for, and the cost
+ *  term electronOffer words as nuocad.com's offer does. */
+const OFFER_HEADING = "Written offer of source (LGPL 2.1, section 6(c))";
+const OFFER_CHARGE = "The charge is no more than the cost of performing this distribution, such as a storage medium and postage; as a download it is free.";
+
+/** Where the source archives of licenses/sources.txt are offered: the GitHub release whose tag carries that file's hash
+ *  (scripts/lgpl-sources.sh tag computes the same, docs/deploy.md). `place` names who ships the libraries: nuocad.com,
+ *  or the desktop app, whose download sits beside the archives on the same repository's releases (LGPL 2.1 §6(d),
+ *  docs/plans/2026-12-20-electron-edition.md "EL4 in more detail"). With `offer`, nuocad.com's release adds its written
+ *  offer of the same source (sourceOffer). */
+export function lgplSources(sourcesTxt: string, { offer = false, place = "nuocad.com" }: { readonly offer?: boolean; readonly place?: string } = {}): string {
   const tag = `lgpl-sources-${createHash("sha256").update(sourcesTxt).digest("hex").slice(0, 12)}`;
   const names = sourcesTxt.split("\n").map(line => line.trim().split(/\s+/)[0]).filter(Boolean);
   const base = "https://github.com/ungerik/NuoCAD/releases";
   return [
-    "Source archives (the libraries above, as nuocad.com ships them; a build with `bun run build:distribution`",
+    `Source archives (the libraries above, as ${place} ships them; a build with \`bun run build:distribution\``,
     "carries them in sources/ beside this file instead):",
     `${base}/tag/${tag}`,
     ...names.map(name => `  ${base}/download/${tag}/${name}.tar.gz`),
@@ -55,7 +62,7 @@ export function lgplSources(sourcesTxt: string, { offer = false }: { offer?: boo
  *  in sources/ itself, and an embedding app has its own distributor. */
 export function sourceOffer(tag: string): string {
   return [
-    "Written offer of source (LGPL 2.1, section 6(c))",
+    OFFER_HEADING,
     "",
     "Erik Unger, who operates nuocad.com, offers any person who received NuoCAD from nuocad.com the complete",
     "corresponding machine-readable source code of the LGPL libraries in that copy: Open CASCADE Technology (through",
@@ -68,7 +75,55 @@ export function sourceOffer(tag: string): string {
   ].join("\n");
 }
 
-// Keep the app's notices together so a static host needs only one licence link.
+/** Wraps a paragraph at the width the notices use. */
+function wrapped(text: string, width = 116): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + 1 + word.length > width) lines.push(line), (line = word);
+    else line = line ? `${line} ${word}` : word;
+  }
+  return line ? [...lines, line] : lines;
+}
+
+/** The desktop app's written offer of LGPL 2.1 section 6(c), sourceOffer's sibling, for the LGPL libraries inside
+ *  Electron (FFmpeg, Blink's parts from WebKit and KHTML), whose source the archives' release does not hold
+ *  (docs/plans/2026-12-20-electron-edition.md, decision 5). It binds the app's distributor, so only the desktop app's
+ *  build carries it (VITE_EDITION=desktop, scripts/electron-package.ts). */
+export function electronOffer(electronVersion: string): string {
+  return [
+    OFFER_HEADING,
+    "",
+    ...wrapped(
+      "Erik Unger, who distributes NuoCAD's desktop app, offers any person who received it from NuoCAD's GitHub " +
+        "releases the complete corresponding machine-readable source code of FFmpeg and Chromium, whose LGPL libraries " +
+        `(FFmpeg, and Blink's parts from WebKit and KHTML) are in the Electron ${electronVersion} it contains, at the ` +
+        `versions Electron ${electronVersion} builds them from. ${OFFER_CHARGE} The offer is valid for at least ` +
+        `three years after the last day a version of the desktop app with Electron ${electronVersion} is offered there. ` +
+        `To ask, write to contact@unger.software and name Electron ${electronVersion}.`,
+    ),
+  ].join("\n");
+}
+
+/** The desktop app's notice for Electron, which it runs in: Electron's own licence, where Chromium's are, and the
+ *  written offer for Electron's LGPL libraries (electronOffer). */
+export function electronNotice(electronLicence: string, electronVersion: string): string {
+  return [
+    "Electron",
+    "",
+    "The desktop app runs in Electron (https://www.electronjs.org), under the licence below. Electron includes",
+    "Chromium; Chromium's licences and those of the libraries it uses are in LICENSES.chromium.html, which",
+    "Help › About NuoCAD opens.",
+    "",
+    electronLicence.trimEnd(),
+    "",
+    electronOffer(electronVersion),
+    "",
+  ].join("\n");
+}
+
+// Keep the app's notices together so a static host needs only one licence link. VITE_EDITION=desktop
+// (scripts/electron-package.ts) words them for the desktop app and adds Electron's.
 let releaseOffer = false;
 const licences: Plugin = {
   name: "nuocad-licences",
@@ -81,7 +136,12 @@ const licences: Plugin = {
     const files = ["LICENSE", "NOTICE", "licenses/LGPL-2.1.txt", "licenses/OCCT-LGPL-exception.txt",
       "licenses/sources.txt", "ATTRIBUTION.md"];
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
-    const source = [...files.map(read), lgplSources(read("licenses/sources.txt"), { offer: releaseOffer })].join("\n\n");
+    const desktop = process.env["VITE_EDITION"] === "desktop";
+    const source = [
+      ...files.map(read),
+      lgplSources(read("licenses/sources.txt"), desktop ? { place: "this app" } : { offer: releaseOffer }),
+      ...(desktop ? [electronNotice(read("node_modules/electron/LICENSE"), (JSON.parse(read("node_modules/electron/package.json")) as { version: string }).version)] : []),
+    ].join("\n\n");
     this.emitFile({ type: "asset", fileName: "licences.txt", source });
   },
   transformIndexHtml() {

@@ -1,0 +1,38 @@
+// The desktop edition's main process and preload (src/electron/, docs/plans/2026-12-20-electron-edition.md), built
+// into dist/electron beside the browser app in dist/app, which the main process serves to its window:
+//
+//   vite build --config vite.electron.config.ts               main.js, an ES module
+//   vite build --config vite.electron.config.ts --mode preload   preload.cjs: a sandboxed preload is no module
+//
+// Electron and Node's own modules stay imports; everything else is bundled (electron-updater too, so the packaged app
+// needs no node_modules).
+import { builtinModules } from "node:module";
+import { defineConfig } from "vite";
+
+const external = ["electron", ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
+
+export default defineConfig(({ mode }) => {
+  const preload = mode === "preload";
+  return {
+    publicDir: false,
+    build: {
+      outDir: "dist/electron",
+      // The main build runs first and empties the folder; the preload's then lands beside it.
+      emptyOutDir: !preload,
+      target: "es2022",
+      minify: false,
+      sourcemap: false,
+      lib: {
+        entry: preload ? "src/electron/preload.ts" : "src/electron/main.ts",
+        formats: [preload ? "cjs" : "es"],
+        fileName: () => (preload ? "preload.cjs" : "main.js"),
+      },
+      rollupOptions: {
+        external,
+        // The CommonJS packages bundled into the main process (electron-updater's) require Node's modules, which an ES
+        // module has no `require` for: the bundle gets one.
+        output: preload ? {} : { banner: 'import { createRequire as __nuocadRequire } from "node:module";\nconst require = __nuocadRequire(import.meta.url);' },
+      },
+    },
+  };
+});

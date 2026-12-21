@@ -7,8 +7,8 @@ the named views and `agent_cursor`, which are left for ports of their own, and V
 renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
 sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
 `running`, `Busy`), V8 (UI input: the `ui` tool, input steps in calls files), V9 (the port file and the port range) and V10 (headless to tab: the bridge's own headless runtime, `nuocad-mcp`'s
-auto mode) the same day, as the owner asked on 2026-12-20 (all planned steps not waiting for other work). V6
-(Electron) waits for an Electron edition.
+auto mode) the same day, as the owner asked on 2026-12-20 (all planned steps not waiting for other work), and V6 (Electron) on the
+electron-edition plan's branch that evening, as its step EL6, once #69 was in `main`.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -435,7 +435,7 @@ type into whatever has focus, so it is opt-in. Not taken: any agent always, and 
 | V3 Pointing | `view.apply`, `view.save`, `view.list`, `view.fit`, `view.home` with `target`; the `userView` counts on mutation replies; `view.pick`, `view.highlight`; `selection.get`, its resource and the reply line; labels for faces, edges and sketches; then upstream's `agent_cursor` | V2 | ~1.5 weeks / ~1.5 days |
 | V4 Headless views | `thumbnail.ts` grown into the offscreen renderer; view tools in `nuocad-mcp`; view reads in calls files; Export as a calls file | V3 | ~1 week / ~1 day |
 | V5 Sketch-plane picture and checks | `TODOS.md`'s picture of one sketch plane (orthographic, mm per pixel, layers, a region in mm); upstream's `compare_picture`; the renderer parity test | V4 | ~1.5 weeks / ~1.5 days |
-| V6 Electron | design.md's ELECTRON-MCP: a local MCP server in the main process (the same forwarder, `/mcp` and `/debug` on loopback), the link over preload IPC | an Electron edition | not estimated |
+| V6 Electron | design.md's ELECTRON-MCP: a local MCP server in the main process (the same forwarder, `/mcp` and `/debug` on loopback), the link over preload IPC | an Electron edition | **built 2026-12-20** as the electron-edition plan's EL6 (`src/electron/agentServer.ts`, `src/ui/agent/windowLink.ts`; the relay's `link`, and an upper bound on every request) |
 | V7 Long calls | the 60 s and 3600 s waits, the `Running` refusal, `pending`, `cancel` (forwarded with the request id; `removed`, `stopped`, `cancellable: false`), `running`, `Busy` for a session with a call outstanding; MCP's `notifications/cancelled` | V0 | ~4 days / ~0.5 day |
 | V8 UI input | `ui.click`, `ui.drag`, `ui.key`, `ui.text`, `ui.intent` in the tab, one pointer event per frame; world and sketch points; input steps in calls files and in Export; the input switch | V1 (V3 for world and sketch points) | ~1.5 weeks / ~1.5 days |
 | V9 Port discovery | the port fallback, `bridge-current.port`, `--port` exact; `--mcp-setup` reading it; the tab's probe of the range | V0 | ~2 days / ~0.5 day |

@@ -793,6 +793,25 @@
     width: 224px;
   }
 
+  .dialog.ask-dialog {
+    z-index: 19;
+    max-width: 360px;
+  }
+
+  .dialog.ask-dialog .body {
+    grid-template-columns: 1fr;
+  }
+
+  .dialog.ask-dialog .ask-text {
+    white-space: pre-wrap;
+    font-size: 12.5px;
+  }
+
+  .dialog.ask-dialog input[type="text"] {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
   .dialog.properties-dialog textarea {
     width: 100%;
     box-sizing: border-box;
@@ -1583,6 +1602,21 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
     font-family: var(--font-mono);
+  }
+
+  .prow .psetup {
+    margin: 4px 0 0;
+    padding: 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    background: var(--color-card);
+    color: var(--color-foreground);
+    border: 1px solid var(--color-input);
+    border-radius: var(--control-radius);
   }
 
   .prow.pnote {
