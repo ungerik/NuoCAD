@@ -44,6 +44,11 @@ import {
 
 export const GITHUB_BACKEND_ID = "github";
 const DEFAULT_API_BASE = "https://api.github.com";
+const MAX_IGNORE_BYTES = 64 * 1024;
+
+function encodeRefPath(ref: string): string {
+  return ref.split("/").map(encodeURIComponent).join("/");
+}
 
 /** GitHub blob limits: warn at 50 MiB, refuse above 100 MiB (GitHub pre-receive hard cap). */
 export const GITHUB_WARN_BLOB_BYTES = 50 * 1024 * 1024;
@@ -257,10 +262,10 @@ export class GitHubBackend implements VersionedStorageBackend {
       signal,
     );
     const branch = input.branch || repoMeta.default_branch || "main";
-    let tree: { tree: TreeItem[] };
+    let tree: { tree: TreeItem[]; truncated?: boolean };
     try {
-      tree = await this.requestJson<{ tree: TreeItem[] }>(
-        `${this.repoApi(input.owner, input.repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+      tree = await this.requestJson<{ tree: TreeItem[]; truncated?: boolean }>(
+        `${this.repoApi(input.owner, input.repo)}/git/trees/${encodeRefPath(branch)}?recursive=1`,
         {},
         false,
         signal,
@@ -270,6 +275,12 @@ export class GitHubBackend implements VersionedStorageBackend {
         return { owner: input.owner, repo: input.repo, branch, kind: "empty", projects: [] };
       }
       throw e;
+    }
+    if (tree.truncated) {
+      throw new StorageError(
+        "TooLarge",
+        `${input.owner}/${input.repo} tree was truncated by GitHub (>100k entries); use a smaller repository or local Git`,
+      );
     }
 
     const blobs = tree.tree.filter((t) => t.type === "blob");
@@ -342,6 +353,36 @@ export class GitHubBackend implements VersionedStorageBackend {
   /** Creates a new GitHub repository, commits default template files (`README.md`, `.gitignore`, `.gitattributes`,
    *  `.nuocad-ignore`) and `project` (in root or `subpath`), and returns the saved state & locator (Decision D3). */
   async createRepoAndSave(input: CreateGitHubRepoInput, project: Project, signal?: AbortSignal): Promise<SavedState> {
+    // Validate subpath, encoding, project bounds, and GitHub's 100 MiB blob cap BEFORE creating the repo so invalid
+    // inputs never leave behind an orphaned empty GitHub repository.
+    const encoding = input.encoding ?? "directory";
+    const cleanSub = normalizeSubpath(input.subpath);
+    if (cleanSub.split("/").some((s) => s === "..")) {
+      throw new StorageError("BadFormat", `invalid subpath ${JSON.stringify(input.subpath)}`);
+    }
+    if (encoding === "zip" && !cleanSub) {
+      throw new StorageError("BadFormat", "zip project on GitHub requires a filename in subpath (e.g. part.nuocad)");
+    }
+    try {
+      if (encoding === "zip") {
+        const bytes = writeProject(project, undefined, { includeSessions: input.includeSessions ?? false });
+        if (bytes.length > GITHUB_MAX_BLOB_BYTES) {
+          throw new StorageError("TooLarge", `${cleanSub} exceeds GitHub's 100 MiB file limit`);
+        }
+      } else {
+        const entries = projectToEntries(project, undefined, { includeSessions: input.includeSessions ?? false, maxPngCompression: true });
+        for (const [rel, bytes] of entries) {
+          if (bytes.length > GITHUB_MAX_BLOB_BYTES) {
+            throw new StorageError("TooLarge", `${rel} exceeds GitHub's 100 MiB file limit`);
+          }
+        }
+      }
+    } catch (e) {
+      if (e instanceof StorageError) throw e;
+      if (e instanceof ProjectBoundsError) throw new StorageError("TooLarge", e.message, { cause: e });
+      throw e;
+    }
+
     const endpoint = input.org ? `/orgs/${encodeURIComponent(input.org)}/repos` : "/user/repos";
     const created = await this.requestJson<{
       name: string;
@@ -363,8 +404,6 @@ export class GitHubBackend implements VersionedStorageBackend {
       signal,
     );
 
-    const encoding = input.encoding ?? "directory";
-    const cleanSub = normalizeSubpath(input.subpath);
     const locator = githubLocator(
       {
         owner: created.owner.login,
@@ -413,7 +452,7 @@ export class GitHubBackend implements VersionedStorageBackend {
   async load(locator: ProjectLocator, signal?: AbortSignal): Promise<LoadedProject> {
     const p = parseParams(locator);
     const refData = await this.requestJson<{ object: { sha: string } }>(
-      `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/ref/heads/${encodeURIComponent(p.branch)}`,
+      `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/ref/heads/${encodeRefPath(p.branch)}`,
       {},
       false,
       signal,
@@ -436,6 +475,12 @@ export class GitHubBackend implements VersionedStorageBackend {
       false,
       signal,
     );
+    if (tree.truncated) {
+      throw new StorageError(
+        "TooLarge",
+        `${p.owner}/${p.repo} tree was truncated by GitHub (>100k entries); clone locally instead`,
+      );
+    }
     const blobs = tree.tree.filter((t) => t.type === "blob");
 
     if (locator.encoding === "zip") {
@@ -479,8 +524,9 @@ export class GitHubBackend implements VersionedStorageBackend {
 
     let ignoreFileText: string | null = null;
     const chosenIgnore = ignoreBlob ?? rootIgnoreBlob;
-    if (chosenIgnore) {
-      ignoreFileText = new TextDecoder().decode(await this.fetchBlob(p.owner, p.repo, chosenIgnore.sha, signal));
+    if (chosenIgnore && (chosenIgnore.size ?? 0) <= MAX_IGNORE_BYTES) {
+      const rawIgnore = await this.fetchBlob(p.owner, p.repo, chosenIgnore.sha, signal);
+      if (rawIgnore.length <= MAX_IGNORE_BYTES) ignoreFileText = new TextDecoder().decode(rawIgnore);
     }
     const matcher = createIgnoreMatcher({ ignoreFileText });
 
@@ -521,7 +567,7 @@ export class GitHubBackend implements VersionedStorageBackend {
       if (locator.encoding === "zip") {
         // For a ZIP stored on GitHub, read the zip blob only when explicitly requested.
         const tree = await this.requestJson<{ tree: TreeItem[] }>(
-          `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/trees/${encodeURIComponent(p.branch)}?recursive=1`,
+          `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/trees/${encodeRefPath(p.branch)}?recursive=1`,
           {},
           false,
           signal,
@@ -552,7 +598,7 @@ export class GitHubBackend implements VersionedStorageBackend {
 
     // 1. Resolve current branch head commit & its tree.
     const refData = await this.requestJson<{ object: { sha: string } }>(
-      `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/ref/heads/${encodeURIComponent(p.branch)}`,
+      `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/ref/heads/${encodeRefPath(p.branch)}`,
       {},
       true,
       signal,
@@ -573,12 +619,18 @@ export class GitHubBackend implements VersionedStorageBackend {
       signal,
     );
     const baseTreeSha = headCommit.tree.sha;
-    const baseTree = await this.requestJson<{ tree: TreeItem[] }>(
+    const baseTree = await this.requestJson<{ tree: TreeItem[]; truncated?: boolean }>(
       `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/trees/${encodeURIComponent(baseTreeSha)}?recursive=1`,
       {},
       true,
       signal,
     );
+    if (baseTree.truncated) {
+      throw new StorageError(
+        "TooLarge",
+        `${p.owner}/${p.repo} tree was truncated by GitHub (>100k entries); refusing partial save`,
+      );
+    }
     const existingBlobs = new Map(baseTree.tree.filter((t) => t.type === "blob").map((b) => [b.path, b.sha]));
 
     // 2. Build the map of repo-relative files to commit.
@@ -645,7 +697,10 @@ export class GitHubBackend implements VersionedStorageBackend {
     if (locator.encoding === "directory" && options?.previous?.entryDigests) {
       let ignoreText: string | null = null;
       const ignoreSha = existingBlobs.get(`${prefix}${NUOCAD_IGNORE_FILE}`) ?? existingBlobs.get(NUOCAD_IGNORE_FILE);
-      if (ignoreSha) ignoreText = new TextDecoder().decode(await this.fetchBlob(p.owner, p.repo, ignoreSha, signal));
+      if (ignoreSha) {
+        const rawIgnore = await this.fetchBlob(p.owner, p.repo, ignoreSha, signal);
+        if (rawIgnore.length <= MAX_IGNORE_BYTES) ignoreText = new TextDecoder().decode(rawIgnore);
+      }
       const matcher = createIgnoreMatcher({ ignoreFileText: ignoreText });
 
       for (const prevRel of options.previous.entryDigests.keys()) {
@@ -703,7 +758,7 @@ export class GitHubBackend implements VersionedStorageBackend {
     );
 
     await this.requestJson<{ object: { sha: string } }>(
-      `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/refs/heads/${encodeURIComponent(p.branch)}`,
+      `/repos/${encodeURIComponent(p.owner)}/${encodeURIComponent(p.repo)}/git/refs/heads/${encodeRefPath(p.branch)}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -745,7 +800,7 @@ export class GitHubBackend implements VersionedStorageBackend {
     const repo = scope["repo"];
     if (typeof owner !== "string" || typeof repo !== "string") throw new StorageError("BadFormat", "createBranch requires owner and repo");
     const base = await this.requestJson<{ object: { sha: string } }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeURIComponent(fromRef)}`,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeRefPath(fromRef)}`,
       {},
       true,
       signal,

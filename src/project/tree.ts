@@ -132,9 +132,9 @@ export function projectToEntries(
     const bad = pathError(name);
     if (bad) throw new Error(`entry ${JSON.stringify(name)} ${bad}`);
     let bytes = project.files.get(name)!;
-    // Outside a zip file, apply max PNG compression to non-hash-named PNG screenshots (e.g. preview.png).
-    // Content-addressed `assets/<sha256>.png` are compressed before hashing in `addScreenshot` so hashes stay valid.
-    if (maxPng && name.toLowerCase().endsWith(".png") && !ASSET_PATTERN.test(name)) {
+    // Outside a zip file, apply max PNG compression only to `preview.png` (screenshot assets in `assets/` are already
+    // max-compressed before hashing in `addScreenshot`, and unknown `.png` files stay untouched).
+    if (maxPng && name === PREVIEW_FILE) {
       bytes = recompressPngMax(bytes);
     }
     entries.set(name, bytes);
@@ -143,6 +143,20 @@ export function projectToEntries(
   const refused = partsRefusal(sizes, bounds);
   if (refused) throw new ProjectBoundsError(refused);
   return entries;
+}
+
+const MANAGED_PROJECT_FILES = new Set([
+  MANIFEST_FILE,
+  LOG_FILE,
+  PREVIEW_FILE,
+  "screenshots.jsonl",
+  "audio.jsonl",
+  "evidence.jsonl",
+]);
+
+/** Whether `rel` is a NuoCAD-managed project file path (safe to prune when stale, without touching unrelated user files). */
+export function isManagedProjectPath(rel: string): boolean {
+  return MANAGED_PROJECT_FILES.has(rel) || rel.startsWith("assets/") || rel.startsWith("sessions/");
 }
 
 /** Validates a raw entry map (from a ZIP, a local directory, OPFS, Git, or cloud) and builds a `Project`. */

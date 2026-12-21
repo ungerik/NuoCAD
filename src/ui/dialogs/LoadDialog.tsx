@@ -52,6 +52,11 @@ const TABS: readonly { readonly id: LoadTab; readonly label: string }[] = [
   { id: S3_BACKEND_ID, label: "S3" },
 ];
 
+function locatorKey(locator: ProjectLocator): string {
+  const unique = locator.params["fileId"] ?? locator.params["itemId"] ?? locator.displayPath;
+  return `${locator.backend}:${String(unique)}`;
+}
+
 function cloudConfigured(tab: LoadTab): boolean {
   const s = useStorageUI.getState().settings;
   if (tab === DROPBOX_BACKEND_ID) return Boolean(s.dropboxToken);
@@ -138,7 +143,7 @@ export function LoadDialog() {
           return;
         }
         if (png && png.length > 0) {
-          next[item.locator.displayPath] = URL.createObjectURL(new Blob([png as BlobPart], { type: "image/png" }));
+          next[locatorKey(item.locator)] = URL.createObjectURL(new Blob([png as BlobPart], { type: "image/png" }));
         }
       } catch {
         // Skip failed preview
@@ -151,6 +156,7 @@ export function LoadDialog() {
   const refreshList = useCallback(
     async (targetTab: LoadTab, explicit = false) => {
       const reqId = ++reqIdRef.current;
+      setLoading(false);
       setError(null);
       setProjects([]);
       setPreviews({});
@@ -198,6 +204,7 @@ export function LoadDialog() {
   if (!open) return null;
 
   const doLoad = async (locator: ProjectLocator) => {
+    if (loading) return;
     setLoading(true);
     setError(null);
     try {
@@ -248,8 +255,20 @@ export function LoadDialog() {
   const handleDeleteOpfs = async (locator: ProjectLocator) => {
     const backend = getStorageRegistry().get(OPFS_BACKEND_ID);
     if (!backend?.delete) return;
-    await backend.delete(locator);
-    void refreshList(OPFS_BACKEND_ID, true);
+    if (typeof globalThis.confirm === "function" && !globalThis.confirm(`Delete "${locator.displayName}" from Browser Workspace? This cannot be undone.`)) {
+      return;
+    }
+    setError(null);
+    try {
+      await backend.delete(locator);
+      const cur = useStorageUI.getState().currentSaved;
+      if (cur && cur.locator.backend === OPFS_BACKEND_ID && cur.locator.params["key"] === locator.params["key"]) {
+        useStorageUI.getState().setCurrentSaved(null);
+      }
+      void refreshList(OPFS_BACKEND_ID, true);
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   const filteredRepos = ghRepos.filter((r) => !ghFilter.trim() || r.fullName.toLowerCase().includes(ghFilter.trim().toLowerCase()));
@@ -434,9 +453,22 @@ function ProjectGrid({
   return (
     <div className="project-grid">
       {items.map((item) => {
-        const thumb = previews[item.locator.displayPath];
+        const cardKey = locatorKey(item.locator);
+        const thumb = previews[cardKey];
         return (
-          <div key={item.locator.displayPath} className="project-card" onClick={() => onSelect(item.locator)}>
+          <div
+            key={cardKey}
+            className="project-card"
+            role="button"
+            tabIndex={0}
+            onClick={() => onSelect(item.locator)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect(item.locator);
+              }
+            }}
+          >
             <div className="project-thumb">
               {thumb ? <img src={thumb} alt={item.name} /> : <span className="project-no-thumb">No preview</span>}
               <span className="project-badge">{item.encoding === "directory" ? "DIR" : "ZIP"}</span>

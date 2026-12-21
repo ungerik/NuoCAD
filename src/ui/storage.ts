@@ -18,6 +18,9 @@ import {
 import {
   entriesToProject,
   entryDigests,
+  isManagedProjectPath,
+  LOG_FILE,
+  MANIFEST_FILE,
   MAX_ENTRIES,
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
@@ -48,13 +51,13 @@ import {
   type StorageErrorCode,
 } from "../storage/index";
 import { errorText } from "../util/error";
-import { designName, dropChanges } from "./file";
+import { designName, documentGeneration, dropChanges, linksReplaced, markDocumentReplaced } from "./file";
 import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
 import { appStorage, onStorageChanged } from "./prefs";
 import { endTool } from "./sketch/tools";
 import { REPLAYING, useStore } from "./store";
 import { logIdOf, recorder } from "./track";
-import { dropVoice } from "./voice";
+import { dropVoice, voiceBusy } from "./voice";
 
 export const STORAGE_SETTINGS_KEY = "nuocad.storage.v1";
 
@@ -237,70 +240,115 @@ export type BackendSaveResult =
   | { readonly ok: true; readonly saved: SavedState }
   | { readonly ok: false; readonly error: string; readonly code?: StorageErrorCode | undefined };
 
+const MAX_IGNORE_BYTES = 64 * 1024;
+let backendSaveQueue: Promise<unknown> = Promise.resolve();
+
+function serializeBackendSave<T>(fn: () => Promise<T>): Promise<T> {
+  const next = backendSaveQueue.then(fn, fn);
+  backendSaveQueue = next.catch(() => undefined);
+  return next;
+}
+
+function sameLocator(a: ProjectLocator, b: ProjectLocator): boolean {
+  if (a.backend !== b.backend) return false;
+  const aId = a.params["fileId"] ?? a.params["itemId"];
+  const bId = b.params["fileId"] ?? b.params["itemId"];
+  if (typeof aId === "string" && typeof bId === "string" && aId && bId) return aId === bId;
+  return a.displayPath === b.displayPath;
+}
+
+function mergeMeanwhileProject(origProject: Project | null, savedProject: Project): { readonly project: Project; readonly meanwhile: boolean } {
+  const latest = useStore.getState().doc.project;
+  const meanwhile = latest !== origProject && latest !== null;
+  if (!meanwhile) return { project: savedProject, meanwhile: false };
+  const mergedFiles = new Map([...savedProject.files, ...latest.files]);
+  return { project: { ...latest, log: savedProject.log, files: mergedFiles }, meanwhile: true };
+}
+
 /** Saves the open design through a registered StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3). */
-export async function saveDesignToBackend(
+export function saveDesignToBackend(
   locator: ProjectLocator,
   options?: SaveOptions & { readonly previewPng?: Uint8Array | null | undefined },
 ): Promise<BackendSaveResult> {
-  const s = useStore.getState();
-  const includeSessions = options?.includeSessions ?? locator.backend !== GITHUB_BACKEND_ID;
-  const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions });
-  if (!built.ok) {
-    s.say(`Save: ${built.error}`, true);
-    return built;
-  }
-  const prev = useStorageUI.getState().currentSaved;
-  const sameTarget = prev && prev.locator.backend === locator.backend && prev.locator.displayPath === locator.displayPath;
-  try {
-    const saved = await getStorageRegistry().save(locator, built.project, {
-      ...options,
-      includeSessions,
-      previous: options?.previous ?? (sameTarget ? { revisionToken: prev.revisionToken, entryDigests: prev.entryDigests } : undefined),
-    });
-    useStorageUI.getState().setCurrentSaved(saved);
-    useStore.getState().setDoc({
-      name: designName(saved.locator.displayName),
-      savedRevision: built.revision,
-      project: built.project,
-      handle: null,
-    });
-    const warn = saved.warnings?.length ? ` (${saved.warnings.join("; ")})` : "";
-    s.say(`Saved ${saved.locator.displayPath}${warn}`);
-    return { ok: true, saved };
-  } catch (e) {
-    const msg = errorText(e);
-    s.say(`Save: ${msg}`, true);
-    return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
-  }
+  return serializeBackendSave(async () => {
+    const s = useStore.getState();
+    const includeSessions = options?.includeSessions ?? locator.backend !== GITHUB_BACKEND_ID;
+    const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions });
+    if (!built.ok) {
+      s.say(`Save: ${built.error}`, true);
+      return built;
+    }
+    const design = documentGeneration();
+    const origProject = useStore.getState().doc.project;
+    const prev = useStorageUI.getState().currentSaved;
+    const sameTarget = prev && sameLocator(prev.locator, locator);
+    try {
+      const saved = await getStorageRegistry().save(locator, built.project, {
+        ...options,
+        includeSessions,
+        previous: options?.previous ?? (sameTarget ? { revisionToken: prev.revisionToken, entryDigests: prev.entryDigests } : undefined),
+      });
+      if (documentGeneration() !== design) {
+        s.say(`Saved ${saved.locator.displayPath}; another design was opened meanwhile and keeps its own file`);
+        return { ok: true, saved };
+      }
+      const { project: kept, meanwhile } = mergeMeanwhileProject(origProject, built.project);
+      useStorageUI.getState().setCurrentSaved(saved);
+      useStore.getState().setDoc({
+        name: designName(saved.locator.displayName),
+        savedRevision: built.revision,
+        project: kept,
+        handle: null,
+        ...(meanwhile ? { changed: true } : {}),
+      });
+      const warn = saved.warnings?.length ? ` (${saved.warnings.join("; ")})` : "";
+      s.say(`Saved ${saved.locator.displayPath}${warn}`);
+      return { ok: true, saved };
+    } catch (e) {
+      const msg = errorText(e);
+      s.say(`Save: ${msg}`, true);
+      return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
+    }
+  });
 }
 
 /** Creates a new GitHub repository with template files and saves the open design into it (Decision D3). */
-export async function createGitHubRepoAndSaveDesign(
+export function createGitHubRepoAndSaveDesign(
   input: CreateGitHubRepoInput,
   options?: { readonly previewPng?: Uint8Array | null | undefined },
 ): Promise<BackendSaveResult> {
-  const s = useStore.getState();
-  const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions: input.includeSessions ?? false });
-  if (!built.ok) {
-    s.say(`Save: ${built.error}`, true);
-    return built;
-  }
-  try {
-    const saved = await getGitHubBackend().createRepoAndSave(input, built.project);
-    useStorageUI.getState().setCurrentSaved(saved);
-    useStore.getState().setDoc({
-      name: designName(saved.locator.displayName),
-      savedRevision: built.revision,
-      project: built.project,
-      handle: null,
-    });
-    s.say(`Created ${saved.locator.displayPath}`);
-    return { ok: true, saved };
-  } catch (e) {
-    const msg = errorText(e);
-    s.say(`GitHub: ${msg}`, true);
-    return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
-  }
+  return serializeBackendSave(async () => {
+    const s = useStore.getState();
+    const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions: input.includeSessions ?? false });
+    if (!built.ok) {
+      s.say(`Save: ${built.error}`, true);
+      return built;
+    }
+    const design = documentGeneration();
+    const origProject = useStore.getState().doc.project;
+    try {
+      const saved = await getGitHubBackend().createRepoAndSave(input, built.project);
+      if (documentGeneration() !== design) {
+        s.say(`Created ${saved.locator.displayPath}; another design was opened meanwhile and keeps its own file`);
+        return { ok: true, saved };
+      }
+      const { project: kept, meanwhile } = mergeMeanwhileProject(origProject, built.project);
+      useStorageUI.getState().setCurrentSaved(saved);
+      useStore.getState().setDoc({
+        name: designName(saved.locator.displayName),
+        savedRevision: built.revision,
+        project: kept,
+        handle: null,
+        ...(meanwhile ? { changed: true } : {}),
+      });
+      s.say(`Created ${saved.locator.displayPath}`);
+      return { ok: true, saved };
+    } catch (e) {
+      const msg = errorText(e);
+      s.say(`GitHub: ${msg}`, true);
+      return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
+    }
+  });
 }
 
 /** Loads a design from any registered StorageBackend into the open runtime (confirming before discarding unsaved edits). */
@@ -316,14 +364,27 @@ export async function loadDesignFromBackend(
   if (!options?.skipConfirm && !(await dropChanges("Load"))) {
     return { ok: false, error: "cancelled" };
   }
+  const revision = useStore.getState().snapshot?.state.revision;
+  const doc = useStore.getState().doc;
   try {
     const loaded = await getStorageRegistry().load(locator);
+    // Re-check live page state after async I/O so edits/replays started meanwhile are not silently discarded.
+    await useStore.getState().settled();
+    if (useStore.getState().replay) {
+      s.say(`Load: ${REPLAYING}`, true);
+      return { ok: false, error: REPLAYING };
+    }
+    const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+    if (changed && !options?.skipConfirm && !(await dropChanges("Load"))) {
+      return { ok: false, error: "cancelled" };
+    }
     endTool();
     const r = await s.replaceDocument({ kind: "open", log: loaded.project.log, assets: assetsOf(loaded.project) });
     if (!r.ok) {
       s.say(`Load ${locator.displayName}: ${r.error.what}`, true);
       return { ok: false, error: r.error.what };
     }
+    markDocumentReplaced();
     dropVoice();
     useStorageUI.getState().setCurrentSaved({
       locator: loaded.locator,
@@ -339,6 +400,7 @@ export async function loadDesignFromBackend(
     recorder.start();
     s.say(`Loaded ${loaded.locator.displayPath}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
     useStore.getState().requestFit();
+    linksReplaced(loaded.project.log);
     return { ok: true };
   } catch (e) {
     const msg = errorText(e);
@@ -381,12 +443,18 @@ export async function loadLocalDirectoryInBrowser(): Promise<boolean> {
     return false;
   }
   if (!(await dropChanges("Load Folder"))) return false;
+  const revision = useStore.getState().snapshot?.state.revision;
+  const doc = useStore.getState().doc;
   try {
     const dir = await w.showDirectoryPicker({ id: "nuocad-project-dir", mode: "readwrite" });
     let ignoreFileText: string | null = null;
     try {
       const ih = await dir.getFileHandle(NUOCAD_IGNORE_FILE);
-      ignoreFileText = new TextDecoder().decode(await (await ih.getFile()).arrayBuffer());
+      const igFile = await ih.getFile();
+      if (typeof igFile.size !== "number" || igFile.size <= MAX_IGNORE_BYTES) {
+        const raw = new Uint8Array(await igFile.arrayBuffer());
+        if (raw.length <= MAX_IGNORE_BYTES) ignoreFileText = new TextDecoder().decode(raw);
+      }
     } catch {
       ignoreFileText = null;
     }
@@ -423,9 +491,14 @@ export async function loadLocalDirectoryInBrowser(): Promise<boolean> {
     await walk(dir, "");
     const read = entriesToProject(entries);
     if (!read.ok) return s.say(`Load Folder ${dir.name}: ${read.error.code}: ${read.error.what}`, true), false;
+    await useStore.getState().settled();
+    if (useStore.getState().replay) return s.say(`Load Folder: ${REPLAYING}`, true), false;
+    const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+    if (changed && !(await dropChanges("Load Folder"))) return false;
     endTool();
     const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
     if (!r.ok) return s.say(`Load Folder ${dir.name}: ${r.error.what}`, true), false;
+    markDocumentReplaced();
     dropVoice();
     useStorageUI.getState().setCurrentSaved(null);
     useStore.getState().setDoc({
@@ -437,6 +510,7 @@ export async function loadLocalDirectoryInBrowser(): Promise<boolean> {
     recorder.start();
     s.say(`Loaded folder ${dir.name}`);
     useStore.getState().requestFit();
+    linksReplaced(read.project.log);
     return true;
   } catch (e) {
     if (e instanceof Error && e.name === "AbortError") return false;
@@ -458,12 +532,35 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
   }
   const built = await buildCurrentProject({ previewPng });
   if (!built.ok) return s.say(`Save Folder: ${built.error}`, true), false;
+  const design = documentGeneration();
+  const origProject = useStore.getState().doc.project;
   try {
     const dir = await w.showDirectoryPicker({ id: "nuocad-project-dir", mode: "readwrite" });
+    // Confirm before writing into a non-empty folder that isn't already a NuoCAD project directory.
+    if (typeof dir.entries === "function" && typeof globalThis.confirm === "function") {
+      let hasAny = false;
+      let hasManifest = false;
+      let hasLog = false;
+      for await (const [name] of dir.entries()) {
+        hasAny = true;
+        if (name === MANIFEST_FILE) hasManifest = true;
+        if (name === LOG_FILE) hasLog = true;
+      }
+      if (hasAny && !(hasManifest && hasLog)) {
+        const ok = globalThis.confirm(
+          `Save Folder: "${dir.name}" already contains files and is not a NuoCAD project folder. Write project files into it anyway?`,
+        );
+        if (!ok) return false;
+      }
+    }
     let ignoreFileText: string | null = null;
     try {
       const ih = await dir.getFileHandle(NUOCAD_IGNORE_FILE);
-      ignoreFileText = new TextDecoder().decode(await (await ih.getFile()).arrayBuffer());
+      const igFile = await ih.getFile();
+      if (typeof igFile.size !== "number" || igFile.size <= MAX_IGNORE_BYTES) {
+        const raw = new Uint8Array(await igFile.arrayBuffer());
+        if (raw.length <= MAX_IGNORE_BYTES) ignoreFileText = new TextDecoder().decode(raw);
+      }
     } catch {
       ignoreFileText = null;
     }
@@ -484,7 +581,7 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
         throw err;
       }
     }
-    // Remove stale non-ignored project files (never touching dotfiles, README.md, or `.nuocad-ignore` matches).
+    // Remove only stale NuoCAD-managed project files (never delete unrelated user files or ignored files).
     const pruneStale = async (handle: BrowserDirHandle, prefix: string): Promise<void> => {
       if (typeof handle.entries !== "function" || typeof handle.removeEntry !== "function") return;
       for await (const [name, child] of handle.entries()) {
@@ -492,19 +589,27 @@ export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null
         const isDir = child.kind === "directory";
         if (matcher.ignores(rel, isDir)) continue;
         if (isDir) {
-          await pruneStale(child as unknown as BrowserDirHandle, rel);
-        } else if (!entries.has(rel)) {
+          if (rel === "assets" || rel === "sessions" || rel.startsWith("assets/") || rel.startsWith("sessions/")) {
+            await pruneStale(child as unknown as BrowserDirHandle, rel);
+          }
+        } else if (isManagedProjectPath(rel) && !entries.has(rel)) {
           await handle.removeEntry(name).catch(() => undefined);
         }
       }
     };
     await pruneStale(dir, "");
+    if (documentGeneration() !== design) {
+      s.say(`Saved unpacked project to folder ${dir.name}; another design was opened meanwhile and keeps its own file`);
+      return true;
+    }
+    const { project: kept, meanwhile } = mergeMeanwhileProject(origProject, built.project);
     useStorageUI.getState().setCurrentSaved(null);
     useStore.getState().setDoc({
       name: designName(dir.name),
       savedRevision: built.revision,
-      project: built.project,
+      project: kept,
       handle: null,
+      ...(meanwhile ? { changed: true } : {}),
     });
     s.say(`Saved unpacked project to folder ${dir.name} (${entries.size} files)`);
     return true;

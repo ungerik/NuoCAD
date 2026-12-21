@@ -11,6 +11,7 @@ import {
   diffEntries,
   entriesToProject,
   entryDigests,
+  isManagedProjectPath,
   LOG_FILE,
   MANIFEST_FILE,
   MAX_ENTRIES,
@@ -205,7 +206,8 @@ export class OpfsBackend implements StorageBackend {
   }
 
   async save(locator: ProjectLocator, project: Project, options?: SaveOptions): Promise<SavedState> {
-    const ws = (await this.workspace(true))!;
+    const ws = await this.workspace(true);
+    if (!ws) throw new StorageError("Unsupported", "Browser Workspace (OPFS) is unavailable");
     const key = this.keyOf(locator);
 
     if (locator.encoding === "zip") {
@@ -374,8 +376,13 @@ async function collectOpfsStale(
     const rel = prefix ? `${prefix}/${name}` : name;
     const isDir = child.kind === "directory";
     if (matcher.ignores(rel, isDir)) continue;
-    if (isDir) await collectOpfsStale(child, rel, matcher, keep, out);
-    else if (!keep.has(rel)) out.add(rel);
+    if (isDir) {
+      if (rel === "assets" || rel === "sessions" || rel.startsWith("assets/") || rel.startsWith("sessions/")) {
+        await collectOpfsStale(child, rel, matcher, keep, out);
+      }
+    } else if (isManagedProjectPath(rel) && !keep.has(rel)) {
+      out.add(rel);
+    }
   }
 }
 

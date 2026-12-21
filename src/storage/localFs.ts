@@ -12,18 +12,20 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { newProject, readDesignFile, readZipPreview, writeProject } from "../project/container.js";
+import { readDesignFile, readZipPreview, writeProject } from "../project/container.js";
 import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore.js";
 import {
   diffEntries,
   entriesToProject,
   entryDigests,
+  isManagedProjectPath,
   LOG_FILE,
   MANIFEST_FILE,
   MAX_ENTRIES,
   MAX_PART_BYTES,
   MAX_TOTAL_BYTES,
   orderEntriesForWrite,
+  pathError,
   PREVIEW_FILE,
   PROJECT_EXTENSION,
   ProjectBoundsError,
@@ -44,6 +46,13 @@ import {
 } from "./types.js";
 
 export const LOCAL_FS_BACKEND_ID = "local-fs";
+const MAX_IGNORE_BYTES = 64 * 1024;
+
+function assertSafeSiblingName(name: string): void {
+  if (!name || name.includes("/") || name.includes("\\") || name.includes("\0") || name === "." || name === "..") {
+    throw new StorageError("BadFormat", `invalid sibling filename ${JSON.stringify(name)}`);
+  }
+}
 
 export interface LocalFsOptions {
   /** Optional confinement root (used by `nuocad-mcp`). When omitted (Electron desktop app), any path is allowed. */
@@ -117,7 +126,8 @@ export class LocalFsBackend implements StorageBackend {
     let real: string;
     try {
       real = mustExist ? fs.realpathSync(resolved) : resolveClosestExisting(resolved);
-    } catch {
+    } catch (e) {
+      if (e instanceof StorageError) throw e;
       throw new StorageError("NotFound", `${raw}: no such file or directory`);
     }
     if (!isBelowOrEqual(this.rootReal, real)) {
@@ -156,7 +166,7 @@ export class LocalFsBackend implements StorageBackend {
     const encoding = locator.encoding;
 
     if (encoding === "directory") {
-      return saveDirectory(target, { ...locator, encoding: "directory" }, project, options);
+      return saveDirectory(target, { ...locator, encoding: "directory" }, project, options, this.rootReal ?? undefined);
     }
 
     if (encoding === "bare-log") {
@@ -194,7 +204,15 @@ export class LocalFsBackend implements StorageBackend {
     writeFileAtomic(target, bytes);
     if (options?.alsoExports?.length) {
       const dir = path.dirname(target);
-      for (const exp of options.alsoExports) writeFileAtomic(path.join(dir, exp.name), exp.bytes);
+      for (const exp of options.alsoExports) {
+        assertSafeSiblingName(exp.name);
+        const out = path.join(dir, exp.name);
+        if (this.rootReal && !isBelowOrEqual(this.rootReal, out)) {
+          throw new StorageError("Forbidden", `${exp.name} is outside ${this.rootReal}`);
+        }
+        assertNoSymlinkEscape(out, this.rootReal ?? fs.realpathSync(dir));
+        writeFileAtomic(out, exp.bytes);
+      }
     }
     const st = fs.statSync(target);
     return {
@@ -214,11 +232,15 @@ export class LocalFsBackend implements StorageBackend {
     try {
       const st = fs.statSync(target);
       if (st.isDirectory()) {
-        const previewPath = path.join(target, PREVIEW_FILE);
+        const targetReal = fs.realpathSync(target);
+        const previewPath = path.join(targetReal, PREVIEW_FILE);
         if (!fs.existsSync(previewPath)) return null;
-        const pst = fs.statSync(previewPath);
+        const previewReal = fs.realpathSync(previewPath);
+        if (!isBelowOrEqual(targetReal, previewReal)) return null;
+        if (this.rootReal && !isBelowOrEqual(this.rootReal, previewReal)) return null;
+        const pst = fs.statSync(previewReal);
         if (!pst.isFile() || pst.size > MAX_PART_BYTES) return null;
-        return new Uint8Array(fs.readFileSync(previewPath));
+        return new Uint8Array(fs.readFileSync(previewReal));
       }
       if (!st.isFile() || st.size > MAX_PART_BYTES) return null;
       return readZipPreview(new Uint8Array(fs.readFileSync(target)));
@@ -275,29 +297,40 @@ export class LocalFsBackend implements StorageBackend {
   }
 
   async writeSibling(locator: ProjectLocator, name: string, bytes: Uint8Array): Promise<void> {
-    if (name.includes("/") || name.includes("\\") || name === "." || name === "..") {
-      throw new StorageError("BadFormat", `invalid sibling filename ${JSON.stringify(name)}`);
-    }
+    assertSafeSiblingName(name);
     const target = this.resolveTarget(locator, false);
     const dir = path.dirname(target);
     const out = path.join(dir, name);
     if (this.rootReal && !isBelowOrEqual(this.rootReal, out)) {
       throw new StorageError("Forbidden", `${name} is outside ${this.rootReal}`);
     }
+    fs.mkdirSync(dir, { recursive: true });
+    assertNoSymlinkEscape(out, this.rootReal ?? fs.realpathSync(dir));
     writeFileAtomic(out, bytes);
   }
 
   async readSibling(locator: ProjectLocator, name: string): Promise<Uint8Array | null> {
+    assertSafeSiblingName(name);
     const target = this.resolveTarget(locator, false);
     const dir = path.dirname(target);
     const candidate = path.resolve(dir, name);
     if (this.rootReal && !isBelowOrEqual(this.rootReal, candidate)) {
       throw new StorageError("Forbidden", `${name} is outside ${this.rootReal}`);
     }
-    if (!fs.existsSync(candidate)) return null;
-    const st = fs.statSync(candidate);
+    let dirReal: string;
+    let real: string;
+    try {
+      dirReal = fs.realpathSync(dir);
+      real = fs.realpathSync(candidate);
+    } catch {
+      return null;
+    }
+    if (!isBelowOrEqual(dirReal, real) || (this.rootReal && !isBelowOrEqual(this.rootReal, real))) {
+      throw new StorageError("Forbidden", `${name} escapes allowed directory`);
+    }
+    const st = fs.statSync(real);
     if (!st.isFile() || st.size > MAX_PART_BYTES) return null;
-    return new Uint8Array(fs.readFileSync(candidate));
+    return new Uint8Array(fs.readFileSync(real));
   }
 }
 
@@ -307,7 +340,8 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
   const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
   let ignoreFileText: string | null = null;
   try {
-    if (fs.existsSync(ignorePath) && fs.statSync(ignorePath).isFile()) {
+    const ist = fs.statSync(ignorePath);
+    if (ist.isFile() && ist.size <= MAX_IGNORE_BYTES) {
       ignoreFileText = fs.readFileSync(ignorePath, "utf8");
     }
   } catch {
@@ -387,7 +421,13 @@ export function loadDirectory(dirPath: string, locator: ProjectLocator): LoadedP
 }
 
 /** Saves an unpacked project directory atomically in write-before-reference order, leaving ignored/foreign files intact. */
-export function saveDirectory(dirPath: string, locator: ProjectLocator, project: Project, options?: SaveOptions): SavedState {
+export function saveDirectory(
+  dirPath: string,
+  locator: ProjectLocator,
+  project: Project,
+  options?: SaveOptions,
+  confinementRoot?: string,
+): SavedState & { readonly removedPaths?: readonly string[] } {
   let entries: Map<string, Uint8Array>;
   try {
     entries = projectToEntries(project, undefined, { includeSessions: options?.includeSessions, maxPngCompression: true });
@@ -396,8 +436,17 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
     throw new StorageError("IO", errorText(e), { cause: e });
   }
 
+  if (confinementRoot) {
+    const resolvedDir = resolveClosestExisting(path.resolve(dirPath));
+    if (!isBelowOrEqual(confinementRoot, resolvedDir)) {
+      throw new StorageError("Forbidden", `${dirPath} is outside ${confinementRoot}`);
+    }
+  }
   fs.mkdirSync(dirPath, { recursive: true });
   const rootReal = fs.realpathSync(dirPath);
+  if (confinementRoot && !isBelowOrEqual(confinementRoot, rootReal)) {
+    throw new StorageError("Forbidden", `${dirPath} escapes ${confinementRoot}`);
+  }
 
   // Optimistic concurrency check against existing log.jsonl mtime/size when overwriting an already-loaded directory.
   const existingLog = path.join(rootReal, LOG_FILE);
@@ -413,7 +462,8 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
   let ignoreFileText: string | null = null;
   const ignorePath = path.join(rootReal, NUOCAD_IGNORE_FILE);
   try {
-    if (fs.existsSync(ignorePath) && fs.statSync(ignorePath).isFile()) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
+    const ist = fs.statSync(ignorePath);
+    if (ist.isFile() && ist.size <= MAX_IGNORE_BYTES) ignoreFileText = fs.readFileSync(ignorePath, "utf8");
   } catch {
     ignoreFileText = null;
   }
@@ -427,11 +477,11 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
     // Guard against intermediate symlink directories escaping `rootReal`.
     assertConfinedWritePath(rootReal, rel);
     const bytes = entries.get(rel)!;
-    // Content-addressed immutable assets: skip rewrite if already on disk with identical size.
+    // Content-addressed immutable assets: skip rewrite only if on-disk bytes match identically.
     if (rel.startsWith("assets/") && fs.existsSync(abs)) {
       try {
         const existing = fs.lstatSync(abs);
-        if (existing.isFile() && existing.size === bytes.length) continue;
+        if (existing.isFile() && existing.size === bytes.length && Buffer.compare(fs.readFileSync(abs), bytes) === 0) continue;
       } catch {
         // Fall through to write
       }
@@ -441,28 +491,34 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
   }
 
   // Write template files if requested (e.g. initializing a new repo).
+  const templateKeys = new Set<string>();
   if (options?.templateFiles) {
     for (const [rel, bytes] of options.templateFiles) {
       assertConfinedWritePath(rootReal, rel);
       const abs = path.join(rootReal, ...rel.split("/"));
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       writeFileAtomic(abs, bytes);
+      templateKeys.add(rel);
     }
   }
 
-  // Remove stale non-ignored project files no longer in `entries` (whether `previous.entryDigests` was passed or not).
-  // Ignored files (dotfiles, README.md, LICENSE, `.nuocad-ignore` matches) are NEVER deleted.
+  // Remove stale project-managed files no longer in `entries`. When `previous.entryDigests` was omitted, restrict
+  // pruning strictly to NuoCAD-managed paths (`assets/`, `sessions/`, `preview.png`, sidecar logs) so unrelated user
+  // files in a shared folder or repo root are NEVER deleted.
   const stale = new Set<string>(diff.removed);
   if (!options?.previous?.entryDigests) {
-    collectUnignoredFiles(rootReal, "", matcher, stale, entries);
+    collectManagedStaleFiles(rootReal, "", matcher, stale, entries);
   }
+  const removedPaths: string[] = [];
   for (const rel of stale) {
-    if (entries.has(rel) || matcher.ignores(rel, false)) continue;
+    if (entries.has(rel) || templateKeys.has(rel) || matcher.ignores(rel, false)) continue;
     const abs = path.join(rootReal, ...rel.split("/"));
     try {
-      if (fs.existsSync(abs) && fs.lstatSync(abs).isFile()) {
+      const lst = fs.lstatSync(abs);
+      if (lst.isFile()) {
         fs.rmSync(abs, { force: true });
         pruneEmptyParents(path.dirname(abs), rootReal);
+        removedPaths.push(rel);
       }
     } catch {
       // Best-effort cleanup
@@ -471,7 +527,16 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
 
   if (options?.alsoExports?.length) {
     const parentDir = path.dirname(rootReal);
-    for (const exp of options.alsoExports) writeFileAtomic(path.join(parentDir, exp.name), exp.bytes);
+    const parentReal = fs.realpathSync(parentDir);
+    for (const exp of options.alsoExports) {
+      assertSafeSiblingName(exp.name);
+      const out = path.join(parentReal, exp.name);
+      if (confinementRoot && !isBelowOrEqual(confinementRoot, out)) {
+        throw new StorageError("Forbidden", `${exp.name} is outside ${confinementRoot}`);
+      }
+      assertNoSymlinkEscape(out, confinementRoot ?? parentReal);
+      writeFileAtomic(out, exp.bytes);
+    }
   }
 
   let totalBytes = 0;
@@ -482,16 +547,28 @@ export function saveDirectory(dirPath: string, locator: ProjectLocator, project:
     revisionToken: `${logSt.mtimeMs}:${logSt.size}`,
     entryDigests: diff.digests,
     totalBytes,
+    ...(removedPaths.length ? { removedPaths } : {}),
   };
 }
 
-/** Refuses writing through any existing symlink segment that points outside `rootReal`. */
+/** Refuses writing through any existing symlink (including broken symlinks) pointing outside `rootReal`. */
 function assertConfinedWritePath(rootReal: string, rel: string): void {
+  const err = pathError(rel);
+  if (err) throw new StorageError("BadFormat", `invalid path ${JSON.stringify(rel)}: ${err}`);
+  const finalResolved = path.resolve(rootReal, ...rel.split("/"));
+  if (!isBelowOrEqual(rootReal, finalResolved)) {
+    throw new StorageError("Forbidden", `${rel}: path escapes project directory`);
+  }
   let cur = rootReal;
   for (const seg of rel.split("/")) {
     cur = path.join(cur, seg);
-    if (!fs.existsSync(cur)) break;
-    const lst = fs.lstatSync(cur);
+    let lst: fs.Stats;
+    try {
+      lst = fs.lstatSync(cur);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") break;
+      throw e;
+    }
     if (lst.isSymbolicLink()) {
       let realTarget: string;
       try {
@@ -506,7 +583,26 @@ function assertConfinedWritePath(rootReal: string, rel: string): void {
   }
 }
 
-function collectUnignoredFiles(
+function assertNoSymlinkEscape(target: string, rootReal: string): void {
+  try {
+    const lst = fs.lstatSync(target);
+    if (lst.isSymbolicLink()) {
+      let realTarget: string;
+      try {
+        realTarget = fs.realpathSync(target);
+      } catch {
+        throw new StorageError("Forbidden", `${target}: cannot write through broken symbolic link`);
+      }
+      if (!isBelowOrEqual(rootReal, realTarget)) {
+        throw new StorageError("Forbidden", `${target}: symbolic link escapes ${rootReal}`);
+      }
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+}
+
+function collectManagedStaleFiles(
   absDir: string,
   relPrefix: string,
   matcher: ReturnType<typeof createIgnoreMatcher>,
@@ -525,20 +621,42 @@ function collectUnignoredFiles(
     if (lst.isSymbolicLink()) continue;
     const isDir = lst.isDirectory();
     if (matcher.ignores(rel, isDir)) continue;
-    if (isDir) collectUnignoredFiles(abs, rel, matcher, out, keep);
-    else if (lst.isFile() && !keep.has(rel)) out.add(rel);
+    if (isDir) {
+      if (rel === "assets" || rel === "sessions" || rel.startsWith("assets/") || rel.startsWith("sessions/")) {
+        collectManagedStaleFiles(abs, rel, matcher, out, keep);
+      }
+    } else if (lst.isFile() && isManagedProjectPath(rel) && !keep.has(rel)) {
+      out.add(rel);
+    }
   }
 }
 
-/** Resolves the deepest existing ancestor of `p` via realpath so confinement checks work for not-yet-created paths. */
+/** Resolves the deepest existing ancestor of `p` via realpath so confinement checks work for not-yet-created paths
+ *  and broken symlinks are caught rather than silently traversed. */
 function resolveClosestExisting(p: string): string {
   const parts: string[] = [];
   let cur = p;
-  while (!fs.existsSync(cur)) {
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    parts.unshift(path.basename(cur));
-    cur = parent;
+  while (true) {
+    try {
+      const lst = fs.lstatSync(cur);
+      if (lst.isSymbolicLink()) {
+        let realTarget: string;
+        try {
+          realTarget = fs.realpathSync(cur);
+        } catch {
+          throw new StorageError("Forbidden", `${p}: broken symbolic link`);
+        }
+        return path.join(realTarget, ...parts);
+      }
+      break;
+    } catch (e) {
+      if (e instanceof StorageError) throw e;
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      parts.unshift(path.basename(cur));
+      cur = parent;
+    }
   }
   return path.join(fs.realpathSync(cur), ...parts);
 }

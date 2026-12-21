@@ -174,7 +174,11 @@ export class S3Backend implements StorageBackend {
 function keyOf(locator: ProjectLocator): string {
   const k = locator.params["key"];
   if (typeof k !== "string" || !k) throw new StorageError("BadFormat", "S3 locator is missing params.key");
-  return k.replace(/^\/+/, "");
+  const clean = k.replace(/^\/+/, "");
+  if (!clean || clean.split("/").some((s) => s === ".." || s === ".")) {
+    throw new StorageError("BadFormat", `invalid S3 key ${JSON.stringify(k)}`);
+  }
+  return clean;
 }
 
 function encodeRfc3986(s: string): string {
@@ -256,5 +260,5 @@ export function parseListObjectsXml(xml: string): { readonly key: string; readon
 }
 
 function decodeXml(s: string): string {
-  return s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 }

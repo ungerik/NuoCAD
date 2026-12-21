@@ -101,7 +101,7 @@ export class GoogleDriveBackend implements StorageBackend {
     const tok = await this.token();
     const folderId = typeof scope?.["folderId"] === "string" ? scope["folderId"] : null;
     const clauses = ["trashed = false", `name contains '${PROJECT_EXTENSION}'`];
-    if (folderId) clauses.push(`'${folderId.replace(/'/g, "\\'")}' in parents`);
+    if (folderId) clauses.push(`'${folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents`);
     const qs = new URLSearchParams({
       q: clauses.join(" and "),
       fields: "files(id,name,modifiedTime,size,version)",
@@ -177,12 +177,11 @@ export class GoogleDriveBackend implements StorageBackend {
         headers: { Authorization: `Bearer ${tok}` },
         signal,
       });
-      if (checkRes.ok) {
-        const cur = (await checkRes.json()) as { version?: string; modifiedTime?: string };
-        const remote = cur.version ?? cur.modifiedTime;
-        if (remote && remote !== options.previous.revisionToken) {
-          throw new StorageError("Conflict", `${name} was modified in Google Drive since it was loaded`, { remoteRevision: remote });
-        }
+      if (!checkRes.ok) await throwHttpError(checkRes, `Google Drive metadata ${fileId}`);
+      const cur = (await checkRes.json()) as { version?: string; modifiedTime?: string };
+      const remote = cur.version ?? cur.modifiedTime;
+      if (remote && remote !== options.previous.revisionToken) {
+        throw new StorageError("Conflict", `${name} was modified in Google Drive since it was loaded`, { remoteRevision: remote });
       }
     }
 

@@ -76,6 +76,16 @@ export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): bo
  *  name the design that replaced it (two Saves of the same design leave it as it is). */
 let replaced = 0;
 
+/** Current open-design generation (incremented whenever a design replaces the open one). */
+export function documentGeneration(): number {
+  return replaced;
+}
+
+/** Records that another design replaced the open one (called by storage-backend Load flows). */
+export function markDocumentReplaced(): void {
+  replaced++;
+}
+
 /** Sets the browser IO (tests pass a stand-in). */
 export function setFileIO(x: FileIO | null): void {
   io = x;
@@ -326,7 +336,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
 /** Another design in place of the open one (Open, Take over, New Design): its linked files looked at (src/ui/links.ts),
  *  a notice naming those changed, gone or not checked (none for a design without links); nothing is read in. The
  *  handles kept for the design that closed and never saved go (pruning's rules 3 and 4). */
-function linksReplaced(log: string): void {
+export function linksReplaced(log: string): void {
   void noticeLinksOnOpen();
   void pruneLinkHandles(log);
 }
@@ -359,6 +369,7 @@ export async function openHandedOver(project: Project, name: string): Promise<re
   const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
   if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), null;
   replaced++;
+  getStorageHooks()?.clearCurrent();
   dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();

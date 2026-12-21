@@ -174,10 +174,16 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const ext = path.extname(given).toLowerCase();
     const askedFormat = params["format"] === "directory" || params["format"] === "zip" ? params["format"] : null;
     let existsAsDir = false;
+    let isLeafSymlink = false;
     try {
-      existsAsDir = fs.statSync(target).isDirectory();
+      const lst = fs.lstatSync(target);
+      isLeafSymlink = lst.isSymbolicLink();
+      existsAsDir = !isLeafSymlink && lst.isDirectory();
     } catch {
       existsAsDir = false;
+    }
+    if (isLeafSymlink && askedFormat === "directory") {
+      return refuse(`${given}: refusing to save a project directory through a symbolic link`, "/path", given);
     }
     if (askedFormat === "zip" && existsAsDir) {
       return refuse(`${given}: a directory already exists at that path; pass format: "directory" or choose another path`, "/path", given);
@@ -299,6 +305,16 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     let writtenBytes: number;
     try {
       if (isDirTarget) {
+        // Re-verify right before write that `target` was not swapped for a symlink pointing outside `root`.
+        try {
+          const lst = fs.lstatSync(target);
+          if (lst.isSymbolicLink()) return unstage(), refuse(`${given}: refusing to save a project directory through a symbolic link`, "/path", given);
+          if (!isBelow(path.relative(root, fs.realpathSync(target)))) {
+            return unstage(), refuse(`${given} is outside ${root}, the directory this server reads and writes`, "/path", given);
+          }
+        } catch {
+          // Directory does not exist yet; parent dir was verified by `moved()` above.
+        }
         const res = saveDirectory(target, localLocator(target, "directory"), saved);
         writtenBytes = res.totalBytes ?? 0;
       } else {

@@ -6,6 +6,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
+import { serializeLog } from "../src/log/file.js";
 import { newProject } from "../src/project/container.js";
 import { encodeMaxPng } from "../src/project/png.js";
 import { previewOf, screenshotsOf } from "../src/project/screenshots.js";
@@ -14,7 +15,7 @@ import type { Transport } from "../src/runtime/client.js";
 import type { Envelope, Request } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { OpfsBackend, StorageRegistry, opfsLocator, type OpfsDirHandle, type OpfsFileHandle, type StorageBackend } from "../src/storage/index.js";
-import { saveDesign, setFileIO } from "../src/ui/file.js";
+import { openHandedOver, saveDesign, setFileIO } from "../src/ui/file.js";
 import { configurePrefsStorage, type PrefsStorage } from "../src/ui/prefs.js";
 import {
   addOpenDesignScreenshot,
@@ -49,6 +50,7 @@ function inProcessTransport(rt: CadRuntime): Transport {
 
 function fakeOpfsDir(name = ""): OpfsDirHandle & { readonly files: Map<string, Uint8Array> } {
   const files = new Map<string, Uint8Array>();
+  const mtimes = new Map<string, number>();
   const dirs = new Map<string, ReturnType<typeof fakeOpfsDir>>();
   const handle: OpfsDirHandle & { readonly files: Map<string, Uint8Array> } = {
     kind: "directory",
@@ -67,13 +69,14 @@ function fakeOpfsDir(name = ""): OpfsDirHandle & { readonly files: Map<string, U
       if (!files.has(child)) {
         if (!opts?.create) throw new Error(`NotFoundError: ${child}`);
         files.set(child, new Uint8Array());
+        mtimes.set(child, Date.now());
       }
       const fh: OpfsFileHandle = {
         kind: "file",
         name: child,
         async getFile() {
           const b = files.get(child)!;
-          return { size: b.length, lastModified: Date.now(), async arrayBuffer() { return b.slice().buffer; } };
+          return { size: b.length, lastModified: mtimes.get(child) ?? 1, async arrayBuffer() { return b.slice().buffer; } };
         },
         async createWritable() {
           const chunks: Uint8Array[] = [];
@@ -84,6 +87,7 @@ function fakeOpfsDir(name = ""): OpfsDirHandle & { readonly files: Map<string, U
               let at = 0;
               for (const c of chunks) (out.set(c, at), (at += c.length));
               files.set(child, out);
+              mtimes.set(child, Date.now());
             },
             async abort() { chunks.length = 0; },
           };
@@ -93,6 +97,7 @@ function fakeOpfsDir(name = ""): OpfsDirHandle & { readonly files: Map<string, U
     },
     async removeEntry(child) {
       files.delete(child);
+      mtimes.delete(child);
       dirs.delete(child);
     },
     async *entries() {
@@ -349,11 +354,14 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
     const dir = fakeOpfsDir("my-folder");
     dir.files.set("README.md", new TextEncoder().encode("# Keep me\n"));
     dir.files.set(".DS_Store", new Uint8Array([1, 2, 3]));
-    dir.files.set("stale-project-file.txt", new TextEncoder().encode("old"));
+    dir.files.set("notes.txt", new TextEncoder().encode("user notes"));
+    dir.files.set("evidence.jsonl", new TextEncoder().encode('{"id":"old"}\n'));
 
-    const g = globalThis as unknown as { showDirectoryPicker?: unknown };
+    const g = globalThis as unknown as { showDirectoryPicker?: unknown; confirm?: unknown };
     const prevPicker = g.showDirectoryPicker;
+    const prevConfirm = g.confirm;
     g.showDirectoryPicker = async () => dir;
+    g.confirm = () => true;
     setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
     try {
       const png = encodeMaxPng(new Uint8Array(4 * 4 * 4).fill(90), 4, 4);
@@ -363,7 +371,8 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
       expect(dir.files.has("preview.png")).toBe(true);
       expect(dir.files.has("README.md")).toBe(true);
       expect(dir.files.has(".DS_Store")).toBe(true);
-      expect(dir.files.has("stale-project-file.txt")).toBe(false);
+      expect(dir.files.has("notes.txt")).toBe(true);
+      expect(dir.files.has("evidence.jsonl")).toBe(false);
 
       // Load back into an empty runtime.
       const rt2 = new CadRuntime(kernel, solver);
@@ -390,7 +399,58 @@ describe("UI storage preferences, credentials, modal guards, and dialogs", () =>
       expect(await loadLocalDirectoryInBrowser()).toBe(false);
     } finally {
       g.showDirectoryPicker = prevPicker;
+      g.confirm = prevConfirm;
     }
+  });
+
+  it("openHandedOver clears currentSaved and in-flight backend save does not clobber a newly opened design", async () => {
+    const rt = new CadRuntime(kernel, solver);
+    box(rt.ops);
+    useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null, doc: UNTITLED });
+    await useStore.getState().connect(inProcessTransport(rt));
+
+    let resolveSave!: () => void;
+    const reg = new StorageRegistry();
+    const slowBackend: StorageBackend = {
+      id: OPFS_BACKEND_ID,
+      label: "Slow",
+      capabilities: {
+        encodings: ["directory"],
+        defaultEncoding: "directory",
+        canList: true,
+        canFastPreview: false,
+        canWriteSiblings: false,
+        canReadSiblings: false,
+        versioned: false,
+      },
+      async load(loc) {
+        return { project: newProject(""), locator: loc };
+      },
+      async save(loc) {
+        await new Promise<void>((r) => (resolveSave = r));
+        return { locator: loc, revisionToken: "rev1" };
+      },
+    };
+    reg.register(slowBackend, { isDefault: true });
+    setStorageRegistry(reg);
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
+
+    const loc = opfsLocator("SlowPart", "directory");
+    useStorageUI.getState().setCurrentSaved({ locator: loc, revisionToken: "rev0" });
+
+    // Start slow save, then hand over another design while save is in flight.
+    const pendingSave = saveDesignToBackend(loc);
+    await new Promise((r) => setTimeout(r, 15));
+    const handed = await openHandedOver(newProject(serializeLog([], "2026-12-21T12:00:00.000Z")), "HandedOverDesign");
+    expect(handed).not.toBeNull();
+    expect(useStorageUI.getState().currentSaved).toBeNull();
+
+    // Finish the slow save: it must NOT overwrite currentSaved or doc.name of the newly opened design.
+    resolveSave();
+    const res = await pendingSave;
+    expect(res.ok).toBe(true);
+    expect(useStorageUI.getState().currentSaved).toBeNull();
+    expect(useStore.getState().doc.name).toBe("HandedOverDesign");
   });
 
   // Value: protects=installKeys modal guard blocks global CAD shortcuts (S-box, Escape) while SaveDialog/LoadDialog is open;
