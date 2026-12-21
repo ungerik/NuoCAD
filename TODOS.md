@@ -21,7 +21,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   Updates and the update setting are the installed app's, and preferences (Agent access and its port among them) have
   no MCP tool in either edition. Left for the first release: the owner's Apple secrets (`MAC_CSC_LINK`,
   `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a signed, notarized macOS
-  build; review of the privacy policy's desktop section. Left, not blocking: the MCP debug page says "bridge" and
+  build; the owner's legal sign-off on the privacy policy's desktop section (its wording was checked against the app
+  on 2026-12-21: agent access without nuocad-bridge, the files it keeps, no install id sent). Left, not blocking: the MCP debug page says "bridge" and
   "tab" where the desktop serves it (`src/bridge/debugPage.ts`). Found by the ship review (2026-12-21), not fixed yet:
   a `.nuocad` file near `MAX_OPEN_BYTES` (512 MiB, `src/electron/api.ts`) goes to the window as one IPC message; on
   macOS 520 MiB arrived whole through a sandboxed preload (Electron 45.8.2, the final review's red team), Windows and

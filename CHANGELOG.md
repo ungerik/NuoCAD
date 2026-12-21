@@ -79,7 +79,10 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
 - **The desktop's notices:** its `licences.txt` names the app as the place that ships the LGPL libraries, adds
   Electron's licence and a written offer of FFmpeg's and Chromium's source (LGPL 2.1 §6(c)); About links Chromium's
   licences, and Help and About link nuocad.com's legal notice and privacy policy, whose new section describes the
-  desktop app (`site/privacy/index.html`).
+  desktop app (`site/privacy/index.html`): what of the browser app's section holds for it, agent access through the
+  app's own listener on 127.0.0.1 (no nuocad-bridge, no pairing token in browser storage; the client credential and
+  the port in files only the user's account can read), This computer without nuocad-bridge, where the HF token is
+  kept, and that an update check sends no install id.
 - **Updates (EL5, `src/electron/updates.ts`, `src/ui/updates.ts`):** electron-updater 6.8.11 asks GitHub Releases a
   short while after the start and then daily, downloads a new version in the background, and installs it on quit or
   by Help › Restart to Update; Help › Check for Updates asks at once. Preferences › General (desktop only) has Check
