@@ -71,7 +71,7 @@ import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
 import { entityRefsIn, heldRefs, importSource, parseSources, recordedSources, SOURCES, type SourceLookup, sourcesFor } from "./sources.js";
 import { stepPartProperties } from "./step.js";
-import { LinkMatcher, mapRole, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
+import { LinkMatcher, mapReference, planLinkUpdate, type BodySite, type LinkPlan, type LinkReport } from "./linkUpdate.js";
 import type { FaceMatch } from "./linkMatch.js";
 import type { InsertStepParams, LinkRecord } from "./commands/file.insert_step.js";
 import { meshAssetFormat, MESH_ASSET, STEP_ASSET } from "./assets.js";
@@ -231,7 +231,7 @@ export interface OpResult extends ParameterReply {
   readonly placements?: readonly { readonly component: string; readonly occurrence: string; readonly name: string; readonly as?: "instance" | "opposite_hand" }[];
   /** component.apply_link_update (step A3a): per import, what the matching kept, added and lost (decision 56), and the
    *  imports it left as they were (their one body not found again, a file that does not read). */
-  readonly link_update?: { readonly report: readonly LinkReport[]; readonly failed: readonly { readonly component: string; readonly name: string; readonly error: string }[] };
+  readonly link_update?: { readonly report: readonly LinkReport[]; readonly failed: readonly { readonly component: string; readonly name: string; readonly step: string; readonly error: string }[]; readonly warnings?: readonly string[] };
   /** component.break_link: upstream's BreakLinkResult; a STEP link brings no history in. */
   readonly break_link?: { readonly component: string; readonly path: string; readonly history: boolean; readonly features: readonly string[]; readonly components: number; readonly parameters: readonly string[]; readonly renamed_parameters: readonly { from: string; to: string }[]; readonly nested_links: readonly string[]; readonly notices: readonly string[]; readonly warnings: readonly string[] };
   readonly evaluation: {
@@ -5235,8 +5235,9 @@ export class PilotCadOps implements CadOps {
     // Every revision stays in the project: the new copies together must still fit in a project file.
     const limit = this.assets.refusalWith(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
     if (limit) return fail(disabled(id, `with these files ${limit}`, "fewer files at once, or Break Link on a link whose revisions the project need not keep"));
+    const near = this.assets.nearLimits(updates.map((u) => u.path), this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
     const matcher = new LinkMatcher({ stepFile: (a, up, frame) => this.replayer.stepFile(a, up, frame), measure: (b) => this.replayer.measure(b), faceDescriptors: (b) => this.replayer.faceDescriptors(b) });
-    const failed: { component: string; name: string; error: string }[] = [];
+    const failed: { component: string; name: string; step: string; error: string }[] = [];
     const work: { u: (typeof updates)[number]; step: FoldedStep; comp: string; name: string; values: InsertStepParams; plan: LinkPlan | null }[] = [];
     for (const u of updates) {
       const step = this.folded.steps.find((s) => s.stepId === u.step)!;
@@ -5252,7 +5253,7 @@ export class PilotCadOps implements CadOps {
       }
       const names = new Map(this.folded.steps.filter((s) => s.owner === u.step && s.command === "file.import_body" && s.local !== undefined && typeof s.params["name"] === "string").map((s) => [s.local!, s.params["name"] as string]));
       const plan = planLinkUpdate(matcher, values, u.path, u.body_index, names, u.extra);
-      if ("error" in plan) failed.push({ component: comp, name, error: `keeps its bodies: ${plan.error}` });
+      if ("error" in plan) failed.push({ component: comp, name, step: u.step, error: `keeps its bodies: ${plan.error}` });
       else work.push({ u, step, comp, name, values, plan });
     }
     if (!work.length) return fail(disabled(id, `no import could be updated: ${failed.map((f) => `${f.name} ${f.error}`).join("; ")}`, "pick the body with body_index, or Relink to another file"));
@@ -5282,7 +5283,7 @@ export class PilotCadOps implements CadOps {
       if (rebinds.value.last) last = rebinds.value.last;
       if (!last) return fail(disabled(id, "nothing to change: each copy and record is the import's already", "an update with another file"));
       const report = work.map((w) => this.linkReport(w, before.get(w.step.stepId)!, userMoved.get(w.step.stepId)!, oldProps.get(w.step.stepId)!, matcher, rebinds.value.moved));
-      return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed } });
+      return ok({ ...last, feature: work[0]!.step.stepId, ...this.unitBodies(prior), link_update: { report, failed, ...(near ? { warnings: [near] } : {}) } });
     });
   }
 
@@ -5326,10 +5327,9 @@ export class PilotCadOps implements CadOps {
     const moved = new Map<string, { step: string; from: string; to: string }[]>();
     if (!imports.size) return ok({ last: null, moved });
     const importOf = new Map(this.folded.steps.filter((s) => s.owner !== undefined && imports.has(s.owner) && s.command === "file.import_body").map((s) => [s.stepId, s.owner!]));
-    const rolesOf = (state: ReplayState, step: string): Set<string> | null => {
-      const t = state.steps.find((s) => s.stepId === step)?.topology;
-      return t ? new Set([...t.faces, ...t.edges, ...(t.vertices ?? [])].map((x) => x.role)) : null;
-    };
+    const topologyOf = (state: ReplayState, step: string): Topology | undefined => state.steps.find((s) => s.stepId === step)?.topology;
+    // A reference as the history names it: its role, or its place (`#<index>`).
+    const named = (r: EntityRef): string => r.role ?? `#${r.index}`;
     const siteOf = (stepId: string, file?: string): BodySite | null => {
       const s = this.folded.steps.find((x) => x.stepId === stepId);
       const now = importSource(s);
@@ -5353,9 +5353,9 @@ export class PilotCadOps implements CadOps {
           if (done.has(key)) continue;
           const res = this.folded.resolutions.get(key);
           if (res && "retract" in res) continue;
-          const binding: EntityRef = res && "rebind" in res ? res.rebind : ref;
+          const binding: EntityRef = res && "rebind" in res ? res.rebind : this.meantRef(s, ref);
           const sources = res && "rebind" in res ? parseSources(this.folded.resolutionSources?.get(key))[0] : own.get(`${ref.step}\u0000${ref.role ?? `#${ref.index}`}`);
-          if (!sources || binding.role === undefined) continue;
+          if (!sources) continue;
           const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importSource(look.step(imp)) !== was);
           if (!changed.length) continue;
           const matches = new Map<string, FaceMatch>();
@@ -5365,14 +5365,11 @@ export class PilotCadOps implements CadOps {
             if (m) matches.set(imp, m);
           }
           if (matches.size !== changed.length) continue;
-          const mapped = mapRole(binding.role, matches);
-          if (!mapped) continue;
-          const after = rolesOf(this.state, binding.step);
+          const after = topologyOf(this.state, binding.step);
           // Not built yet: its step waits on a rebind of its own, tried in the next pass.
           if (!after) continue;
-          const multi = mapped.role.includes("|");
-          const was = rolesOf(prior, binding.step);
-          if (!after.has(mapped.role) || (multi && (after.has(`${mapped.role}#2`) || (was !== null && was.has(`${binding.role}#2`))))) continue;
+          const mapped = mapReference(binding, matches, topologyOf(prior, binding.step), after);
+          if (!mapped) continue;
           const rebind: EntityRef = { step: binding.step, role: mapped.role };
           const choice = { rebind };
           const recorded = sourcesFor(choice, look, []);
@@ -5382,7 +5379,7 @@ export class PilotCadOps implements CadOps {
           if (mapped.moved) {
             for (const imp of matches.keys()) {
               const top = importOf.get(imp)!;
-              moved.set(top, [...(moved.get(top) ?? []), { step: s.stepId, from: binding.role, to: mapped.role }]);
+              moved.set(top, [...(moved.get(top) ?? []), { step: s.stepId, from: named(binding), to: mapped.role }]);
             }
           }
         }
@@ -5421,14 +5418,14 @@ export class PilotCadOps implements CadOps {
           const m = from && to ? matcher.faceMatch(from, to) : null;
           if (m) matches.set(imp, m);
         }
-        const mapped = ref.role !== undefined && matches.size === changed.length ? mapRole(ref.role, matches) : null;
-        if (!mapped || !rolesOf(this.state, ref.step)?.has(mapped.role)) {
+        const mapped = matches.size === changed.length ? mapReference(ref, matches, topologyOf(prior, ref.step), topologyOf(this.state, ref.step)) : null;
+        if (!mapped) {
           whole = false;
           break;
         }
         roles.set(key, mapped.role);
-        matched.push({ step: ref.step, from: ref.role!, to: mapped.role });
-        if (mapped.moved) turned.push({ step: req.stepId, from: ref.role!, to: mapped.role, tops: [...matches.keys()].map((imp) => importOf.get(imp)!) });
+        matched.push({ step: ref.step, from: named(ref), to: mapped.role });
+        if (mapped.moved) turned.push({ step: req.stepId, from: named(ref), to: mapped.role, tops: [...matches.keys()].map((imp) => importOf.get(imp)!) });
       }
       if (!whole || !roles.size) continue;
       const moveRefs = (v: unknown): unknown => {
@@ -5456,6 +5453,17 @@ export class PilotCadOps implements CadOps {
       last = r.value;
     }
     return ok({ last, moved });
+  }
+
+  /** A reference as its step meant it when it landed: a fillet's edge picked by index as the edge's role it recorded
+   *  (recordedPicks), so the matching can follow it; any other reference as it is. */
+  private meantRef(s: FoldedStep, ref: EntityRef): EntityRef {
+    if (ref.role !== undefined || ref.index === undefined) return ref;
+    const picks = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
+    const meant = picks && !picks.all ? (recordedPicks(s) as EntityRef[] | undefined) : undefined;
+    const i = picks && meant ? picks.refs.findIndex((r) => r.step === ref.step && r.index === ref.index && r.role === undefined) : -1;
+    const role = i >= 0 ? meant![i]?.role : undefined;
+    return role !== undefined && meant![i]!.step === ref.step ? { step: ref.step, role } : ref;
   }
 
   /** One import's report (decision 56): what the matching kept, added and lost, by name, and what the update left to pick. */

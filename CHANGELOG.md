@@ -45,7 +45,16 @@ the build settled in "A3a as built"). Upstream: `crates/engine/src/cmd/component
   the report, a conflict or a moved reference selecting its step; the component's context menu has Update Links…,
   Relink… and Break Link.
 - **Sessions:** `step-link-update`, `step-link-clearance`; `step-import-changed-file`, `step-import-swapped-names` and
-  `step-product-data` recorded again, as a changed file now keeps the references the matching finds.
+  `step-product-data` recorded again, as a changed file now keeps the references the matching finds;
+  `step-link-siblings` for the edges below.
+- **More references follow a changed file:** an edge that shares its two faces with another (`fA|fB#2`, numbered by
+  place, so a revised file may number the pair the other way) is rebound to the sibling at the same place, moved as its
+  faces moved, when the count is the same and the nearest is clearly nearest; a fillet's edge picked by index follows
+  as the role it recorded when it landed. Other references by index, `edge:<k>` and a bare face role with two changed
+  imports behind it stay conflicts.
+- **What an update says beside the report:** a warning when the copies take the project past 80% of what a project
+  file may hold (decision 56), naming the share and what to do; each `failed` entry names its import's step;
+  `component.links` answers `read_at`, when each copy was last read in.
 ## Unreleased: an agent starts without the app and moves into it (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V10 of `docs/plans/2026-12-18-agent-views.md`, after

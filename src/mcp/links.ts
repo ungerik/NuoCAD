@@ -119,14 +119,14 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
     const chosen = picked(links, params, id);
     if (!Array.isArray(chosen)) return refusal(chosen);
     const unchanged: { component: string; name: string }[] = [];
-    const failed: { component: string; name: string; error: string }[] = [];
+    const failed: { component: string; name: string; step: string; error: string }[] = [];
     const updates: { step: string; path: string }[] = [];
     const assets: string[] = [];
     const of = new Map<string, LinkEntry>();
     for (const l of chosen) {
       const f = findLinkFile(l, files);
       if (!("bytes" in f)) {
-        failed.push({ component: l.component, name: l.name, error: `keeps its bodies: ${f.state === "ambiguous" ? f.reason : `${l.file}: ${f.reason}`}` });
+        failed.push({ component: l.component, name: l.name, step: l.step, error: `keeps its bodies: ${f.state === "ambiguous" ? f.reason : `${l.file}: ${f.reason}`}` });
         continue;
       }
       // The asset's name is the bytes' hash: the same bytes are unchanged without a read by the kernel.
@@ -136,7 +136,7 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
       }
       const asset = await added(ctx, f.bytes);
       if (typeof asset !== "string") {
-        failed.push({ component: l.component, name: l.name, error: `keeps its bodies: ${asset.what}` });
+        failed.push({ component: l.component, name: l.name, step: l.step, error: `keeps its bodies: ${asset.what}` });
         continue;
       }
       assets.push(asset);
@@ -151,13 +151,13 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
       return refusal(r.error);
     }
     const lu = r.value.link_update;
-    const gone = new Set((lu?.failed ?? []).map((f) => f.component));
+    const gone = new Set((lu?.failed ?? []).map((f) => f.step));
     // The copy of a file the update did not take is let go (an asset the log names is kept).
-    for (const u of updates) if (gone.has(of.get(u.step)!.component)) await ctx.request({ kind: "asset.drop", name: u.path });
-    out.updated = updates.map((u) => of.get(u.step)!).filter((l) => !gone.has(l.component)).map((l) => ({ component: l.component, name: l.name }));
+    for (const u of updates) if (gone.has(u.step)) await ctx.request({ kind: "asset.drop", name: u.path });
+    out.updated = updates.filter((u) => !gone.has(u.step)).map((u) => of.get(u.step)!).map((l) => ({ component: l.component, name: l.name }));
     out.failed.push(...(lu?.failed ?? []));
     out.report = [...(lu?.report ?? [])];
-    out.warnings = [...(r.value.warnings ?? [])];
+    out.warnings = [...(r.value.warnings ?? []), ...(lu?.warnings ?? [])];
     return { structured: out, revision: r.value.revision };
   };
   const relink: CommandHandler = async (params, ctx) => {
@@ -180,7 +180,7 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
     }
     const lu = r.value.link_update;
     const report = lu?.report[0];
-    return { structured: { path: link.file, previous_path: l.file, warnings: [...(r.value.warnings ?? []), ...(lu?.failed ?? []).map((f) => `${f.name} ${f.error}`)], ...(report && !same ? { report } : {}) }, revision: r.value.revision };
+    return { structured: { path: link.file, previous_path: l.file, warnings: [...(r.value.warnings ?? []), ...(lu?.warnings ?? []), ...(lu?.failed ?? []).map((f) => `${f.name} ${f.error}`)], ...(report && !same ? { report } : {}) }, revision: r.value.revision };
   };
   return { "component.update_links": update, "component.relink": relink };
 }

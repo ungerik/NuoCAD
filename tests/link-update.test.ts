@@ -12,7 +12,10 @@ import { loadCadRuntime } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext } from "../src/lib/mcp.js";
 import { linkHandlers, nodeLinkFiles, nodeStepReader } from "../src/lib/mcp-server.js";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { mapRole } from "../src/ops/linkUpdate.js";
+import { AssetStore } from "../src/ops/assets.js";
+import { MAX_PART_BYTES } from "../src/project/container.js";
+import { mapReference, mapRole } from "../src/ops/linkUpdate.js";
+import type { Topology } from "../src/kernel/types.js";
 import { matchBodies, matchFaces, type BodyDesc, type FaceDesc } from "../src/ops/linkMatch.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -81,7 +84,7 @@ describe("file.insert_step link", () => {
     const asset = must(ops.addAsset(new TextEncoder().encode(stepOf(twoBoxes)))).asset;
     refusedAt(ops.execute("file.insert_step", { path: asset, link: true }, meta(ops, "linked")), "/link");
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture", link: { ...LINK, relative: "fixture.step" } }, meta(ops, "linked")));
-    expect(must(ops.read("component.links", {}))).toEqual({ links: [{ component: r.component, name: "Fixture", step: r.feature, path: asset, file: LINK.file, relative: "fixture.step", importer: { format: "step" } }] });
+    expect(must(ops.read("component.links", {}))).toEqual({ links: [{ component: r.component, name: "Fixture", step: r.feature, path: asset, file: LINK.file, relative: "fixture.step", importer: { format: "step" }, read_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/u) }] });
   });
 });
 
@@ -141,6 +144,82 @@ describe("component.apply_link_update", () => {
     expect(byName.get("Box")).toBe(steps["body-1"]);
     expect(byName.get("Peg")).toBe(steps["body-2"]);
     expect({ ...u.link_update!.report[0]!.bodies, kept: [...u.link_update!.report[0]!.bodies.kept].sort() }).toEqual({ kept: ["Box", "Peg"], new: [], gone: [] });
+  });
+
+  // Value: protects=an edge a fillet picked by its place among the edges (`{step, index}`, not a role) follows a file
+  // that lists its faces in another order: the fillet recorded the edge's role when it landed, and that role is matched
+  // and rebound; fails_when=it is left a conflict ("A3a as built" had every reference by index stay one), or it is
+  // rebound to whatever edge the new file lists at that place.
+  it("follows an edge a fillet picked by its place", () => {
+    const first = stepOf(twoBoxes);
+    const turned = first.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const { ops, other, r } = linked(first, turned);
+    const block = r.generated!["body-1"]!;
+    const edges = () => ops.getState().steps.find((s) => s.stepId === block)!.topology!.edges;
+    const picked = edges().find((e) => e.index === 0)!;
+    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
+    const fillet = must(ops.solid.fillet({ edges: [{ step: block, index: 0 }], radius: 1 } as never, meta(ops, "round an edge by its place")));
+    const rounded = bodies(ops);
+    must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other, link: LINK }] }, meta(ops, "the supplier's new file")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(bodies(ops)).toEqual(rounded);
+    const rebind = ops.entries().map((e) => e.entry).filter((e) => e.kind === "resolution" && e.conflictKey === `${fillet.feature}:${block}:#0`).at(-1) as { choice: { rebind: { step: string; role: string } } };
+    const now = edges().find((e) => e.role === rebind.choice.rebind.role)!;
+    expect(now.midpoint.map((v) => Math.round(v))).toEqual(picked.midpoint.map((v) => Math.round(v)));
+  });
+
+  // Value: protects=an edge that shares both its faces with another (a half drum's two straight edges, `f1|f2` and
+  // `f1|f2#2`) follows a file that lists its faces in another order, by the place it was at: the fillet stays on the
+  // same edge; fails_when=a `#2` sibling is left a conflict ("A3a as built"), or the fillet moves to the other edge.
+  it("follows an edge that shares its faces with another", () => {
+    const drum = (ops: PilotCadOps) => {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "the drum's sketch")));
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 } as never, meta(ops, "the drum")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.extrude({ distance: 20, name: "Drum" } as never, meta(ops, "its height")));
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "the cut's sketch")));
+      must(ops.sketch.rectangleTwoPoint({ p0: [-15, 0], p1: [15, 15] }, meta(ops, "half of it")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.extrude({ distance: 20, operation: "cut", targets: ["Drum"] } as never, meta(ops, "cut away")));
+    };
+    const first = stepOf(drum);
+    const turned = first.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const { ops, other, r } = linked(first, turned);
+    const half = r.generated!["body-1"]!;
+    const edges = () => ops.getState().steps.find((s) => s.stepId === half)!.topology!.edges;
+    const pair = edges().filter((e) => /#2$/u.test(e.role));
+    expect(pair).toHaveLength(1);
+    const edge = pair[0]!;
+    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
+    const fillet = must(ops.solid.fillet({ edges: [{ step: half, role: edge.role }], radius: 2 } as never, meta(ops, "round one edge")));
+    const rounded = bodies(ops);
+    const u = must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other, link: LINK }] }, meta(ops, "the supplier's new file")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(u.link_update!.report[0]!.conflicts).toEqual([]);
+    expect(bodies(ops)).toEqual(rounded);
+    // The rebound edge is the one at the same place.
+    const rebind = ops.entries().map((e) => e.entry).filter((e) => e.kind === "resolution" && e.conflictKey.startsWith(fillet.feature!)).at(-1) as { choice: { rebind: { role: string } } };
+    const now = edges().find((e) => e.role === rebind.choice.rebind.role)!;
+    expect(now.midpoint.map((v) => Math.round(v))).toEqual(edge.midpoint.map((v) => Math.round(v)));
+  });
+
+  // Value: protects=decision 56: every revision of a linked file stays in the project, so an update that takes the
+  // project's parts past 80% of what a project may hold says so (with what to do), and one well within says nothing;
+  // fails_when=the design grows silently to its limit and the first sign is a save refused; no_claim=the real 512 MiB
+  // bound, given smaller here.
+  it("warns when the project nears its limits", () => {
+    const first = stepOf(twoBoxes), second = stepOf(holed(20));
+    const bytes = (t: string) => new TextEncoder().encode(t).length;
+    const run = (total: number) => {
+      const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total, file: MAX_PART_BYTES }) });
+      const asset = must(ops.addAsset(new TextEncoder().encode(first))).asset;
+      const other = must(ops.addAsset(new TextEncoder().encode(second))).asset;
+      const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture", link: LINK }, meta(ops, "linked")));
+      return must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other }] }, meta(ops, "the new file"))).link_update!;
+    };
+    const near = run(Math.round((bytes(first) + bytes(second)) * 1.15));
+    expect(near.warnings).toEqual([expect.stringMatching(/^the project's parts are \d+ bytes together, (8|9)\d% of the \d+ a project may hold: a design keeps every revision/u)]);
+    expect(run(MAX_PART_BYTES).warnings).toBeUndefined();
   });
 
   // Value: protects=the update refuses what is not an import or not an asset before writing anything;
@@ -327,7 +406,8 @@ describe("component.break_link", () => {
 describe("mapRole", () => {
   const face = (role: string, x: number, neighbours: string[] = []): FaceDesc => ({ role, type: "plane", area: 100, center: [x, 0, 0], normal: [1, 0, 0], neighbours });
   // Value: protects=an edge follows when both its faces matched, sorted as the kernel names it; an operand's qualified
-  // face follows through its import; a `#2` sibling or a bare face with two changed imports behind it does not;
+  // face follows through its import; a `#2` sibling (mapReference places it) or a bare face with two changed imports
+  // behind it does not;
   // fails_when=an edge keeps unsorted faces, or a role that may mean two entities is rebound.
   it("maps faces, edges and qualified faces, and refuses what may mean two", () => {
     const m = matchFaces([face("f1", 0), face("f2", 10)], [face("f2", 0), face("f1", 10)], 20);
@@ -339,6 +419,30 @@ describe("mapRole", () => {
     expect(mapRole("seam:f1", matches)).toEqual({ role: "seam:f2", moved: false });
     expect(mapRole("f1|f2#2", matches)).toBeNull();
     expect(mapRole("f1", new Map([["a", m], ["b", m]]))).toBeNull();
+  });
+});
+
+describe("mapReference", () => {
+  const face = (role: string, x: number, neighbours: string[] = []): FaceDesc => ({ role, type: "plane", area: 100, center: [x, 0, 0], normal: [1, 0, 0], neighbours });
+  const topo = (faces: [string, number][], edges: [string, number][]): Topology => ({
+    faces: faces.map(([role, x], index) => ({ index, role, center: [x, 0, 0], normal: [1, 0, 0] })),
+    edges: edges.map(([role, y], index) => ({ index, role, midpoint: [5, y, 0] })),
+  });
+  // Value: protects=a sibling edge is the new sibling nearest its old place (the kernel numbers siblings by position, so
+  // a new file may number them the other way); an index with no role it meant, two siblings equally near, or a count of
+  // siblings that changed stay a conflict; fails_when=`#2` is kept as `#2` when the new file swapped them, or a guess is
+  // made where the place does not tell.
+  it("follows siblings by place, and refuses a guess", () => {
+    const matches = new Map([["imp", matchFaces([face("f1", 0), face("f2", 10)], [face("f2", 0), face("f1", 10)], 20)]]);
+    const before = topo([["f1", 0], ["f2", 10]], [["f1|f2", -10], ["f1|f2#2", 10]]);
+    const swapped = topo([["f2", 0], ["f1", 10]], [["f1|f2", 10], ["f1|f2#2", -10]]);
+    expect(mapReference({ step: "s", role: "f1|f2#2" }, matches, before, swapped)).toEqual({ role: "f1|f2", moved: false });
+    expect(mapReference({ step: "s", role: "f1|f2" }, matches, before, swapped)).toEqual({ role: "f1|f2#2", moved: false });
+    expect(mapReference({ step: "s", index: 0 }, matches, before, swapped)).toBeNull();
+    // Both new siblings as near: no guess.
+    expect(mapReference({ step: "s", role: "f1|f2#2" }, matches, before, topo([["f2", 0], ["f1", 10]], [["f1|f2", 0.1], ["f1|f2#2", -0.1]]))).toBeNull();
+    // A sibling more or less: no guess.
+    expect(mapReference({ step: "s", role: "f1|f2#2" }, matches, before, topo([["f2", 0], ["f1", 10]], [["f1|f2", 10]]))).toBeNull();
   });
 });
 
@@ -438,7 +542,7 @@ describe("the MCP server's linked files", () => {
     // Missing: failed, the bodies kept.
     fs.renameSync(path.join(dir, "fixture.step"), path.join(dir, "moved.step"));
     expect(await links()).toEqual([expect.objectContaining({ found: false, state: "missing" })]);
-    expect((await callTool(tools, "file", { id: "component.update_links", params: {} }, ctx)).structured).toMatchObject({ updated: [], failed: [{ name: "fixture", error: expect.stringContaining("keeps its bodies") }] });
+    expect((await callTool(tools, "file", { id: "component.update_links", params: {} }, ctx)).structured).toMatchObject({ updated: [], failed: [{ name: "fixture", step: expect.any(String), error: expect.stringContaining("keeps its bodies") }] });
 
     // Relink to its new place: the same bytes, so only the record changes.
     const rl = (await callTool(tools, "file", { id: "component.relink", params: { component: "fixture", path: "moved.step" } }, ctx)).structured as Record<string, unknown>;

@@ -4100,6 +4100,11 @@
                   ],
                   "x-kind": "object"
                 },
+                "read_at": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "when the copy was last read in: the time of the import's insert or of its latest amend (an update, a relink), ISO 8601"
+                },
                 "found": {
                   "anyOf": [
                     {
@@ -6148,6 +6153,11 @@
                 "name": {
                   "type": "string",
                   "x-kind": "text"
+                },
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the import's file.insert_step step"
                 },
                 "error": {
                   "type": "string",

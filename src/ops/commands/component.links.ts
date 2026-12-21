@@ -32,6 +32,7 @@ const linkEntry = object({
   relative: optional(string("the same file relative to the project file's folder, when it lies in that folder or below it")),
   handle: optional(string("the app in a browser: the id it keeps the file's handle under")),
   importer: object({ format: oneOf(["step"]) }),
+  read_at: optional(string("when the copy was last read in: the time of the import's insert or of its latest amend (an update, a relink), ISO 8601")),
   found: optional(nullable(flag("the host's: whether the file is there (null: not looked for)"))),
   changed: optional(nullable(flag("the host's: whether the file's SHA-256 is no longer the copy's (null: not found)"))),
   state: optional(oneOf(["missing", "unreadable", "not_allowed", "ambiguous", "needs_permission"], "the host's, when the file cannot be read again: why")),
@@ -64,13 +65,14 @@ export const componentLinks = defineCommand({
         ...(link.relative !== undefined ? { relative: link.relative } : {}),
         ...(link.handle !== undefined ? { handle: link.handle } : {}),
         importer: { format: "step" },
+        ...(s.changedAt !== undefined ? { read_at: s.changedAt } : {}),
       });
     }
     return ok({ links });
   },
 });
 
-const failedEntry = object({ component: string(), name: string(), error: string() });
+const failedEntry = object({ component: string(), name: string(), step: optional(string("the import's file.insert_step step")), error: string() });
 const counts = object({ kept: array(string()), new: array(string()), gone: array(string()) });
 export const linkReport = object({
   component: string("the linked component"),
@@ -137,7 +139,7 @@ export const componentApplyLinkUpdate = defineCommand({
       "the imports to update, each once",
     ),
   }),
-  result: object({ report: array(linkReport), failed: array(failedEntry) }),
+  result: object({ report: array(linkReport), failed: array(failedEntry), warnings: optional(array(string("e.g. the project's assets near the project file's limits (decision 56)"))) }),
   supported: ["the matching of decision 55: parts by name, part number and bodies; placements by name and place; bodies by solid name and geometry; faces exact, then moved within tolerance", "one undo unit"],
 });
 

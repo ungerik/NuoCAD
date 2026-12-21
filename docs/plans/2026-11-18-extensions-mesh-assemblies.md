@@ -965,8 +965,9 @@ its bytes in the assets, which are content-addressed. So a link is two things th
 - **Upstream's contract stays the caller's.** An agent sends `file.insert_step {path: "/x/bracket.step", link: true}`;
   the MCP server reads the file, puts it in the assets and sends the core `path: "assets/<sha256>.step", link: {file:
   "/x/bracket.step"}`. `link` defaults to true where the host can read the file again (the MCP server with a path, the
-  app with a file handle) and false elsewhere, as upstream's. The core refuses `link: true` that no host turned into a
-  record.
+  app with a file handle) and false elsewhere, as upstream's; the app in a browser without file handles (Firefox,
+  Safari) still links by the file's name, its badge Unchecked until Relink… gives it a handle (owner, 2026-12-21: one
+  behaviour across browsers). The core refuses `link: true` that no host turned into a record.
 - **The log treats `link` as any value.** Undo, retract and replay need nothing new; an amend that removes `link` is
   Break Link.
 
@@ -1180,9 +1181,17 @@ What the build settled that the plan above left open, and where it departs from 
 - **Placements:** only further placements (`occurrence.copy`) are matched and reported; a part's first placement is its
   `component.create`, which goes with the part. A revised file that lists a part's placements in another order does not
   move which one is the part's own.
-- **What does not follow:** a reference by index (`{step, index}`, not a role), an edge with a `#2` sibling, an
-  `edge:<k>`, and a bare face role when two changed imports lie behind it (a role qualified by its import, `<import>:f6`,
-  follows through that import). Each stays a conflict, as on `main`.
+- **What does not follow:** a reference by index (`{step, index}`, not a role) that its step recorded no role for (a
+  fillet's edge picked by index follows, as the role it recorded when it landed; an index alone does not say whether
+  it counts faces or edges), an `edge:<k>`, and a bare face role when two changed imports lie behind it (a role
+  qualified by its import, `<import>:f6`, follows through that import). Each stays a conflict, as on `main`. An edge
+  or a corner that shares its faces with another (`fA|fB` and `fA|fB#2`, numbered by place) follows to the one of its
+  new siblings nearest where it was, moved as its faces moved, when the siblings are as many as before and the
+  nearest is clearly nearest (`mapReference`, `src/ops/linkUpdate.ts`; session `step-link-siblings`).
+- **The project's size:** an update whose copies take the project's parts or file past 80% of its limits answers a
+  warning (`apply_link_update`'s `warnings`, `update_links`' and the report's), naming the share and what to do.
+- **When it was read:** `component.links` answers `read_at`, the time of the import's insert or latest amend (an
+  update, a relink), for the dialog's column.
 - **An amend of `path`** of a `file.insert_step` goes through the same matching, the amend's other values passed with it
   (so it is matched as Update Links is). One whose `body_index` or `flatten` is an expression (P1) is rebuilt as an X2
   amend, its references conflicts, as the matching needs the numbers before replay. Once an update wrote the maps, an
@@ -1204,8 +1213,9 @@ What the build settled that the plan above left open, and where it departs from 
 - **The MCP server** writes `relative` against its root, the design's folder, and reads links only below it
   (`nodeLinkFiles`, `src/mcp/files.ts`; `linkHandlers`, `src/mcp/links.ts`).
 - **The app** (`src/ui/links.ts`): a browser without file handles (Firefox, Safari, the file input) still links an
-  inserted STEP file, by its name only, as "In the browser" has it (its badge Unchecked, Relink… gives it a handle),
-  where "Where a link lives" had `link` default to false without a way to read the file again. Update does not open a
+  inserted STEP file, by its name only, as "In the browser" has it (its badge Unchecked, Relink… gives it a handle);
+  "Where a link lives" had `link` default to false without a way to read the file again, and the owner chose the
+  link by name on 2026-12-21. Update does not open a
   picker for such a link (a browser allows one picker per click): it lists it as not updated and points at the row's
   Relink…. A file whose size and time did not change is not read again when the window regains focus. The notice is
   drawn over the viewport, as the wheel hint is, since the status line has no action.

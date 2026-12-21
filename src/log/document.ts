@@ -98,6 +98,9 @@ export interface FoldedStep {
   /** A step an extension step generated: its owner and local name. */
   readonly owner?: string;
   readonly local?: string;
+  /** When the step last changed: its op's time, or its latest amend's (component.links reads a linked import's as when
+   *  its file was last read). */
+  readonly changedAt?: string;
 }
 
 /** Where a log stood, to put it back there (DocumentLog.rollback). */
@@ -271,7 +274,7 @@ export class DocumentLog {
         case "op":
           byStep.set(e.stepId, steps.length);
           // A JSON copy: what replay and its results hand out never aliases the log.
-          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}) });
+          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}), changedAt: e.at });
           break;
         case "requirement":
           byRequirement.set(e.stepId, requirements.length);
@@ -313,7 +316,7 @@ export class DocumentLog {
             // An amend that records only the files its references were picked on (src/ops/sources.ts) decides nothing
             // else: the step decides again, as after an amend without `decided`.
             const decides = e.decided !== undefined && Object.keys(e.decided).some((k) => k !== "sources");
-            steps[i] = { ...s, params, amended: true, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
+            steps[i] = { ...s, params, amended: true, changedAt: e.at, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(!decides && was ? { prior: was } : {}) };
           }
           break;
         }

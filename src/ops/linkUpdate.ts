@@ -7,7 +7,8 @@
 // The decisions themselves are linkMatch.ts's (pure); this module turns reads into their descriptions and their answers
 // into the import's values and the report.
 
-import type { Body, FaceDescriptor, Measures, StepFrame, StepUp, Vec3 } from "../kernel/types.js";
+import type { Body, FaceDescriptor, Measures, StepFrame, StepUp, Topology, Vec3 } from "../kernel/types.js";
+import type { EntityRef } from "../log/document.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { triangleCount } from "../mesh/trimesh.js";
 import type { StepFileRead } from "./replay.js";
@@ -392,6 +393,64 @@ export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>): 
   const parts = role.split("|").map((p) => part(p, 0));
   if (parts.some((p) => p === null)) return null;
   return { role: parts.length === 1 ? parts[0]! : (parts as string[]).slice().sort().join("|"), moved };
+}
+
+/** A role numbered as the sibling of another that names the same faces: `fA|fB#2` (replicad.ts numberRepeats). */
+const SIBLING = /^(.+\|.+)#([1-9][0-9]*)$/u;
+
+/**
+ * A reference into a changed import as it reads in the new file, or null (it stays a conflict): its role mapped by
+ * mapRole, and then what mapRole cannot do alone, read off the step's topology before the update (`before`) and after it
+ * (`after`). A reference by index is given here as the role it meant when its step landed (the caller's, from what the
+ * step recorded: a fillet's edge picks); one with no role stays a conflict, as an index alone does not say whether it
+ * counts faces or edges.
+ * - An edge or a corner that shares its faces with another (`fA|fB` and `fA|fB#2`, numbered in position order, so a
+ *   new file may number them the other way) is the one of its new siblings nearest where it was, moved as its faces
+ *   moved; the siblings must be as many as before and the nearest clearly nearest.
+ * The role must name an entity of `after`.
+ */
+export function mapReference(ref: EntityRef, matches: ReadonlyMap<string, FaceMatch>, before: Topology | undefined, after: Topology | undefined): { role: string; moved: boolean } | null {
+  const role = ref.role;
+  if (!after || role === undefined) return null;
+  const sib = SIBLING.exec(role);
+  const base = sib ? sib[1]! : role;
+  if (base.includes("#")) return null;
+  const mapped = mapRole(base, matches);
+  if (!mapped) return null;
+  const bars = base.split("|").length - 1;
+  const list = <T extends { readonly role: string }>(t: Topology | undefined, kind: "faces" | "edges" | "vertices"): readonly T[] => ((t?.[kind] ?? []) as unknown as readonly T[]);
+  const kind = bars === 0 ? "faces" : bars === 1 ? "edges" : "vertices";
+  const of = (t: Topology | undefined, r: string) => list<{ role: string; midpoint?: Vec3; point?: Vec3; center?: Vec3 }>(t, kind).filter((x) => x.role === r || (x.role.startsWith(`${r}#`) && SIBLING.exec(x.role)?.[1] === r));
+  const now = of(after, mapped.role);
+  if (bars === 0 || (!sib && now.length <= 1 && of(before, base).length <= 1)) return now.some((x) => x.role === mapped.role) ? mapped : null;
+  // Siblings: the one nearest where the reference's entity was, moved as its faces moved.
+  const was = of(before, base);
+  if (was.length !== now.length || now.length < 2) return null;
+  const at = (x: { midpoint?: Vec3; point?: Vec3; center?: Vec3 }): Vec3 | undefined => x.midpoint ?? x.point ?? x.center;
+  const old = was.find((x) => x.role === role);
+  const from = old && at(old);
+  if (!from) return null;
+  // How its faces moved: the mean shift of each face the role names, from its old place to its match's.
+  const mappedParts = mapped.role.split("|");
+  const shift: [number, number, number] = [0, 0, 0];
+  let n = 0;
+  for (const p of base.split("|")) {
+    const q = mapRole(p, matches)?.role;
+    const a = before?.faces.find((f) => f.role === p)?.center, b = q !== undefined && mappedParts.includes(q) ? after.faces.find((f) => f.role === q)?.center : undefined;
+    if (!a || !b) continue;
+    for (let k = 0; k < 3; k++) shift[k] = shift[k]! + (b[k]! - a[k]!);
+    n++;
+  }
+  if (!n) return null;
+  const target: Vec3 = [from[0] + shift[0] / n, from[1] + shift[1] / n, from[2] + shift[2] / n];
+  const dist = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  const ranked = now.map((x) => ({ role: x.role, d: at(x) ? dist(at(x)!, target) : Infinity })).sort((x, y) => x.d - y.d);
+  // Clearly the one: nearer than a quarter of the gap between it and any other sibling.
+  const best = ranked[0]!;
+  const p = now.find((x) => x.role === best.role)!;
+  const gap = Math.min(...now.filter((x) => x !== p).map((x) => (at(x) && at(p) ? dist(at(x)!, at(p)!) : Infinity)));
+  if (!Number.isFinite(best.d) || !(best.d < gap / 4)) return null;
+  return { role: best.role, moved: mapped.moved };
 }
 
 /** What Update Links answers per import (decision 56): its component, the file, and what the matching kept, added and lost. */
