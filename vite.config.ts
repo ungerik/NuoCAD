@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 
 /** The dev server watches its root (src/ui) only, so a demo recorded into demos/ while it runs never reached the
@@ -74,7 +75,7 @@ const licences: Plugin = {
 
 export default defineConfig({
   root: "src/ui",
-  plugins: [react(), watchDemos, licences],
+  plugins: [tailwindcss(), react(), watchDemos, licences],
   worker: { format: "es" },
   // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them.
   optimizeDeps: { exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },

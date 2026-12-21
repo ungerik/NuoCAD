@@ -3,6 +3,7 @@
 // Dependencies stay imports: the peers (OCCT, planegcs, React, three) are the host's single copy, so OCCT loads once,
 // and the .wasm files come from them, emitted by the host's bundler. Type declarations come from tsconfig.lib.json.
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import pkg from "./package.json" with { type: "json" };
 
@@ -12,7 +13,7 @@ const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDepen
 export default defineConfig({
   // Relative asset URLs (the UI's project worker, which reads and writes project files), resolved against the module that loads them in the host.
   base: "./",
-  plugins: [react()],
+  plugins: [tailwindcss(), react()],
   worker: { format: "es" },
   build: {
     outDir: "dist/lib",

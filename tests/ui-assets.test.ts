@@ -3,7 +3,6 @@
 // (scripts/gen-ui-assets.ts) and the icon palette generated from upstream's TOML (scripts/gen-ui-assets.ts --palette).
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,43 +13,22 @@ import { ICON_TABLES, renderIcon, resolveIcon, type Accent } from "../src/ui/ico
 const ROOT = join(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
-describe("the IBM Plex fonts", () => {
-  const css = read("src/ui/styles.css");
-  const FACES = {
-    "IBM Plex Sans": ["ibm-plex-sans/IBMPlexSans-Variable.ttf", "3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3", "400 700"],
-    "IBM Plex Mono": ["ibm-plex-mono/IBMPlexMono-Regular.ttf", "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46", "400"],
-  } as const;
+describe("the UI font stack", () => {
+  const css = read("src/ui/styles/index.css");
 
-  it("are the body's and monospace faces, loaded from the vendored files", () => {
-    const faces = [...css.matchAll(/@font-face\s*{([^}]*)}/g)].map((m) => m[1]!);
-    for (const [family, [file, , weight]] of Object.entries(FACES)) {
-      const face = faces.find((f) => f.includes(`font-family: "${family}"`)) ?? "";
-      expect(face, family).toContain(`font-weight: ${weight};`);
-      const url = /url\("([^"]+)"\)/.exec(face)?.[1];
-      expect(url).toBe(`./assets/fonts/${file}`);
-      expect(existsSync(join(ROOT, dirname("src/ui/styles.css"), url!))).toBe(true);
-    }
-    const body = /\nbody\s*{([^}]*)}/.exec(css)?.[1] ?? "";
-    expect(body).toMatch(/font-family: "IBM Plex Sans",/);
-    expect(body).toContain("font-weight: 400");
-    expect(css).toMatch(/code, kbd, pre, samp { font-family: "IBM Plex Mono",/);
+  it("uses T3 Code's sans and monospace stacks backed by Inter Variable and tabular numerals", () => {
+    expect(css).toContain('@import "@fontsource-variable/inter";');
+    expect(css).toContain('-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;');
+    expect(css).toContain('"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;');
+    expect(css).toContain("font-variant-numeric: tabular-nums;");
   });
 
-  it("are upstream's files, unmodified, with the OFL beside them and in NOTICE", () => {
-    // Compared line by line without trailing blanks: the OFL file has CRLF line ends, NOTICE LF.
-    const lines = (text: string) => text.split(/\r?\n/).map((l) => l.trimEnd()).join("\n").trim();
-    const notice = lines(read("NOTICE").replace(/^ {2}/gm, ""));
-    for (const [file, sha] of Object.values(FACES)) {
-      const ttf = readFileSync(join(ROOT, "src/ui/assets/fonts", file));
-      expect(createHash("sha256").update(ttf).digest("hex"), file).toBe(sha);
-      expect(read("src/ui/assets/fonts/SOURCE.md")).toContain(sha);
-      const ofl = read(join("src/ui/assets/fonts", dirname(file), "OFL.txt"));
-      expect(ofl).toContain("SIL OPEN FONT LICENSE Version 1.1");
-      expect(ofl).toContain('Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"');
-      // NOTICE carries the licence's text (indented), and ATTRIBUTION.md the file's row.
-      expect(notice).toContain(lines(ofl));
-      expect(read("ATTRIBUTION.md")).toContain(`\`src/ui/assets/fonts/${file}\``);
-    }
+  it("carries the Inter Variable OFL-1.1 notice and T3 Code MIT notice in NOTICE", () => {
+    const notice = read("NOTICE");
+    expect(notice).toContain("Copyright 2016 The Inter Project Authors");
+    expect(notice).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    expect(notice).toContain("Copyright (c) 2026 T3 Tools Inc.");
+    expect(read("ATTRIBUTION.md")).toContain("Code and styles adapted from T3 Code");
   });
 });
 

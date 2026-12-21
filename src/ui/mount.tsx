@@ -59,6 +59,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   const page = document.documentElement;
   const pageProperties = THEME_PROPERTIES.map((name) => [name, page.style.getPropertyValue(name), page.style.getPropertyPriority(name)] as const);
   const pageTheme = page.dataset["theme"];
+  const pageHadDark = page.classList.contains("dark");
   // The preferences, from where the host keeps them; the mount's theme is the default the user's choice overrides.
   const stopPrefs = configurePrefsStorage({ ...options.preferences, defaults: { ...(options.theme ? { theme: options.theme } : {}), ...options.preferences?.defaults } });
   // Through the store, so the viewport, icons and overlays (which read the store's theme) match the stylesheet; the
@@ -95,6 +96,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       if (page.getAttribute("style") === "") page.removeAttribute("style");
       if (pageTheme === undefined) delete page.dataset["theme"];
       else page.dataset["theme"] = pageTheme;
+      page.classList.toggle("dark", pageHadDark);
       mounted = false;
     },
   };

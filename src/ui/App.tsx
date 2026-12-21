@@ -18,7 +18,7 @@ import { PreferencesWindow } from "./dialogs/Preferences";
 import { AboutWindow } from "./dialogs/AboutWindow";
 import { DemosWindow } from "./dialogs/DemosWindow";
 import { VectorizeDialog } from "./dialogs/VectorizeDialog";
-import "./styles.css";
+import "./styles/index.css";
 import { ChoiceMenu } from "./shell/ChoiceMenu";
 import { installVoice } from "./voice";
 
@@ -27,7 +27,7 @@ export function App() {
   useEffect(() => installVoice(), []);
   const replaying = useStore((s) => s.replay !== null);
   return (
-    <div className="app">
+    <div className="app nuocad-root">
       <AppBar />
       <Toolbar />
       <div className="main">

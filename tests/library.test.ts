@@ -437,6 +437,6 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
   // scripts/package-check.sh (release tags, network) would notice; seam=none; no_claim=what the stylesheet styles.
   it("reaches the app's stylesheet from the UI entry, so the build emits style.css", () => {
     const { files } = closure("src/lib/ui.ts", true);
-    expect([...files].map((f) => path.relative(ROOT, f))).toContain("src/ui/styles.css");
+    expect([...files].map((f) => path.relative(ROOT, f))).toContain("src/ui/styles/index.css");
   });
 });
