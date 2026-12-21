@@ -1,0 +1,37 @@
+{
+  "description": "References across components through placements (step A2's frame mapping, docs/plans/2026-11-18-extensions-mesh-assemblies.md, \"Frames, as upstream at b01cd951\"): a housing in component Motor, Motor's placement moved; a bracket in the root sketched on the housing's top face stands on it in the world and follows every later move (a root read is live); a clip in component Holder, itself placed apart, sketched on the same face records the frame at the pick and stays where it was in Holder when Motor moves; Motor placed a second time and a cap sketched in the root on the second placement's top face by its occurrence path; a path that names no placement of Motor refused; the housing joined into the bracket with the tools kept (a combine consuming a body placed twice fails as a step) undone and redone.",
+  "calls": [
+    { "intent": "a component for the motor", "call": { "op": "execute", "id": "component.create", "params": { "name": "Motor" } } },
+    { "intent": "the housing's footprint", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "HousingSketch" } } },
+    { "intent": "a 20 mm square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [20, 20] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the housing, 10 mm tall", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 10, "name": "Housing" } } },
+
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "the motor placed 100 mm along x", "call": { "op": "execute", "id": "occurrence.move", "params": { "occurrence": "Motor:1", "translate": [100, 0, 0], "move_grounded": true } } },
+    { "intent": "a bracket sketched in the root on the housing's top face, where the housing stands", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" } }, "name": "BracketSketch" } } },
+    { "intent": "the bracket's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [2, 2], "p1": [8, 8] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the bracket, 4 mm tall, on the housing at x 102 to 108", "call": { "op": "solid.extrude", "params": { "sketch": "$7", "distance": 4, "name": "Bracket" } } },
+    { "intent": "the motor lifted 20 mm: the root's bracket follows it", "call": { "op": "execute", "id": "occurrence.move", "params": { "occurrence": "Motor:1", "translate": [0, 0, 20], "move_grounded": true } } },
+
+    { "intent": "a component for a holder", "call": { "op": "execute", "id": "component.create", "params": { "name": "Holder" } } },
+    { "intent": "a clip sketched in Holder on the housing's top face: Holder records the frame at the pick", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" } }, "name": "ClipSketch" } } },
+    { "intent": "the clip's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [12, 12], "p1": [18, 18] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the clip, 3 mm tall", "call": { "op": "solid.extrude", "params": { "sketch": "$13", "distance": 3, "name": "Clip" } } },
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "the motor lifted 10 mm more: the bracket follows, the clip stays where it was in Holder", "call": { "op": "execute", "id": "occurrence.move", "params": { "occurrence": "Motor:1", "translate": [0, 0, 10], "move_grounded": true } } },
+
+    { "intent": "a second motor 40 mm along y", "call": { "op": "execute", "id": "occurrence.copy", "params": { "component": "Motor", "translate": [0, 40, 0] } } },
+    { "intent": "a path that names no placement of Motor", "refused": "BadParams", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" }, "path": ["$12"] }, "name": "Wrong" } } },
+    { "intent": "a cap sketched in the root on the second motor's top face, named by its occurrence path", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" }, "path": ["$19"] }, "name": "CapSketch" } } },
+    { "intent": "the cap's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [5, 5], "p1": [15, 15] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the cap, 2 mm tall, on the second motor", "call": { "op": "solid.extrude", "params": { "sketch": "$21", "distance": 2, "name": "Cap" } } },
+
+    { "intent": "the housing joined into the bracket with the tools kept: the housing is placed twice, so a consuming combine would fail as a step", "call": { "op": "solid.combine", "params": { "target": "Bracket", "tools": ["Housing"], "operation": "join", "keep_tools": true } } },
+    { "intent": "undo the combine", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } }
+  ]
+}

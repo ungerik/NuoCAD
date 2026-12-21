@@ -2805,14 +2805,14 @@
       "batchable": true,
       "supportedVariants": [
         "path (an image asset of the design: PNG or JPEG)",
-        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}} for a flat face of a body, recorded by its role, the canvas following the face, {face: [x, y, z]} for the flat face at a point, recorded as that face's step and role and centring the image there, or {origin?, x_dir, y_dir}), offset",
+        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}, path?} for a flat face of a body (`path`: the placement of a part placed more than once), recorded by its role, the canvas following the face, {face: [x, y, z]} for the flat face at a point, recorded as that face's step and role and centring the image there, or {origin?, x_dir, y_dir}), offset",
         "center, at, width, angle, flip, name, opacity",
         "frame: true, false or \"auto\""
       ],
       "rejectedModes": [
         "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
         "resolution and SVG images (the app draws an SVG into a PNG first)",
-        "a construction plane, a fixed copy of a face ({face: {body, path, fixed}}) or a face picked by its body and index, or an expression as the plane or offset",
+        "a construction plane, a fixed copy of a face ({face: {body, fixed}}) or a face picked by its body and index, or an expression as the plane or offset",
         "finishing the open sketch on a free insert (the sketch stays open)",
         "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
@@ -2881,6 +2881,17 @@
                       }
                     ],
                     "description": "a flat face of a body (as sketch.create takes it); the canvas moves with the face"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
                   }
                 }
               },
@@ -3748,11 +3759,13 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "deletes a non-root component with its descendants, bodies, sketches, canvases and features"
+        "deletes a non-root component with its descendants, bodies, sketches, canvases and features",
+        "keeps in the history the steps of the deleted tree that a step outside it still uses (reference counting, recounted on every replay), and returns kept, users and a warning naming those components",
+        "deletes an import (file.insert_step) or extension step with its component when everything it generated lies in that tree, or keeps it whole while another component uses it"
       ],
       "rejectedModes": [
         "deleting the root component",
-        "deleting a component from which a body still living outside was transferred"
+        "deleting a component that holds some, but not all, of the steps an owner step outside it generated"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4686,9 +4699,10 @@
       "batchable": true,
       "supportedVariants": [
         "moves one or more features (by step id or feature name) and their produced bodies to a target component",
-        "refuses moves that would split references across components"
+        "a reference across components is no reason to refuse: step ids survive the move"
       ],
       "rejectedModes": [
+        "moving a join, cut, emboss, engrave or hole that names no targets (and no picked face) away from the bodies it works on",
         "moving a recorded body transfer (component.move_bodies)",
         "moving a feature whose body was transferred via component.move_bodies",
         "moving between differently-placed or multi-placed components"
@@ -4782,12 +4796,23 @@
       "supportedVariants": [
         "component or occurrence (and path): the source placement",
         "parent (default: the source placement's)",
-        "in_place, parent_path, translate as occurrence.copy"
+        "in_place, parent_path, translate as occurrence.copy",
+        "moved work (step PN2 of Paste New of moved work, as upstream): each step copied where it stands now (no component.move_features is copied); a component.move_bodies between two components of the copy copied with both ends in it; a body made in the copy and moved out removed in the copy where it left (a solid.remove, intent `<body> External Remove`), or at the copy's end when it is outside for another reason (`Assigned-out bodies`)",
+        "a body made outside the component and moved into it, as component.from_bodies makes (step PN3, upstream freeze_body_snapshot): copied as frozen geometry, its STEP snapshot (the body right after the move that brought it in) an asset of the design imported by a file.import_body step (intent `<body> Base`) first in the copy of the component it came into, the entering move not copied; the copied steps' references to its faces, edges and corners rebound onto the snapshot's (`f1`, `f2`… in the file's order, found by place)",
+        "outside changes frozen where they happened (step PN4, upstream plan_external_features): a step outside the component that changed one of its bodies becomes, at its place in the copy's history, a solid.remove of the copy's body (intent `<body> External Update`) and an import of a new snapshot of the body as it stood right after (`<body> Base`); an outside removal or a move out becomes a solid.remove (`<body> External Remove`); a body that comes back is frozen again where it comes back; the copied steps that only shaped a body before its last outside change are folded into the snapshot (left out of the copy, with upstream's notice), and the later steps' references rebound onto the newest snapshot",
+        "outside changes brought into the copy as its own steps (step PN5, upstream try_bring_external_feature): a step outside the component that only changes or removes its bodies, a solid.remove, a solid.fillet of one body, a solid.combine whose target and tools are in the component, a solid.hole, a join, cut or intersect solid.extrude, solid.pipe or solid.sweep, whose references and helper sketches are in the component, lands in the copy of its bodies' component at its place, narrowed to the component's bodies, its own coordinates and its sketches' planes moved by the frame change between the two components; a copy that does not build with them is made again with them frozen; a copied profile frame is taken again where its sketch was brought, a copied reference's placement path re-rooted at the copy's placement",
+        "result: `notices` (always present) lists, as code retains_external, what the copy still uses outside, and as code folded, the bodies whose earlier steps a snapshot replaced, in upstream's words; `frozen_bodies` names the original bodies the copy holds as snapshots"
       ],
       "rejectedModes": [
         "materials and styles (not ported)",
         "a component holding an extension step that lies outside the copy",
-        "a component whose history contains component.move_bodies or component.move_features (waits for step A2)"
+        "a mesh body moved into the component (upstream: \"Paste New of a reassigned mesh body is not supported yet\"), and one a step outside changed or that came back (\"Paste New of a mesh body modified outside the component is not supported yet\")",
+        "a copied step that changes a body while it is outside the component (before it came in, or after it left): \"copy would modify a source body; external destructive dependencies are not supported\"",
+        "an outside change upstream does not bring in (an emboss, an engrave, a thicken, a combine with a tool outside, a step that also makes or moves a body, a frame change for a component placed more than once): frozen where it happened (step PN4)",
+        "a copied reference's placement path through an occurrence outside the copy (upstream: \"copied <step> path has an external descendant\"), or one into it that does not pass through the copied component's placement (\"copied <step> placement is outside the copied component tree\")",
+        "a frozen body's face, edge or corner a copied step names that the snapshot does not hold at that place",
+        "a copy whose step would change or remove a body outside the copy (upstream: \"copy would modify a source body; external destructive dependencies are not supported\", \"copy would remove a source body outside its independent history\")",
+        "a copy that does not reproduce the original (step PN6, the copy checked as upstream): an original step that builds otherwise (\"copy would change an original feature's error state\"), a step of the copy that did not build (\"copied feature failed: …\"), changed history or parameters before it, another number of bodies than the component holds (\"copy produced an incomplete or unexpected set of bodies\"), a body of the component with no copy (\"copy did not reproduce body …\") or a copy that differs in volume, area, centre of mass, bounding box or material at 27 probe points (\"copy geometry differs for body …\"), and a check past upstream's work limit (\"geometry verification exceeds copy work limit\")"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4871,7 +4896,52 @@
           }
         }
       },
-      "resultSchema": null,
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "component",
+          "occurrence",
+          "placements",
+          "frozen_bodies",
+          "notices",
+          "evaluation"
+        ],
+        "properties": {
+          "frozen_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the bodies the copy holds as frozen geometry (moved in from outside, or changed by a step outside), their features left with the original or folded, by their names in the original as upstream names them (PasteNewResult.frozen_bodies; the copy's body takes the next free ` (n)` name)"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "what"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "entities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "description": "the entry's notices, then one `retains_external` per reference the copy keeps outside itself, in upstream's words (\"<step> retains external exact face attachment to <body> (producer <step>)\", \"… retains an external sketch reference to <sketch>\", \"… retains external linked body <body>\", \"… retains external feature reference <step>\"); `entities`: the copy's step and the step outside; then one `folded` per body a snapshot holds from where a step outside changed it (\"<body> copied as it was after <step>: its earlier features were folded into the copy\" where copied steps were left out, \"…: its earlier history was folded into a snapshot\" where all stayed); `entities`: the snapshot's import and the step outside"
+          }
+        }
+      },
       "authored": true
     },
     "component.physical_override": {
@@ -18465,12 +18535,12 @@
       "supportedVariants": [
         "plane: XY|XZ|YZ",
         "plane: {origin, x_dir, y_dir}",
-        "plane: {face: {step, role|index}} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face)",
+        "plane: {face: {step, role|index}, path?} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face; `path` names the placement of a part placed more than once, refused when it names none of the face's part)",
         "flip: true|false|x|y (origin and explicit planes only: a face already faces outward)",
         "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)"
       ],
       "rejectedModes": [
-        "plane: {face: {body, path, fixed}} and a face of a step other than an extrude (a fillet numbers its faces by position)",
+        "plane: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point; NuoCAD names the face by its step and role, with `path` beside it) and a face of a step other than an extrude (a fillet numbers its faces by position)",
         "offset",
         "project_edges",
         "construction plane by name or id (needs construct.* first)",
@@ -18524,6 +18594,17 @@
                   "face": {
                     "$ref": "#/$defs/entity",
                     "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  },
+                  "path": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
                   }
                 }
               }
@@ -21048,6 +21129,17 @@
               "edge": {
                 "$ref": "#/$defs/entity",
                 "description": "a model edge"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -21061,6 +21153,17 @@
               "face": {
                 "$ref": "#/$defs/entity",
                 "description": "a model face: its loops"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -21074,6 +21177,17 @@
               "vertex": {
                 "$ref": "#/$defs/entity",
                 "description": "a model corner, named by the faces that meet there"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -21099,6 +21213,17 @@
                   }
                 },
                 "description": "a body: its outline seen along the sketch normal"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -21118,6 +21243,17 @@
               },
               "curve": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -21137,6 +21273,17 @@
               },
               "point": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           }
@@ -23784,6 +23931,17 @@
               "edge": {
                 "$ref": "#/$defs/entity",
                 "description": "a model edge"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -23797,6 +23955,17 @@
               "face": {
                 "$ref": "#/$defs/entity",
                 "description": "a model face: its loops"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -23822,6 +23991,17 @@
                   }
                 },
                 "description": "a body: its outline seen along the sketch normal"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -23841,6 +24021,17 @@
               },
               "curve": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -23868,6 +24059,17 @@
               },
               "point": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           }
@@ -25509,6 +25711,17 @@
               "edge": {
                 "$ref": "#/$defs/entity",
                 "description": "a model edge"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -25522,6 +25735,17 @@
               "face": {
                 "$ref": "#/$defs/entity",
                 "description": "a model face: its loops"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -25535,6 +25759,17 @@
               "vertex": {
                 "$ref": "#/$defs/entity",
                 "description": "a model corner, named by the faces that meet there"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -25560,6 +25795,17 @@
                   }
                 },
                 "description": "a body: its outline seen along the sketch normal"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -25579,6 +25825,17 @@
               },
               "curve": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           },
@@ -25598,6 +25855,17 @@
               },
               "point": {
                 "$ref": "#/$defs/id"
+              },
+              "path": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "which placement of a part placed more than once to read: occurrence ids from the design down to an occurrence of the reference's part (upstream's path); absent, its first placement"
               }
             }
           }
@@ -27273,7 +27541,7 @@
         "target (a body's name)",
         "tools (body names, at least one, not the target)",
         "operation: join|cut|intersect (default join)",
-        "keep_tools (default false: the tools are removed)"
+        "keep_tools (default false: the tools are removed; as upstream, a tool of another part placed more than once is refused unless kept, since removing it would remove every placement)"
       ],
       "rejectedModes": [
         "offset / offset_edges / offset_faces / offset_radius (a cut's clearance round the tools, #3774)",
@@ -29232,12 +29500,47 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "bodies (body names, at least one, each once, of any component: they leave the design from this step on in the history; the step records the step that made each, so a rename keeps it)"
+      ],
+      "rejectedModes": [
+        "bodies as one bare name (upstream also takes a string): give a list",
+        "the same body twice (upstream ignores the repeat)",
+        "name (a feature name: NuoCAD steps carry none)"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies to remove, by name (each recorded by the step that made it, so a rename keeps it); removed from here on in the timeline"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "removed_bodies",
+          "evaluation"
+        ]
+      },
+      "authored": true
     },
     "solid.replace_face": {
       "canonicalId": "solid.replace_face",

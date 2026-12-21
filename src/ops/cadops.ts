@@ -28,10 +28,11 @@ import type { ComparePictureParams, ComparedPicture } from "./commands/inspect.c
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
 import type { StlToStep, StlToStepParams } from "./commands/file.stl_to_step.js";
+import { withStepHeader } from "./step.js";
 import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
-import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
@@ -50,7 +51,7 @@ import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
-import { flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
+import { facePlanePath, flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
@@ -65,11 +66,14 @@ import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, t
 import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
+import { copiedFeatureFailed, copyRefusal } from "./copycheck.js";
+import { bodyChangesOf, bodyMovesOf, bodyStepsOf, bringPlan, foldPlan, profileSketchKey, rebasedProfileFrame, rebindRefs, retainedOf, sourceChangeOf, STEP_IDS_IN, type BodyChange, type Brought, type Rebinding } from "./pastenew.js";
 import { REGISTRY } from "./commands/index.js";
 import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
+import { pickFrame, profileFrame, recordedFrame, toPickFrame, worldOf } from "./frames.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
@@ -93,8 +97,8 @@ import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
-import { componentInstances, componentNameOf as componentNameIn, instanceAt, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
-import { determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, orthogonalityError, orthonormalised, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
+import { componentInstances, componentNameOf as componentNameIn, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
+import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, MAX_PLACEMENT_DEPTH, mulMat, orthogonalityError, orthonormalised, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
 import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js";
 import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
 import type { ComponentListParams, ComponentListResult } from "./commands/component.list.js";
@@ -229,6 +233,13 @@ export interface OpResult extends ParameterReply {
   readonly grounded?: boolean;
   readonly pending?: boolean;
   readonly placements?: readonly { readonly component: string; readonly occurrence: string; readonly name: string; readonly as?: "instance" | "opposite_hand" }[];
+  /** component.paste_new (upstream PasteNewResult.frozen_bodies): the bodies copied as frozen geometry, their features left
+   *  with the original (step PN3 of the extensions plan's Paste New of moved work), by their names in the original. */
+  readonly frozen_bodies?: readonly string[];
+  /** component.delete: the steps of the deleted tree kept in the history because the components in `users` still use
+   *  them (decision 63 of the extensions plan); absent when nothing outside uses the tree. */
+  readonly kept?: readonly string[];
+  readonly users?: readonly string[];
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -242,7 +253,9 @@ export interface OpResult extends ParameterReply {
   /** What the entry changed (src/ops/changed.ts): sketches, bodies and other steps' statuses, before and after. Absent
    *  when nothing listed there changed, and on a preview. */
   readonly changed?: Changed;
-  /** What the change may not have meant (src/ops/notices.ts); never a refusal. Absent when there is none. */
+  /** What the change may not have meant (src/ops/notices.ts); never a refusal. Absent when there is none, except on
+   *  component.paste_new, which always carries it: there it also lists, as `retains_external`, what the copy still uses
+   *  outside itself (upstream PasteNewResult.notices). */
   readonly notices?: readonly Notice[];
   /** An extension step: the steps its builder generated, by their local names (each the step id it has in the design). */
   readonly generated?: Readonly<Record<string, string>>;
@@ -881,6 +894,7 @@ const KEYS = {
   "solid.extrude": ["sketch", "distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
+  "solid.remove": ["bodies"],
   "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "face", "offset_x", "offset_y", "angle"],
   "solid.hole": [
     "position", "from_position", "sketch", "points", "flip", "single", "direction",
@@ -1109,7 +1123,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), parameters: EMPTY_TABLE };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -1129,6 +1143,10 @@ export class PilotCadOps implements CadOps {
   private unit: string | null = null;
   /** The extension step and local name the op appended now is generated for (an extension step's build). */
   private owning: Owned | null = null;
+  /** True while component.paste_new lands a copied or brought step: its recorded frames are the ones the paste gives it
+   *  (the original's, rebased where its sketch moved; upstream copies Feature::profile_frame and the pick placements),
+   *  not taken again from the parts as they stand (withFrames). */
+  private keepFrames = false;
   /** The extension step whose rebuild may amend and retract the steps it owns (owned steps are locked otherwise). */
   private regenerating: string | null = null;
   /** True while retractExtension is retracting an extension's own generated steps (finish + create in one unit). */
@@ -1390,12 +1408,17 @@ export class PilotCadOps implements CadOps {
         const targets = this.targetsError("solid.extrude", "/targets", params.targets);
         if (targets) return fail(targets);
         // Upstream: a cut or intersect with no body in its scope is an error; a join with none makes a new body.
-        if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return fail(disabled("solid.extrude", `no body to ${operation}`, "solid.extrude with operation new"));
+        if ((operation === "cut" || operation === "intersect") && !params.targets && !this.hasBodyInComponent()) return fail(disabled("solid.extrude", `no body to ${operation}`, "solid.extrude with operation new"));
         // An intersect's default scope refuses a surface body (replay boolScope), so one with only surfaces before it can't land.
         if (operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled("solid.extrude", "no solid body to intersect: the design has only surface bodies", "surface.thicken, or solid.extrude with operation new"));
         // The body name is fixed when the op lands, so a later retract never renames another body. Only an extrude that
-        // makes a body takes one: a join with no body to join, or a new body.
-        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
+        // makes a body takes one: a join with no body to join (neither in its component nor on its sketch's face), or a
+        // new body.
+        const joinOnFace =
+          operation === "join" &&
+          !params.targets &&
+          this.targetsDecision({ sketch, operation, ...(params.all_bodies_touched !== undefined ? { all_bodies_touched: params.all_bodies_touched } : {}) }) !== undefined;
+        const makes = operation === "new" || (operation === "join" && !params.targets && !joinOnFace && !this.hasSolidBody());
         if (params.name !== undefined && !makes) return fail(badParams("solid.extrude", "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
         const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
@@ -1440,7 +1463,7 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
         const sketch = params.sketch ?? this.lastSketch();
         if (!sketch) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.rectangle.two_point, sketch.finish"));
-        const unusable = this.sketchError(sketch, id);
+        const unusable = this.sketchError(sketch, id, this._activeComponent);
         if (unusable) return fail(unusable);
         const picks = this.profilePicksError(id, sketch, params.profiles);
         if (picks) return fail(picks);
@@ -1507,6 +1530,23 @@ export class PilotCadOps implements CadOps {
         return this.appendOp("solid.combine", p, meta, this.mintStep(), this.combineDecision(p));
       }),
     /**
+     * Upstream solid.remove (features_more.rs 88, eval_more.rs 151): the named bodies leave the design from this step on
+     * in the history, as a combine's tools do; undo, retract or Delete of the step brings them back. A body of any
+     * component may be named (A2, decision 62 of the extensions plan); the step stays in the active component. Bodies
+     * are named as they are now and recorded by the step that made each, so a rename does not move the step.
+     */
+    remove: (params: { bodies: string[] }, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.remove", params, meta, () => {
+        const id = "solid.remove";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const refused = this.removeBodiesError(id, params.bodies);
+        if (refused) return fail(refused);
+        const p: Record<string, unknown> = { bodies: [...params.bodies] };
+        return this.appendOp(id, p, meta, this.mintStep(), this.removeDecision(p));
+      }),
+    /**
      * Upstream solid.emboss: closed profiles of a sketch (a logo, text, a plate outline) raised `depth` from the sketch's
      * plane and joined to the bodies they touch (`mode: emboss`, the default), or sunk `depth` into them and cut (`deboss`);
      * `targets` limits the bodies. With `face` (a face of a step's body, by role or index) they are laid on that face of
@@ -1529,7 +1569,7 @@ export class PilotCadOps implements CadOps {
         if (unusable) return fail(unusable);
         const picks = this.profilePicksError("solid.emboss", sketch, params.profiles);
         if (picks) return fail(picks);
-        if (!this.hasBodyInComponent()) return fail(disabled("solid.emboss", "no body to emboss", "solid.extrude"));
+        if (!params.targets && !params.face && !this.hasBodyInComponent()) return fail(disabled("solid.emboss", "no body to emboss", "solid.extrude"));
         // A raised emboss's default scope leaves surface bodies alone (replay solidScope): with only surfaces it has none.
         if ((params.mode ?? "emboss") === "emboss" && !params.targets && !params.face && !this.hasSolidBody()) return fail(disabled("solid.emboss", "no solid body to emboss: the design has only surface bodies", "surface.thicken, or solid.extrude"));
         const targets = this.targetsError("solid.emboss", "/targets", params.targets);
@@ -1571,7 +1611,7 @@ export class PilotCadOps implements CadOps {
         if (unusable) return fail(unusable);
         const path = this.engravePathError("solid.engrave", sketch, params.curves, params.tool);
         if (path) return fail(path);
-        if (!this.hasBodyInComponent()) return fail(disabled("solid.engrave", "no body to engrave", "solid.extrude"));
+        if (!params.targets && !params.face && !this.hasBodyInComponent()) return fail(disabled("solid.engrave", "no body to engrave", "solid.extrude"));
         const targets = this.targetsError("solid.engrave", "/targets", params.targets);
         if (targets) return fail(targets);
         const p: Record<string, unknown> = { sketch, tool: params.tool };
@@ -1602,7 +1642,7 @@ export class PilotCadOps implements CadOps {
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
-        if (!this.hasBodyInComponent()) return fail(disabled(id, "no body to drill", "solid.extrude"));
+        if (!params.targets && !this.hasBodyInComponent()) return fail(disabled(id, "no body to drill", "solid.extrude"));
         const p: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(params)) {
           if (v === undefined) continue;
@@ -1754,7 +1794,7 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
         const sketch = params.sketch ?? this.lastSketch();
         if (!sketch) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
-        const unusable = this.sketchError(sketch, id);
+        const unusable = this.sketchError(sketch, id, this._activeComponent);
         if (unusable) return fail(unusable);
         const picks = this.profilePicksError(id, sketch, params.profiles);
         if (picks) return fail(picks);
@@ -1780,7 +1820,7 @@ export class PilotCadOps implements CadOps {
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
-        const unusable = this.sketchError(params.sketch, id) ?? this.sketchError(params.path_sketch, id) ?? this.pathError(id, params.path_sketch, params.path);
+        const unusable = this.sketchError(params.sketch, id, this._activeComponent) ?? this.sketchError(params.path_sketch, id, this._activeComponent) ?? this.pathError(id, params.path_sketch, params.path);
         if (unusable) return fail(unusable);
         const picks = this.profilePicksError(id, params.sketch, params.profiles) ?? this.curvesError(id, params.sketch, params.curves);
         if (picks) return fail(picks);
@@ -1933,7 +1973,7 @@ export class PilotCadOps implements CadOps {
         }
         const sketch = params.sketch ?? this.lastSketch();
         if (!sketch) return fail(disabled(id, "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
-        const unusable = this.sketchError(sketch, id);
+        const unusable = this.sketchError(sketch, id, this._activeComponent);
         if (unusable) return fail(unusable);
         const picks = this.profilePicksError(id, sketch, params.profiles);
         if (picks) return fail(picks);
@@ -1979,7 +2019,7 @@ export class PilotCadOps implements CadOps {
           }
         } else if (params.curves !== undefined) {
           const sketch = params.curves.sketch;
-          const unusable = this.sketchError(sketch, id);
+          const unusable = this.sketchError(sketch, id, this._activeComponent);
           if (unusable) return fail(unusable);
           const unknown = this.curvesError(id, sketch, params.curves.curves);
           if (unknown) return fail({ ...unknown, context: { ...unknown.context, pointer: `/curves${String(unknown.context?.["pointer"] ?? "")}` } });
@@ -3396,8 +3436,11 @@ export class PilotCadOps implements CadOps {
   /**
    * component.paste_new: an independent copy of a component, its history and the components inside it, placed where the
    * source is (or translated). Every step of the source's components on the path is landed again under a new step id, its
-   * params with every source step id replaced by the copy's (step ids are ULIDs, unique strings, so a replace of the string
-   * renames every reference and nothing else), body names given a free `(n)` suffix. One unit.
+   * params with every source step id replaced by the copy's (step ids are ULIDs, unique strings, so a replace of each,
+   * whole or inside a role, renames every reference and nothing else), body names given a free `(n)` suffix. A body made
+   * outside the tree and moved into it is a frozen import of its STEP snapshot (step PN3); a change a step outside made to
+   * a body of the tree is frozen where it happened, and the copied steps it replaces are folded (step PN4), unless it is
+   * one upstream brings into the copy as its own step (step PN5). One unit.
    */
   private pasteNewComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     const id = "component.paste_new";
@@ -3420,94 +3463,492 @@ export class PilotCadOps implements CadOps {
     }
     const inside = componentsWithin(this.state.components, occ.component);
     if (inside.has(parent)) return fail(occurrenceRefused(id, "/parent", "not the component or one inside it", params["parent"]));
-    // What the copy is made of: the steps of the component and of the components defined inside it, in log order.
+    // What the copy is made of: the steps of the component and of the components defined inside it, in log order, each
+    // where it stands now (upstream owned_feats, cc 816). Step PN2 of "Paste New of moved work, as upstream" (decision 68
+    // of docs/plans/2026-11-18-extensions-mesh-assemblies.md): a component.move_features leaves no step in the copy
+    // (upstream rewrites a feature's component in place), and a component.move_bodies is copied only when it moves bodies
+    // between two components of the copy (transfer_into_copy, cc 2177).
     const live = (s: FoldedStep) => !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && this.state.steps.find((x) => x.stepId === s.stepId)?.status !== "retracted";
-    const steps = this.folded.steps.filter((s) => live(s) && (inside.has(s.stepId) && s.command === "component.create" ? true : inside.has(this.stepComponentOf(s.stepId))));
+    const moves = bodyMovesOf(this.folded, this.state, live);
+    const leaving = new Set(moves.filter((m) => inside.has(m.from) && !inside.has(m.to)).map((m) => m.step.stepId));
+    // A move that brings a body in from outside is not copied: the copy holds the body as frozen geometry where the move
+    // put it (step PN3; upstream replays the entering transfer as no move, transfer_into_copy cc 2177-2186). One that also
+    // moves bodies inside the tree is copied without the bodies that came in.
+    const entering = moves.filter((m) => !inside.has(m.from) && inside.has(m.to));
+    const enteringOnly = new Set(entering.filter((m) => moves.every((x) => x.step !== m.step || (!inside.has(x.from) && inside.has(x.to)))).map((m) => m.step.stepId));
+    const steps = this.folded.steps.filter((s) => live(s) && s.command !== "component.move_features" && !leaving.has(s.stepId) && !enteringOnly.has(s.stepId) && (inside.has(s.stepId) && s.command === "component.create" ? true : inside.has(this.stepComponentOf(s.stepId))));
     const outside = steps.find((s) => s.owner !== undefined && !steps.some((x) => x.stepId === s.owner));
     if (outside) return fail(occurrenceRefused(id, "/component", `step ${outside.stepId} was generated by extension step ${outside.owner}, which is not in the component: copy the component that holds the extension step`, params["component"]));
-    const moved = steps.find((s) => s.command === "component.move_bodies" || s.command === "component.move_features");
-    if (moved) return fail(occurrenceRefused(id, "/component", `step ${moved.stepId} (${moved.command}) moved work across components: a copy of it waits for references across components (step A2)`, params["component"]));
-    const fresh = new Map<string, string>();
-    for (const s of steps) fresh.set(s.stepId, this.mintStep());
-    // Body names: each body made in the copy (including consumed intermediates whose name is now taken elsewhere) gets
-    // a name no body has.
-    const taken = new Set(this.state.bodies.keys());
-    const renamed = new Map<string, string>();
-    const allocBodyName = (name: string) => {
-      if (renamed.has(name)) return;
-      let k = 2;
-      let n = `${name} (${k})`;
-      while (taken.has(n)) n = `${name} (${++k})`;
-      taken.add(n);
-      renamed.set(name, n);
+    const copied = new Set(steps.map((s) => s.stepId));
+    const sourceNames = featureNamesOf(this.folded, this.state.deletedSteps);
+    const sourceLabel = (sid: string) => this.stepLabel(sourceNames, sid);
+    const treeName = this.componentNameOf(occ.component);
+    // What happened to each body while the tree held it that the copy does not repeat by copying a step (steps PN3 and
+    // PN4 of "Paste New of moved work, as upstream"; upstream plan_external_features, cce 477-771, and the loop over the
+    // copy's slots, cc 1036-1153): a body that came in from outside, and one a step outside changed in the tree, is
+    // frozen there (a STEP snapshot of it as it stood right after, imported as "<body> Base", the copy's own body removed
+    // first as "<body> External Update"); one a step outside removed, or that moved out, is removed there ("<body>
+    // External Remove"), unless step PN5 brings it into the copy (below).
+    // Step PN5: an outside step upstream brings into the copy (bringPlan, cce 477-599) lands there as the copy's own
+    // step, in the copy of its bodies' component, its own coordinates moved by the frame change, its helper sketches
+    // with it; every other outside change is frozen (PN4). When the copy with brought steps does not land, it is made
+    // again with every one of them frozen (upstream build_to_retried, cc 737-757).
+    let brought = 0;
+    const stepComp = (sid: string) => this.stepComponentOf(sid);
+    const occs = this.state.occurrences;
+    const placedTimes = (c: string) => [...occs.values()].filter((o) => o.component === c).length;
+    // Upstream compute_frame_delta (cce 218): inv(W(to)) · W(from), refused when it is not the identity and either
+    // component is placed more than once.
+    const frameDelta = (from: string, to: string): Mat34 | null => {
+      if (from === to) return IDENTITY_MAT;
+      const d = tidyMat(mulMat(invertRigid(worldOf(occs, to)), worldOf(occs, from)));
+      if (!isIdentityMat(d, 1e-9) && ((from !== ROOT_COMPONENT && placedTimes(from) > 1) || (to !== ROOT_COMPONENT && placedTimes(to) > 1))) return null;
+      return d;
     };
-    for (const [name, b] of this.state.bodies) {
-      if (inside.has(b.component)) allocBodyName(name);
-    }
-    for (const s of steps) {
-      if (s.command === "component.create" || s.command === "component.rename" || s.command === "sketch.create") continue;
-      if (typeof s.params["name"] === "string" && s.params["name"].trim() && taken.has(s.params["name"])) allocBodyName(s.params["name"]);
-    }
-    const remap = (v: unknown): unknown => {
-      if (typeof v === "string") return fresh.get(v) ?? v;
-      if (Array.isArray(v)) return v.map(remap);
-      if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x)]));
-      return v;
-    };
-    const needParentWorld = params["in_place"] === true || parent !== occ.parent;
-    const pw = needParentWorld || params["parent_path"] !== undefined ? this.parentWorld(id, parent, params["parent_path"]) : null;
-    if (pw && !pw.ok) return pw;
-    const t = (params["translate"] as Vec3 | undefined) ?? [0, 0, 0];
-    let transform: Mat34;
-    if (needParentWorld) transform = mulMat(invertRigid(pw!.value), mulMat(translationMat(t), instance.world));
-    else transform = mulMat(translationMat(t), occ.transform);
-    transform = tidyMat(orthonormalised(transform));
-    const root = occ.component;
-    const copySuffix = " (copy)";
-    const rawCopyBase = this.componentNameOf(root);
-    const copyName = rawCopyBase.length + copySuffix.length <= MAX_COMPONENT_NAME_CHARS
-      ? `${rawCopyBase}${copySuffix}`
-      : `${rawCopyBase.slice(0, MAX_COMPONENT_NAME_CHARS - copySuffix.length).trimEnd()}${copySuffix}`;
-    return this.inUnit(meta, (next) => {
-      for (const s of steps) {
-        let p = remap(structuredClone(s.params)) as Record<string, unknown>;
-        if (s.stepId === root) {
-          const { transform: _t, grounded: _g, mirror: _m, ...rest } = p;
-          void _t, void _g, void _m;
-          p = { ...rest, name: copyName, ...(parent !== ROOT_COMPONENT ? { parent } : { parent: undefined }), ...(isIdentityMat(transform) ? {} : { transform }) };
-          if (p["parent"] === undefined) delete p["parent"];
+    const attempt = (bringing: boolean): Result<OpResult> => {
+      const order = new Map(this.folded.steps.map((s, i) => [s.stepId, i]));
+      const liveIds = new Set(this.folded.steps.filter(live).map((s) => s.stepId));
+      const isLive = (sid: string) => liveIds.has(sid);
+      const bring: ReadonlyMap<string, Brought> = bringing ? bringPlan({ folded: this.folded, state: this.state, inside, root: occ.component, copied, live: isLive, componentOf: stepComp, bodies: bodyStepsOf(this.folded, this.state, isLive, stepComp), frameDelta }) : new Map();
+      brought = [...bring.values()].filter((b) => b.helperOf === undefined).length;
+      const { changes, outside: changedOutside } = bodyChangesOf(this.folded, this.state, inside, copied, isLive, stepComp, new Set(bring.keys()));
+      // A copied step that changed a body while it was outside the tree would change it twice in the copy (upstream bases
+      // the copy on the body where it came in); it changed the original's body outside the tree (cc 2004).
+      for (const o of changedOutside) {
+        if (!copied.has(o.maker) && !changes.some((c) => c.maker === o.maker)) continue;
+        const entry = changes.find((c) => c.maker === o.maker && c.why === "entry" && c.index > o.index);
+        return fail(occurrenceRefused(id, "/component", `copy would modify a source body; external destructive dependencies are not supported: ${sourceLabel(o.by)} changes ${o.name} ${entry ? `before step ${entry.by} moves it into ${treeName}` : `while it is outside ${treeName}`}`, params["component"]));
+      }
+      // A brought step as the copy lands it (upstream prepare_brought_feature, cce 826): narrowed to the tree's bodies, its
+      // own coordinates moved by the frame change.
+      const prepared = new Map<string, FoldedStep>();
+      for (const [sid, b] of bring) prepared.set(sid, this.broughtStep(this.folded.steps.find((x) => x.stepId === sid)!, b));
+      const candidates = this.folded.steps.filter((s) => copied.has(s.stepId) || bring.has(s.stepId)).map((s) => prepared.get(s.stepId) ?? s);
+      // Folding (cce 645-755): the copied and brought steps that only shaped a body before its last outside change, and
+      // the snapshots before it nothing reads, are left out; the later steps' references to them are given the snapshot's
+      // faces.
+      const fold = foldPlan(candidates, order, this.state, changes, (sid) => {
+        const b = bring.get(sid);
+        return b ? new Set(b.makers) : undefined;
+      });
+      const landing = candidates.filter((s) => !fold.dropped.has(s.stepId));
+      const landingIds = new Set(landing.map((s) => s.stepId));
+      const freezes = changes.filter((c) => c.kind === "freeze" && !fold.skipped.has(c));
+      const frozenMakers = new Set(freezes.filter((c) => !copied.has(c.maker)).map((c) => c.maker));
+      // The first snapshot of a body made outside the tree that came in is its base, first among the copy's steps of the
+      // component it came into (upstream freezes it before the copied history, cc 1012), in upstream's words for a mesh.
+      const firstOf = new Map<string, BodyChange>();
+      for (const c of changes) if (!firstOf.has(c.maker)) firstOf.set(c.maker, c);
+      const isBase = (c: BodyChange) => c.why === "entry" && !copied.has(c.maker) && firstOf.get(c.maker) === c;
+      for (const c of freezes) {
+        if (c.body && isMeshBody(c.body)) return fail(occurrenceRefused(id, "/component", isBase(c) ? `Paste New of a reassigned mesh body is not supported yet: ${c.name}` : `Paste New of a mesh body modified outside the component is not supported yet: ${c.name}`, params["component"]));
+      }
+      // A copied step that changes or removes a body outside the copy would change the original again (cc 2001, 2004).
+      const change = sourceChangeOf(landing.filter((s) => !bring.has(s.stepId)).map((s) => s.stepId), (m) => copied.has(m) || frozenMakers.has(m), this.state);
+      if (change) {
+        const body = [...this.state.bodies].find(([, b]) => b.maker === change.maker)?.[0] ?? this.state.steps.find((r) => r.stepId === change.maker)?.bodyName ?? sourceLabel(change.maker);
+        const why = change.kind === "modify" ? "copy would modify a source body; external destructive dependencies are not supported" : "copy would remove a source body outside its independent history";
+        return fail(occurrenceRefused(id, "/component", `${why}: ${sourceLabel(change.step)} ${change.kind === "modify" ? "changes" : "removes"} ${body}, which is not in ${treeName}`, params["component"]));
+      }
+      // The copy's history: the copied steps in log order, each change of a body at its place among them (before the copied
+      // steps after it), a base right after the component.create that makes its component's copy.
+      const plan: ({ readonly copy: FoldedStep } | { readonly change: BodyChange })[] = [];
+      {
+        const bases = new Map<string, BodyChange[]>();
+        const placed = changes.filter((c) => !fold.skipped.has(c) && !isBase(c));
+        for (const c of changes) if (!fold.skipped.has(c) && isBase(c)) bases.set(c.component, [...(bases.get(c.component) ?? []), c]);
+        let d = 0;
+        for (const [k, s] of this.folded.steps.entries()) {
+          while (d < placed.length && placed[d]!.index <= k) plan.push({ change: placed[d++]! });
+          if (!landingIds.has(s.stepId)) continue;
+          plan.push({ copy: prepared.get(s.stepId) ?? s });
+          if (s.command === "component.create") for (const c of bases.get(s.stepId) ?? []) plan.push({ change: c });
         }
-        // A body-making step names its body, and booleans/holes/thicken name their operands: keep the copy's body names in sync.
-        if (typeof p["name"] === "string" && s.command !== "component.create" && s.command !== "component.rename" && s.command !== "sketch.create" && renamed.has(p["name"])) {
-          p = { ...p, name: renamed.get(p["name"]) };
+        while (d < placed.length) plan.push({ change: placed[d++]! });
+      }
+      // The design before the copy, which the copy is checked against when it has landed (step PN6, copycheck.ts).
+      const before = { steps: this.folded.steps, state: this.state };
+      const sources = [...this.state.bodies].map(([name, b]) => ({ name, maker: b.maker, step: b.step, component: b.component }));
+      const fresh = new Map<string, string>();
+      for (const s of landing) fresh.set(s.stepId, this.mintStep());
+      // Body names: each body made in the copy (including consumed intermediates whose name is now taken elsewhere) gets
+      // a name no body has.
+      const taken = new Set(this.state.bodies.keys());
+      const renamed = new Map<string, string>();
+      const allocBodyName = (name: string) => {
+        if (renamed.has(name)) return;
+        let k = 2;
+        let n = `${name} (${k})`;
+        while (taken.has(n)) n = `${name} (${++k})`;
+        taken.add(n);
+        renamed.set(name, n);
+      };
+      for (const [name, b] of this.state.bodies) {
+        if (inside.has(b.component)) allocBodyName(name);
+      }
+      for (const s of landing) {
+        if (s.command === "component.create" || s.command === "component.rename" || s.command === "sketch.create") continue;
+        if (typeof s.params["name"] === "string" && s.params["name"].trim() && taken.has(s.params["name"])) allocBodyName(s.params["name"]);
+      }
+      for (const c of freezes) allocBodyName(c.name);
+      // The snapshots (upstream freeze_body_snapshot): each body written as a STEP file of its own (the kernel's
+      // writeStep, NuoCAD's header), put in the design's assets as an imported file is, and read back as the copy's
+      // file.import_body will read it. An asset added here is let go when the copy lands (the log names it then) and
+      // dropped when it does not.
+      const added: string[] = [];
+      const letGo = (landed: boolean) => {
+        for (const a of added) if (landed) this.assets.release(a);
+        else this.dropAsset(a);
+      };
+      const snapshots = new Map<BodyChange, { readonly step: string; readonly path: string }>();
+      for (const c of freezes) {
+        let text: string;
+        try {
+          text = withStepHeader(this.replayer.stepText(`${c.name} independent base`, [{ name: c.name, body: c.body! }]), { fileName: `${c.name} independent base.step` });
+        } catch (e) {
+          letGo(false);
+          return fail(occurrenceRefused(id, "/component", `the frozen copy of ${c.name} could not be written as STEP: ${e instanceof Error ? e.message : String(e)}`, params["component"]));
         }
-        if (typeof p["target"] === "string" && renamed.has(p["target"])) p = { ...p, target: renamed.get(p["target"]) };
-        for (const k of ["tools", "targets", "bodies"] as const) {
-          if (Array.isArray(p[k]) && (p[k] as unknown[]).some((x) => typeof x === "string" && renamed.has(x))) {
-            p = { ...p, [k]: (p[k] as unknown[]).map((x) => (typeof x === "string" ? (renamed.get(x) ?? x) : x)) };
+        const asset = this.addAsset(new TextEncoder().encode(text));
+        if (!asset.ok) {
+          letGo(false);
+          return asset;
+        }
+        added.push(asset.value.asset);
+        const read = this.replayer.stepFile(asset.value.asset, "z", "file");
+        if ("error" in read || read.shapes.length !== 1) {
+          letGo(false);
+          return fail(occurrenceRefused(id, "/component", `the frozen copy of ${c.name} does not read back as one body: ${"error" in read ? read.error : `${read.shapes.length} bodies`}`, params["component"]));
+        }
+        snapshots.set(c, { step: this.mintStep(), path: asset.value.asset });
+      }
+      // A copied move that also brought bodies in from outside moves only the others (the ones that came in are frozen).
+      const given = new Map<string, { readonly params: Record<string, unknown>; readonly decided: Decided | undefined }>();
+      for (const s of landing) {
+        let p = s.params;
+        let d = s.decided;
+        if (s.command === "component.move_bodies" && Array.isArray(d?.["bodies"])) {
+          const came = new Set(entering.filter((m) => m.step === s).map((m) => m.maker));
+          if (came.size) {
+            const keep = (d["bodies"] as unknown[]).map((m) => !(typeof m === "string" && came.has(m)));
+            p = { ...p, bodies: (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]) : []).filter((_, i) => keep[i] !== false) };
+            d = { ...d, bodies: (d["bodies"] as unknown[]).filter((_, i) => keep[i]) };
           }
         }
-        const comp = s.stepId === root ? parent : (remap(this.stepComponentOf(s.stepId)) as string);
-        const decided = s.decided ? (remap(structuredClone(s.decided)) as Decided) : undefined;
-        const owned = s.owner !== undefined && s.local !== undefined ? { owner: fresh.get(s.owner)!, local: s.local } : null;
-        const outer = this.owning;
-        this.owning = owned;
-        let r: Result<OpResult>;
-        try {
-          r = this.appendOp(s.command, p, next(`${meta.intent} (${s.command})`), fresh.get(s.stepId)!, decided, comp);
-        } finally {
-          this.owning = outer;
-        }
-        if (!r.ok) return r;
-        const made = this.state.steps.find((x) => x.stepId === fresh.get(s.stepId));
-        if (made && made.status !== "ok" && made.status !== "retracted") return fail(evaluationFailed(made.stepId, made.command, `the copy of step ${s.stepId} did not build: ${made.error ?? made.status}`));
+        if (p !== s.params || d !== s.decided) given.set(s.stepId, { params: p, decided: d });
       }
-      const copy = fresh.get(root)!;
-      const last = this.appendOp("component.rename", { component: copy, name: copyName }, next(), this.mintStep(), undefined, copy);
-      if (!last.ok) return last;
-      const o = this.state.occurrences.get(copy)!;
-      return ok({ ...this.placementReply(last.value, copy), operationId: meta.operationId, feature: copy, placements: [{ component: copy, occurrence: copy, name: occurrenceName(this.componentNameOf(copy), o.number) }] });
-    });
+      // Which snapshot holds each body as the copy lands, and which held it when each copied step landed: the copy's maker
+      // of a body is the snapshot's import from there.
+      interface Snap { readonly index: number; readonly step: string }
+      const snapNow = new Map<string, Snap>();
+      const snapsAt = new Map<string, ReadonlyMap<string, Snap>>();
+      const holderOf = (maker: string): string | undefined => snapNow.get(maker)?.step ?? (landingIds.has(maker) ? fresh.get(maker) : undefined);
+      const sourceParts = this.state.parts;
+      const makersOf = (t: string) => [t, ...(sourceParts.get(t) ?? []).map((x) => x.maker)];
+      // A step `t` a role names whose faces a snapshot had replaced where the copy's producer landed (`at`).
+      const superseded = (t: string, at: ReadonlyMap<string, Snap>) => {
+        const was = landingIds.has(t) ? snapsAt.get(t) : undefined;
+        return makersOf(t).some((m) => at.get(m) !== undefined && at.get(m) !== was?.get(m));
+      };
+      // The copied steps' references to faces, edges and corners of a body a snapshot holds, given the snapshot's as each
+      // step lands (cc 1847-1921): those of a producer the copy does not land (outside, or folded) or that a later
+      // snapshot replaced, on the snapshot; those of a copied producer that built on a snapshot, or whose role names faces
+      // a snapshot replaced, on the copy's producer.
+      const rebinding: Rebinding = {
+        original: sourceParts,
+        current: () => this.state.parts,
+        target: (producer, role, part) => {
+          if (!part) return undefined;
+          const now = snapNow.get(part.maker);
+          if (!landingIds.has(producer)) return now ? { step: now.step, maker: now.step } : undefined;
+          const at = snapsAt.get(producer) ?? new Map<string, Snap>();
+          const then = at.get(part.maker);
+          if (now && now !== then) return { step: now.step, maker: now.step };
+          if (then || (role !== undefined && (role.match(STEP_IDS_IN) ?? []).some((t) => superseded(t, at)))) return { step: fresh.get(producer)!, maker: then?.step ?? fresh.get(part.maker) ?? part.maker };
+          return undefined;
+        },
+        reads: this.replayer,
+        labelOf: sourceLabel,
+        rebound: new Set(),
+      };
+      // Every step id of the copy in a param, whole or inside a string (a role names the faces of the steps that made them);
+      // a body's maker, the snapshot that holds the body now.
+      const remap = (v: unknown): unknown => {
+        if (typeof v === "string") return snapNow.get(v)?.step ?? fresh.get(v) ?? v.replace(STEP_IDS_IN, (t) => fresh.get(t) ?? t);
+        if (Array.isArray(v)) return v.map(remap);
+        if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x)]));
+        return v;
+      };
+      // A folded step a copied step still names after rebinding (one the snapshot holds no place for).
+      const foldedIn = (v: unknown): string | undefined => {
+        if (typeof v === "string") return (v.match(STEP_IDS_IN) ?? []).find((t) => fold.dropped.has(t) && !snapNow.has(t));
+        if (Array.isArray(v)) for (const x of v) {
+          const f = foldedIn(x);
+          if (f) return f;
+        }
+        else if (v !== null && typeof v === "object") for (const x of Object.values(v)) {
+          const f = foldedIn(x);
+          if (f) return f;
+        }
+        return undefined;
+      };
+      const needParentWorld = params["in_place"] === true || parent !== occ.parent;
+      const pw = needParentWorld || params["parent_path"] !== undefined ? this.parentWorld(id, parent, params["parent_path"]) : null;
+      if (pw && !pw.ok) return pw;
+      const t = (params["translate"] as Vec3 | undefined) ?? [0, 0, 0];
+      let transform: Mat34;
+      if (needParentWorld) transform = mulMat(invertRigid(pw!.value), mulMat(translationMat(t), instance.world));
+      else transform = mulMat(translationMat(t), occ.transform);
+      transform = tidyMat(orthonormalised(transform));
+      const root = occ.component;
+      const copySuffix = " (copy)";
+      const rawCopyBase = this.componentNameOf(root);
+      const copyName = rawCopyBase.length + copySuffix.length <= MAX_COMPONENT_NAME_CHARS
+        ? `${rawCopyBase}${copySuffix}`
+        : `${rawCopyBase.slice(0, MAX_COMPONENT_NAME_CHARS - copySuffix.length).trimEnd()}${copySuffix}`;
+      // A reference's placement path into the copied tree (upstream cloned_path, cc 76): re-rooted at the copy's placement,
+      // each later occurrence the copy's; one through an occurrence outside the copy, or that does not pass through the
+      // copied component's placement, is refused in upstream's words.
+      const copyPath = (): string[] => {
+        const own = fresh.get(root)!;
+        if (parent === ROOT_COMPONENT) return [own];
+        if (parent === occ.parent) return [...instance.path.slice(0, -1), own];
+        const given = params["parent_path"];
+        if (isRefPath(given)) return [...given, own];
+        return [...((this.instancesOf().get(parent) ?? [])[0]?.path ?? []), own];
+      };
+      const reroot = (v: unknown, label: string): unknown => {
+        const walk = (x: unknown, top: boolean): unknown => {
+          if (Array.isArray(x)) return x.map((y) => walk(y, false));
+          if (x === null || typeof x !== "object") return x;
+          const o = x as Record<string, unknown>;
+          const out: Record<string, unknown> = Object.fromEntries(Object.entries(o).map(([k, y]) => [k, k === "path" ? y : walk(y, false)]));
+          const path = o["path"];
+          // A pipe's or a sweep's own `path` lists curves; a reference's names occurrences, beside what it reads.
+          if (top || !isRefPath(path) || !["face", "edge", "vertex", "body", "sketch"].some((k) => k in o) || !path.every((p) => occs.has(p))) return out;
+          if (!inside.has(occs.get(path.at(-1)!)!.component)) return out;
+          const start = path.findIndex((p) => occs.get(p)!.component === root);
+          if (start < 0) throw new RangeError(`copied ${label} placement is outside the copied component tree`);
+          const mapped = copyPath();
+          for (const p of path.slice(start + 1)) {
+            const f = fresh.get(p);
+            if (f === undefined) throw new RangeError(`copied ${label} path has an external descendant`);
+            mapped.push(f);
+          }
+          if (mapped.length > MAX_PLACEMENT_DEPTH) throw new RangeError(`copied ${label} path exceeds placement depth limit`);
+          out["path"] = mapped;
+          return out;
+        };
+        return walk(v, true);
+      };
+      const landed = this.inUnit(meta, (next) => {
+        const copyOf = (maker: string): string | undefined => [...this.state.bodies].find(([, b]) => b.maker === maker)?.[0];
+        const removedOut = new Set<string>();
+        const frozenNames = new Map<string, string>();
+        for (const item of plan) {
+          if ("change" in item) {
+            const c = item.change;
+            const holder = holderOf(c.maker);
+            const held = holder !== undefined ? copyOf(holder) : undefined;
+            const into = remap(c.component) as string;
+            if (held !== undefined) {
+              // Upstream's `<body> External Update` before a new snapshot, `<body> External Remove` (feature names there;
+              // the step's intent here).
+              const r = this.appendOp("solid.remove", { bodies: [held] }, next(`${c.name} ${c.kind === "freeze" ? "External Update" : "External Remove"}`), this.mintStep(), { bodies: [holder!] }, into);
+              if (!r.ok) return r;
+              const failed = copiedFeatureFailed(this.state.steps.find((x) => x.stepId === r.value.feature), `the copy's removal of ${held}`);
+              if (failed) return fail(evaluationFailed(r.value.feature, "solid.remove", failed));
+            }
+            if (c.kind === "remove") {
+              removedOut.add(c.maker);
+              continue;
+            }
+            // Upstream's `<body> Base` import of `<body> independent base` (a feature name and file there; the step's
+            // intent and the STEP file's product here).
+            const f = snapshots.get(c)!;
+            const r = this.appendOp("file.import_body", { path: f.path, solid: 1, name: held ?? renamed.get(c.name)! }, next(`${c.name} Base`), f.step, undefined, into);
+            if (!r.ok) return r;
+            const made = this.state.steps.find((x) => x.stepId === f.step);
+            const failed = copiedFeatureFailed(made, `the frozen copy of ${c.name}`);
+            if (failed) return fail(evaluationFailed(f.step, "file.import_body", failed));
+            snapNow.set(c.maker, { index: c.index, step: f.step });
+            removedOut.delete(c.maker);
+            if (!frozenNames.has(c.maker)) frozenNames.set(c.maker, c.name);
+            continue;
+          }
+          const s = item.copy;
+          const own = given.get(s.stepId);
+          let source = own?.params ?? s.params;
+          let recorded = own ? own.decided : s.decided;
+          if (snapNow.size || fold.dropped.size) {
+            const rp = rebindRefs(source, rebinding);
+            const rd = recorded ? rebindRefs(recorded, rebinding) : { value: undefined };
+            const bad = "error" in rp ? rp.error : "error" in rd ? rd.error : null;
+            if (bad !== null) return fail(occurrenceRefused(id, "/component", `${sourceLabel(s.stepId)} cannot be copied onto the frozen copy: ${bad}`, params["component"]));
+            source = (rp as { value: unknown }).value as Record<string, unknown>;
+            recorded = (rd as { value: unknown }).value as Decided | undefined;
+            const gone = foldedIn(source) ?? foldedIn(recorded);
+            if (gone !== undefined) return fail(occurrenceRefused(id, "/component", `${sourceLabel(s.stepId)} cannot be copied: it uses ${sourceLabel(gone)}, which the copy folds into a snapshot, and the snapshot holds nothing it names`, params["component"]));
+          }
+          let rooted: unknown;
+          try {
+            rooted = reroot(source, sourceLabel(s.stepId));
+          } catch (e) {
+            return fail(occurrenceRefused(id, "/component", e instanceof Error ? e.message : String(e), params["component"]));
+          }
+          recorded = this.pasteProfileFrame(s, recorded, bring, copied);
+          let p = remap(structuredClone(rooted)) as Record<string, unknown>;
+          if (s.stepId === root) {
+            const { transform: _t, grounded: _g, mirror: _m, ...rest } = p;
+            void _t, void _g, void _m;
+            p = { ...rest, name: copyName, ...(parent !== ROOT_COMPONENT ? { parent } : { parent: undefined }), ...(isIdentityMat(transform) ? {} : { transform }) };
+            if (p["parent"] === undefined) delete p["parent"];
+          }
+          // A body-making step names its body, and booleans/holes/thicken name their operands: keep the copy's body names in sync.
+          if (typeof p["name"] === "string" && s.command !== "component.create" && s.command !== "component.rename" && s.command !== "sketch.create" && renamed.has(p["name"])) {
+            p = { ...p, name: renamed.get(p["name"]) };
+          }
+          if (typeof p["target"] === "string" && renamed.has(p["target"])) p = { ...p, target: renamed.get(p["target"]) };
+          for (const k of ["tools", "targets", "bodies"] as const) {
+            if (Array.isArray(p[k]) && (p[k] as unknown[]).some((x) => typeof x === "string" && renamed.has(x))) {
+              p = { ...p, [k]: (p[k] as unknown[]).map((x) => (typeof x === "string" ? (renamed.get(x) ?? x) : x)) };
+            }
+          }
+          const into = bring.get(s.stepId);
+          const comp = into ? (remap(into.target) as string) : s.stepId === root ? parent : (remap(this.stepComponentOf(s.stepId)) as string);
+          const decided = recorded ? (remap(structuredClone(recorded)) as Decided) : undefined;
+          const owned = s.owner !== undefined && s.local !== undefined ? { owner: fresh.get(s.owner)!, local: s.local } : null;
+          const outer = this.owning;
+          const outerFrames = this.keepFrames;
+          this.owning = owned;
+          this.keepFrames = true;
+          let r: Result<OpResult>;
+          try {
+            r = this.appendOp(s.command, p, next(`${meta.intent} (${s.command})`), fresh.get(s.stepId)!, decided, comp);
+          } finally {
+            this.owning = outer;
+            this.keepFrames = outerFrames;
+          }
+          if (!r.ok) return r;
+          const made = this.state.steps.find((x) => x.stepId === fresh.get(s.stepId));
+          const failed = made && copiedFeatureFailed(made, `the copy of ${sourceLabel(s.stepId)}`);
+          if (failed) return fail(evaluationFailed(made.stepId, made.command, failed));
+          snapsAt.set(s.stepId, new Map(snapNow));
+        }
+        const copy = fresh.get(root)!;
+        // A body made by a copied step that is outside the tree now for any other reason (cc 1507-1522): one removal at the
+        // end of the copy, in the copy itself.
+        const assignedOut = sources.filter((b) => copied.has(b.maker) && !inside.has(b.component) && !removedOut.has(b.maker)).map((b) => holderOf(b.maker)).filter((m): m is string => m !== undefined && copyOf(m) !== undefined);
+        const outNames = assignedOut.map((m) => copyOf(m)!);
+        if (outNames.length) {
+          const r = this.appendOp("solid.remove", { bodies: outNames }, next("Assigned-out bodies"), this.mintStep(), { bodies: assignedOut }, copy);
+          if (!r.ok) return r;
+          const failed = copiedFeatureFailed(this.state.steps.find((x) => x.stepId === r.value.feature), `the copy's removal of ${outNames.join(", ")}`);
+          if (failed) return fail(evaluationFailed(r.value.feature, "solid.remove", failed));
+        }
+        const last = this.appendOp("component.rename", { component: copy, name: copyName }, next(), this.mintStep(), undefined, copy);
+        if (!last.ok) return last;
+        // Step PN6: the copy checked against the original as a whole (copycheck.ts): the original as it was, every step of
+        // the copy built, and each body of the tree reproduced in the copy of its component. Refused whole otherwise.
+        const copies = new Set([...inside].map((c) => fresh.get(c)).filter((c): c is string => c !== undefined));
+        const refusal = copyRefusal({ before, after: { steps: this.folded.steps, state: this.state }, tree: inside, copies, identity: holderOf }, this.replayer);
+        if (refusal) return fail(occurrenceRefused(id, "/component", refusal, params["component"]));
+        const o = this.state.occurrences.get(copy)!;
+        // What the copy still uses outside (upstream's notices, cc 1670-1830), after the notices of the entry itself, then
+        // what it folded into a snapshot (cce 738-755, the notices upstream adds last).
+        const names = featureNamesOf(this.folded, this.state.deletedSteps);
+        const retained: Notice[] = retainedOf(landing, fresh, root, this.folded, this.state, (sid) => this.stepLabel(names, sid), new Set([...frozenMakers, ...rebinding.rebound])).map((r) => ({ code: "retains_external", what: r.what, entities: [r.step, r.target] }));
+        const folds: Notice[] = fold.notices.map(({ cut, kind }) => ({ code: "folded", what: `${cut.name} copied as it was after ${sourceLabel(cut.by)}: ${kind === "features" ? "its earlier features were folded into the copy" : "its earlier history was folded into a snapshot"}`, entities: [snapshots.get(cut)!.step, cut.by] }));
+        return ok({ ...this.placementReply(last.value, copy), operationId: meta.operationId, feature: copy, placements: [{ component: copy, occurrence: copy, name: occurrenceName(this.componentNameOf(copy), o.number) }], frozen_bodies: [...frozenNames.values()], notices: [...(last.value.notices ?? []), ...retained, ...folds] });
+      });
+      letGo(landed.ok);
+      return landed;
+    };
+    const first = attempt(true);
+    if (first.ok || brought === 0) return first;
+    return attempt(false);
+  }
+
+  /**
+   * An outside step as component.paste_new brings it into the copy (upstream prepare_brought_feature and
+   * prepare_brought_kind, cce 780-905): a removal's `bodies` and a hole's, extrude's, pipe's or sweep's `targets` narrowed
+   * to the tree's bodies it changed (the names and the recorded makers); with a frame change, a hole's `position` and
+   * `direction` and an extrude's To point moved by it, and a helper sketch's named or explicit plane made explicit and
+   * moved (its `flip` resolved on the plane it had), a face plane's recorded placement moved with it (upstream
+   * reframe_plane_placements).
+   */
+  private broughtStep(s: FoldedStep, b: Brought): FoldedStep {
+    let p: Record<string, unknown> = structuredClone(s.params);
+    let d: Record<string, unknown> | undefined = s.decided ? (structuredClone(s.decided) as Record<string, unknown>) : undefined;
+    const key = s.command === "solid.remove" ? "bodies" : s.command === "solid.hole" || s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" ? "targets" : null;
+    if (key && b.makers.length) {
+      const recorded = Array.isArray(d?.[key]) ? (d[key] as unknown[]) : null;
+      const listed = Array.isArray(p[key]) ? (p[key] as unknown[]) : null;
+      const keep = recorded?.map((m) => typeof m === "string" && b.makers.includes(m));
+      const makers = recorded && keep ? (recorded.filter((_, j) => keep[j]) as string[]) : [...b.makers];
+      const nameOf = (m: string) => [...this.state.bodies].find(([, x]) => x.maker === m)?.[0] ?? b.names[b.makers.indexOf(m)] ?? m;
+      d = { ...(d ?? {}), [key]: makers };
+      p = { ...p, [key]: listed && recorded && keep && listed.length === recorded.length ? listed.filter((_, j) => keep[j]) : makers.map(nameOf) };
+    }
+    const m = b.delta;
+    if (m) {
+      const xyz = (v: unknown): Vec3 | null => {
+        if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number")) return v as unknown as Vec3;
+        const o = v as Record<string, unknown> | null;
+        return o && typeof o === "object" && typeof o["x"] === "number" && typeof o["y"] === "number" && typeof o["z"] === "number" ? [o["x"], o["y"], o["z"]] : null;
+      };
+      const moved = (v: unknown, how: (m: Mat34, q: Vec3) => Vec3): unknown => {
+        const q = xyz(v);
+        if (!q) return v;
+        const r = tidyMat(how(m, q));
+        return Array.isArray(v) ? [...r] : { ...(v as Record<string, unknown>), x: r[0], y: r[1], z: r[2] };
+      };
+      if (s.command === "solid.hole") {
+        if (p["position"] !== undefined) p["position"] = moved(p["position"], applyPoint);
+        if (p["direction"] !== undefined) p["direction"] = moved(p["direction"], applyDir);
+      }
+      if (s.command === "solid.extrude" && p["to"] !== undefined) {
+        const to = p["to"];
+        if (Array.isArray(to)) p["to"] = moved(to, applyPoint);
+        else if (to !== null && typeof to === "object" && "point" in to) p["to"] = { ...to, point: moved((to as Record<string, unknown>)["point"], applyPoint) };
+      }
+      if (s.command === "sketch.create") {
+        if (parseFacePlane(p["plane"])) {
+          const was = recordedFrame(d?.["placement"]);
+          if (was) d = { ...d, placement: tidyMat(mulMat(m, was)) };
+        } else {
+          const f = resolveFrame(p["plane"]);
+          if (f) {
+            if (p["flip"] === true) p["flip"] = flipAxis(true, f);
+            p["plane"] = { origin: [...tidyMat(applyPoint(m, f.origin))], x_dir: [...tidyMat(applyDir(m, f.xDir))], y_dir: [...tidyMat(applyDir(m, f.yDir))] };
+          }
+        }
+      }
+    }
+    return { ...s, params: p, ...(d ? { decided: d as Decided } : {}) };
+  }
+
+  /**
+   * A copied or brought step's recorded profile frame in the copy (upstream cc 1325-1331, rebase_owned_profile_frame and
+   * prepare_brought_feature, cce 875-934): taken again against where the step and its sketch land when either was
+   * brought, and cleared for a copied step whose sketch is copied into its own component.
+   */
+  private pasteProfileFrame(s: FoldedStep, recorded: Decided | undefined, bring: ReadonlyMap<string, Brought>, copied: ReadonlySet<string>): Decided | undefined {
+    const key = profileSketchKey(s.command);
+    const m = recordedFrame(recorded?.["profile_frame"]);
+    const sk = key ? s.params[key] : undefined;
+    if (!m || typeof sk !== "string") return recorded;
+    const was = { consumer: this.stepComponentOf(s.stepId), owner: this.stepComponentOf(sk) };
+    const own = bring.get(s.stepId);
+    const sb = bring.get(sk);
+    let next: Mat34 | null;
+    if (own || sb) next = rebasedProfileFrame(this.state.occurrences, m, was, { consumer: own ? own.target : was.consumer, owner: sb ? sb.target : was.owner }, own?.delta ?? IDENTITY_MAT, sb?.delta ?? IDENTITY_MAT);
+    else if (copied.has(sk) && was.owner === was.consumer) next = null;
+    else return recorded;
+    const { profile_frame: _was, ...rest } = recorded!;
+    void _was;
+    const out = next ? { ...rest, profile_frame: [...next] } : rest;
+    return Object.keys(out).length ? (out as Decided) : undefined;
   }
 
   /**
@@ -3633,36 +4074,25 @@ export class PilotCadOps implements CadOps {
     const resolved = resolveComponent(this.state, params["component"], "component");
     if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
     if (resolved.id === ROOT_COMPONENT) return fail(componentRefused(id, "/component", "the design itself can't be deleted", params["component"]));
-    const locked = this.ownedLock(id, resolved.id);
-    if (locked) return fail(locked);
     const target = this.state.components.get(resolved.id)!;
     const gone = componentsWithin(this.state.components, resolved.id);
-    const kept = keptByOutsidePlacements(this.state.components, this.state.occurrences, resolved.id, gone);
-    for (const k of kept) gone.delete(k);
+    // A component made inside it that is also placed outside it stays (upstream components_kept_by_outside_placements).
+    for (const k of keptByOutsidePlacements(this.state.components, this.state.occurrences, resolved.id, gone)) gone.delete(k);
+    // A step another step generated (an import's body, the component it made) goes only with its owner and all the owner
+    // generated (ownersWithin in replay.ts), so the delete is refused where the owner also made steps outside the tree.
+    const live = (s: { stepId: string }) => !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId);
+    const inTree = (stepId: string) => gone.has(stepId) || gone.has(this.stepComponentOf(stepId));
     for (const s of this.folded.steps) {
-      if (this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId)) continue;
-      if (!s.owner || gone.has(this.stepComponentOf(s.owner))) continue;
-      if (gone.has(s.stepId) || gone.has(this.stepComponentOf(s.stepId))) {
+      if (!live(s) || !s.owner || !inTree(s.stepId) || inTree(s.owner)) continue;
+      const owner = s.owner;
+      if (this.folded.steps.some((g) => g.owner === owner && live(g) && !inTree(g.stepId))) {
         const ownLock = this.ownedLock(id, s.stepId);
         if (ownLock) return fail(ownLock);
       }
     }
-    // Upstream component_removal.rs: refuse deleting a component if a body transferred out of it still lives outside
-    // or was consumed by a live non-delete step outside the deleted subtree.
-    const stepById = new Map(this.folded.steps.map((s) => [s.stepId, s]));
-    for (const [bName, b] of this.state.bodies) {
-      if (gone.has(b.component)) continue;
-      if (gone.has(this.stepComponentOf(b.maker)) || gone.has(this.stepComponentOf(b.step))) {
-        return fail(componentRefused(id, "/component", `can't delete \`${target.name}\`: body \`${bName}\` in another component was transferred from it`, params["component"]));
-      }
-    }
-    for (const [consumedMaker, byStep] of this.state.consumedBy) {
-      if (this.folded.retracted.has(byStep) || this.state.deletedSteps.has(byStep)) continue;
-      if (stepById.get(byStep)?.command === "component.delete") continue;
-      if (!gone.has(this.stepComponentOf(byStep)) && gone.has(this.stepComponentOf(consumedMaker))) {
-        return fail(componentRefused(id, "/component", `can't delete \`${target.name}\`: step ${byStep} in another component consumed a body from it`, params["component"]));
-      }
-    }
+    // Steps of the tree that other components still use stay in the history (decision 63 of the extensions plan): replay
+    // keeps them and warns (usedFromOutside in replay.ts), where upstream's component_removal.rs refuses a tree that
+    // supplies a body transfer recorded outside it.
     return this.appendOp(id, { component: resolved.id }, meta, this.mintStep(), undefined, target.parent);
   }
 
@@ -3813,36 +4243,22 @@ export class PilotCadOps implements CadOps {
     return this.state.stepComponent.get(stepId) ?? this.folded.steps.find((s) => s.stepId === stepId)?.component ?? ROOT_COMPONENT;
   }
 
+  /** A step as the timeline names it (featureNamesOf's `names`: a sketch by its name, a feature `<Kind><n>`), a component
+   *  by its name, any other step by its id and command. */
+  private stepLabel(names: ReadonlyMap<string, string>, stepId: string): string {
+    const named = names.get(stepId);
+    if (named !== undefined) return named;
+    if (this.state.components.has(stepId)) return this.componentNameOf(stepId);
+    const s = this.folded.steps.find((x) => x.stepId === stepId);
+    return s ? `step ${stepId} (${s.command})` : stepId;
+  }
+
   /** Producer step result and matching body part (when multi-body) for an entity reference. */
-  private partOfRef(stepId: string, kind: "face" | "edge" | "vertex" | "body", ref?: EntityRef) {
-    const producer = this.state.steps.find((s) => s.stepId === stepId);
-    if (!producer?.bodies || !ref) return { producer, part: undefined };
-    const itemsOf = (t: Topology) => (kind === "face" ? t.faces : kind === "edge" ? t.edges : (t.vertices ?? []));
-    const part = producer.bodies.find((b) => itemsOf(b.topology).some((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index)));
-    return { producer, part };
-  }
-
-  /** Component of the body/geometry a step reference names (`ref` optional when single-body). */
-  private refComponent(stepId: string, kind: "face" | "edge" | "vertex" | "body", ref?: EntityRef): string {
-    const { producer, part } = this.partOfRef(stepId, kind, ref);
-    if (part) {
-      const cur = this.state.bodies.get(part.name);
-      if (cur && cur.maker === part.maker) return cur.component;
-      return this.stepComponentOf(part.maker);
-    }
-    const maker = this.state.makerOf.get(stepId);
-    if (producer?.bodyName) {
-      const cur = this.state.bodies.get(producer.bodyName);
-      if (cur && (!maker || cur.maker === maker)) return cur.component;
-    }
-    if (maker) {
-      for (const b of this.state.bodies.values()) if (b.maker === maker) return b.component;
-      return this.stepComponentOf(maker);
-    }
-    return this.stepComponentOf(stepId);
-  }
-
-  /** Checks that moving `moving` features into `dest` leaves no reference crossing components (C1). */
+  /** Checks that moving `moving` features into `dest` changes no body a step works on without naming it. A reference across
+   *  components is no reason to refuse (step A2, decision 62 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): step
+   *  ids survive the move. A join, cut, emboss, engrave, hole or thicken that names no targets takes the bodies of its own
+   *  component, so moving it, or the body it worked on, away from the other would change what it builds; upstream refuses
+   *  the same move ("works on bodies that would be split between components", component_move_features.rs). */
   private crossComponentMoveError(moving: ReadonlySet<string>, dest: string, liveSteps: readonly FoldedStep[], namesById: ReadonlyMap<string, string>): ErrorBase | null {
     const proposedStep = (sid: string): string => (moving.has(sid) ? dest : this.stepComponentOf(sid));
     const proposedMaker = (maker: string): string => {
@@ -3850,240 +4266,42 @@ export class PilotCadOps implements CadOps {
       for (const b of this.state.bodies.values()) if (b.maker === maker) return b.component;
       return this.stepComponentOf(maker);
     };
-    const proposedBodyName = (name: string, maker?: string): { comp: string; moves: boolean } | null => {
-      if (typeof maker === "string") return { comp: proposedMaker(maker), moves: moving.has(maker) };
-      const cur = this.state.bodies.get(name);
-      if (cur) return { comp: moving.has(cur.maker) ? dest : cur.component, moves: moving.has(cur.maker) };
-      const m = this.bodyMaker(name);
-      return m ? { comp: proposedMaker(m), moves: moving.has(m) } : null;
-    };
-    const proposedRef = (stepId: string, kind: "face" | "edge" | "vertex" | "body", ref?: EntityRef): { comp: string; moves: boolean } => {
-      const { part } = this.partOfRef(stepId, kind, ref);
-      if (part) return { comp: proposedMaker(part.maker), moves: moving.has(part.maker) || moving.has(stepId) };
-      const maker = this.state.makerOf.get(stepId);
-      if (maker) return { comp: proposedMaker(maker), moves: moving.has(maker) || moving.has(stepId) };
-      return { comp: proposedStep(stepId), moves: moving.has(stepId) };
-    };
-    const resolveRef = (ownerId: string, ref: EntityRef): EntityRef => {
-      const res = this.folded.resolutions.get(conflictKey(ownerId, ref));
-      return res && "rebind" in res ? res.rebind : ref;
-    };
     const labelOf = (sid: string) => `${namesById.get(sid) ?? sid} (${sid})`;
     const clash = (owner: string, target: string, what: string): ErrorBase =>
-      componentRefused("component.move_features", "/features", `moving would split a reference across components: ${labelOf(owner)} references ${what} (${target}); move them together`);
-    const checkTargets = (s: FoldedStep, sComp: string): ErrorBase | null => {
-      const sMoves = moving.has(s.stepId);
-      const targets = s.params["targets"];
-      const tMakers = Array.isArray(s.decided?.["targets"]) ? (s.decided["targets"] as unknown[]) : [];
-      if (Array.isArray(targets)) {
-        for (let i = 0; i < targets.length; i++) {
-          const t = proposedBodyName(String(targets[i]), typeof tMakers[i] === "string" ? (tMakers[i] as string) : undefined);
-          if (t !== null && (sMoves || t.moves) && t.comp !== sComp) return clash(s.stepId, String(targets[i]), "target body");
-        }
-      } else if (tMakers.length) {
-        for (const tm of tMakers) {
-          if (typeof tm === "string" && (sMoves || moving.has(tm)) && proposedMaker(tm) !== sComp) return clash(s.stepId, tm, "target body from");
-        }
-      }
-      // Implicit-target modifying ops (cut/join/intersect/emboss/engrave/thicken without explicit `targets`):
-      // check every existing body this step modified.
-      const modifies = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
-      if (modifies) {
-        const sr = this.state.steps.find((x) => x.stepId === s.stepId);
-        if (sr?.bodies?.length) {
-          for (const part of sr.bodies) {
-            if (part.maker !== s.stepId && (sMoves || moving.has(part.maker)) && proposedMaker(part.maker) !== sComp) {
-              return clash(s.stepId, part.name, "modified body");
-            }
-          }
-        } else {
-          const maker = this.state.makerOf.get(s.stepId);
-          if (maker && maker !== s.stepId && (sMoves || moving.has(maker)) && proposedMaker(maker) !== sComp) {
-            return clash(s.stepId, maker, "modified body from");
-          }
-        }
-        // Also check bodies completely consumed (absorbed or removed) by this modifying op (recorded in consumedBy).
-        for (const [consumedMaker, byStep] of this.state.consumedBy) {
-          if (byStep !== s.stepId || consumedMaker === s.stepId) continue;
-          if ((sMoves || moving.has(consumedMaker)) && proposedMaker(consumedMaker) !== sComp) {
-            return clash(s.stepId, consumedMaker, "consumed body from");
-          }
-        }
-        // Moving an implicit-target modifying op while another non-moving body stays before it in its original component
-        // would leave it chronologically evaluating against that body on replay.
-        if (sMoves && !Array.isArray(targets) && !tMakers.length) {
-          const origComp = this.stepComponentOf(s.stepId);
-          for (const prev of liveSteps) {
-            if (prev === s) break;
-            if (!BODY_MAKERS.has(prev.command) || moving.has(prev.stepId)) continue;
-            if (this.stepComponentOf(prev.stepId) === origComp) {
-              return componentRefused("component.move_features", "/features", `cannot move implicit-target ${s.command} (${labelOf(s.stepId)}) while another body (${labelOf(prev.stepId)}) stays in its original component; move that body too or set explicit targets`);
-            }
-          }
-        }
-      }
-      return null;
-    };
-
+      componentRefused("component.move_features", "/features", `moving would split ${labelOf(owner)} from the ${what} (${target}) it works on without naming it; move them together or name its targets`);
     for (const s of liveSteps) {
       if (!FEATURE_COMMANDS.has(s.command)) continue;
+      const implicit = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
+      if (!implicit || Array.isArray(s.params["targets"]) || (Array.isArray(s.decided?.["targets"]) && (s.decided["targets"] as unknown[]).length)) continue;
+      // An emboss or engrave on a picked face names its body through the face: replay takes the face's body, whatever its
+      // component.
+      if ((s.command === "solid.emboss" || s.command === "solid.engrave") && s.params["face"] !== undefined && s.params["face"] !== null) continue;
       const sComp = proposedStep(s.stepId);
       const sMoves = moving.has(s.stepId);
-      if (s.command === "sketch.create") {
-        const face = parseFacePlane(s.params["plane"]);
-        if (face) {
-          const eff = resolveRef(s.stepId, face);
-          const pr = proposedRef(eff.step, "face", eff);
-          if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, "face of");
+      const sr = this.state.steps.find((x) => x.stepId === s.stepId);
+      if (sr?.bodies?.length) {
+        for (const part of sr.bodies) {
+          if (part.maker !== s.stepId && (sMoves || moving.has(part.maker)) && proposedMaker(part.maker) !== sComp) return clash(s.stepId, part.name, "body");
         }
-        // Check links & model operands inside sketch edits of this sketch.
-        for (const op of liveSteps) {
-          if (op.params["sketch"] !== s.stepId) continue;
-          const links = stepRefs(op.command, op.params);
-          if (links) {
-            for (const raw of links) {
-              const r = parseLinkRef(raw);
-              if (typeof r === "string") continue;
-              if (r.kind === "sketch") {
-                const named = refEntity(r);
-                const rawSk = named ? resolveRef(op.stepId, named).step : r.sketch;
-                const effSk = this.state.sketches.has(rawSk)
-                  ? rawSk
-                  : (liveSteps.find((x) => x.command === "sketch.create" && x.params["name"] === rawSk && this.stepComponentOf(x.stepId) === this.stepComponentOf(s.stepId))?.stepId
-                    ?? liveSteps.find((x) => x.command === "sketch.create" && x.params["name"] === rawSk)?.stepId
-                    ?? rawSk);
-                if ((sMoves || moving.has(effSk)) && proposedStep(effSk) !== sComp) return clash(s.stepId, effSk, "sketch");
-              }
-              if (r.kind === "body" || r.kind === "face" || r.kind === "edge" || r.kind === "vertex") {
-                const eff = resolveRef(op.stepId, r.ref);
-                const pr = proposedRef(eff.step, r.kind, eff);
-                if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, `${r.kind} of`);
-              }
-            }
+      } else {
+        const maker = this.state.makerOf.get(s.stepId);
+        if (maker && maker !== s.stepId && (sMoves || moving.has(maker)) && proposedMaker(maker) !== sComp) return clash(s.stepId, maker, "body made by");
+      }
+      // Bodies the step consumed (absorbed or removed), recorded in consumedBy.
+      for (const [consumedMaker, byStep] of this.state.consumedBy) {
+        if (byStep !== s.stepId || consumedMaker === s.stepId) continue;
+        if ((sMoves || moving.has(consumedMaker)) && proposedMaker(consumedMaker) !== sComp) return clash(s.stepId, consumedMaker, "consumed body made by");
+      }
+      // Moving it while another body stays before it in its original component would leave it evaluating against that
+      // body on replay.
+      if (sMoves) {
+        const origComp = this.stepComponentOf(s.stepId);
+        for (const prev of liveSteps) {
+          if (prev === s) break;
+          if (!BODY_MAKERS.has(prev.command) || moving.has(prev.stepId)) continue;
+          if (this.stepComponentOf(prev.stepId) === origComp) {
+            return componentRefused("component.move_features", "/features", `cannot move implicit-target ${s.command} (${labelOf(s.stepId)}) while another body (${labelOf(prev.stepId)}) stays in its original component; move that body too or set explicit targets`);
           }
-          const operands = modelOperands(op.command, op.params);
-          if (Array.isArray(operands)) {
-            for (const o of operands) {
-              if (o.ref.kind === "edge" || o.ref.kind === "vertex") {
-                const eff = resolveRef(op.stepId, o.ref.ref);
-                const pr = proposedRef(eff.step, o.ref.kind, eff);
-                if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, `${o.ref.kind} of`);
-              }
-            }
-          }
-        }
-      }
-      if (s.command === "solid.pipe" || s.command === "solid.sweep") {
-        const path = Array.isArray(s.params["path"]) ? s.params["path"] : [];
-        const others = path.map((e) => (typeof e === "object" && e !== null ? (e as Record<string, unknown>)["sketch"] : undefined));
-        for (const sk of [s.params["path_sketch"], ...(s.command === "solid.sweep" ? [s.params["sketch"]] : []), ...others]) {
-          if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
-        }
-        const targetClash = checkTargets(s, sComp);
-        if (targetClash) return targetClash;
-      }
-      if (REVOLVES.has(s.command)) {
-        // A revolve's axis edge or face, its To face, and an axis's other sketch.
-        for (const { ref, kind } of revolveRefList(s.params)) {
-          const eff = resolveRef(s.stepId, ref);
-          const pr = proposedRef(eff.step, kind, eff);
-          if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, `${kind} of`);
-        }
-        const axis = parseRevolveAxis(s.params["axis"]);
-        if (axis?.kind === "other" && (sMoves || moving.has(axis.sketch)) && proposedStep(axis.sketch) !== sComp) return clash(s.stepId, axis.sketch, "axis sketch");
-      }
-      for (const sk of extraSketches(s.command, s.params)) {
-        // A sweep's path sketch and a loft's section sketches, as its own sketch.
-        if ((sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
-      }
-      if (s.command === "surface.boundary" && typeof s.params["sketch"] === "string") {
-        const sk = s.params["sketch"];
-        if ((sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
-      }
-      if (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command) || LOFTS.has(s.command)) {
-        const sk = s.params["sketch"];
-        if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
-        const targetClash = checkTargets(s, sComp);
-        if (targetClash) return targetClash;
-        if (s.command === "solid.emboss" || s.command === "solid.engrave") {
-          const f = parseFaceRef(s.params["face"]);
-          if (f) {
-            const eff = resolveRef(s.stepId, f);
-            const pr = proposedRef(eff.step, "face", eff);
-            if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, "face of");
-          }
-        }
-        if (s.command === "solid.extrude" || s.command === "solid.hole") {
-          const to = parseToObject(s.params["to"]);
-          if (to && "face" in to) {
-            const eff = resolveRef(s.stepId, to.face);
-            const pr = proposedRef(eff.step, "face", eff);
-            if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, "face of");
-          }
-          if (to && "vertex" in to) {
-            const eff = resolveRef(s.stepId, to.vertex);
-            const pr = proposedRef(eff.step, "vertex", eff);
-            if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, "vertex of");
-          }
-        }
-      }
-      if (s.command === "solid.fillet") {
-        const parsed = parseFilletEdges(s.params["edges"]);
-        for (const ref of parsed?.refs ?? []) {
-          const eff = resolveRef(s.stepId, ref);
-          const pr = proposedRef(eff.step, "edge", eff);
-          if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, "edge of");
-        }
-      }
-      if (s.command === "solid.combine") {
-        const tc = proposedBodyName(String(s.params["target"]), typeof s.decided?.["target"] === "string" ? s.decided["target"] : undefined);
-        if (tc !== null && (sMoves || tc.moves) && tc.comp !== sComp) return clash(s.stepId, String(s.params["target"]), "target body");
-        const tools = Array.isArray(s.params["tools"]) ? s.params["tools"] : [];
-        const tMakers = Array.isArray(s.decided?.["tools"]) ? (s.decided["tools"] as unknown[]) : [];
-        for (let i = 0; i < tools.length; i++) {
-          const c = proposedBodyName(String(tools[i]), typeof tMakers[i] === "string" ? (tMakers[i] as string) : undefined);
-          if (c !== null && (sMoves || c.moves) && c.comp !== sComp) return clash(s.stepId, String(tools[i]), "tool body");
-        }
-      }
-      if (s.command === "surface.thicken") {
-        const source = thickenSource(s.params);
-        const bound = Array.isArray(s.decided?.["bodies"]) && typeof s.decided["bodies"][0] === "string" ? s.decided["bodies"][0] : undefined;
-        if (source !== null) {
-          const sc = bound ? proposedRef(bound, "body") : proposedBodyName(source);
-          if (sc !== null && (sMoves || sc.moves) && sc.comp !== sComp) return clash(s.stepId, source, "surface body");
-        }
-        const targetClash = checkTargets(s, sComp);
-        if (targetClash) return targetClash;
-      }
-      if (SURFACE_TOOLS.has(s.command)) {
-        // The bodies it recorded, the faces or edges it names, and a patch's sketch.
-        for (const m of surfaceToolMakers(s)) {
-          const c = proposedRef(m, "body");
-          if ((sMoves || c.moves) && c.comp !== sComp) return clash(s.stepId, m, "body from");
-        }
-        for (const { ref, kind } of surfaceRefList(s)) {
-          const eff = resolveRef(s.stepId, ref);
-          const pr = proposedRef(eff.step, kind, eff);
-          if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, `${kind} of`);
-        }
-        const curves = s.params["curves"];
-        const sk = s.params["sketch"] ?? (curves !== null && typeof curves === "object" && !Array.isArray(curves) ? (curves as { sketch?: unknown }).sketch : undefined);
-        if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
-      }
-    }
-    // Check live canvases anchored to a moving sketch or sitting on a face of a moving body.
-    for (const cv of this.state.canvases.values()) {
-      const cvComp = cv.component ?? ROOT_COMPONENT;
-      if (cv.anchor && moving.has(cv.anchor.sketch) && proposedStep(cv.anchor.sketch) !== cvComp) {
-        return componentRefused("component.move_features", "/features", `moving would split canvas \`${cv.name}\` from its anchor sketch ${labelOf(cv.anchor.sketch)}`);
-      }
-      const cvStep = liveSteps.find((s) => s.stepId === cv.id);
-      const face = cvStep ? parseFacePlane(cvStep.params["plane"]) : null;
-      if (cvStep && face) {
-        const eff = resolveRef(cvStep.stepId, face);
-        const pr = proposedRef(eff.step, "face", eff);
-        if (pr.moves && pr.comp !== cvComp) {
-          return componentRefused("component.move_features", "/features", `moving would split canvas \`${cv.name}\` from the face it sits on (${eff.step})`);
         }
       }
     }
@@ -4291,7 +4509,6 @@ export class PilotCadOps implements CadOps {
       const canvasComp = canvas.component ?? ROOT_COMPONENT;
       const sketch = this.sketchByKey(a["sketch"] as string, canvasComp);
       if (!sketch || !this.state.sketches.has(sketch)) return fail(badParams(id, "/anchor/sketch", "a sketch on the path that built: its sketch.create step id or its name", a["sketch"]));
-      if (this.state.sketches.get(sketch)!.component !== canvasComp) return fail(badParams(id, "/anchor/sketch", "a sketch in the canvas's component: cross-component references wait for step A2", a["sketch"]));
       recorded["anchor"] = { sketch, bottom_left: a["bottom_left"], bottom_right: a["bottom_right"], ...(a["top_left"] != null ? { top_left: a["top_left"] } : {}) };
     }
     const dry = cloneCanvas(canvas);
@@ -4438,7 +4655,6 @@ export class PilotCadOps implements CadOps {
       const a = anchor as Record<string, unknown>;
       const sketch = this.sketchByKey(a["sketch"] as string, canvasComp);
       if (!sketch || !this.state.sketches.has(sketch)) return fail(badParams("amend", "/anchor/sketch", "a sketch on the path: its sketch.create step id or its name", a["sketch"]));
-      if (this.state.sketches.get(sketch)!.component !== canvasComp) return fail(badParams("amend", "/anchor/sketch", "a sketch in the canvas's component: cross-component references wait for step A2", a["sketch"]));
       sent["anchor"] = { ...a, sketch };
     }
     const entry: Entry = { kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
@@ -4647,6 +4863,7 @@ export class PilotCadOps implements CadOps {
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
       case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
+      case "solid.remove": return this.solid.remove(params as { bodies: string[] }, meta);
       case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
       case "solid.engrave": return this.solid.engrave(params as unknown as EngraveParams, meta);
       case "solid.hole": return this.solid.hole(params as unknown as HoleParams, meta);
@@ -4942,7 +5159,7 @@ export class PilotCadOps implements CadOps {
       if ("rebind" in choice && onFace) {
         // Checked as the emboss (or engrave) checks its face: a flat-or-not face of a step's body, the body its targets name.
         const targets = owner.params["targets"];
-        const face = this.embossFace("resolve", owner.command as "solid.emboss" | "solid.engrave", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]), ownerComp);
+        const face = this.embossFace("resolve", owner.command as "solid.emboss" | "solid.engrave", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]));
         if (!face.ok) return face;
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(face.value.step) > order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a face of a body built before step ${owner.stepId}`, choice.rebind));
@@ -4959,7 +5176,7 @@ export class PilotCadOps implements CadOps {
         const to =
           owner.command === "solid.hole"
             ? this.holeTo("resolve", owner.params, { [kind]: choice.rebind }, owner.stepId, ownerComp)
-            : this.extrudeTo("resolve", String(owner.params["sketch"]), { [kind]: choice.rebind }, owner.stepId, ownerComp);
+            : this.extrudeTo("resolve", String(owner.params["sketch"]), { [kind]: choice.rebind }, owner.stepId);
         if (!to.ok) return to;
         const named = to.value[kind];
         if (canonical(named) !== canonical(choice.rebind)) decided = { rebind: named as EntityRef };
@@ -4974,16 +5191,13 @@ export class PilotCadOps implements CadOps {
       } else if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind, ownerComp);
-        const refused = this.rebindError(kind, to, sketch, ownerComp);
+        const refused = this.rebindError(kind, to, sketch);
         if (refused) return fail(refused);
         const named = this.namedRebind(kind, to) ?? (to === choice.rebind ? undefined : to);
         if (named) decided = { rebind: named };
       } else if ("rebind" in choice) {
         const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step);
         if (refused) return fail(refused);
-        if (this.refComponent(choice.rebind.step, bodyRef ? "body" : "edge", choice.rebind) !== ownerComp) {
-          return fail(badParams("resolve", "/choice/rebind", "an edge of a body in the fillet's component: cross-component references wait for step A2", choice.rebind));
-        }
         // A rebind by index records the edge it means, as a fillet's own index picks do.
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
         if (role) decided = { rebind: role };
@@ -5179,6 +5393,9 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
+      } else if (s.command === "solid.remove" && Array.isArray(s.params["bodies"])) {
+        // The bodies it removes, by the makers it recorded: a body renamed since it landed shows its name now.
+        bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
       } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
@@ -5646,6 +5863,21 @@ export class PilotCadOps implements CadOps {
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
+    // An owner whose component a delete removed stays in the history only for the steps another component uses
+    // (decision 63): its steps can change, but a new one would land outside every component, owned by a step the
+    // delete takes once nothing uses it.
+    const ownerComp = ownComp ?? this.stepComponentOf(stepId);
+    const ownerGone = ownerComp !== ROOT_COMPONENT && !this.state.components.has(ownerComp);
+    if (ownerGone) {
+      const adds = built.value.filter((g) => {
+        const id = before[g.local];
+        const cur = this.folded.steps.find((s) => s.stepId === id && s.owner === stepId && s.local === g.local);
+        return !(cur && cur.command === g.command && this.state.steps.some((s) => s.stepId === cur.stepId && s.status !== "retracted"));
+      });
+      if (adds.length) {
+        return fail(disabled("amend", `${def.id} \`${String(step.params["name"] ?? stepId)}\` belongs to a deleted component, kept in the history because another component uses it, so an amend can change its steps but not add ${adds.map((g) => g.local).join(", ")}`, "undo the component delete"));
+      }
+    }
     // The same list as the steps it landed: a placement key a step holds otherwise was amended since by
     // occurrence.move, .ground or .reparent, which the builder does not own.
     const landedBefore = new Map((lastBuilt.ok ? lastBuilt.value : []).map((g) => [g.local, withLocals(def, g, before, ownComp).params]));
@@ -5690,8 +5922,9 @@ export class PilotCadOps implements CadOps {
           const live = id !== undefined ? this.state.steps.find((s) => s.stepId === id && s.status !== "retracted") : undefined;
           const current = live ? this.folded.steps.find((s) => s.stepId === id) : undefined;
           // A step of NuoCAD's own builder that now lands in another component (its part made again, or the import
-          // flattened) is made again there: an amend cannot move a step.
-          const moved = !def.extension && current !== undefined && (current.component ?? ROOT_COMPONENT) !== into;
+          // flattened) is made again there: an amend cannot move a step. An owner a component delete kept (decision 63)
+          // changes its steps where they are, in the deleted component: made again, they would lose what uses them.
+          const moved = !ownerGone && !def.extension && current !== undefined && (current.component ?? ROOT_COMPONENT) !== into;
           if (current && current.command === g.command && !moved) {
             const landed = landedBefore.get(g.local);
             // `activate` is session state, never amended; a placement the user changed since stays theirs.
@@ -5802,6 +6035,138 @@ export class PilotCadOps implements CadOps {
     const { decided: _was, ...bare } = entry;
     void _was;
     return bare;
+  }
+
+  /**
+   * An op or amend with the frames its reads of other components' geometry are kept in (frames.ts, step A2, with
+   * upstream's conditions there), recorded in its `decided` as the parts stand when it lands: a sketch on another
+   * component's face (`placement`) and a projection's references to another component's sketch (`placements`, by the
+   * reference's place in `refs`, null for one read live, such as body geometry), by a step outside the root (pickFrame);
+   * an extrude's To face or corner in another component (`to_placement`, the root's too: toPickFrame); an extrude's or a
+   * surface extrude's frame for another component's sketch made below their lowest common component (`profile_frame`:
+   * profileFrame). An amend keeps what the step recorded unless it picks again: a sketch.create that sends `plane`, a new
+   * `to`, new `refs`, or (as upstream recaptures the profile frame) a new `sketch`.
+   */
+  private withFrames(entry: Entry): Entry {
+    if (entry.kind !== "op" && entry.kind !== "amend") return entry;
+    if (this.keepFrames && entry.kind === "op") return entry;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    if (entry.kind === "amend" && !held) return entry;
+    const command = entry.kind === "op" ? entry.command : held!.command;
+    const refsOf = stepRefs(command, held ? { ...held.params, ...entry.params } : entry.params);
+    if (command !== "sketch.create" && command !== "solid.extrude" && command !== "surface.extrude" && command !== "solid.pipe" && command !== "solid.sweep" && !refsOf) return entry;
+    let params = entry.params;
+    if (held) {
+      const merged: Record<string, unknown> = { ...held.params, ...entry.params };
+      for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+      params = merged;
+    }
+    const reader = entry.kind === "op" ? (entry.component ?? ROOT_COMPONENT) : (this.state.stepComponent.get(held!.stepId) ?? held!.component ?? ROOT_COMPONENT);
+    const changed = (key: string) => held !== undefined && key in entry.params && canonical(entry.params[key] ?? null) !== canonical(held.params[key] ?? null);
+    const frames: Record<string, unknown> = {};
+    const record = (key: string, repicked: boolean, capture: () => unknown) => {
+      if (held && !repicked) {
+        if (held.decided?.[key] !== undefined) frames[key] = held.decided[key];
+        return;
+      }
+      const v = capture();
+      if (v !== undefined && v !== null) frames[key] = v;
+    };
+    // A reference that names a placement (`path`) is frozen where that placement stands, not the first.
+    const pick = (src: string | null, from: string = reader, rule: (state: ReplayState, reader: string, source: string, path?: readonly string[]) => Mat34 | null = pickFrame, path?: readonly string[]) => {
+      const m = src === null ? null : rule(this.state, from, src, path);
+      return m ? tidyMat(m) : null;
+    };
+    if (command === "sketch.create") {
+      const face = parseFacePlane(params["plane"]);
+      record("placement", held !== undefined && "plane" in entry.params, () => (face ? pick(this.refComponent(face, "faces"), reader, pickFrame, facePlanePath(params["plane"])) : null));
+    }
+    if (command === "solid.extrude") {
+      const to = parseToObject(params["to"]);
+      record("to_placement", changed("to"), () => (to && "face" in to ? pick(this.refComponent(to.face, "faces"), reader, toPickFrame) : to && "vertex" in to ? pick(this.refComponent(to.vertex, "vertices"), reader, toPickFrame) : null));
+    }
+    // Upstream constructor_profile_sketch: an extrude's, a surface extrude's and a sweep's profile sketch, a pipe's path
+    // sketch.
+    if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep" || command === "solid.pipe") {
+      const key = command === "solid.pipe" ? "path_sketch" : "sketch";
+      const owner = typeof params[key] === "string" ? this.state.sketches.get(params[key])?.component : undefined;
+      record("profile_frame", changed(key), () => {
+        const m = owner === undefined ? null : profileFrame(this.state, reader, owner);
+        return m ? tidyMat(m) : null;
+      });
+    }
+    if (refsOf) {
+      // A sketch edit reads into its sketch, whose component is the reader.
+      const into = typeof params["sketch"] === "string" ? (this.state.sketches.get(params["sketch"])?.component ?? reader) : reader;
+      const repicked = held !== undefined && canonical(stepRefs(command, params) ?? null) !== canonical(stepRefs(command, held.params) ?? null);
+      record("placements", repicked, () => {
+        const list = refsOf.map((v) => {
+          const r = parseLinkRef(v);
+          if (typeof r === "string" || r.kind === "origin" || r.kind === "axis" || r.kind === "plane") return null;
+          // Another component's body geometry is read live, between the placements (upstream LinkPlacement): only a
+          // reference to another component's sketch keeps the placement it was picked at (Link.sketch_placements).
+          if (r.kind !== "sketch") return null;
+          const sk = this.state.sketches.get(r.sketch) ?? [...this.state.sketches.values()].find((k) => this.folded.steps.some((s) => s.stepId === k.stepId && s.params["name"] === r.sketch));
+          return sk ? pick(sk.component, into, pickFrame, r.path) : null;
+        });
+        return list.some((m) => m !== null) ? list : null;
+      });
+    }
+    const { placement: _a, placements: _b, to_placement: _c, profile_frame: _d, ...rest } = entry.decided ?? {};
+    void _a, void _b, void _c, void _d;
+    const decided = { ...rest, ...frames };
+    if (Object.keys(decided).length) return { ...entry, decided: json(decided) as Decided };
+    const { decided: _was, ...bare } = entry;
+    void _was;
+    return bare as Entry;
+  }
+
+  /**
+   * Upstream's refusal of a reference whose `path` names no placement of what it reads (EmbossFace::component_frame and
+   * placement_frame: "the placement no longer exists", "belongs to another component"), as BadParams naming the path: a
+   * sketch plane's `{face, path}` (sketch.create, canvas.insert) and a projection's references. Null when every path names
+   * a placement of the reference's component, or the entry sends none.
+   */
+  private wrongPath(entry: Entry): ErrorBase | null {
+    if (entry.kind !== "op" && entry.kind !== "amend") return null;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    const command = entry.kind === "op" ? entry.command : held?.command;
+    if (!command) return null;
+    const check = (pointer: string, path: readonly string[], component: string): ErrorBase | null => {
+      const at = pathWorld(this.state.occurrences, component, path);
+      return "error" in at ? badParams(command, pointer, `occurrence ids from the design down to a placement of ${this.componentNameOf(component)}, which the reference reads (${at.error})`, path) : null;
+    };
+    const plane = entry.params["plane"];
+    const face = (command === "sketch.create" || command === "canvas.insert") ? parseFacePlane(plane) : null;
+    const facePath = facePlanePath(plane);
+    if (face && facePath) {
+      const bad = check("/plane/path", facePath, this.refComponent(face, "faces"));
+      if (bad) return bad;
+    }
+    const refs = "refs" in entry.params ? stepRefs(command, entry.params) : null;
+    for (const [i, v] of (refs ?? []).entries()) {
+      const r = parseLinkRef(v);
+      if (typeof r === "string" || !("path" in r) || !r.path) continue;
+      const component = r.kind === "sketch" ? (this.state.sketches.get(r.sketch)?.component ?? ROOT_COMPONENT) : this.refComponent(r.ref, r.kind === "edge" ? "edges" : r.kind === "vertex" ? "vertices" : "faces");
+      const bad = check(`/refs/${i}/path`, r.path, component);
+      if (bad) return bad;
+    }
+    return null;
+  }
+
+  /** The component of the body a reference `{step, role|index}` names, as the design stands: the body of the step's that
+   *  holds the face, edge or corner (its maker's body now), else the step's component. */
+  private refComponent(ref: EntityRef, kind: "faces" | "edges" | "vertices"): string {
+    const made = this.state.steps.find((s) => s.stepId === ref.step);
+    const parts = made?.bodies ?? (made?.bodyName && made.topology ? [{ name: made.bodyName, maker: this.state.makerOf.get(ref.step) ?? ref.step, topology: made.topology }] : []);
+    const holds = (p: (typeof parts)[number]) => (p.topology[kind] ?? []).some((i) => (ref.role !== undefined ? i.role === ref.role : i.index === ref.index));
+    const part = parts.find(holds) ?? parts[0];
+    if (part) {
+      for (const b of this.state.bodies.values()) if (b.maker === part.maker) return b.component;
+      const byName = this.state.bodies.get(part.name);
+      if (byName) return byName.component;
+    }
+    return this.state.stepComponent.get(ref.step) ?? ROOT_COMPONENT;
   }
 
   /** The steps and makers a reference's role is traced through to the imports it reaches (src/ops/sources.ts). */
@@ -5926,14 +6291,12 @@ export class PilotCadOps implements CadOps {
       if (!hit) return fail(unresolvedReference(face, face.step, producer.topology.faces.map((f) => f.role)));
       const numbered = numberedRole(id, "/plane/face", hit.role, "face", face.step);
       if (numbered) return fail(numbered);
-      if (this.refComponent(face.step, "face", { step: face.step, role: hit.role }) !== comp) {
-        return fail(badParams(id, "/plane/face", "a face of a body in the active component: cross-component references wait for step A2", plane));
-      }
       if (sketch !== undefined) {
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(face.step) > order.indexOf(sketch)) return fail(badParams(id, "/plane/face", `a face of a body built before sketch ${sketch}: a sketch may only sit on geometry before it`, plane));
       }
-      return ok({ plane: { face: { step: face.step, role: hit.role } } });
+      const path = facePlanePath(plane);
+      return ok({ plane: { face: { step: face.step, role: hit.role }, ...(path ? { path: [...path] } : {}) } });
     }
     const frame = resolveFrame(plane);
     if (!frame) return fail(badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} or {face: {step, role}}", plane));
@@ -5970,9 +6333,6 @@ export class PilotCadOps implements CadOps {
       const producer = this.state.steps.find((s) => s.stepId === r.ref.step);
       if (!producer?.topology) return fail(unresolvedReference(r.ref, r.ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
       if (r.kind === "body") {
-        if (this.refComponent(r.ref.step, "body", r.ref) !== comp) {
-          return fail(badParams(id, `${path}/body`, "a body in the sketch's component: cross-component references wait for step A2", r.ref));
-        }
         return ok(r);
       }
       const unstable = positionalRoles(id, `${path}/${r.kind}/step`, producer, r.kind, r.ref.step);
@@ -5982,17 +6342,11 @@ export class PilotCadOps implements CadOps {
       if (!hit) return fail(unresolvedReference(r.ref, r.ref.step, items.map((x) => x.role)));
       const numbered = numberedRole(id, `${path}/${r.kind}`, hit.role, r.kind, r.ref.step);
       if (numbered) return fail(numbered);
-      if (this.refComponent(r.ref.step, r.kind, { step: r.ref.step, role: hit.role }) !== comp) {
-        return fail(badParams(id, `${path}/${r.kind}`, `a ${r.kind} in the sketch's component: cross-component references wait for step A2`, r.ref));
-      }
-      return ok({ kind: r.kind, ref: { step: r.ref.step, role: hit.role } });
+      return ok({ kind: r.kind, ref: { step: r.ref.step, role: hit.role }, ...(r.path ? { path: r.path } : {}) });
     }
     if (r.kind === "sketch") {
       const sk = this.sketchByKey(r.sketch, comp);
       if (!sk) return fail(badParams(id, `${path}/sketch`, `a sketch on the path (no sketch \`${r.sketch}\`)`, r.sketch));
-      if (this.state.sketches.get(sk)?.component !== comp) {
-        return fail(badParams(id, `${path}/sketch`, "a sketch in the same component: cross-component references wait for step A2", r.sketch));
-      }
       return ok({ ...r, sketch: sk });
     }
     return ok(r);
@@ -6106,15 +6460,15 @@ export class PilotCadOps implements CadOps {
     return this.state.steps.filter((s) => ids.has(s.stepId) && s.status !== "retracted");
   }
 
-  /** An extrude (an emboss, an engrave, a hole, a surface extrude: `command`) may build from a sketch.create that built and whose last finish solved, in `comp`. */
-  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" = "solid.extrude", comp: string = this._activeComponent): ErrorBase | null {
+  /** An extrude (an emboss, an engrave, a hole, a surface extrude, a pipe, a sweep: `command`) may build from a sketch.create that built and whose last finish solved, in any component (step A2). The commands main's surface tools added (#86: a revolve, a loft, a surface revolve, sweep, loft, patch, trim or boundary) pass `comp` and still keep to it until A2 reaches them. */
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" = "solid.extrude", comp?: string): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const sk = this.state.sketches.get(sketch);
     if (!create || create.status !== "ok" || this.state.deletedSteps.has(sketch) || !sk) {
       const usable = this.state.steps.filter((s) => s.command === "sketch.create" && s.status === "ok" && !this.state.deletedSteps.has(s.stepId) && this.state.sketches.has(s.stepId)).map((s) => s.stepId);
       return unresolvedReference({ step: sketch }, sketch, usable, "sketches");
     }
-    if (sk.component !== comp) {
+    if (comp !== undefined && sk.component !== comp) {
       return badParams(command, "/sketch", "a sketch in the active component: cross-component references wait for step A2", sketch);
     }
     const last = this.finishesOf(sketch).at(-1);
@@ -6128,7 +6482,7 @@ export class PilotCadOps implements CadOps {
     const operation = op ?? "new";
     const targetErr = this.targetsError(id, "/targets", targets);
     if (targetErr) return { error: targetErr };
-    if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return { error: disabled(id, `no body to ${operation}`, `${id} with operation new`) };
+    if ((operation === "cut" || operation === "intersect") && !targets && !this.hasBodyInComponent()) return { error: disabled(id, `no body to ${operation}`, `${id} with operation new`) };
     if (operation === "intersect" && !targets && !this.hasSolidBody()) return { error: disabled(id, "no solid body to intersect: the design has only surface bodies", "operation new") };
     const makes = operation === "new" || (operation === "join" && !targets && !this.hasSolidBody());
     if (givenName !== undefined && !makes) return { error: badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", givenName) };
@@ -6193,11 +6547,10 @@ export class PilotCadOps implements CadOps {
     return badParams(id, `/curves/${i}`, `a curve of sketch ${sketch} that is not construction geometry (${have.slice(0, 20).join(", ") || "none"}${have.length > 20 ? ", …" : ""})`, curves[i]);
   }
 
-  /** A body thicken may grow: one on the path in `comp` that is a surface body (open edges). */
-  private surfaceBodyError(id: string, pointer: string, name: string, comp: string = this._activeComponent): ErrorBase | null {
+  /** A body thicken may grow: one on the path (in any component) that is a surface body (open edges). */
+  private surfaceBodyError(id: string, pointer: string, name: string): ErrorBase | null {
     const b = this.state.bodies.get(name);
     if (!b) return badParams(id, pointer, `a body on the path (${[...this.state.bodies.keys()].join(", ") || "no bodies"})`, name);
-    if (b.component !== comp) return badParams(id, pointer, "a surface body in the active component: cross-component references wait for step A2", name);
     if (isMeshBody(b.body)) return badParams(id, pointer, `a surface body (one with open edges): ${name} is a mesh body, and ${id} needs an exact surface`, name);
     if (this.replayer.measure(b.body).closed) return badParams(id, pointer, `a surface body (one with open edges): ${name} is closed already`, name);
     return null;
@@ -6304,6 +6657,8 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.combine":
         return changed("target") || changed("tools") ? this.combineDecision(merged, step, params) : step.decided;
+      case "solid.remove":
+        return changed("bodies") ? this.removeDecision(merged, step) : step.decided;
       case "solid.emboss": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
@@ -6849,7 +7204,7 @@ export class PilotCadOps implements CadOps {
       const numbered = numberedRole(id, at, hit.role, kind, ref.step);
       if (numbered) return fail(numbered);
       const named = { step: ref.step, role: hit.role };
-      if (this.refComponent(ref.step, kind, named) !== comp) return fail(badParams(id, at, `a ${kind} of a body in the active component: cross-component references wait for step A2`, raw));
+      if (this.refComponent(named, kind === "face" ? "faces" : "edges") !== comp) return fail(badParams(id, at, `a ${kind} of a body in the active component: cross-component references wait for step A2`, raw));
       if (refs.some((r) => r.step === named.step && r.role === named.role)) return fail(badParams(id, at, `each ${kind} once`, raw));
       const part = producer.bodies?.find((b) => (kind === "face" ? b.topology.faces : b.topology.edges).some((x) => x.role === hit.role));
       refs.push(named);
@@ -6920,6 +7275,8 @@ export class PilotCadOps implements CadOps {
   }
 
   /** Whether `comp` (default active component) has any body. */
+  /** Whether `comp` has a body: what a step that names no body works on (one that names a body or a face may work on another
+   *  component's, decision 62 of the extensions plan). */
   private hasBodyInComponent(comp: string = this._activeComponent): boolean {
     for (const b of this.state.bodies.values()) if (b.component === comp) return true;
     return false;
@@ -7098,7 +7455,7 @@ export class PilotCadOps implements CadOps {
     if (clash) return badParams("amend", "/name", `a name no other sketch has, ASCII case ignored (sketch ${clash.stepId} is called ${clash.name})`, params["name"]);
     if (command === "solid.pipe" && ("path_sketch" in params || "path" in params)) {
       const sketch = String(merged["path_sketch"]);
-      const unusable = this.sketchError(sketch, command, stepComp);
+      const unusable = this.sketchError(sketch, command);
       if (unusable) return unusable;
       const unknown = Array.isArray(merged["path"]) ? this.pathCurvesError("amend", sketch, merged["path"].map(String)) : null;
       if (unknown) return unknown;
@@ -7106,7 +7463,7 @@ export class PilotCadOps implements CadOps {
     if (command === "solid.sweep") {
       for (const k of ["sketch", "path_sketch"]) {
         if (!(k in params)) continue;
-        const unusable = this.sketchError(String(params[k]), command, stepComp);
+        const unusable = this.sketchError(String(params[k]), command);
         if (unusable) return unusable;
       }
       if ("sketch" in params || "profiles" in params) {
@@ -7117,7 +7474,7 @@ export class PilotCadOps implements CadOps {
         const path = Array.isArray(merged["path"]) ? (merged["path"] as SweepPathEntry[]) : [];
         for (const e of path) {
           if (typeof e !== "string") {
-            const unusable = this.sketchError(e.sketch, command, stepComp);
+            const unusable = this.sketchError(e.sketch, command);
             if (unusable) return unusable;
           }
         }
@@ -7132,7 +7489,7 @@ export class PilotCadOps implements CadOps {
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
         const kept = keptMakers(current["targets"], step.decided?.["targets"]);
-        const refused = this.targetsError("amend", "/targets", merged["targets"], kept, stepComp) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
         if (refused) return refused;
       }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
@@ -7149,7 +7506,7 @@ export class PilotCadOps implements CadOps {
     }
     if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.revolve" || command === "surface.revolve" || SWEEPS.has(command) || LOFTS.has(command)) {
       if ("sketch" in params) {
-        const unusable = this.sketchError(String(params["sketch"]), command as "solid.extrude", stepComp);
+        const unusable = this.sketchError(String(params["sketch"]), command as "solid.extrude", command === "solid.extrude" || command === "surface.extrude" ? undefined : stepComp);
         if (unusable) return unusable;
       }
       if ((command === "surface.extrude" || command === "surface.revolve" || command === "surface.sweep") && ("curves" in params || "sketch" in params)) {
@@ -7169,7 +7526,7 @@ export class PilotCadOps implements CadOps {
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
         const kept = keptMakers(current["targets"], step.decided?.["targets"]);
-        const refused = this.targetsError("amend", "/targets", merged["targets"], kept, stepComp) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
         if (refused) return refused;
       }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
@@ -7179,7 +7536,7 @@ export class PilotCadOps implements CadOps {
     if (command === "solid.emboss" || command === "solid.engrave") {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if ("sketch" in params && params["sketch"] !== current["sketch"]) {
-        const unusable = this.sketchError(String(params["sketch"]), command, stepComp);
+        const unusable = this.sketchError(String(params["sketch"]), command);
         if (unusable) return unusable;
       }
       if (command === "solid.engrave" && ["sketch", "curves", "tool"].some((k) => k in params)) {
@@ -7194,12 +7551,12 @@ export class PilotCadOps implements CadOps {
       }
       const keptTargets = keptMakers(current["targets"], step.decided?.["targets"]);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
-        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets, stepComp) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
         if (refused) return refused;
       }
       if (("face" in params && canonical(params["face"] ?? null) !== canonical(current["face"] ?? null)) || ("targets" in params && merged["face"] !== undefined)) {
         if (merged["face"] !== undefined) {
-          const face = this.embossFace("amend", command, merged["face"], merged["targets"] as string[] | undefined, keptTargets, stepComp);
+          const face = this.embossFace("amend", command, merged["face"], merged["targets"] as string[] | undefined, keptTargets);
           if (!face.ok) return face.error;
           const order = this.folded.steps.map((s) => s.stepId);
           if (order.indexOf(face.value.step) > order.indexOf(stepId)) return badParams("amend", "/face", `a face of a body built before step ${stepId}: the ${command === "solid.engrave" ? "engrave" : "emboss"} reads the body as it stands at its place`, params["face"]);
@@ -7212,7 +7569,7 @@ export class PilotCadOps implements CadOps {
         const sketch = this.sketchByKey(merged["sketch"], stepComp) ?? merged["sketch"];
         const sketchChanged = "sketch" in params && sketch !== current["sketch"];
         if (sketchChanged) {
-          const unusable = this.sketchError(sketch, "solid.hole", stepComp);
+          const unusable = this.sketchError(sketch, "solid.hole");
           if (unusable) return unusable;
         }
         const pointsChanged = "points" in params && canonical(params["points"] ?? null) !== canonical(current["points"] ?? null);
@@ -7224,21 +7581,25 @@ export class PilotCadOps implements CadOps {
       }
       const keptTargets = keptMakers(current["targets"], step.decided?.["targets"]);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
-        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets, stepComp) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
         if (refused) return refused;
       }
     }
     if (command === "solid.combine" && (("target" in params && params["target"] !== current["target"]) || ("tools" in params && canonical(params["tools"]) !== canonical(current["tools"])))) {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
-      const refused = this.combineBodiesError("amend", merged, step, params, stepComp)
+      const refused = this.combineBodiesError("amend", merged, step, params)
         ?? ("target" in params && params["target"] !== current["target"] ? this.madeAfterError(stepId, "/target", merged["target"]) : null)
         ?? ("tools" in params ? this.madeAfterError(stepId, "/tools", merged["tools"], keptMakers(current["tools"], step.decided?.["tools"])) : null);
+      if (refused) return refused;
+    }
+    if (command === "solid.remove" && "bodies" in params && canonical(params["bodies"]) !== canonical(current["bodies"])) {
+      const refused = this.removeBodiesError("amend", merged["bodies"] as unknown[], this.folded.steps.find((s) => s.stepId === stepId)!);
       if (refused) return refused;
     }
     if (command === "surface.thicken") {
       if ("bodies" in params && canonical(params["bodies"] ?? null) !== canonical(current["bodies"] ?? null)) {
         const source = String((merged["bodies"] as unknown[])[0]);
-        const surface = this.surfaceBodyError("amend", "/bodies/0", source, stepComp);
+        const surface = this.surfaceBodyError("amend", "/bodies/0", source);
         if (surface) return surface;
         // The thicken keeps its place in the log, so it can only read a body made before it.
         const order = this.folded.steps.map((s) => s.stepId);
@@ -7249,7 +7610,7 @@ export class PilotCadOps implements CadOps {
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
         const step = this.folded.steps.find((s) => s.stepId === stepId)!;
         const kept = keptMakers(current["targets"], step.decided?.["targets"]);
-        const refused = this.targetsError("amend", "/targets", merged["targets"], kept, stepComp) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
         if (refused) return refused;
       }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
@@ -7277,7 +7638,7 @@ export class PilotCadOps implements CadOps {
       if (parsed && parsed.refs.length > MAX_FILLET_REFS) return badParams("amend", "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       const meant = parsed && !parsed.all ? this.meantFilletRefs(step, parsed.refs) : params["edges"];
-      const refused = this.filletRefsError("amend", meant, stepComp);
+      const refused = this.filletRefsError("amend", meant);
       if (refused) return refused;
       // A fillet may not build on itself, or on a step that builds on it.
       const loop = parseFilletEdges(meant)!.refs.find((r) => r.step === stepId || this.dependsOn(r.step, stepId));
@@ -7306,8 +7667,8 @@ export class PilotCadOps implements CadOps {
     return false;
   }
 
-  /** The references of a fillet: one body in `comp`, each ref resolvable now (role or index on an extrude; {all} on any body). */
-  private filletRefsError(id: string, edges: unknown, comp: string = this._activeComponent): ErrorBase | null {
+  /** The references of a fillet: one body (in any component), each ref resolvable now (role or index on an extrude; {all} on any body). */
+  private filletRefsError(id: string, edges: unknown): ErrorBase | null {
     const parsed = parseFilletEdges(edges);
     if (!parsed) return badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", edges);
     if (parsed.refs.length > MAX_FILLET_REFS) return badParams(id, "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
@@ -7315,9 +7676,6 @@ export class PilotCadOps implements CadOps {
     for (const ref of parsed.refs) {
       const refused = this.edgeRefError(id, "/edges", ref, parsed.all);
       if (refused) return refused;
-      if (this.refComponent(ref.step, parsed.all ? "body" : "edge", ref) !== comp) {
-        return badParams(id, "/edges", "edges of a body in the active component: cross-component references wait for step A2", edges);
-      }
     }
     // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
     // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
@@ -7357,7 +7715,7 @@ export class PilotCadOps implements CadOps {
   /** What a rebind of a projection's reference, or of a sketch's face, must name (`kind`, referenceKind): a body built
    *  before the sketch (`sketch`, its sketch.create) with such an edge, face or corner; or another sketch made before it,
    *  with such a curve or point. */
-  private rebindError(kind: ReferenceKind, to: EntityRef, sketch: string, comp: string = this.stepComponentOf(sketch)): ErrorBase | null {
+  private rebindError(kind: ReferenceKind, to: EntityRef, sketch: string): ErrorBase | null {
     const order = this.folded.steps.map((s) => s.stepId);
     // As readLink and the sketch's plane read it: geometry made before the sketch's sketch.create, never the sketch itself.
     if (to.step === sketch) return badParams("resolve", "/choice/rebind/step", "another sketch or body: a sketch cannot project its own geometry", to.step);
@@ -7365,14 +7723,13 @@ export class PilotCadOps implements CadOps {
     if (kind === "curve" || kind === "point") {
       const sk = this.state.sketches.get(to.step);
       if (!sk) return unresolvedReference(to, to.step, [...this.state.sketches.keys()], "sketches");
-      if (sk.component !== comp) return badParams("resolve", "/choice/rebind/step", "a sketch in the same component: cross-component references wait for step A2", to.step);
       const ids = kind === "curve" ? sk.model.curves.map((c) => c.id) : sk.model.points.map((p) => p.id);
       return to.role !== undefined && ids.includes(to.role) ? null : unresolvedReference(to, to.step, ids);
     }
     const producer = this.state.steps.find((s) => s.stepId === to.step);
     if (!producer?.topology) return unresolvedReference(to, to.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps");
     if (kind === "body") {
-      return this.refComponent(to.step, "body", to) === comp ? null : badParams("resolve", "/choice/rebind", "a body in the sketch's component: cross-component references wait for step A2", to);
+      return null;
     }
     const unstable = positionalRoles("resolve", "/choice/rebind/step", producer, kind, to.step);
     if (unstable) return unstable;
@@ -7381,7 +7738,7 @@ export class PilotCadOps implements CadOps {
     if (!hit) return unresolvedReference(to, to.step, items.map((x) => x.role));
     const numbered = numberedRole("resolve", "/choice/rebind", hit.role, kind, to.step);
     if (numbered) return numbered;
-    return this.refComponent(to.step, kind, { step: to.step, role: hit.role }) === comp ? null : badParams("resolve", "/choice/rebind", `a ${kind} in the sketch's component: cross-component references wait for step A2`, to);
+    return null;
   }
 
   /** A rebind to a curve or point of a sketch named as a projection may name it (its sketch.create `name`), under that
@@ -7467,13 +7824,16 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
-  /** An extrude's targets: bodies of the design in `comp`, each by its name (an amend may keep a body the step already held by its
+  /** An extrude's targets: bodies of the design in any component, each by its name (an amend may keep a body the step already held by its
    *  pre-rename name). */
-  private targetsError(id: string, pointer: string, targets: unknown, kept?: ReadonlyMap<string, string>, comp: string = this._activeComponent): ErrorBase | null {
+  /** A step's named target bodies: each a body of the design, in any component (step A2). The surface tools main added
+   *  (#86) pass `comp` and keep to it until A2 reaches them. */
+  private targetsError(id: string, pointer: string, targets: unknown, kept?: ReadonlyMap<string, string>, comp?: string): ErrorBase | null {
     if (!Array.isArray(targets)) return null;
     for (const [i, t] of targets.entries()) {
       const name = String(t);
       if (!kept?.has(name) && !this.knownBody(id, name)) return badParams(id, `${pointer}/${i}`, `a body of the design (${[...this.state.bodies.keys()].join(", ") || "none"})`, t);
+      if (comp === undefined) continue;
       const cur = this.state.bodies.get(name);
       const maker = cur ? cur.maker : (kept?.get(name) ?? this.bodyMaker(name));
       const bodyComp = cur ? cur.component : (maker ? this.stepComponentOf(maker) : undefined);
@@ -7512,7 +7872,7 @@ export class PilotCadOps implements CadOps {
    * body or has no such face, when its role holds a position number (POSITIONAL_ROLE), or when `targets` names any body but the
    * face's own (upstream: an emboss on a picked face has that one target). `kept`: names the step already held, by maker.
    */
-  private embossFace(id: string, command: "solid.emboss" | "solid.engrave", face: unknown, targets: readonly string[] | undefined, kept?: ReadonlyMap<string, string>, comp: string = this._activeComponent): Result<{ step: string; role: string }> {
+  private embossFace(id: string, command: "solid.emboss" | "solid.engrave", face: unknown, targets: readonly string[] | undefined, kept?: ReadonlyMap<string, string>): Result<{ step: string; role: string }> {
     const ref = parseFaceRef(face);
     if (!ref) return fail(badParams(id, "/face", "{step, role} or {step, index}: a face of a step that built a body", brief(face)));
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
@@ -7523,9 +7883,6 @@ export class PilotCadOps implements CadOps {
     if (!hit) return fail(unresolvedReference(ref, ref.step, producer.topology.faces.map((f) => f.role)));
     const numbered = numberedRole(id, "/face", hit.role, "face", ref.step);
     if (numbered) return fail(numbered);
-    if (this.refComponent(ref.step, "face", { step: ref.step, role: hit.role }) !== comp) {
-      return fail(badParams(id, "/face", "a face of a body in the active component: cross-component references wait for step A2", brief(face)));
-    }
     if (targets !== undefined) {
       const part = producer.bodies?.find((b) => b.topology.faces.some((f) => f.role === hit.role));
       const maker = part?.maker ?? this.state.makerOf.get(ref.step);
@@ -7589,7 +7946,6 @@ export class PilotCadOps implements CadOps {
     resolvePointAt: (point: readonly [number, number, number]) => Result<Record<string, unknown>>,
     before: string | undefined,
     ownerLabel: string,
-    comp: string = before ? this.stepComponentOf(before) : this._activeComponent,
   ): Result<Record<string, unknown>> {
     const to = parseToObject(value);
     if (!to) return fail(badParams(id, "/to", "a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}", brief(value)));
@@ -7615,9 +7971,6 @@ export class PilotCadOps implements CadOps {
     }
     const refKind = "face" in named ? "face" : "vertex" in named ? "vertex" : null;
     const ref = (named["face"] ?? named["vertex"]) as EntityRef | undefined;
-    if (refKind && ref && this.refComponent(ref.step, refKind, ref) !== comp) {
-      return fail(badParams(id, "/to", "a face or corner of a body in the active component: cross-component references wait for step A2", brief(value)));
-    }
     if (before !== undefined && ref) {
       const order = this.folded.steps.map((s) => s.stepId);
       if (order.indexOf(ref.step) >= order.indexOf(before)) return fail(badParams(id, "/to", `a face or corner of a body built before step ${before}: the ${ownerLabel} reads the model as it stands at its place`, brief(value)));
@@ -7630,20 +7983,21 @@ export class PilotCadOps implements CadOps {
    * to the sketch (Replayer toAtPoint), else `{point}`; `{face}` and `{vertex}` by their step and role (an index becomes
    * the role it names now). `before`: the To object must be built before that step (an amend or a rebind).
    */
-  private extrudeTo(id: string, sketch: string, value: unknown, before?: string, comp: string = before ? this.stepComponentOf(before) : this._activeComponent): Result<Record<string, unknown>> {
+  private extrudeTo(id: string, sketch: string, value: unknown, before?: string): Result<Record<string, unknown>> {
     return this.resolveToObject(
       id,
       value,
       (point) => {
-        const frame = this.state.sketches.get(sketch)?.frame;
+        const sk = this.state.sketches.get(sketch);
+        const frame = sk?.frame;
         if (!frame) return ok({ point: [...point] });
-        const found = this.replayer.toAtPoint(this.state, point, frame.normal, comp);
+        // A corner or face of another component's body is picked where its placement puts it (A2).
+        const found = this.replayer.toAtPoint(this.state, point, frame.normal, undefined, undefined, sk.component);
         if ("error" in found) return fail(sketchRefused(id, found.error));
         return ok(found.to as Record<string, unknown>);
       },
       before,
       "extrude",
-      comp,
     );
   }
 
@@ -7715,41 +8069,29 @@ export class PilotCadOps implements CadOps {
         if (!axis && pos) axis = this.replayer.holeDirectionAt(evalState, pos, targets, comp) ?? undefined;
         if (!axis && useSketch && sk) axis = sk.frame.normal;
         if (!axis) return ok({ point: [...point] });
-        const found = this.replayer.toAtPoint(evalState, point, axis, comp, 1e-4);
+        const found = this.replayer.toAtPoint(evalState, point, axis, undefined, 1e-4, comp);
         if ("error" in found) return fail(sketchRefused(id, found.error));
         return ok(found.to as Record<string, unknown>);
       },
       before,
       "hole",
-      comp,
     );
   }
 
-  /** A combine's bodies: its target and each tool a body of the design in `comp`. On amend, an unchanged target or kept tool may
+  /** A combine's bodies: its target and each tool a body of the design (in any component, decision 62 of the extensions plan). On amend, an unchanged target or kept tool may
    *  still carry its pre-rename name via the step's recorded maker, while checking that target and tools remain distinct
    *  bodies by maker. */
-  private combineBodiesError(id: string, params: Record<string, unknown>, step?: FoldedStep, sent?: Record<string, unknown>, comp: string = this._activeComponent): ErrorBase | null {
+  private combineBodiesError(id: string, params: Record<string, unknown>, step?: FoldedStep, sent?: Record<string, unknown>): ErrorBase | null {
     const names = [...this.state.bodies.keys()].join(", ") || "none";
     const targetChanged = !step || (sent !== undefined && "target" in sent && sent["target"] !== step.params["target"]);
     const toolsChanged = !step || (sent !== undefined && "tools" in sent && canonical(sent["tools"]) !== canonical(step.params["tools"]));
     if (targetChanged && !this.knownBody(id, String(params["target"]))) return badParams(id, "/target", `a body of the design (${names})`, params["target"]);
-    if (targetChanged) {
-      const tName = String(params["target"]);
-      const cur = this.state.bodies.get(tName);
-      const maker = cur ? cur.maker : this.bodyMaker(tName);
-      const bodyComp = cur ? cur.component : (maker ? this.stepComponentOf(maker) : undefined);
-      if (bodyComp !== undefined && bodyComp !== comp) return badParams(id, "/target", "a body in the active component: cross-component references wait for step A2", params["target"]);
-    }
     const keptTools = step ? keptMakers(step.params["tools"], step.decided?.["tools"]) : undefined;
     const tools = params["tools"] as unknown[];
     if (toolsChanged) {
       for (const [i, t] of tools.entries()) {
         const tName = String(t);
         if (!keptTools?.has(tName) && !this.knownBody(id, tName)) return badParams(id, `/tools/${i}`, `a body of the design (${names})`, t);
-        const cur = this.state.bodies.get(tName);
-        const maker = cur ? cur.maker : (keptTools?.get(tName) ?? this.bodyMaker(tName));
-        const bodyComp = cur ? cur.component : (maker ? this.stepComponentOf(maker) : undefined);
-        if (bodyComp !== undefined && bodyComp !== comp) return badParams(id, `/tools/${i}`, "a body in the active component: cross-component references wait for step A2", t);
       }
     }
     if (step) {
@@ -7762,6 +8104,33 @@ export class PilotCadOps implements CadOps {
       if (new Set(known).size !== known.length) return badParams(id, "/tools", "each body once", tools);
     }
     return null;
+  }
+
+  /** A remove's bodies: each a body of the design (any component, decision 62), refused as upstream's fn remove refuses
+   *  it ("no body `<b>`"). On amend (`step`), a name the step already held passes through its recorded maker, even if
+   *  that body has been renamed or a later step consumed it since; a new name must be a body made before the step. */
+  private removeBodiesError(id: string, bodies: readonly unknown[], step?: FoldedStep): ErrorBase | null {
+    const kept = step ? keptMakers(step.params["bodies"], step.decided?.["bodies"]) : undefined;
+    const names = [...this.state.bodies.keys()].join(", ") || "none";
+    for (const [i, b] of bodies.entries()) {
+      const n = String(b);
+      if (kept?.has(n)) continue;
+      if (!this.knownBody(id, n)) return badParams(id, `/bodies/${i}`, `a body of the design (no body \`${clip(n)}\`; bodies: ${clip(names)})`, b);
+    }
+    if (step) {
+      const makers = bodies.map((b) => kept?.get(String(b)) ?? this.bodyMaker(String(b))).filter((m): m is string => typeof m === "string");
+      if (new Set(makers).size !== makers.length) return badParams(id, "/bodies", "each body once", bodies);
+      return this.madeAfterError(step.stepId, "/bodies", bodies, kept);
+    }
+    return null;
+  }
+
+  /** What a remove's bodies mean, recorded when it lands: the step that made each (a rename does not move them). On
+   *  amend, a name the step already held keeps its recorded maker. */
+  private removeDecision(params: Record<string, unknown>, step?: FoldedStep): Decided | undefined {
+    const kept = step ? keptMakers(step.params["bodies"], step.decided?.["bodies"]) : undefined;
+    const bodies = (Array.isArray(params["bodies"]) ? params["bodies"] : []).map((b) => kept?.get(String(b)) ?? this.bodyMaker(String(b)));
+    return bodies.length && bodies.every((b) => typeof b === "string") ? { bodies } : undefined;
   }
 
   /** What a combine's bodies mean, recorded when it lands: the step that made each (a rename does not move them). On
@@ -7857,12 +8226,15 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
+    const wrongPath = this.wrongPath(entry);
+    if (wrongPath) return fail(wrongPath);
     if (this.exprTexts !== null) {
       const wrong = this.dimensionKindError(entry, this.exprTexts);
       if (wrong) return fail(wrong);
       entry = withTexts(entry, this.exprTexts);
     }
     entry = this.withSources(entry);
+    entry = this.withFrames(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
@@ -7964,7 +8336,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.threads?.length ? { threads: structuredClone([...step.threads]) } : {}),
       ...(step?.componentResult?.kind === "create" ? { component: step.componentResult.component, name: step.componentResult.name, parent: step.componentResult.parent } : {}),
       ...(step?.componentResult?.kind === "rename" ? { component: step.componentResult.component, name: step.componentResult.name } : {}),
-      ...(step?.componentResult?.kind === "delete" ? { deleted: [...step.componentResult.deleted], features: [...step.componentResult.features] } : {}),
+      ...(step?.componentResult?.kind === "delete" ? { deleted: [...step.componentResult.deleted], features: [...step.componentResult.features], ...(step.componentResult.kept.length ? { kept: [...step.componentResult.kept], users: [...step.componentResult.users] } : {}) } : {}),
       ...(step?.componentResult?.kind === "move_features" ? { moved: [...step.componentResult.moved], component: step.componentResult.component, bodies: [...step.componentResult.bodies] } : {}),
       ...(step?.componentResult?.kind === "move_bodies" ? { bodies: [...step.componentResult.bodies], component: step.componentResult.component, features: [feature] } : {}),
       evaluation,
@@ -8465,6 +8837,15 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         ((tools as string[]).includes(p["target"] as string) ? badParams(id, "/tools", "bodies other than the target: a body cannot be its own tool", tools) : null) ??
         oneOf(id, p, "operation", ["join", "cut", "intersect"]) ??
         (p["keep_tools"] === undefined || typeof p["keep_tools"] === "boolean" ? null : badParams(id, "/keep_tools", "true or false", p["keep_tools"]))
+      );
+    }
+    case "solid.remove": {
+      // Upstream fn remove (features_more.rs 1178): `bodies` must list bodies.
+      const bodies = p["bodies"];
+      if (!Array.isArray(bodies) || !bodies.length) return badParams(id, "/bodies", `a list of 1 to ${MAX_BODY_REFS} body names: \`bodies\` must list bodies`, brief(bodies));
+      return (
+        (bodies.length <= MAX_BODY_REFS && bodies.every((b) => typeof b === "string" && b.length > 0 && b.length <= MAX_ID_CHARS) ? null : badParams(id, "/bodies", `a list of 1 to ${MAX_BODY_REFS} body names`, brief(bodies))) ??
+        (new Set(bodies).size === bodies.length ? null : badParams(id, "/bodies", "each body once", bodies))
       );
     }
     case "solid.emboss":
@@ -9167,7 +9548,7 @@ const isFacePlane = (plane: unknown): boolean => plane !== null && typeof plane 
 /** What is wrong with a sketch plane as sketch.create takes it (an origin plane, {origin, x_dir, y_dir}, or a face by
  *  {face: {step, role}}), or null. Whether the face exists is the create's to check (placedPlane). */
 function planeError(id: string, plane: unknown): ErrorBase | null {
-  if (isFacePlane(plane)) return parseFacePlane(plane) ? null : badParams(id, "/plane/face", "{face: {step, role}}: a flat face of a body built before the sketch", plane);
+  if (isFacePlane(plane)) return parseFacePlane(plane) ? null : badParams(id, "/plane/face", "{face: {step, role}, path?}: a flat face of a body built before the sketch, and the occurrence ids from the design down to the placement of its part to sketch on (absent: its first)", plane);
   if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
     for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
     const origin = (plane as Record<string, unknown>)["origin"];

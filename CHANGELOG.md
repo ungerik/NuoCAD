@@ -4,6 +4,194 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: references across components (step A2, with its frame mapping, and the STEP case), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). The part of step **A2
+(references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 61 to 63), with
+the frame mapping upstream has at the pin: a reference into a component placed away from its parent's origin reads
+its geometry where the placement puts it (the plan's "Frames, as upstream at `b01cd951`", built after A1, #80). The
+STEP case is built on X1 and X2. Paste New of moved work (decision 68, steps PN1 to PN6, built 2026-12-21) makes
+`component.paste_new` copy a component whose bodies moved or were changed from outside, as upstream.
+
+- **A step reads another component's geometry** as upstream does: a sketch on its face, a projection of its edges,
+  corners or sketches, an extrude, revolve, emboss, engrave or hole from its sketch, an extent up to its face or
+  corner, its body as a tool, a canvas anchored to its sketch, a pipe's path, a sweep's profile and path. C1's
+  forty-odd refusals naming step A2 are gone from `src/ops/cadops.ts` and `src/ops/replay.ts`, with the three that
+  main's pipes and sweeps added (a path or profile sketch of another component), and the toolbar's disabled reasons
+  (Pipe and Sweep included) and the Engrave dialog's sketch list look at the whole design.
+- **A step changes a body of another component when it names it** (decision 62, as upstream #21156): a fillet,
+  hole, emboss, engrave, combine, cut or join, a pipe or sweep cut, join or intersect that names it (needing no body
+  in its own component then, as an extrude's). The body stays in its component, the step in the one it was
+  made in. A join or cut that names no target still takes only its own component's bodies.
+- **`component.move_features`** no longer refuses a move that splits a reference across components. It still refuses
+  moving a join, cut, emboss, engrave or hole away from the bodies it works on when it does not name them (an emboss
+  or engrave on a picked face names its body).
+- **`component.delete` deletes only the steps nothing outside uses** (decision 63, reference counting). Steps of the
+  deleted tree that a live step outside reads, directly or through other kept steps, stay in the history before the
+  delete and keep running; at the delete the component, its bodies and its sketches leave the design. A step that
+  shaped a used body after its last outside reader is deleted. The result carries `kept`, `users` and a warning naming
+  the components that still use the kept steps. The count is taken again on every replay, so retracting the last user,
+  or deleting its component, lets the kept steps go. **Departs from upstream,** whose `component_removal` refuses a delete that would strand a
+  body moved out of the tree or consumed outside it; those cases now keep steps by the same rule.
+- **Frames, as upstream** (`src/ops/frames.ts`, `src/ops/replay.ts`, `src/ops/occurrences.ts`): a component's world
+  transform is the one of its first placement in document order, through its parents' first placements
+  (`componentWorld`, upstream `component_world`). A read across components maps the source's geometry into the
+  reader's frame by `inv(W(reader))·W(source)`, so a root bracket on a moved motor's face stands on it and follows every
+  later move. A frame is recorded at the pick where upstream records one: `placement` on a sketch on another
+  component's face made by a component other than the root and the source (a parent reading its child included),
+  `placements` on projections of another component's sketch (body geometry stays live), `to_placement` on an extrude's
+  To pick, and `profile_frame` on an extrude, surface extrude or sweep of another component's profile sketch and on a
+  pipe along another component's path sketch (upstream `constructor_profile_sketch`), made below the two components'
+  common parent. A sweep reads its profile and every path sketch through that one frame while all of them share the
+  common component it was captured in, else each live (upstream `ReadFrames`); a pipe's or sweep's 3D wires stored in
+  world space are read through `inv(W(reader))` as upstream `path_with_frame` does; replay maps from the recorded frame (`inv(recorded)·live`), so a clip in a placed holder
+  stays where it was made when the motor moves. A write moves its tools into the target's frame
+  (`inv(W(target))·W(tool)`). Memo keys carry the transforms (quantised as upstream's `hash_placement`), and replay runs
+  again while a mirrored placement moved, bounded as upstream. A face, edge or plane may carry `path`, the occurrence
+  ids from the root down, to name one placement of a component placed more than once (refused on an extrude's To object
+  and a constraint operand). `solid.combine` fails as a step consuming a tool whose component is placed more than once,
+  with upstream's reason (`keep_tools` succeeds); the app's Fillet looks at every body and Combine counts first
+  placements only. **Left** (`TODOS.md`): upstream's `author_path` (NuoCAD takes the reader's first placement), and a
+  canvas face picked by a point and a hole's direction inferred at a point, which still look only at their own
+  component's bodies.
+- **The STEP case:** a part modelled in the root on an imported motor's faces (`f6`) and edges (`f1|f2`) builds without
+  activating the import's component first, and follows an amend of the import that keeps its file (`up`, `name`); an
+  amend to another file asks for the faces again (X2's per-file sources) and the part follows once they are picked.
+  `component.delete` of a component an import made now deletes the import with it, its `file.insert_step` and every
+  `file.import_body` (an owner step goes or stays with all it generated, `ownersWithin` in `src/ops/replay.ts`); while
+  another component builds on it, the import stays in the history whole, with the warning; an amend of it can change
+  its bodies but not add one (refused, naming the body: undo the delete first). The app's Delete on that
+  component sends `component.delete` (it retracted the import, which left the part a conflict); `ownerOfComponent` is
+  gone. The delete is still refused where an owner also generated steps outside the tree.
+- **`solid.remove`** (step PN1 of Paste New of moved work, decision 68; upstream `crates/engine/src/cmd/features_more.rs`
+  88 and 1178, `crates/doc/src/eval_more.rs` 151): a step that takes the named bodies out of the design at its place
+  in the history, as a combine takes its tools; undo, retract or Delete of the step brings them back. Each body is
+  recorded by the step that made it (`decided.bodies`), so renaming the body keeps the remove, and a body of any
+  component may be named while the step stays in its own (decision 62). An empty list and an unknown body are refused
+  in upstream's words ("`bodies` must list bodies", "no body `<b>`"); a later step that used a body the remove now
+  takes fails naming the remove. The browser's body menu has Remove (upstream `context_menu.rs` 1795), for the row or
+  every selected body, and SOLID › MODIFY › Remove removes the selected bodies; upstream's Remove dialog is not ported.
+  Paste New uses it for the removals below. `tests/solid-remove.test.ts`, session `tests/sessions/solid-remove`.
+- **Paste New of moved work** (`component.paste_new`, steps PN2 to PN6 of "Paste New of moved work, as upstream" in
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decision 68; upstream `crates/engine/src/cmd/component_clone.rs`
+  and `component_clone_external.rs`, cc and cce below): a component whose history moved bodies between components, or whose bodies steps
+  outside it changed, copies as upstream copies it, and the copy is checked against the original before it lands.
+  `src/ops/pastenew.ts` reads the design, `src/ops/copycheck.ts` checks the copy.
+  - *Moves* (cc 816, 1083, 1507, 2177): each step is copied where it stands now, so no `component.move_features` is
+    copied; a `component.move_bodies` between two components of the copy is copied with both ends in it; a body made in
+    the copy and moved out of it is removed in the copy at the move's place (a `solid.remove`, intent
+    `<body> External Remove`, in the copy of the component it left), and one outside for another reason at the copy's
+    end (`Assigned-out bodies`). A move logged without its makers is followed too. Lifting A1's refusal alone
+    (738f45e3) had let the copy take the original body into itself.
+  - *Bodies from outside, frozen* (cc 615, 648, 981-1034, 1847-1921, 2177-2186): a body made outside the component and
+    moved in (a component made with `component.from_bodies`, say) is written as it stood right after the move with the
+    kernel's STEP writer into an asset of the design (`assets/<sha256>.step`, product `<body> independent base`, saved
+    in the project file like an imported file and let go when the paste is refused) and landed as a
+    `file.import_body` step, intent `<body> Base`, first in the copy of the component it came into, under the copy's
+    ` (n)` name; the entering move is not copied (one that also moved bodies inside the tree keeps those). The copied
+    steps' references to its faces, edges and corners are rebound onto the snapshot's `f1`, `f2`… as each step lands,
+    each found where the original stood (a face by a point inside it, or the one face in its plane where a boss covers
+    that point; an edge by its midpoint, or the edge between the faces there; a corner by its point): upstream writes
+    STEP face ids, NuoCAD's reader keeps none. The writer and reader keep faces in topology order.
+  - *Outside changes frozen where they happened, and folding* (cce 477-771, cc 1036-1153): a step outside the tree that
+    changed a body while the tree held it, a body that left and came back, and an outside removal are followed through
+    replay's history of each body (`ReplayState.history`, new). At the change's place in the copy's history the copy's
+    own body is removed (`<body> External Update`) and a new snapshot of the body as it stood right after imported
+    (`<body> Base`); an outside removal, or a move out, becomes `<body> External Remove`; a body that comes back is
+    frozen again where it came back. The copied steps that only shaped bodies before each body's last outside change
+    (and the sketches only they use) are folded into its snapshot, and so are earlier snapshots nothing reads; a step
+    that stays brings back what it uses, and the later steps' references to folded faces are rebound onto the newest
+    snapshot. The reply adds upstream's notice, code `folded` ("`<body>` copied as it was after `<step>`: its earlier
+    features were folded into the copy", "…: its earlier history was folded into a snapshot").
+  - *Outside changes brought in as the copy's own steps* (cce 39-934, cc 76, 737-757, 1325-1331): an outside step
+    that changes or removes bodies of the tree and makes, moves in or moves out none lands in the copy, in the copy of
+    its bodies' component at its place in the history (`bringPlan`): a `solid.remove`, a `solid.fillet` of one body, a
+    `solid.combine` whose target and tools are all in the tree, a `solid.hole`, and a join, cut or intersect
+    `solid.extrude`, `solid.pipe` or `solid.sweep` (upstream's classified kinds; an emboss, an engrave, a thicken and
+    anything else stays frozen). Its references must be on the tree's bodies or bodies copied steps make, its helper
+    sketches come with it, its own coordinates (a hole's position and direction, an extrude's To point, a helper
+    sketch's plane) move by the frame change inv(W(component)) · W(its own component), and it is narrowed to the tree's
+    bodies, so a cut through a body of the part and one outside lands on the copy's body only. A frame change that is
+    not the identity for a component placed more than once freezes the change, as upstream; a hole up to a face,
+    corner or point and an extrude up to a face or corner are brought only within one frame. When the copy with
+    brought steps does not land, it is made again with every brought step frozen. A copied or brought step keeps the
+    frames its original recorded (`placement`, `placements`, `to_placement`, `profile_frame`): a profile frame is taken
+    again where the step's sketch was brought into another component and cleared where a copied sketch is copied into
+    its own component, so a copied lug sketch on a housing outside the copy stands in the copy where the original's
+    stands in the original. A reference's placement `path` into the tree is re-rooted at the copy's placement.
+  - *The copy checked against the original* (cc 1925-2052, 18-73; `crates/geom/src/mesh.rs` 926-1075): after the copy
+    lands, every original step must build as it did ("copy would change an original feature's error state"), every
+    step of the copy must have built ("copied feature failed: …", now also the words for a copy's step, removal or
+    snapshot import that did not build), the steps and parameters before it must be unchanged ("copy would change
+    original feature history or parameters"), the copy must hold as many bodies as the tree ("copy produced an
+    incomplete or unexpected set of bodies"), every original body must stand as it stood, and each body of the tree
+    must be reproduced in the copy of its component, both in their own component's frame ("body `<b>` has no clone
+    identity", "copy did not reproduce body `<b>`"): volume and area within 1e-5 of their size plus one, the centre of
+    mass and both corners of the bounding box within 1e-5 × (1 + the box's diagonal) plus roundoff, and at 27 probe
+    points (0.2, 0.5 and 0.8 of the box along each axis) material in both or neither ("copy geometry differs for body
+    `<b>`"). The kernel has no point-in-solid test: as upstream, the probes read each body's closed print mesh, meshed
+    at a chord of a thousandth of its size (at least 1 µm), with upstream's three-ray parity test and its rule for a
+    probe the chords put on a surface; past upstream's work limit (50,000,000: triangles × 756 over the copy) the paste
+    is refused ("geometry verification exceeds copy work limit"). Surface bodies are compared by their measures only;
+    upstream's certified prism for a volume a STEP snapshot's mesh biases is not needed (NuoCAD's volumes are the
+    kernel's exact ones). The check is written for A3b's Break Link to call as well.
+  - *Refused whole*, in upstream's words, besides the check: a copied step that would change or remove a body outside
+    the copy ("copy would modify a source body; external destructive dependencies are not supported", "copy would
+    remove a source body outside its independent history", where a fillet made in one component on another's body
+    used to fail with the kernel's error and a cut would have changed the original twice), one that changes a body
+    while it is outside the tree, a mesh body moved in or changed outside ("Paste New of a reassigned mesh body is not
+    supported yet", "Paste New of a mesh body modified outside the component is not supported yet"), a reference the
+    snapshot does not hold, and a path through an occurrence outside the copy ("copied `<step>` path has an external
+    descendant").
+  - *The reply* carries `frozen_bodies` (the original bodies held as snapshots, as upstream) and always `notices`, with
+    one `retains_external` per reference the copy keeps outside ("`<step>` retains external exact face attachment to
+    `<body>` (producer `<step>`)", "… an external sketch reference to …", "… external linked body …", "… external
+    feature reference …"); upstream's notices are plain strings, NuoCAD's are its notice objects with the sentence as
+    `what`.
+  - *Also fixed:* a copied role naming copied steps (a joined boss's edge `<plate>:<join>:side:c1|<plate>:top`) kept
+    the original's ids, so Paste New of a part with a fillet round a joined boss failed; step ids inside strings are now
+    remapped. `ReplayState.parts` (each step's bodies as it built them) is new.
+  - *Tests:* `tests/paste-new-moved.test.ts` ports upstream's `reassigned_body_is_an_independent_base_feature`,
+    `deleting_an_independent_base_keeps_the_copied_component`, `reassigned_plate_fillet_copy_keeps_editable_independent_geometry`,
+    `reassigned_join_fillet_copy_preserves_external_and_owned_faces`, `external_transfer_entry_and_internal_rotated_transfer_clone_once`
+    as NuoCAD's moves allow, `suppressed_external_entry_does_not_supply_clone_baseline`,
+    `paste_new_drops_body_removed_by_external_feature`, `paste_new_handles_transferred_body_removed_externally`,
+    `paste_new_handles_owned_body_departed_and_removed_externally`, `paste_new_keeps_reentry_after_external_departure_and_move`
+    and `paste_new_ignores_external_sibling_body_in_shared_external_move` (a fillet and a cut for upstream's `solid.move`),
+    `paste_new_folds_earlier_features_with_notice_when_external_combine_uses_outside_tool` (a fillet for its chamfer),
+    `paste_new_keeps_later_owned_fillet_editable_after_external_cut` (the copy's hole, round and plate length amended),
+    `paste_new_refuses_mesh_body_modified_outside_component_clearly`,
+    `paste_new_and_move_copy_keep_external_hole_on_reassigned_component`,
+    `paste_new_keeps_external_hole_and_move_on_owned_component_body` (without its `solid.move`),
+    `paste_new_brings_external_edits_in_on_rotated_component_and_sketch_cut` (a root sketch's cut for its cylinder) and
+    `generated_copy_parameters_cannot_heal_an_unrelated_missing_reference` (a stubbed replay: no NuoCAD copy changes an
+    original step), plus the frame change and its refusal for a lid placed twice, the frozen retry, a rebased profile
+    frame, re-rooted and refused paths, the geometry and missing-body refusals (stubbed kernel and replay), every body
+    of a three-body copy checked, and the check's cost on a part of 30 steps (about 0.16 s of a 1.3 s paste, most of it
+    meshing). `tests/copycheck.test.ts` (new) tests the containment, distance, boundary probe, measures, the 27 probes
+    on two blocks with equal measures and the work limit. Not ported: `reassigned_body_owned_move_replays_once…` (no
+    `solid.move` in NuoCAD). Sessions `tests/sessions/paste-new-moved`, `tests/sessions/paste-new-frozen`,
+    `tests/sessions/paste-new-outside` and `tests/sessions/paste-new-brought` (new).
+- **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
+  and repeated placements, each recorded frame, `path`, the combine refusal, pipes and sweeps across components),
+  `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
+  motor, a root fillet on the motor, a projected face, the delete's kept steps, warning, undo and cold replay, a later
+  delete of the last user's component releasing them, a face emboss moved to a third component),
+  `tests/step-cross-component.test.ts` (the STEP case), `tests/components.test.ts` rewritten where it expected the
+  refusals, and the STEP tests without their `component.activate` of the import's component. **Sessions:**
+  `tests/sessions/cross-component`, `tests/sessions/cross-component-frames` (the frame mapping), `tests/sessions/cross-component-pipes` (a pipe and a
+  sweep of another component's sketches), `tests/sessions/solid-remove`, `tests/sessions/paste-new-moved`, `tests/sessions/paste-new-frozen`, `tests/sessions/paste-new-outside`, `tests/sessions/paste-new-brought` and
+  `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
+  its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
+  activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.
+- **Fixed after review of #78:** a join from a component with no body on a sketch on another component's face named a
+  body it never made (`Body1`, held from every later body); it now joins the face's body, names none and refuses a
+  `name`. A delete that kept a sketch an outside step reads marked its later Edit Sketch sessions retracted while the
+  outside body still built from them; they now stay with the sketch and can be amended. An amend that adds a step to a
+  `component: "active"` extension step kept by a delete is refused, as it was for one with a component of its own.
+  Tests in `tests/cross-component.test.ts`; session `tests/sessions/cross-component-kept-edits` (new) replays the first
+  two.
+
 ## Unreleased: surfaces slice T5 (fair and match), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements the portable part of
@@ -189,6 +377,7 @@ once STEP import was on main: see T5.
   body's edge no longer edits the taken body (`tests/sessions/unstitch-edge-picks`).
 - **Tests and sessions:** `tests/surface-tools.test.ts`, the recorded session `tests/sessions/surface-tools`, the demo
   `demos/closing-a-shell` (Surface modeling).
+
 
 ## Unreleased: an agent starts without the app and moves into it (2026-12-20)
 
@@ -1057,7 +1246,8 @@ by later steps.
     `generated` and `component`, not an empty closed object.
   - *Delete an import in the app:* the timeline shows the import as one Import feature (its `file.insert_step`, the
     bodies' steps folded into it), and Delete on it, or on the component it made, retracts it; snapshot steps carry their
-    `owner`.
+    `owner`. (Since A2, the entry above, Delete on the component sends `component.delete`, which keeps the import while
+    another component builds on it.)
   - *The MCP log resource* asks the runtime for the log alone (`{kind: "log", assets: false}`), without copying every
     asset at each revision.
 - **Found in the read-only review, 2026-12-20:** a face picked again by a rebind recorded no file, and a face of a later
@@ -1230,7 +1420,7 @@ Tooling only: nothing in `src/` changes.
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **C1 (components)**
 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 24). Every component sits once at its parent's
-origin until occurrences (step A1); cross-component references wait for A2; linked designs wait for A3; BOM properties
+origin until occurrences (step A1); cross-component references wait for A2 (first part built 2026-12-20, entry above); linked designs wait for A3; BOM properties
 wait for L5.
 
 - **Log format and replay (`src/log/document.ts`, `src/log/file.ts`, `src/ops/replay.ts`, `src/geom/frame.ts`):**
@@ -1240,7 +1430,7 @@ wait for L5.
   - `component.create` mints the component's id (its `stepId`); active component is session state on `PilotCadOps`
     (never a log entry), resetting to `"root"` if the active component is deleted, undone or retracted.
   - Steps, sketches, bodies and canvases are scoped to their component, evaluated in its composed frame
-    (`composeFrame`), and single-component scoped in C1 (cross-component references are refused naming step A2).
+    (`composeFrame`), and single-component scoped in C1 (cross-component references were refused naming step A2 until A2's first part, 2026-12-20).
     Body names remain globally unique across the design (matching upstream `ModelState::body` / `unique_body_name`
     so bare body names work in `component.move_bodies`, `component.from_bodies`, `inspect.measure` and `file.save_mesh`).
 - **Ten ported component tree commands (`src/ops/components.ts`, `src/ops/cadops.ts`, `src/ops/commands/component.list.ts`, `src/ops/commands/component.properties.ts`):**

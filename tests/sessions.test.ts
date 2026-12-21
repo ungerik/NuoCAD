@@ -130,6 +130,9 @@ const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   "file.insert_mesh",
   "file.import_mesh",
   "mesh.convert",
+  // Remove (step PN1 of the same plan's Paste New of moved work): its demo comes with the Paste New steps that use it;
+  // tests/sessions/solid-remove covers it.
+  "solid.remove",
   // Paste lands the look appearance.copy (a read) kept, and a demo holds no read: the appearances recording calls it.
   "appearance.paste",
 ]);

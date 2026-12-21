@@ -1,0 +1,29 @@
+{
+  "description": "Paste New of moved work, step PN3 (\"Paste New of moved work, as upstream\" in docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 68; upstream component_clone.rs freeze_body_snapshot at b01cd951): a 40 by 30 plate made in the root with a boss joined onto its top, moved into the component Lid; in the lid its front top edge rounded (an edge of the root's extrude), a pad sketched on the plate's top beside the boss (a face of the root's extrude, its inside point under the boss) and joined; Paste New of the lid freezes the plate as an import of its STEP snapshot (\"Plate Base\", an asset the project keeps) and rebinds the copied fillet and sketch onto the snapshot's faces f1, f2… and edges; the original plate amended thicker, the copy staying; undo and redo of the amend; a back corner of the plate rounded from the root after the move, and a second copy (step PN5) holding the plate's base snapshot with the root's round brought in as the copy's own fillet on it (upstream classifies a fillet of one body), the lid's fillet and pad rebuilt after it; the root's round retracted, the second copy keeping it.",
+  "calls": [
+    { "intent": "the plate's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PlateSketch" } } },
+    { "intent": "40 by 30", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 5 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 5, "name": "Plate" } } },
+    { "intent": "the boss's circle on the plate's top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } }, "name": "BossSketch" } } },
+    { "intent": "radius 5 in the middle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, 15], "radius": 5 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the boss joined, 5 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$4", "distance": 5, "operation": "join" } } },
+    { "intent": "a lid component", "call": { "op": "execute", "id": "component.create", "params": { "name": "Lid", "activate": false } } },
+    { "intent": "the plate into the lid", "call": { "op": "execute", "id": "component.move_bodies", "params": { "bodies": ["Plate"], "component": "Lid" } } },
+    { "intent": "work in the lid", "call": { "op": "execute", "id": "component.activate", "params": { "component": "Lid" } } },
+    { "intent": "round the plate's front top edge", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$3", "role": "side:l1|top" }], "radius": 2 } } },
+    { "intent": "a pad's outline on the plate's top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } }, "name": "PadSketch" } } },
+    { "intent": "a square near the corner", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [30, 20], "p1": [36, 26] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the pad joined, 2 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$12", "distance": 2, "operation": "join" } } },
+    { "intent": "an independent copy of the lid: the plate frozen, the fillets and the pad rebound onto its snapshot", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "Lid", "translate": [0, -60, 0] } } },
+    { "intent": "the original plate thicker; the copy stays", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 8 } } },
+    { "intent": "not thicker", "call": { "op": "undo" } },
+    { "intent": "thicker again", "call": { "op": "redo" } },
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "round a back corner of the plate from the root, after it moved into the lid", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$3", "role": "side:l2|side:l3" }], "radius": 1 } } },
+    { "intent": "a second copy: the root's round brought in as the copy's own fillet (PN5), the lid's fillet and pad rebuilt after it", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "Lid", "translate": [0, 60, 0] } } },
+    { "intent": "that corner sharp again on the original; the second copy keeps it round", "call": { "op": "retract", "stepId": "$21" } }
+  ]
+}

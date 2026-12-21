@@ -1,0 +1,45 @@
+{
+  "description": "Paste New of moved work, step PN2 (\"Paste New of moved work, as upstream\" in docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 68; upstream component_clone.rs at b01cd951): a housing in component Motor; a block and a peg in component Bracket, the peg moved into Clip inside Bracket, the block moved out into Holder, and a lug sketched on the housing's top from Bracket; Paste New of Bracket copies the move into Clip with both ends in the copy and removes the copy's block where the block left (\"Block External Remove\"), its reply noting the lug sketch's face attachment to the housing; a component made from a body made in the root (component.from_bodies) copied with the body frozen (PN3: \"Loose Base\", an import of its STEP snapshot, the entering move not copied); the housing removed from Holder, Paste New of Holder refused as it would remove the original housing, and the remove retracted.",
+  "calls": [
+    { "intent": "a component for the motor", "call": { "op": "execute", "id": "component.create", "params": { "name": "Motor" } } },
+    { "intent": "the housing's footprint", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "HousingSketch" } } },
+    { "intent": "a 40 mm square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the housing, 30 mm tall", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 30, "name": "Housing" } } },
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+
+    { "intent": "a bracket beside the motor", "call": { "op": "execute", "id": "component.create", "params": { "name": "Bracket", "parent": "root" } } },
+    { "intent": "the block's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "BlockSketch" } } },
+    { "intent": "a 20 by 10 block", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [60, 0], "p1": [80, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "sketch": "$7", "distance": 8, "name": "Block" } } },
+    { "intent": "the peg's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PegSketch" } } },
+    { "intent": "a small square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [90, 0], "p1": [96, 6] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the peg", "call": { "op": "solid.extrude", "params": { "sketch": "$11", "distance": 12, "name": "Peg" } } },
+    { "intent": "a clip inside the bracket", "call": { "op": "execute", "id": "component.create", "params": { "name": "Clip", "parent": "Bracket" } } },
+    { "intent": "the peg into the clip: a move inside the bracket", "call": { "op": "execute", "id": "component.move_bodies", "params": { "bodies": ["Peg"], "component": "Clip" } } },
+    { "intent": "a holder in the root", "call": { "op": "execute", "id": "component.create", "params": { "name": "Holder", "parent": "root" } } },
+    { "intent": "the block out of the bracket, into the holder", "call": { "op": "execute", "id": "component.move_bodies", "params": { "bodies": ["Block"], "component": "Holder" } } },
+    { "intent": "back to the bracket", "call": { "op": "execute", "id": "component.activate", "params": { "component": "Bracket" } } },
+    { "intent": "a sketch on the housing's top, from the bracket", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" } }, "name": "LugSketch" } } },
+    { "intent": "the lug's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [5, 5], "p1": [15, 15] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the lug on the housing", "call": { "op": "solid.extrude", "params": { "sketch": "$20", "distance": 5, "name": "Lug" } } },
+
+    { "intent": "an independent copy of the bracket: the peg's move is copied, the block's copy removed where it left", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "Bracket", "translate": [0, 80, 0] } } },
+
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "a loose block's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "LooseSketch" } } },
+    { "intent": "a square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, -30], "p1": [10, -20] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the loose block", "call": { "op": "solid.extrude", "params": { "sketch": "$26", "distance": 10, "name": "Loose" } } },
+    { "intent": "a component of the loose block", "call": { "op": "execute", "id": "component.from_bodies", "params": { "bodies": ["Loose"] } } },
+    { "intent": "an independent copy of it: the loose block frozen as an import of its STEP snapshot (PN3)", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "Loose", "translate": [0, -30, 0] } } },
+
+    { "intent": "work in the holder", "call": { "op": "execute", "id": "component.activate", "params": { "component": "Holder" } } },
+    { "intent": "remove the motor's housing from the holder", "call": { "op": "execute", "id": "solid.remove", "params": { "bodies": ["Housing"] } } },
+    { "intent": "a copy of the holder would remove the original housing again", "refused": "BadParams", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "Holder" } } },
+    { "intent": "the housing back", "call": { "op": "retract", "stepId": "$33" } }
+  ]
+}
