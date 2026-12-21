@@ -12,13 +12,16 @@ type Listener = (arg: unknown) => void;
 function fakeUpdater(next: () => "none" | { version: string } | Error) {
   const on = new Map<string, Listener[]>();
   const emit = (event: string, arg?: unknown) => (on.get(event) ?? []).forEach((l) => l(arg));
-  const u: Updater & { checks: number; installs: number; installFails: boolean } = {
+  const u: Updater & { checks: number; installs: number; installFails: boolean; downloadFails: boolean; emit: typeof emit } = {
     autoDownload: true,
     autoInstallOnAppQuit: true,
     allowPrerelease: true,
+    requestHeaders: null,
     checks: 0,
     installs: 0,
     installFails: false,
+    downloadFails: false,
+    emit,
     async checkForUpdates() {
       u.checks++;
       emit("checking-for-update");
@@ -29,6 +32,12 @@ function fakeUpdater(next: () => "none" | { version: string } | Error) {
       }
       if (n === "none") return emit("update-not-available", {});
       emit("update-available", n);
+      if (u.autoDownload && u.downloadFails) {
+        // electron-updater reports a failed download as an error event and answers with the download's promise, rejected.
+        const failed = new Error("net::ERR_CONNECTION_RESET");
+        emit("error", failed);
+        return { downloadPromise: Promise.reject(failed) };
+      }
       if (u.autoDownload) {
         emit("download-progress", { percent: 42.4 });
         emit("update-downloaded", n);
@@ -67,6 +76,8 @@ describe("updates in the main process", () => {
     const sent: UpdateState[] = [];
     const up = createUpdates({ updater: u, mode: "install", send: (s) => sent.push(s), firstDelayMs: 1000, intervalMs: 5000 });
     expect([u.autoDownload, u.autoInstallOnAppQuit, u.allowPrerelease]).toEqual([true, true, false]);
+    // No id for this install goes to GitHub (the privacy policy's Updates names what a check sends).
+    expect(u.requestHeaders).toEqual({ "x-user-staging-id": "" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(u.checks).toBe(0); // the page has not said yet
     up.configure(true);
@@ -109,6 +120,26 @@ describe("updates in the main process", () => {
     answer = "none";
     await up.check();
     expect(u.checks).toBe(2);
+    up.close();
+  });
+
+  // Value: protects=on macOS a downloaded version Squirrel.Mac refuses afterwards (electron-updater says "downloaded"
+  // first) is no longer offered for Restart to Update, which would close the window and wait for ever; a failed
+  // background download leaves no unhandled rejection in the main process; fails_when=an error while ready is ignored,
+  // or the download's promise is left unhandled (vitest fails the run on one); why_new=final review (Codex);
+  // seam=a stand-in updater; no_claim=which errors Squirrel.Mac reports.
+  it("drops a downloaded version that cannot be prepared, and a failed download throws nowhere", async () => {
+    const u = fakeUpdater(() => ({ version: "0.2.0" }));
+    const up = createUpdates({ updater: u, mode: "install", send: () => undefined });
+    expect((await up.check()).phase).toBe("ready");
+    u.emit("error", new Error("Code signature at URL did not pass validation"));
+    expect(up.state()).toMatchObject({ phase: "error", message: expect.stringContaining("could not be prepared for install") });
+    expect(up.install()).toBe(false);
+    expect(u.installs).toBe(0);
+    u.downloadFails = true;
+    expect(await up.check()).toMatchObject({ phase: "error", message: "net::ERR_CONNECTION_RESET" });
+    expect(u.checks).toBe(2);
+    await new Promise((r) => setTimeout(r, 0));
     up.close();
   });
 

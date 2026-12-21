@@ -78,7 +78,11 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
     (linkedAs: string): Deliver =>
     async (body) => {
       if (tabId !== linkedAs) return { kind: "gone" };
-      const res = await post("/v1/tab/answers", { tabId: linkedAs, ...body });
+      // A POST the network refused (the bridge restarting, a dropped connection) found no bridge to take the answer:
+      // gone, as an ended link is (the bridge answers the agent itself), never "failed", which would tell the agent the
+      // answer holds data the link cannot carry.
+      const res = await post("/v1/tab/answers", { tabId: linkedAs, ...body }).catch(() => null);
+      if (!res) return { kind: "gone" };
       return res.ok ? { kind: "ok" } : res.status === 413 ? { kind: "too_large", max: null } : { kind: "gone" };
     };
 

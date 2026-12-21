@@ -25,12 +25,12 @@ import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE, type AgentDelivered } from "./api.
 import { createAgentServer } from "./agentServer.js";
 import { bridgeStateFile } from "../bridge/config.js";
 import { isValidPort } from "../compute/bridgeProtocol.js";
-import { createDesktopCompute } from "./compute.js";
+import { createDesktopCompute, linuxKeychain } from "./compute.js";
 import { createSmokeDriver } from "./smoke.js";
 import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { errorText } from "../util/error.js";
 import { autoUpdater } from "electron-updater";
-import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, reloadsPage } from "./appFiles.js";
+import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "./appFiles.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The built browser app, beside this file in dist/ (and in the packaged app's resources). */
@@ -67,6 +67,12 @@ let installStarted = false;
 let pageGeneration = 0;
 /** Whether openGiven is handing designs over now: one at a time, in the order given. */
 let opening = false;
+/** The quit is tearing down (will-quit below): no window opens any more. */
+let tornDown = false;
+/** What asked for the app while it quit (designs opened with it, a new start, the Dock icon): the app starts again once
+ *  it has ended, with those designs. The app keeps its single-instance lock until then, so the new start would end at
+ *  once (on Linux, the version Restart to Update installed starts so) and its designs would be lost. */
+let startAgain: string[] | null = null;
 
 /** The window's page went (it reloads, crashed, or the window closed): designs wait for the next page's ready, its
  *  agent link ends, and the compute jobs it asked for stop. */
@@ -108,6 +114,7 @@ async function openGiven(): Promise<void> {
 
 function enqueueOpenFiles(files: readonly string[]): void {
   if (!files.length) return;
+  if (tornDown) return void (startAgain = [...(startAgain ?? []), ...files]);
   toOpen.push(...files);
   if (app.isReady() && !win) win = createWindow();
   else if (win) {
@@ -266,6 +273,7 @@ function createWindow(): BrowserWindow {
 app.on("web-contents-created", (_e, contents) => guard(contents));
 app.on("second-instance", (_e, argv, cwd) => {
   const files = designPaths(argv.slice(1), cwd);
+  if (tornDown) return void (startAgain = [...(startAgain ?? []), ...files]);
   if (files.length) return enqueueOpenFiles(files);
   // The window was closed while another (the MCP debug window, a licence) kept the app running: a new start brings it back.
   if (!win) return void (app.isReady() && (win = createWindow()));
@@ -289,7 +297,7 @@ const compute = createDesktopCompute({
   userData: app.getPath("userData"),
   fetch: (input, init) => net.fetch(input as string, init),
   box: {
-    available: () => safeStorage.isAsyncEncryptionAvailable(),
+    available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && (process.platform !== "linux" || linuxKeychain(safeStorage.getSelectedStorageBackend())),
     encrypt: (text) => safeStorage.encryptStringAsync(text),
     decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
   },
@@ -298,9 +306,9 @@ const refused = { ok: false, code: "auth", message: "not the app's own page", re
 ipcMain.on(CHANNELS.computeConfig, (e, config: unknown) => fromApp(e) && compute.configure(config));
 ipcMain.handle(CHANNELS.computeToken, (e, token: unknown) => (fromApp(e) ? compute.setToken(token) : { hasToken: false, encrypted: false }));
 ipcMain.handle(CHANNELS.computeTokenState, (e) => (fromApp(e) ? compute.tokenState() : { hasToken: false, encrypted: false }));
-ipcMain.handle(CHANNELS.computeRun, (e, job: unknown, task: unknown) => {
+ipcMain.handle(CHANNELS.computeRun, (e, job: unknown, task: unknown, provider: unknown) => {
   if (!fromApp(e) || typeof job !== "string" || job.length > 100) return refused;
-  return compute.run(job, task, (progress) => !e.sender.isDestroyed() && e.sender.send(CHANNELS.computeProgress, { job, progress }));
+  return compute.run(job, task, (progress) => !e.sender.isDestroyed() && e.sender.send(CHANNELS.computeProgress, { job, progress }), provider);
 });
 ipcMain.on(CHANNELS.computeCancel, (e, job: unknown) => fromApp(e) && typeof job === "string" && compute.cancel(job));
 ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : refused));
@@ -309,7 +317,7 @@ ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : ref
 // smoke run never update.
 const updateMode = app.isPackaged && !smoke ? parseMode(readText(path.join(here, "build.json"))) : "off";
 /** Nothing to update: electron-updater is not even made (its autoUpdater is made on first use). */
-const noUpdater: Updater = { autoDownload: false, autoInstallOnAppQuit: false, allowPrerelease: false, checkForUpdates: async () => null, quitAndInstall: () => undefined, on: () => undefined };
+const noUpdater: Updater = { autoDownload: false, autoInstallOnAppQuit: false, allowPrerelease: false, requestHeaders: null, checkForUpdates: async () => null, quitAndInstall: () => undefined, on: () => undefined };
 const updates = createUpdates({
   updater: updateMode === "off" ? noUpdater : autoUpdater,
   mode: updateMode,
@@ -400,14 +408,20 @@ ipcMain.handle(CHANNELS.agentSetup, (e) => {
 // The quit waits for the programs started for This computer to end (at most a few seconds), so none outlives the app.
 // It then ends with app.exit, not a second app.quit: after a quit from SIGTERM, Electron ignores a second app.quit
 // (the process stayed up with no window). app.exit still emits `quit`, which electron-updater installs on.
-let tornDown = false;
+// A start asked for meanwhile starts once it ended (startAgain), unless an installer started that will start the app
+// itself (Windows' NSIS, macOS' Squirrel; Linux's AppImage started the new version already, and that start is the one
+// that came here).
 app.on("will-quit", (e) => {
   if (tornDown) return;
   tornDown = true;
   e.preventDefault();
   updates.close();
-  void Promise.allSettled([compute.close(), agent.close()]).finally(() => app.exit(0));
+  void Promise.allSettled([compute.close(), agent.close()]).finally(() => {
+    if (startAgain && !smoke && (!installStarted || process.platform === "linux")) app.relaunch(relaunchOptions({ platform: process.platform, appImage: process.env["APPIMAGE"], argv: process.argv, packaged: app.isPackaged, files: startAgain }));
+    app.exit(0);
+  });
 });
+
 
 function readText(file: string): string | null {
   try {
@@ -443,6 +457,7 @@ void app.whenReady().then(() => {
 
 app.on("activate", () => {
   // macOS: the Dock icon brings back a window closed while the app ran on.
+  if (tornDown) return void (startAgain ??= []);
   if (!win && app.isReady()) win = createWindow();
 });
 app.on("window-all-closed", () => {

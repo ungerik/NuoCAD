@@ -135,3 +135,11 @@ export function opensInWindow(url: string): boolean {
 export function designPaths(args: readonly string[], cwd: string): string[] {
   return args.filter((a) => !a.startsWith("-") && /\.nuocad$/i.test(a)).map((a) => path.resolve(cwd, a));
 }
+
+/** How the app starts again once a quit has ended, with `files` (app.relaunch): the same program, which on Linux is
+ *  the AppImage file (`appImage`, which an update replaced), not the folder it was mounted at; the app's folder too
+ *  when it runs unpackaged (`electron <folder>`); then the designs. */
+export function relaunchOptions(o: { readonly platform: string; readonly appImage: string | undefined; readonly argv: readonly string[]; readonly packaged: boolean; readonly files: readonly string[] }): { execPath?: string; args: string[] } {
+  const appImage = o.platform === "linux" ? o.appImage : undefined;
+  return { ...(appImage ? { execPath: appImage } : {}), args: [...o.argv.slice(1, o.packaged ? 1 : 2), ...o.files] };
+}

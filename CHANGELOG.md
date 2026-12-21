@@ -45,7 +45,10 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   does not parse gets none. Preferences says when it could not be kept or removed, and no copy is left beside the
   file. A job reads the settings once and waits its turn on a program that runs a set number of jobs; a cancel, a
   timeout and quitting end everything the program started, its process group (`taskkill /T` on Windows), before the
-  job ends or the app goes (nuocad-bridge's own shutdown too); a crash or reload of the window cancels its jobs.
+  job ends or the app goes (nuocad-bridge's own shutdown too); a crash or reload of the window cancels its jobs. A
+  task names the provider the page set out with (Vectorize prepares the picture first), and the main process refuses
+  it if Preferences changed the provider since. On Linux, Chromium's `basic_text` fallback (no secret service) counts
+  as no keychain: the token is kept, and said to be kept, as a file only the user can read.
   **This computer** replaces Local bridge in the desktop app: the
   programs of nuocad-bridge's config file run in the app itself, no bridge, no pairing. The page's policy no longer
   lets it reach web servers. `wireOutput` (`src/compute/bridgeClient.ts`) reads a job's result for the bridge client and
@@ -55,7 +58,8 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   `NuoCAD-win-x64.exe` (NSIS, for the user's account) and `NuoCAD-linux-x64.AppImage`, with the `latest*.yml` files
   updates will read, from an app staged with its own `package.json` (no npm dependencies inside) and the `.wasm` files
   unpacked beside `app.asar`. macOS is signed and notarized when the Apple secrets are there, else signed ad hoc;
-  Windows is not signed. The icon comes from the logo (`scripts/gen-brand-icons.sh` now also renders
+  Windows is not signed. Electron's fuses are set: the app cannot be started as plain Node, with `NODE_OPTIONS` or
+  with `--inspect`, and loads only its own `app.asar`, whose hash is checked. The icon comes from the logo (`scripts/gen-brand-icons.sh` now also renders
   `src/electron/resources/icon.png`).
 - **The release (`.github/workflows/release.yml`):** a version tag also builds the desktop app on macOS, Windows and
   Linux runners; the release starts as a draft, gets the tarball and every desktop file, and is published as the latest
@@ -64,7 +68,12 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   than being filled in.
 - **`.nuocad` files open the app:** the system hands the file to the main process (macOS's open-file event, the
   arguments on Windows and Linux, also to the running app), which reads it and gives the page its bytes; the page asks
-  before dropping unsaved changes, as File › Open does (`openGiven` in `src/ui/file.ts`).
+  before dropping unsaved changes, as File › Open does (`openGiven` in `src/ui/file.ts`). A file opened, a new start
+  or the Dock icon while the app quits starts it again once it has ended, with the files (on Linux the version
+  Restart to Update installed starts so), instead of being lost.
+- **Asking for a line of text:** removing a requirement that is not met asks why in a window of the app's own
+  (`src/ui/ask.ts`, `dialogs/AskWindow.tsx`), in both editions: Electron has no `prompt()`, so the desktop app removed
+  nothing.
 - **The desktop's notices:** its `licences.txt` names the app as the place that ships the LGPL libraries, adds
   Electron's licence and a written offer of FFmpeg's and Chromium's source (LGPL 2.1 §6(c)); About links Chromium's
   licences, and Help and About link nuocad.com's legal notice and privacy policy, whose new section describes the
@@ -74,8 +83,10 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   by Help › Restart to Update; Help › Check for Updates asks at once. Preferences › General (desktop only) has Check
   for updates automatically. A build that cannot replace itself (macOS signed ad hoc) says a new version is out and
   offers its download; a local package never updates; a downloaded version that fails to install says so in a dialog,
-  the window opens again, and Check for Updates fetches it again. The privacy policy says what the checks send to GitHub and how
-  to turn them off.
+  the window opens again, and Check for Updates fetches it again. On macOS a downloaded version Squirrel.Mac then
+  refuses is no longer offered for Restart to Update (which waited for ever with no window), and a failed background
+  download raises nothing unhandled. The id electron-updater keeps for each install (`x-user-staging-id`) goes to
+  GitHub empty. The privacy policy says what the checks send to GitHub and how to turn them off.
 - **The release's wording:** the build for GitHub Releases (`--release`) words what is not ported yet for users, as
   nuocad.com does (`VISITOR_WORDING`); a local package keeps the developer wording. The package script refuses a
   build with the wrong one, and `scripts/test.sh` gets a stage that builds both ("desktop release build").
@@ -97,7 +108,9 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   Running and its session's changes refused Busy until the tab reloaded (PR #69's review). At the bound the relay also
   tells the tab to drop the change, so a change still waiting its turn never runs after the agent was told Unavailable;
   queued changes are dropped when the link ends; an answer that cannot be carried, or an error too long, comes back as
-  a short error at once.
+  a short error at once. An answer whose POST the network refused is left to the relay's bound, not reported as one
+  the link cannot carry. An error the desktop's listener reports after it listens is logged; it goes on listening and
+  says so.
 - **Checks:** `tests/electron-agent.test.ts` (the listener and the window's link), a smoke run of the real window with
   an agent's call (`tests/electron.test.ts`, `NUOCAD_SMOKE_AGENT_PORT`), and the bridge's upper bound and too-large
   answer (`tests/bridge-long-calls.test.ts`); by hand, Claude Code and Codex against the window.

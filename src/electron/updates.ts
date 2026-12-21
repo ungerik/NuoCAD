@@ -18,6 +18,9 @@ export interface Updater {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
   allowPrerelease: boolean;
+  /** Headers each request to GitHub carries, over electron-updater's own. */
+  requestHeaders: Record<string, unknown> | null;
+  /** electron-updater's answer holds the download it started (its downloadPromise), which rejects when that fails. */
   checkForUpdates(): Promise<unknown>;
   quitAndInstall(): void;
   on(event: "checking-for-update" | "update-not-available" | "update-available" | "download-progress" | "update-downloaded" | "error", listener: (arg: unknown) => void): unknown;
@@ -71,6 +74,9 @@ export function createUpdates(o: UpdatesOptions): Updates {
   u.autoDownload = o.mode === "install";
   u.autoInstallOnAppQuit = o.mode === "install";
   u.allowPrerelease = false;
+  // electron-updater sends each request an id it keeps for this install (x-user-staging-id, for staged rollouts, which
+  // the releases do not use): an empty one goes instead, so nothing that tells this install apart reaches GitHub.
+  u.requestHeaders = { ...u.requestHeaders, "x-user-staging-id": "" };
   let state: UpdateState = { mode: o.mode, auto: false, phase: "idle" };
   const set = (next: Partial<UpdateState>) => {
     state = { ...state, ...next };
@@ -91,10 +97,14 @@ export function createUpdates(o: UpdatesOptions): Updates {
     set({ phase: "error", message: `the downloaded version could not be installed: ${shortError(err)}` });
     o.installFailed?.(state.message!);
   };
-  // A background check's error never hides a downloaded version; an install's error does, so a check can fetch again.
+  // An error once a version is downloaded is that version's: no check runs then (check() waits for the restart), and
+  // on macOS electron-updater reports the download before Squirrel.Mac has taken it, so its refusal (a signature that
+  // does not match) comes after. The version then cannot be installed: the error replaces it, so Restart to Update is no
+  // longer offered (it would close the window and wait for ever) and a check can fetch again.
   u.on("error", (err) => {
     if (installing) return installFailed(err);
-    if (state.phase !== "ready") set({ phase: "error", message: shortError(err) });
+    if (state.phase === "ready") set({ phase: "error", message: `the downloaded version could not be prepared for install: ${shortError(err)}` });
+    else set({ phase: "error", message: shortError(err) });
   });
 
   let first: ReturnType<typeof setTimeout> | null = null;
@@ -116,7 +126,11 @@ export function createUpdates(o: UpdatesOptions): Updates {
     running ??= u
       .checkForUpdates()
       .then(
-        () => state,
+        (r) => {
+          // The download's failure is told by the error event; its promise must not go unhandled in the main process.
+          void (r as { downloadPromise?: Promise<unknown> | null } | null)?.downloadPromise?.catch(() => undefined);
+          return state;
+        },
         (err: unknown) => (set({ phase: "error", message: shortError(err) }), state),
       )
       .finally(() => (running = null));

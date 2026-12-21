@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_SPACE } from "../src/compute/hfSpace.js";
-import { createDesktopCompute, parseConfig, parseTask, tokenFor, type SecretBox } from "../src/electron/compute.js";
+import { createDesktopCompute, linuxKeychain, parseConfig, parseTask, tokenFor, type SecretBox } from "../src/electron/compute.js";
 
 const RUNNER = path.resolve(__dirname, "fixtures/bridge/fake-runner.mjs");
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
@@ -84,6 +84,15 @@ describe("the HF token", () => {
     const c = createDesktopCompute({ userData, box: noKeychain, fetch: noFetch });
     expect(await c.setToken(TOKEN)).toEqual({ hasToken: true, encrypted: false });
     if (process.platform !== "win32") expect(fs.statSync(path.join(userData, "compute-token.json")).mode & 0o777).toBe(0o600);
+  });
+
+  // Value: protects=on Linux without a secret service Preferences does not say "Kept in the system keychain" for a token
+  // Chromium's basic_text fallback only obfuscates with a built-in key: the app keeps it as a file only the user may
+  // read, and says so; fails_when=basic_text counts as a keychain; why_new=final review of the desktop edition
+  // (adversarial pass, red team); seam=linuxKeychain, which main.ts asks with safeStorage's backend; no_claim=which
+  // backend a given desktop gets.
+  it("takes Linux's basic_text fallback for no keychain", () => {
+    expect(["basic_text", "gnome_libsecret", "kwallet", "kwallet5", "kwallet6"].map(linuxKeychain)).toEqual([false, true, true, true, true]);
   });
 
   it("goes to the provider from the main process, and its echo is redacted", async () => {
@@ -316,6 +325,21 @@ describe("This computer", () => {
     c.cancel("j1");
     expect(await first).toMatchObject({ ok: false, code: "cancelled" });
     expect(await second).toMatchObject({ ok: true });
+  });
+
+  // Value: protects=a picture the page set out to send to This computer is refused, not sent to a cloud service, when
+  // the provider changed while the page prepared it (Vectorize scales the picture first); a job naming the provider set
+  // now runs; fails_when=run ignores the provider the page names; why_new=final review of the desktop edition (Codex);
+  // seam=none; no_claim=the page's side (ui-desktop-compute.test.ts).
+  it("refuses a job the page meant for another provider than the one set now", async () => {
+    let sent = 0;
+    const c = createDesktopCompute({ userData: tmp(), box: keychain, fetch: (async () => (sent++, new Response("{}"))) as typeof fetch });
+    c.configure({ provider: "hfSpace", endpointUrl: "", endpointModel: "", space: "a/b" });
+    const task = { kind: "svg.vectorize", input: { image: PNG } };
+    expect(await c.run("j1", task, () => undefined, "local")).toMatchObject({ ok: false, code: "not_configured", message: expect.stringContaining("changed") });
+    expect(sent).toBe(0);
+    c.configure({ provider: "none", endpointUrl: "", endpointModel: "", space: "" });
+    expect(await c.run("j2", task, () => undefined, "none")).toMatchObject({ ok: false, code: "not_configured", message: expect.stringContaining("No compute provider") });
   });
 
   // Value: protects=a cancelled job, and quitting, end everything the program started, not only the program: a worker

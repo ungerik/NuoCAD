@@ -17,6 +17,7 @@ import { isUnmet, type RequirementRow } from "../ops/requirements";
 import { grantFolder, inTurn, prepareAlsoSave, type AlsoSaid, type FolderIO } from "./alsoExport";
 import { alsoExportOf } from "../ops/metadata";
 import { markSavedHandles, noticeLinksOnOpen, pruneLinkHandles } from "./links";
+import { askInPage } from "./ask";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -44,7 +45,7 @@ export interface FileIO extends FolderIO {
   confirm(text: string): boolean;
   /** Asks the user for a line of text (why a requirement not met is removed); null when they cancel. Without it, the
    *  answer is null. */
-  ask?(text: string): string | null;
+  ask?(text: string): string | null | Promise<string | null>;
   /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
    *  the page itself. */
   read?(bytes: Uint8Array): Promise<DesignRead>;
@@ -59,8 +60,8 @@ export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/s
 let io: FileIO | null = null;
 
 /** Asks the person for a line of text; null when they cancel (or nothing can ask). */
-export function askUser(text: string): string | null {
-  return fileIO().ask?.(text) ?? null;
+export async function askUser(text: string): Promise<string | null> {
+  return (await fileIO().ask?.(text)) ?? null;
 }
 
 /** Asks the person whether to export although requirements are not met (the plan's Q3): true to go ahead. */
@@ -481,9 +482,8 @@ function browserIO(): FileIO {
     confirm(text) {
       return globalThis.confirm(text);
     },
-    ask(text) {
-      return globalThis.prompt(text);
-    },
+    // In a window of the page's own: the desktop edition has no prompt() (Electron does not offer it).
+    ask: askInPage,
     read(bytes) {
       // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
       return inWorker(bytes, (r) => r as DesignRead, () => readDesignFile(bytes));

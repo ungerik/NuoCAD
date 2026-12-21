@@ -22,17 +22,35 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   no MCP tool in either edition. Left for the first release: the owner's Apple secrets (`MAC_CSC_LINK`,
   `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a signed, notarized macOS
   build; review of the privacy policy's desktop section. Left, not blocking: the MCP debug page says "bridge" and
-  "tab" where the desktop serves it (`src/bridge/debugPage.ts`); the packaged macOS app ignores a first SIGTERM (it
-  quits on a second, and on ⌘Q), as it did before EL6. Found by the ship review (2026-12-21), not fixed yet: a
-  `.nuocad` file near `MAX_OPEN_BYTES` (512 MiB, `src/electron/api.ts`) goes to the window as one IPC message, and
-  Electron's message limit is lower, so such a file fails with an IPC error and no named message box (lower the cap
-  or stream the file); the port file names only one listener, so with the bridge and the desktop both running the
+  "tab" where the desktop serves it (`src/bridge/debugPage.ts`). Found by the ship review (2026-12-21), not fixed yet:
+  a `.nuocad` file near `MAX_OPEN_BYTES` (512 MiB, `src/electron/api.ts`) goes to the window as one IPC message; on
+  macOS 520 MiB arrived whole through a sandboxed preload (Electron 45.8.2, the final review's red team), Windows and
+  Linux are untested, so check them before lowering the cap or streaming the file; the port file names only one listener, so with the bridge and the desktop both running the
   CLI's `nuocad-mcp` reaches whichever wrote it last, and after the desktop's listener stops, a bridge running beside
   it is found again only once it writes the file anew (restart it, or pass `nuocad-mcp` its port). The desktop does
   not write the bridge's port back: whatever answers that port could only prove it is the bridge by being sent the
   credential (a challenge the bridge answers without it would allow that). Tests not written yet: the redaction of the
   credential in Copy Setup Commands (`setupText` in `src/electron/main.ts`) and the update mode chosen per platform
-  in `scripts/electron-package.ts`.
+  in `scripts/electron-package.ts`. Found by the final review (2026-12-21), left for later:
+  - On Linux the AppImage often runs without Chromium's sandbox: electron-builder writes `--no-sandbox` into its
+    desktop entry (`toolsets.appimage` unset), and its start script adds it where unprivileged user namespaces are
+    refused (Ubuntu 24.04). Fix by building with a newer AppImage toolset, or ship a .deb or Flatpak beside it; the
+    plan's EL1 says so.
+  - electron-updater's AppImage install (`AppImageUpdater.doInstall`) deletes the old AppImage before it moves the
+    new one in, so a failed move leaves no app. Upstream's; report it, or install by our own copy-then-rename.
+  - On Windows a stop (cancel, quit) misses programs left running after the adapter's launcher exited: `taskkill /T`
+    needs the root alive. A Job Object per job would end them all (`src/bridge/adapters.ts`, the bridge too).
+  - A late installer error on Windows (an `error` event after `quitAndInstall` returned) quits the app anyway, as
+    electron-updater scheduled the quit: the error box shows, the window it reopens closes with the quit.
+  - The agent call log (`Tap`, `src/bridge/tap.ts`) keeps up to 500 calls with whole text results, as nuocad-bridge
+    does: large exports can hold much memory. Cap the bytes kept as the pictures already are.
+  - Test Connection for This computer shows each adapter's whole command line (`health()` in
+    `src/bridge/adapters.ts`, as the bridge's /v1/health does): a credential passed as an argument would show.
+  - No CI job starts the real app: the release workflow packages and publishes without a `--smoke` run. Add
+    `node node_modules/electron/install.js` and the smoke tests (`xvfb-run` on Linux) to the desktop job.
+  - A macOS build signed ad hoc (every build until the Apple secrets are in) has a new signature each time, so the
+    keychain asks for its password again after every update before the app reads its "NuoCAD Safe Storage" key; a
+    Developer ID keeps one identity, so one "Always Allow" lasts.
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's

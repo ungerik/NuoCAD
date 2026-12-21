@@ -51,11 +51,11 @@ const api: DesktopApi = {
     tokenState() {
       return ipcRenderer.invoke(CHANNELS.computeTokenState) as Promise<TokenState>;
     },
-    async run(job, task, onProgress) {
+    async run(job, task, onProgress, provider) {
       const id = String(job);
       progress.set(id, onProgress);
       try {
-        return (await ipcRenderer.invoke(CHANNELS.computeRun, id, task)) as JobAnswer;
+        return (await ipcRenderer.invoke(CHANNELS.computeRun, id, task, provider)) as JobAnswer;
       } finally {
         progress.delete(id);
       }

@@ -21,7 +21,7 @@ const HF = ["hf", "DESKTOPtokenABCDEFGHIJKLMNOPQ"].join("_");
 interface Fake {
   readonly configs: DesktopComputeConfig[];
   readonly tokens: (string | null)[];
-  readonly runs: { job: string; task: unknown }[];
+  readonly runs: { job: string; task: unknown; provider: string | undefined }[];
   readonly cancelled: string[];
   answer: (job: string, onProgress: (p: JobProgress) => void) => Promise<JobAnswer>;
 }
@@ -41,7 +41,7 @@ const api: DesktopApi = {
     configure: (c) => void fake.configs.push(c),
     setToken: async (t) => (fake.tokens.push(t), (kept = { hasToken: !!t, encrypted: true, ...(t && keepProblem ? { problem: keepProblem } : {}) })),
     tokenState: async () => kept,
-    run: (job, task, onProgress) => (fake.runs.push({ job, task }), fake.answer(job, onProgress)),
+    run: (job, task, onProgress, provider) => (fake.runs.push({ job, task, provider }), fake.answer(job, onProgress)),
     cancel: (job) => void fake.cancelled.push(job),
     check: async () => ({ ok: true, output: "This computer runs: aero (aero.*): ready." }),
   },
@@ -106,6 +106,8 @@ describe("compute in the desktop edition", () => {
     fake.answer = async (_job, onProgress) => (onProgress({ phase: "running", message: "Running on this computer…" }), { ok: true, output: { svg: "<svg/>" } });
     expect(await host.run({ kind: "svg.vectorize", input: { image: new Uint8Array(8) } }, { onProgress: (p) => seen.push(p.message) })).toEqual({ svg: "<svg/>" });
     expect(seen).toEqual(["Running on this computer…"]);
+    // The page names the provider it set out with, so a change in Preferences meanwhile is refused, not followed.
+    expect(fake.runs.at(-1)!.provider).toBe("local");
 
     const abort = new AbortController();
     fake.answer = (job) => new Promise((resolve) => setTimeout(() => resolve({ ok: false, code: "cancelled", message: `Cancelled ${job}.`, retryable: false }), 10));

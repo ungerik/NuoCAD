@@ -464,7 +464,8 @@ main process holds the tokens, which the renderer then never sees:
 
 - **The HF token** is typed once in Preferences › Compute and handed to the main process, which keeps it encrypted by
   the system's keychain (`safeStorage`) in `compute-token.json` in the app's user data, or, where the system has no
-  keychain, in that file readable by the user's account only (mode 0600). The page holds no copy; one an earlier
+  keychain, in that file readable by the user's account only (mode 0600). On Linux, Chromium's `basic_text` fallback
+  (no secret service running) counts as no keychain: its key is built into Chromium. The page holds no copy; one an earlier
   browser-side setting left in the page's storage moves there once at start (kept for the address set then) and
   leaves the page's storage, and Keep or Forget Token replaces it. The main process sends the token only to Hugging
   Face's own hosts (`huggingface.co`), the default Space, or the one address it was kept for (the endpoint or Space set

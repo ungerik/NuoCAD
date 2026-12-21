@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, reloadsPage } from "../src/electron/appFiles.js";
+import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "../src/electron/appFiles.js";
 import { electronNotice, lgplSources } from "../vite.config.js";
 import { desktop, desktopDownload, downloadUrl, visitorSystem } from "../src/ui/desktop.js";
 import type { DesktopApi } from "../src/electron/api.js";
@@ -85,6 +85,18 @@ describe("app files", () => {
   // Value: protects=a .nuocad file opened with the app on Windows or Linux reaches the page, resolved where the start
   // came from, while Electron's own arguments, flags and other files do not; fails_when=the filter takes a flag or
   // another extension, or a relative path is left relative; why_new=EL4's file association; seam=none.
+  // Value: protects=a design opened with the app while it quits (or Restart to Update's new version on Linux, which
+  // starts before the old one has ended) starts the app again once it ended, with that design: the same program, on
+  // Linux the AppImage file the update replaced rather than its mount; fails_when=the mount's path or the old
+  // arguments are used, so the start fails or opens the wrong files; why_new=final review of the desktop edition (red
+  // team); seam=relaunchOptions, which main.ts's will-quit hands to app.relaunch; no_claim=the quit itself.
+  it("starts again after a quit with the designs asked for meanwhile, as the same program", () => {
+    const files = ["/home/a/part.nuocad"];
+    expect(relaunchOptions({ platform: "linux", appImage: "/home/a/NuoCAD.AppImage", argv: ["/tmp/.mount_x/nuocad", "--flag"], packaged: true, files })).toEqual({ execPath: "/home/a/NuoCAD.AppImage", args: files });
+    expect(relaunchOptions({ platform: "darwin", appImage: "/ignored", argv: ["/Applications/NuoCAD.app/Contents/MacOS/NuoCAD"], packaged: true, files: [] })).toEqual({ args: [] });
+    expect(relaunchOptions({ platform: "win32", appImage: undefined, argv: ["electron.exe", "dist-electron/main.js", "old.nuocad"], packaged: false, files })).toEqual({ args: ["dist-electron/main.js", ...files] });
+  });
+
   it("takes the .nuocad files a start names, and nothing else", () => {
     const cwd = path.resolve("/home/ada/designs");
     expect(designPaths(["dist/electron/main.js", "--smoke", "bracket.nuocad", "/tmp/Plate.NUOCAD", "notes.txt", "--open=x.nuocad", "-psn_0_1234"], cwd)).toEqual([
@@ -154,11 +166,14 @@ describe("desktop downloads in the web edition", () => {
   });
 });
 
-/** The Electron binary, when its package downloaded it; null otherwise. */
+/** The Electron binary, when its package downloaded it; null otherwise. Read from the package's path.txt, never by
+ *  require("electron"): that downloads the binary when it is missing, and this lane runs without the network. */
 function electronBinary(): string | null {
   try {
-    const p = createRequire(import.meta.url)("electron") as unknown;
-    return typeof p === "string" && fs.existsSync(p) ? p : null;
+    const dir = path.dirname(createRequire(import.meta.url).resolve("electron/package.json"));
+    const name = fs.readFileSync(path.join(dir, "path.txt"), "utf8").trim();
+    const p = process.env["ELECTRON_OVERRIDE_DIST_PATH"] ? path.join(process.env["ELECTRON_OVERRIDE_DIST_PATH"], name || "electron") : path.join(dir, "dist", name);
+    return name && fs.existsSync(p) ? p : null;
   } catch {
     return null;
   }

@@ -64,6 +64,15 @@ No step here departs from a decided section.
   `api.ts` (the API's types and channel names, imported by all three sides), `appFiles.ts` (pure URL-to-file mapping,
   content types, the policy). `vite.electron.config.ts` builds main and preload into `dist/electron`, beside the browser
   app in `dist/app`.
+- **The binary's fuses.** The packaged app cannot be started as plain Node (`ELECTRON_RUN_AS_NODE`), with
+  `NODE_OPTIONS` or with `--inspect`, loads only from its own `app.asar` and checks that file's hash (macOS and
+  Windows): another program of the user's could otherwise run code in the main process, where the HF token is
+  decrypted (`electronFuses` in `scripts/electron-package.ts`, after the final review of 2026-12-21).
+- **The sandbox on Linux.** The window's renderer is sandboxed everywhere the AppImage is started with Chromium's
+  sandbox available. It often is not: electron-builder 26 writes `--no-sandbox` into the AppImage's desktop entry
+  (used by AppImageLauncher and appimaged), and the AppImage's start script adds it where unprivileged user
+  namespaces are refused (Ubuntu 24.04's AppArmor default). There the renderer runs with the user's rights, so
+  design.md's "the sandbox on" does not hold on Linux yet (TODOS.md).
 - **The origin.** `app://nuocad/` is registered as a standard, secure scheme, so the page has an origin of its own:
   localStorage and the File System Access permissions persist in the app's user data, and the module worker and WASM
   load as on `https`. `file://` is never the page's origin.

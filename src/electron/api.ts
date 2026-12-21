@@ -122,7 +122,9 @@ export interface DesktopCompute {
   configure(config: DesktopComputeConfig): void;
   setToken(token: string | null): Promise<TokenState>;
   tokenState(): Promise<TokenState>;
-  run(job: string, task: unknown, onProgress: (p: JobProgress) => void): Promise<JobAnswer>;
+  /** `provider`: the one the page's settings named when it set out (it may have prepared the task a while): the main
+   *  process refuses the job when its own setting has changed since, so a task never goes to a provider not meant. */
+  run(job: string, task: unknown, onProgress: (p: JobProgress) => void, provider?: string): Promise<JobAnswer>;
   cancel(job: string): void;
   check(): Promise<JobAnswer>;
 }

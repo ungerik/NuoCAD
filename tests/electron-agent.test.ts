@@ -10,7 +10,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentServer, type AgentServer } from "../src/electron/agentServer.js";
 import type { AgentDown, AgentServerState, DesktopAgent } from "../src/electron/api.js";
 import { tabLinked } from "../src/mcp/auto.js";
@@ -197,6 +197,29 @@ describe("the desktop's agent listener", () => {
     expect(await tabLinked({ url, token })).toBe(true);
     expect(await server.configure({ on: false, port })).toEqual({ state: "off" });
     expect(fs.existsSync(path.join(dir, "bridge-current.port"))).toBe(false);
+  });
+
+  // Value: protects=an error the listener reports after it listens (out of file handles, a refused accept) does not mark
+  // Agent access failed while it still accepts, which would unlink the window and answer agents Unavailable;
+  // fails_when=the error handler sets "failed"; why_new=final review of the desktop edition (specialist);
+  // seam=http.createServer spied on for the listener; no_claim=which errors Node reports there.
+  it("keeps listening, and says so, after the listener reports an error", async () => {
+    const made: http.Server[] = [];
+    const real = http.createServer.bind(http);
+    const spy = vi.spyOn(http, "createServer").mockImplementation(((...a: Parameters<typeof http.createServer>) => {
+      const s = real(...a);
+      made.push(s);
+      return s;
+    }) as typeof http.createServer);
+    try {
+      const { server, url, states } = await desktopServer();
+      made.at(-1)!.emit("error", Object.assign(new Error("accept EMFILE"), { code: "EMFILE" }));
+      expect(states.at(-1)).toMatchObject({ state: "listening" });
+      expect(server.state()).toMatchObject({ state: "listening" });
+      expect((await fetch(`${url}/mcp`, { method: "POST" })).status).toBe(401); // still answering
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   // Value: protects=a port nuocad-bridge (or another program) holds is named, with the next free one to offer, as the

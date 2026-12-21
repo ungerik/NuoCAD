@@ -63,14 +63,14 @@ export interface Tab {
   reach(state: LinkState["state"]): Promise<void>;
 }
 
-export function tab(url: string, token: string, ctx: ToolContext, opts: { takeover?: boolean; tools?: ReturnType<typeof nuocadTools>; resources?: ReturnType<typeof nuocadResources> } = {}): Tab {
+export function tab(url: string, token: string, ctx: ToolContext, opts: { takeover?: boolean; tools?: ReturnType<typeof nuocadTools>; resources?: ReturnType<typeof nuocadResources>; fetch?: typeof fetch } = {}): Tab {
   const states: LinkState[] = [];
   const calls: (AgentCall | null)[] = [];
   const waiters: { state: string; resolve: () => void }[] = [];
   const link = startAgentLink({
     bridgeUrl: url,
     token,
-    fetch: globalThis.fetch.bind(globalThis),
+    fetch: opts.fetch ?? globalThis.fetch.bind(globalThis),
     surface: { tools: opts.tools ?? nuocadTools(), resources: opts.resources ?? nuocadResources(), context: ctx },
     ...(opts.takeover ? { takeover: true } : {}),
     retryMs: [50, 100],

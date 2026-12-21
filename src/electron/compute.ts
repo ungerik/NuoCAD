@@ -24,6 +24,13 @@ import type { DesktopComputeConfig, JobAnswer, TokenState } from "./api.js";
 import { isRecord } from "../util/json.js";
 
 /** safeStorage, as this module uses it. */
+/** Whether a safeStorage backend on Linux is a keychain: "basic_text", Chromium's fallback where no secret service
+ *  runs, encrypts with a key built into Chromium, so a token it holds is only obfuscated and is kept as a plain file
+ *  (only the user may read) instead, and said so. */
+export function linuxKeychain(backend: string): boolean {
+  return backend !== "basic_text";
+}
+
 export interface SecretBox {
   available(): Promise<boolean>;
   encrypt(text: string): Promise<Buffer>;
@@ -44,7 +51,8 @@ export interface DesktopCompute {
   configure(config: unknown): void;
   setToken(token: unknown): Promise<TokenState>;
   tokenState(): Promise<TokenState>;
-  run(job: string, task: unknown, progress: (p: Progress) => void): Promise<JobAnswer>;
+  /** `provider`, when given: the one the page meant (DesktopCompute.run in api.ts); another set now refuses the job. */
+  run(job: string, task: unknown, progress: (p: Progress) => void, provider?: unknown): Promise<JobAnswer>;
   cancel(job: string): void;
   /** Cancels every job: the page that asked for them went (it reloaded, crashed or closed). */
   cancelAll(): void;
@@ -309,10 +317,13 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
       return state();
     },
 
-    async run(job, v, progress) {
+    async run(job, v, progress, provider) {
       // The provider as the page set it when it asked: a change while this job waits does not move it elsewhere (a
-      // picture meant for this computer never goes to a cloud service).
+      // picture meant for this computer never goes to a cloud service). Nor does one while the page prepared the task:
+      // the page names the provider it set out with, and a job for another is refused.
       const cfg = config;
+      if (provider !== undefined && provider !== cfg.provider)
+        return failed(new ComputeError("not_configured", "The compute provider changed in Preferences › Compute since this started: start it again."));
       const task = parseTask(v);
       if (!task) return failed(new ComputeError("malformed", "the page sent a task of the wrong shape"));
       if (jobs.has(job)) return failed(new ComputeError("malformed", "a job of that id runs already"));

@@ -160,6 +160,18 @@ const config: Configuration = {
   files: ["**/*"],
   asar: true,
   asarUnpack: ["app/assets/*.wasm"],
+  // Electron's fuses, set in the binary: no program of the user's can start NuoCAD as plain Node
+  // (ELECTRON_RUN_AS_NODE), with NODE_OPTIONS or with --inspect, and so run code in the main process, where the HF
+  // token is decrypted without a keychain prompt (the keychain trusts the app). The app loads only from its own
+  // app.asar, whose hash is checked (macOS and Windows). An ad hoc signature is renewed after the change (macOS).
+  electronFuses: {
+    runAsNode: false,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true,
+    resetAdHocDarwinSignature: !signed,
+  },
   npmRebuild: false,
   nodeGypRebuild: false,
   fileAssociations: [{ ext: "nuocad", name: "NuoCAD Design", description: "NuoCAD design", role: "Editor", mimeType: "application/x-nuocad" }],

@@ -285,7 +285,9 @@ function desktopHost(d: DesktopApi, s: ComputeSettings): ComputeHost {
       if (options.signal?.aborted) throw new ComputeError("cancelled", "Cancelled.");
       options.signal?.addEventListener("abort", cancel, { once: true });
       try {
-        const a = await d.compute.run(job, task, (p) => options.onProgress?.(p));
+        // The provider these settings name (the ones this host was made with, maybe a while ago): the main process refuses
+        // the job if its own has changed since.
+        const a = await d.compute.run(job, task, (p) => options.onProgress?.(p), desktopProvider(s));
         if (!a.ok) throw toComputeError(a);
         return a.output as never;
       } finally {
@@ -300,9 +302,12 @@ function desktopHost(d: DesktopApi, s: ComputeSettings): ComputeHost {
   };
 }
 
+/** The provider as the main process names it (it has no bridge: the page reaches that one itself). */
+const desktopProvider = (s: ComputeSettings) => (s.provider === "bridge" ? "none" : s.provider);
+
 /** The main process's view of the settings: the provider and its fields, never a token. */
 function tellDesktop(d: DesktopApi, s: ComputeSettings): void {
-  d.compute.configure({ provider: s.provider === "bridge" ? "none" : s.provider, endpointUrl: s.endpointUrl, endpointModel: s.endpointModel, space: s.space });
+  d.compute.configure({ provider: desktopProvider(s), endpointUrl: s.endpointUrl, endpointModel: s.endpointModel, space: s.space });
 }
 
 /** Keeps the HF token in the desktop app's main process (or, with "", forgets it). A token an earlier browser-side

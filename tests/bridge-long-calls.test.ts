@@ -77,6 +77,35 @@ describe("long calls", () => {
     expect(structured(await c.callTool({ name: "running", arguments: {} }))).toEqual({ running: [] });
   });
 
+  // Value: protects=an answer whose POST the network refuses (the bridge restarting, a dropped connection) is not
+  // reported to the agent as data the link cannot carry: the tab sends nothing more, and the relay's bound answers;
+  // fails_when=the refused POST counts as "failed" and a second POST claims the answer cannot be carried;
+  // why_new=final review of the desktop edition (specialist); seam=the tab's fetch; no_claim=the bridge restarting.
+  it("sends no second answer when the answer's POST fails on the network", async () => {
+    const { url, token } = await bridge({ relayTimeoutMs: 100, relayMaxCallMs: 300 });
+    const posted: string[] = [];
+    let refuse = true;
+    const flaky: typeof fetch = async (input, init) => {
+      if (String(input).endsWith("/v1/tab/answers")) {
+        posted.push(String(init?.body));
+        if (refuse) {
+          refuse = false;
+          throw new TypeError("fetch failed");
+        }
+      }
+      return globalThis.fetch(input, init);
+    };
+    await tab(url, token, toolContext(await cad()), { fetch: flaky }).reach("linked");
+    const c = await agent(url);
+    await c.callTool({ name: "get_state", arguments: {} });
+    await settle(400);
+    // The refused answer is the only one for its request (the relay's own requests, such as its cancel, are answered).
+    const first = (JSON.parse(posted[0]!) as { id: string }).id;
+    expect(posted.filter((p) => (JSON.parse(p) as { id: string }).id === first)).toHaveLength(1);
+    expect(posted.join("\n")).not.toMatch(/cannot carry/);
+    expect(JSON.stringify((await c.callTool({ name: "pending", arguments: {} })).content)).not.toMatch(/cannot carry/);
+  });
+
   it("answers Running past the wait, and pending gives the reply once it lands", async () => {
     const g = gate();
     const { url, token } = await bridge({ relayTimeoutMs: 100 });

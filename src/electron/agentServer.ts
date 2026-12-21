@@ -235,12 +235,10 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
     }
     server = s;
     port = (s.address() as AddressInfo).port;
-    // An error after the listen (the system refusing a connection, out of file handles) is told, never thrown: an
-    // unheard 'error' would end the app's main process, and its window with the design.
-    s.on("error", (e) => {
-      o.log(`agent access: the listener failed: ${errorText(e)}`);
-      if (server === s) set({ state: "failed", port: want, message: errorText(e) });
-    });
+    // An error after the listen (the system refusing a connection, out of file handles) is logged, never thrown: an
+    // unheard 'error' would end the app's main process, and its window with the design. The listener goes on accepting
+    // (Node keeps it open), so it stays "listening": "failed" would unlink the window from a listener that works.
+    s.on("error", (e) => o.log(`agent access: the listener reported an error and goes on: ${errorText(e)}`));
     try {
       const file = portFile(stateFile);
       if (file) writePortFile(file, port);
@@ -256,8 +254,8 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
       await stop();
       return { state: "off" };
     }
-    // The same port already: nothing to do. Port 0 asks for any free one (tests).
-    if (server && (c.port === port || c.port === 0)) return state;
+    // The same port already, listening: nothing to do. Port 0 asks for any free one (tests).
+    if (server && (c.port === port || c.port === 0) && state.state === "listening") return state;
     await stop();
     return start(c.port);
   };

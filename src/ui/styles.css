@@ -484,6 +484,10 @@ input, select, textarea { font: inherit; }
 .dialog.properties-dialog .footer .changes.some { color: var(--text); }
 .dialog.properties-dialog .body { grid-template-columns: minmax(92px, max-content) 220px; }
 .dialog.properties-dialog input[type="text"] { width: 220px; }
+.dialog.ask-dialog { z-index: 19; max-width: 360px; }
+.dialog.ask-dialog .body { grid-template-columns: 1fr; }
+.dialog.ask-dialog .ask-text { white-space: pre-wrap; font-size: 12.5px; }
+.dialog.ask-dialog input[type="text"] { width: 100%; box-sizing: border-box; }
 .dialog.properties-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 2px; padding: 2px 4px; font-size: 13px; }
 .dialog.properties-dialog .hint { max-width: none; }
 .dialog.properties-dialog .others summary { font-size: 13px; cursor: default; }
