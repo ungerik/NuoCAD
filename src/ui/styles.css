@@ -394,6 +394,8 @@ input, select, textarea { font: inherit; }
 .wheel-hint-ring.held { animation-play-state: paused; }
 @keyframes wheel-hint-countdown { to { stroke-dashoffset: 100; } }
 @media (prefers-reduced-motion: reduce) { .wheel-hint-ring { animation: none; } }
+/* The linked files' notice on open (LinksNotice.tsx), drawn as the wheel hint, above it. */
+.wheel-hint.links-notice { bottom: 86px; }
 .demo-banner .demo-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .demo-banner .demo-step { color: var(--text_dim); font-variant-numeric: tabular-nums; }
 .demo-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel_header); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -541,6 +543,27 @@ input, select, textarea { font: inherit; }
 .brow .badge.req.pass { color: var(--form_success); }
 .brow .badge.req.fail, .brow .badge.req.conflict, .brow .badge.req.unknown { color: var(--error); }
 .brow .badge.req.inert { color: var(--text_dim); }
+/* A linked import's badge (src/ui/links.ts): in the browser tree and the Update Links dialog. */
+.brow .badge.link, .link-badge { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; }
+.link-badge { justify-self: start; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; line-height: 15px; }
+.brow .badge.link.linked, .link-badge.linked { color: var(--form_success); }
+.brow .badge.link.changed, .link-badge.changed { color: var(--accent); }
+.brow .badge.link.missing, .link-badge.missing { color: var(--error); }
+.brow .badge.link.unchecked, .link-badge.unchecked { color: var(--text_dim); }
+.dialog .links { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; max-width: 300px; }
+.dialog .links .link { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; row-gap: 3px; align-items: center; }
+.dialog .links .link .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog .links .link .file { grid-column: 2; color: var(--text_dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog .links .link .read { grid-column: 3; color: var(--text_dim); font-size: 11.5px; white-space: nowrap; }
+.dialog .links .link .acts { grid-column: 2 / span 2; display: flex; gap: 6px; }
+.dialog .links .link .acts .btn { min-width: 0; font-size: 12px; }
+.dialog .results .steps { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
+.dialog .results .steps .pick-again { min-width: 0; font-size: 11.5px; padding: 0 6px; }
+.dialog .results .group.warn .head { color: var(--accent); }
+.dialog .results .row span.warning { white-space: normal; overflow: visible; }
+.dialog .results .linkish { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.dialog .results .linkish:hover { opacity: 0.8; }
+.dialog .results .linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 /* Change Parameters (src/ui/dialogs/ParametersDialog.tsx): a window docked left as Design Properties, wider for its table. */
 .dialog.parameters-dialog { z-index: 19; max-width: min(760px, calc(100% - 24px)); right: auto; left: 0; top: 36px; max-height: calc(100% - 92px); border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
 .dialog.parameters-dialog .body { grid-template-columns: 1fr; }

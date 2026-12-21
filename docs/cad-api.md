@@ -51,8 +51,9 @@ stage 2.
 
 **NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
 `requirement.rationale`, 2026-12-18; `file.import_body`, the step `file.insert_step` makes per body,
-`file.import_mesh`, the step `file.insert_mesh` makes per mesh, and `component.mirror.body`, the step
-`component.mirror` makes per body of an opposite-hand mirror, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
+`file.import_mesh`, the step `file.insert_mesh` makes per mesh, `component.mirror.body`, the step
+`component.mirror` makes per body of an opposite-hand mirror, and `component.apply_link_update`, the registry command
+that matches and applies new copies of linked STEP files in one undo step, 2026-12-20): ids upstream does not have are not in the overlay. Mutating own commands not yet
 in the registry carry their sentence, params JSON Schema and toolbar place in `src/ops/own-commands.ts`;
 `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads (`inspect.gap`, `requirement.list`,
 `sketch.sweep`, 2026-12-18; `sketch.picture`, 2026-12-20) are registry definitions in `src/ops/commands/` (marked `own: true` on `CommandDef` for
@@ -94,7 +95,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `sketch.picture`, `inspect.measure`, `inspect.silhouette`, `inspect.compare_picture`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+`component.list`, `component.links`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
 `parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
 and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
 `appearance.pick_up`, `appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
@@ -107,7 +108,9 @@ nothing; `execute` refuses a read with `BadParams` at `/`.
 `removed_bodies`, `created.{points,curves,constraints,dimensions}`) and adds NuoCAD's stamps
 (`revision`, `head`, `operationId`), what the step exposes for later references (`faces[]`,
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
-the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warnings[]` (open
+the `EvaluationFailed` error; for an orphaned binding the `conflict`), link-command results
+(`link_update` with `{report, failed, warnings?}` from `component.apply_link_update` /
+`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), and `warnings[]` (open
 conflicts and unbuildable steps elsewhere on the path, and every requirement that fails, conflicts or is unknown
 (2026-12-18), at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
@@ -264,11 +267,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-21 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 177 params schemas, 388 of 565 fell
-back to a draft from the params doc (613 params were opaque and carry only a description; every draft
-validates as JSON Schema), 717,518 bytes of serialised tool definitions (686,869 earlier that day, with 146 params
++ 6 non-catalogue), 182 params schemas (authored or registry), 383 of 565 fell
+back to a draft from the params doc (600 params were opaque and carry only a description; every draft
+validates as JSON Schema), 725,370 bytes of serialised tool definitions (717,518 on 2026-12-20 with 177 params
+schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
 schemas (A1); 657,678 earlier that day before the mesh
@@ -357,8 +361,9 @@ upstream at `b01cd951`):
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
 solids of one product, by OCCT's STEP reader and writer; a mesh body read and written as AP242 tessellated geometry;
-2026-12-20), with readStep's `part` frame (each body in its own part's frame) and writeStepAssembly (an assembly, each
+2026-12-20), with readStep's `part` frame (each body in its own part's frame), writeStepAssembly (an assembly, each
 product written once and placed by its occurrences; 2026-12-20, the extensions plan's "STEP assemblies (after A1)"),
+faceDescriptors (surface type, area, axis and radius per face, for matching imported faces across revisions; 2026-12-20),
 and meshToSolid (a closed mesh body as a solid of flat faces; 2026-12-20), and for slices T1 to T5 of the surfaces plan
 (2026-12-20) the surface tools stitch, unstitch, reverseFaces, offsetFaces (a surface body's faces), patchRegions,
 patchEdges, trim, untrim, extend, ruled, blend, boundaryLoop, boundaryNetwork, surfaceCorner (surface fillet and
@@ -541,9 +546,10 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
-sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
-command takes and to every call the recorded sessions and oracle cases make), the cap-role
+Draft until their units are ported: every `paramsSchema: null` entry (currently 383 of 565 commands in the overlay;
+182 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+`tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
+oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,
 `through_all2`, `taper` and `taper2` were ported 2026-12-14 (CHANGELOG "Extrude extents"); `to2`, `from`, `to_next`
 and the start offset stay refused.

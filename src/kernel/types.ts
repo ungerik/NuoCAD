@@ -190,6 +190,19 @@ export interface BooleanResult {
  *  circles round the axis and two lines along it, or by its two rims and its seam (upstream emboss.rs rectangular_wall,
  *  which also asks for no holes); `holes`, points along each inner loop (an emboss's footprint on the wall)), or any other
  *  surface by the kernel's name for its type. */
+/** What a face is, for matching a face of one read of a STEP file to a face of another (component.apply_link_update,
+ *  extensions plan decision 55): its surface type, its area, and the axis and radius of a surface of revolution (a
+ *  cylinder's, a cone's reference radius, a sphere's, a torus's major radius); its centroid and normal are its
+ *  topology's `center` and `normal`. */
+export interface FaceDescriptor {
+  readonly type: "plane" | "cylinder" | "cone" | "sphere" | "torus" | "bspline" | "other";
+  readonly area: number;
+  /** A surface of revolution's axis direction (unit, either sense) and a point on it; absent for a plane, a sphere, a
+   *  B-spline and any other surface. */
+  readonly axis?: { readonly origin: Vec3; readonly direction: Vec3 };
+  readonly radius?: number;
+}
+
 export type FaceSurface =
   | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
   | {
@@ -607,6 +620,8 @@ export interface GeometryKernel {
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
   /** The surface of each face of `body`, in face order (the order its Topology indexes). */
   faceSurfaces(body: Body): FaceSurface[];
+  /** Each face of `body`, in face order, as matching faces across two reads of a file needs it (FaceDescriptor). */
+  faceDescriptors(body: Body): FaceDescriptor[];
   /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index
    *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them. */
   facesAt(body: Body, at: Vec3): number[];

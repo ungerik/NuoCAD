@@ -48,6 +48,15 @@ export function importSource(step: { readonly command: string; readonly params: 
   return m && typeof solid === "number" ? `${m[1]}#${solid}` : null;
 }
 
+/** Splits an import source (`<sha256>#<solid>`) back into its STEP asset path and 1-based solid number. */
+export function parseImportSource(file: string): { readonly asset: string; readonly solid: number } | null {
+  const hash = file.indexOf("#");
+  if (hash <= 0) return null;
+  const solid = Number(file.slice(hash + 1));
+  if (!Number.isInteger(solid) || solid < 1) return null;
+  return { asset: `assets/${file.slice(0, hash)}.step`, solid };
+}
+
 /** The imports a reference's role reaches, with the file each reads now: the import step itself, an operand's face a
  *  boolean qualified (`<step>:<role>`, followed to that step), and an imported face a step kept by its number (followed
  *  to the maker of the body the step changed). Empty for a reference to faces no import numbered. */
@@ -86,6 +95,9 @@ function isEntityRef(v: Record<string, unknown>): boolean {
   return (typeof v["role"] === "string" && v["role"] !== "" && v["index"] === undefined) || (Number.isInteger(v["index"]) && v["role"] === undefined);
 }
 
+/** The most items of one list entityRefsIn reads: a look's faces (up to 10 000) and a fillet's edges are read whole. */
+export const MAX_REFS_READ = 10_000;
+
 /** Every face, edge and corner reference in a step's params, at any depth (a sketch's plane, an emboss's face, a fillet's
  *  edges, a projection's links, an extrude's To object, a resolution's rebind), each once. */
 export function entityRefsIn(params: unknown): EntityRef[] {
@@ -94,7 +106,7 @@ export function entityRefsIn(params: unknown): EntityRef[] {
   const walk = (v: unknown, depth: number): void => {
     if (depth > 8 || v === null || typeof v !== "object") return;
     if (Array.isArray(v)) {
-      for (const x of v.slice(0, 1000)) walk(x, depth + 1);
+      for (const x of v.slice(0, MAX_REFS_READ)) walk(x, depth + 1);
       return;
     }
     const o = v as Record<string, unknown>;
@@ -110,7 +122,14 @@ export function entityRefsIn(params: unknown): EntityRef[] {
   return out;
 }
 
-function refKey(r: { readonly step: string; readonly role?: string | undefined; readonly index?: number | undefined }): string {
+/** The references a step holds now: its params', and a look's faces as its `decided` binds them (appearance.ts FaceTarget). */
+export function heldRefs(step: { readonly params: unknown; readonly decided?: Readonly<Record<string, unknown>> | undefined }): EntityRef[] {
+  const faces = step.decided?.["faces"];
+  return entityRefsIn(Array.isArray(faces) ? [step.params, faces.map((f) => (f !== null && typeof f === "object" ? ((f as { ref?: unknown }).ref ?? null) : null))] : step.params);
+}
+
+/** Stable map key for a face, edge or corner reference (`step` + role or `#index`). */
+export function refKey(r: { readonly step: string; readonly role?: string | undefined; readonly index?: number | undefined }): string {
   return `${r.step}\u0000${r.role ?? `#${r.index}`}`;
 }
 

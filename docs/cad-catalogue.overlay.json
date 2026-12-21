@@ -3509,12 +3509,130 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a linked STEP file (its record removed by an amend of the import)"
+      ],
+      "rejectedModes": [
+        "a linked design's history brought in (step A3b)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "id or name of a linked component"
+          }
+        },
+        "required": [
+          "component"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "path": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "history": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "components": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "renamed_parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "to": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "nested_links": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "component",
+          "path",
+          "history",
+          "features",
+          "components",
+          "parameters",
+          "renamed_parameters",
+          "nested_links",
+          "notices",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.capture_position": {
       "canonicalId": "component.capture_position",
@@ -3919,12 +4037,159 @@
       "namespace": "component",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "linked STEP files (file.insert_step with link)",
+        "found, changed, state (missing, unreadable, not_allowed, ambiguous, needs_permission) and reason, added by the host (the MCP server, the app)"
+      ],
+      "rejectedModes": [
+        "linked designs, configuration, structure, flexible (step A3b)",
+        "host: NuoCAD does not look on network locations"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the linked component, by id (the import's own component)"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name"
+                },
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the file.insert_step step that holds the link"
+                },
+                "path": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the copy the design builds from: the asset, assets/<sha256>.step (its name is the SHA-256 of the bytes last read)"
+                },
+                "file": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the linked file as the host read it: an absolute path, or (the app in a browser) the file's name"
+                },
+                "relative": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the same file relative to the project file's folder, when it lies in that folder or below it"
+                },
+                "handle": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the app in a browser: the id it keeps the file's handle under"
+                },
+                "importer": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "enum": [
+                        "step"
+                      ],
+                      "x-kind": "one-of"
+                    }
+                  },
+                  "required": [
+                    "format"
+                  ],
+                  "x-kind": "object"
+                },
+                "read_at": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "when the copy was last read in: the time of the import's insert or of its latest amend (an update, a relink), ISO 8601"
+                },
+                "found": {
+                  "anyOf": [
+                    {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "the host's: whether the file is there (null: not looked for)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "changed": {
+                  "anyOf": [
+                    {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "the host's: whether the file's SHA-256 is no longer the copy's (null: not found)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "state": {
+                  "enum": [
+                    "missing",
+                    "unreadable",
+                    "not_allowed",
+                    "ambiguous",
+                    "needs_permission"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "the host's, when the file cannot be read again: why"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the host's: what state means for this file"
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "the host's, for an ambiguous link: both files it found, absolute and relative"
+                }
+              },
+              "required": [
+                "component",
+                "name",
+                "step",
+                "path",
+                "file",
+                "importer"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.list": {
       "canonicalId": "component.list",
@@ -5349,12 +5614,352 @@
       "namespace": "component",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a STEP link (NuoCAD's own: upstream refuses it, decision 57)"
+      ],
+      "rejectedModes": [
+        "configuration, parameters, names, occurrence, structure, flexible (linked designs, step A3b)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "id or name of a linked component"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "x-kind": "text",
+            "description": "the STEP file to link to (the host decides which paths it reads)"
+          }
+        },
+        "required": [
+          "component",
+          "path"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "previous_path": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "report": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "component": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the linked component"
+              },
+              "name": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "its name"
+              },
+              "step": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "its file.insert_step step"
+              },
+              "file": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "the linked file as recorded"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "parts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kept": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "new": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "gone": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  }
+                },
+                "required": [
+                  "kept",
+                  "new",
+                  "gone"
+                ],
+                "x-kind": "object"
+              },
+              "placements": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kept": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "new": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "gone": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "user_moved": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "a placement kept where the user moved it, not where the new file puts it"
+                    },
+                    "x-kind": "array"
+                  }
+                },
+                "required": [
+                  "kept",
+                  "new",
+                  "gone",
+                  "user_moved"
+                ],
+                "x-kind": "object"
+              },
+              "bodies": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kept": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "new": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  },
+                  "gone": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "x-kind": "array"
+                  }
+                },
+                "required": [
+                  "kept",
+                  "new",
+                  "gone"
+                ],
+                "x-kind": "object"
+              },
+              "faces": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kept": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  "moved": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  "new": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  },
+                  "gone": {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  }
+                },
+                "required": [
+                  "kept",
+                  "moved",
+                  "new",
+                  "gone"
+                ],
+                "x-kind": "object"
+              },
+              "properties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "property": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "from": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "to": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "x-kind": "text"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable"
+                    },
+                    "hidden": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "a value the user set (component.metadata.set) hides the file's"
+                    }
+                  },
+                  "required": [
+                    "property",
+                    "from",
+                    "to",
+                    "hidden"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array"
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "a step whose reference into the import is a conflict now: pick it again or retract it"
+                },
+                "x-kind": "array"
+              },
+              "moved_refs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "from": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the role before"
+                    },
+                    "to": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the role after"
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "from",
+                    "to"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array"
+              }
+            },
+            "required": [
+              "component",
+              "name",
+              "step",
+              "file",
+              "parts",
+              "placements",
+              "bodies",
+              "faces",
+              "properties",
+              "conflicts",
+              "moved_refs"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "path",
+          "previous_path",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.rename": {
       "canonicalId": "component.rename",
@@ -5519,12 +6124,434 @@
       "namespace": "component",
       "effects": "file-io",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "component, components, every link",
+        "a file whose SHA-256 is its copy's is unchanged without being read by the kernel",
+        "the matching of decision 55 (NuoCAD's own: upstream binds a linked face by its place in the file)",
+        "report (NuoCAD's own)"
+      ],
+      "rejectedModes": [
+        "linked_bodies, allow_failing_features (linked designs, step A3b)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "id or name of one linked component (default: every linked component)"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "maxItems": 1000,
+            "x-kind": "array",
+            "description": "ids or names of linked components; goes on past a file it cannot read (that one keeps its bodies and is named in failed)"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "updated": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "unchanged": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the import's file.insert_step step"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "component",
+                "name",
+                "error"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "a link not updated: its file missing, unreadable or not allowed, or its one body not found in the new file; it keeps its bodies"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "report": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the linked component"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its name"
+                },
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its file.insert_step step"
+                },
+                "file": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the linked file as recorded"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "parts": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kept": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "new": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "gone": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    }
+                  },
+                  "required": [
+                    "kept",
+                    "new",
+                    "gone"
+                  ],
+                  "x-kind": "object"
+                },
+                "placements": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kept": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "new": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "gone": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "user_moved": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "a placement kept where the user moved it, not where the new file puts it"
+                      },
+                      "x-kind": "array"
+                    }
+                  },
+                  "required": [
+                    "kept",
+                    "new",
+                    "gone",
+                    "user_moved"
+                  ],
+                  "x-kind": "object"
+                },
+                "bodies": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kept": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "new": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "gone": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    }
+                  },
+                  "required": [
+                    "kept",
+                    "new",
+                    "gone"
+                  ],
+                  "x-kind": "object"
+                },
+                "faces": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kept": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "moved": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "new": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    },
+                    "gone": {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  },
+                  "required": [
+                    "kept",
+                    "moved",
+                    "new",
+                    "gone"
+                  ],
+                  "x-kind": "object"
+                },
+                "properties": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "property": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "from": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable"
+                      },
+                      "to": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "x-kind": "nullable"
+                      },
+                      "hidden": {
+                        "type": "boolean",
+                        "x-kind": "flag",
+                        "description": "a value the user set (component.metadata.set) hides the file's"
+                      }
+                    },
+                    "required": [
+                      "property",
+                      "from",
+                      "to",
+                      "hidden"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                },
+                "conflicts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text",
+                    "description": "a step whose reference into the import is a conflict now: pick it again or retract it"
+                  },
+                  "x-kind": "array"
+                },
+                "moved_refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "from": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the role before"
+                      },
+                      "to": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the role after"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "from",
+                      "to"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                }
+              },
+              "required": [
+                "component",
+                "name",
+                "step",
+                "file",
+                "parts",
+                "placements",
+                "bodies",
+                "faces",
+                "properties",
+                "conflicts",
+                "moved_refs"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "updated",
+          "unchanged",
+          "failed",
+          "warnings",
+          "report"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "construct.axis": {
       "canonicalId": "construct.axis",
@@ -7108,13 +8135,14 @@
         "flatten",
         "the top product's part number, description and revision as the component's part properties (NuoCAD's)",
         "the file's colours of each body and face, with their opacity and name",
-        "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance"
+        "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance",
+        "link (a record the host writes: the MCP server for a file path, the app for a file handle; Update Links reads it again, matching parts, placements, bodies and faces to the old file's, NuoCAD's own)"
       ],
       "rejectedModes": [
         "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
         "names: solid|product|instance (auto only)",
         "folder, split_to_files, split_folder, overwrite, structure",
-        "envelope, link (a copy is always kept), history, pmi"
+        "envelope, history, pmi"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -7664,6 +8692,151 @@
               }
             ],
             "description": "how far matrix's rotation may be from a rotation and still be taken (and made exact): above 0, at most 0.001 (default 1e-9)"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the linked file as the host read it: an absolute path (the MCP server), or the file's name (the app in a browser, which knows no path)"
+                  },
+                  "relative": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "text",
+                    "description": "the same file relative to the project file's folder, written when the design has a project file and the file lies in that folder or below it"
+                  },
+                  "handle": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "x-kind": "text",
+                    "description": "the app in a browser: the id under which it keeps the file's handle (IndexedDB), written anew by each insert and relink"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "x-kind": "object",
+                "description": "a linked file's record"
+              }
+            ],
+            "x-kind": "union",
+            "description": "keep the file linked, so Update Links (component.update_links) reads it again when it changes: default true where the host can read the file again (the MCP server given a file path, the app with a file handle), false elsewhere; the design keeps a copy either way, so it opens and builds without the file"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "local": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "x-kind": "text",
+                  "description": "the body's step's local name"
+                },
+                "solid": {
+                  "type": "integer",
+                  "x-kind": "real",
+                  "description": "the body in the file: 1-based, in the kernel's order (its solids, then its surface bodies)",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 190,
+                  "x-kind": "text",
+                  "description": "the name the body keeps (a matched body keeps the one it had); absent: named from the file, as a new body is"
+                }
+              },
+              "required": [
+                "local",
+                "solid"
+              ],
+              "x-kind": "object"
+            },
+            "maxItems": 500,
+            "x-kind": "array",
+            "description": "written by the matching of a changed file (component.apply_link_update): each body's local name, so a body matched across revisions keeps its step; every body of the file has one"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "local": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "x-kind": "text",
+                  "description": "the part's component.create's local name"
+                },
+                "product": {
+                  "type": "integer",
+                  "x-kind": "real",
+                  "description": "its product definition's entity number in the file",
+                  "minimum": -1000000
+                }
+              },
+              "required": [
+                "local",
+                "product"
+              ],
+              "x-kind": "object"
+            },
+            "maxItems": 500,
+            "x-kind": "array",
+            "description": "written by the matching of a changed file: each part's local name, by its product definition in the current file"
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "local": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "x-kind": "text",
+                  "description": "the further placement's occurrence.copy's local name"
+                },
+                "usage": {
+                  "type": "integer",
+                  "x-kind": "real",
+                  "description": "its NEXT_ASSEMBLY_USAGE_OCCURRENCE's entity number in the file",
+                  "minimum": -1000000
+                }
+              },
+              "required": [
+                "local",
+                "usage"
+              ],
+              "x-kind": "object"
+            },
+            "maxItems": 500,
+            "x-kind": "array",
+            "description": "written by the matching of a changed file: each further placement's local name, by its usage in the current file"
+          },
+          "next": {
+            "type": "integer",
+            "x-kind": "real",
+            "description": "written by the matching of a changed file: the next free number of a new local name",
+            "minimum": 1
           }
         },
         "required": [
