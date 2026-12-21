@@ -24,7 +24,7 @@ records the model call, so a design replays and opens offline, and the same ever
 
 ## Providers
 
-Preferences › Compute chooses one:
+Preferences › Compute & MCP › Compute provider chooses one:
 
 | Provider | What it calls | Token | Notes |
 |---|---|---|---|
@@ -103,7 +103,7 @@ processor change (below):
    --max-num-seqs 1 --port 80`, and port 80.
 3. Set scale-to-zero as you like: a cold endpoint answers 503, which NuoCAD shows as "starting, try again in a few
    minutes".
-4. In Preferences › Compute: HF Endpoint, the endpoint's URL, the model name (`baidu/Unlimited-SVG`, as served), and
+4. In Preferences › Compute & MCP › Compute provider: HF Endpoint, the endpoint's URL, the model name (`baidu/Unlimited-SVG`, as served), and
    an HF token with access to the endpoint. Test Connection lists the models the server has and says when the name
    differs.
 
@@ -165,7 +165,7 @@ bridge takes the config's port (8765), or when that is taken the next free one o
 writes the port it took to `bridge-current.port` beside its state file (the owner's alone, never a token) and removes
 it at exit while it still names its port. `--port N` takes exactly N or fails. `--mcp-setup` prints the running
 bridge's port from that file (its URL in a client's config holds until the bridge takes another). Preferences ›
-Compute, when the bridge's address does not answer, asks the same ten ports for `/v1/health` and offers the one that
+Compute & MCP › MCP & Agent access, when the bridge's address does not answer, asks the same ten ports for `/v1/health` and offers the one that
 answers as `nuocad-bridge` (Use It).
 
 ### Security model
@@ -186,7 +186,7 @@ answers as `nuocad-bridge` (Use It).
   Preflights are answered for allowed origins, with `Access-Control-Allow-Private-Network: true` for browsers that
   send the older Private Network Access preflight.
 - **Pairing.** The bridge prints a code (8 characters, `XXXX-XXXX`, no 0/O or 1/I) valid for `pairingCodeMinutes`
-  (5). Preferences › Compute › Local bridge sends it once to `POST /v1/pair` and keeps the bearer token it gets (32
+  (5). Preferences › Compute & MCP (its Pairing row, under the Local bridge provider or under MCP & Agent access) sends it once to `POST /v1/pair` and keeps the bearer token it gets (32
   random bytes). A code works once; five wrong tries burn it; an expired or burnt code is replaced by a new one
   printed in the terminal. The bridge keeps only each token's SHA-256, in its state file
   (`~/.config/nuocad/bridge-tokens.json`, mode 0600) so a restart keeps the pairing; `--unpair` forgets them all.
@@ -394,7 +394,7 @@ LD_LIBRARY_PATH="$VLLM_CUDNN_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 ```
 
 Then `npx --no-install nuocad-bridge` in the project where the `nuocad` tarball is installed (above; its default
-adapter calls that server), pair in Preferences › Compute › Local bridge, and Test Connection: it answers with the
+adapter calls that server), pair in Preferences › Compute & MCP › Compute provider › Local bridge, and Test Connection: it answers with the
 adapter's state (`ready`, `serves Unlimited-SVG`). The vLLM server may run on another machine: point `baseUrl` at it
 (with `apiKey` if it has `--api-key`); the bridge still runs beside the browser.
 
@@ -466,7 +466,7 @@ IPC design.md describes (`window.nuocadDesktop.compute`: `run(job, task, onProgr
 `configure(fields)`; the IPC sender, the app's main frame, and every payload are checked in the main process). The
 main process holds the tokens, which the renderer then never sees:
 
-- **The HF token** is typed once in Preferences › Compute and handed to the main process, which keeps it encrypted by
+- **The HF token** is typed once in Preferences › Compute & MCP › Compute provider and handed to the main process, which keeps it encrypted by
   the system's keychain (`safeStorage`) in `compute-token.json` in the app's user data, or, where the system has no
   keychain, in that file readable by the user's account only (mode 0600). On Linux, Chromium's `basic_text` fallback
   (no secret service running) counts as no keychain: its key is built into Chromium. The page holds no copy; one an earlier

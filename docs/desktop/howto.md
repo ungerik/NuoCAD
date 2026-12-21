@@ -17,8 +17,8 @@ Connect a local AI coding agent directly to your open NuoCAD Desktop window with
 
 ### Steps
 
-1. Open **Preferences › Compute** in NuoCAD Desktop.
-2. Under **Agent access**, enable **Let a local agent work in this window**.
+1. Open **Preferences › Compute & MCP** in NuoCAD Desktop.
+2. Under **MCP & Agent access**, enable **Let a local agent work in this window (MCP)**.
 3. Confirm the status line reports that NuoCAD is listening on `127.0.0.1:8765` (or another chosen port) and that the window is linked.
 4. Click **Copy Setup Commands**.
    - The main process copies the full `claude mcp add` and `codex mcp add` commands (including your bearer credential from `~/.config/nuocad/bridge-mcp-token`) directly to your clipboard.
@@ -46,7 +46,7 @@ Then ask your agent to inspect the current design (for example, call `get_state`
 ### Troubleshooting
 
 - **Port `8765` is already held by `nuocad-bridge`:** Preferences detects the holder via `/v1/health` and displays a **Use Port `<N>`** button for the next free port in the range `8765–8774`. Click it, or stop `nuocad-bridge`.
-- **Agent receives `Unavailable` ("no NuoCAD window is linked"):** Open the NuoCAD window (on macOS, click the Dock icon if all windows were closed) and ensure **Let a local agent work in this window** is enabled.
+- **Agent receives `Unavailable` ("no NuoCAD window is linked"):** Open the NuoCAD window (on macOS, click the Dock icon if all windows were closed) and ensure **Let a local agent work in this window (MCP)** is enabled.
 - **`nuocad-mcp` auto mode connects to the wrong port:** The desktop app writes its active port to `~/.config/nuocad/bridge-current.port` while listening and removes it on stop. Restart `nuocad-bridge` if you stopped desktop Agent access and want `nuocad-mcp` to discover a running bridge again.
 
 ---
@@ -73,7 +73,7 @@ Trigger any MCP call from Claude Code or Codex; it appears at the top of **Calls
 
 ### Troubleshooting
 
-- **"Agent access is not listening: turn it on first."** Enable **Let a local agent work in this window** and ensure the port is not in a `taken` or `failed` state.
+- **"Agent access is not listening: turn it on first."** Enable **Let a local agent work in this window (MCP)** and ensure the port is not in a `taken` or `failed` state.
 - **Debug window stops updating after a port change:** Changing ports or disabling Agent access closes the old debug window because its debug token is bound to that listener instance. Click **Open MCP Debug Window** again.
 
 ---
@@ -89,7 +89,7 @@ Run Vectorize (`svg.vectorize`) on a Hugging Face Endpoint, Hugging Face Space, 
 
 ### Steps
 
-1. Open **Preferences › Compute**.
+1. Open **Preferences › Compute & MCP › Compute provider**.
 2. Select a provider under **Run Unlimited-SVG on**:
    - **HF Endpoint:** Enter **Endpoint URL** (HTTPS) and **Model name**. Paste your Hugging Face token and click **Keep**.
    - **HF Space:** Enter **Space** (or leave blank for the default demo Space). Optionally paste your Hugging Face token and click **Keep**.

@@ -35,8 +35,8 @@ Within a few seconds, the **NuoCAD** window opens on a dark background, loads th
 
 Inside the running NuoCAD Desktop window:
 
-1. Open **Preferences › Compute** from the menu bar.
-2. Scroll to **Agent access** and check **Let a local agent work in this window**.
+1. Open **Preferences › Compute & MCP** from the menu bar.
+2. Under **MCP & Agent access** (the page's first section), check **Let a local agent work in this window (MCP)**.
 
 The status lines immediately confirm two things:
 - NuoCAD is listening on `http://127.0.0.1:8765` (with no external bridge process needed).
