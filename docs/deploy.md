@@ -121,16 +121,19 @@ third-party resource, an access log, an account) changes `site/privacy/index.htm
 
 Controls and commands whose upstream feature NuoCAD has not ported yet stay visible in local development (`bun run dev`,
 when `SHOW_UNPORTED` / `import.meta.env.DEV` is true): each placeholder carries the `.unported` amber highlight, a
-tooltip explaining why it is unavailable, and status-bar feedback on click. Every production build (`vite build`,
-`bun run build:distribution`, `bun run build:lib`, and `scripts/build-release.sh`) folds `SHOW_UNPORTED` to `false`
-and compiles those placeholders, unported ribbon/S-box commands, and empty panels out of the bundle.
+tooltip explaining why it is unavailable, and a message in the viewport's status chip on click. Every production build
+(`vite build`, `bun run build:distribution`, `bun run build:lib`, and `scripts/build-release.sh`) folds `SHOW_UNPORTED`
+to `false` and compiles those placeholders, unported ribbon/S-box commands, and empty panels out of the bundle.
+`scripts/lib/check-unported-bundle.sh` checks a bundle's JS assets for them: `scripts/test.sh`'s app build runs it on a
+plain build, and the release fixture in `scripts/tests/run.sh` on nuocad.com's release.
 
 For unported-capability messages that remain reachable on ported features (such as refused formula expressions, Measure
 distances, Emboss round faces, or command-line refusals), the default wording is developer wording (`src/ui/unported.ts`,
 naming the ledger state or command), while nuocad.com's release shows plain visitor wording (`src/ui/unportedVisitor.ts`),
-set in `src/ui/main.tsx` under the same `VITE_LEGAL_LINKS` test as the legal links so every other build tree-shakes it
-out. A new "not ported" text in `src/ui` gets a key in both tables, read through `unported()` when shown. The refusals
-agents get (MCP and command errors in `src/ops/`) stay precise everywhere.
+set in `src/ui/main.tsx` under the same `VITE_LEGAL_LINKS` test as the legal links (the desktop app's GitHub release
+build, `VITE_DESKTOP_RELEASE=github`, sets it too) so every other build tree-shakes it out. A new "not ported" text in
+`src/ui` gets a key in both tables, read through `unported()` when shown. The refusals agents get (MCP and command
+errors in `src/ops/`) stay precise everywhere.
 
 ## Rollback
 
