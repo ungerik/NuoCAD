@@ -22,23 +22,30 @@ commit.
 - **Themes (T1, `src/ui/theme/`):** T3 Code's 61 colour roles with OKLCH contrast repair; built-in themes `nuocad`
   (default), `neutral`, `grove`, `ocean`, `ember` and `iris`, each with light and dark variants; import of T3 Code v1
   theme files and VS Code colour themes (JSONC), export as a T3 Code v1 file; a CAD token bridge that tunes the
-  viewport and accents to the theme while selection, axes and sketch colours stay fixed unless a theme's `cad` section
-  overrides them. Preferences › Appearance has a theme gallery, with separate light and dark themes when the
+  viewport and accents to the theme while selection and axis colours always stay fixed, and sketch colours stay fixed
+  unless a theme's `cad` section overrides them. Preferences › Appearance has a theme gallery, with separate light and dark themes when the
   appearance follows the system; prefs `theme_id`, `theme_id_light` and `theme_id_dark`.
 - **Theme files keep colours only (owner, 2026-12-21):** an imported file's `css` is ignored, not stored or applied, so
-  a file can't hide the app or its agent indicator. Only host themes passed to `mountNuoCAD` carry CSS, and that CSS
+  a file's CSS can't hide the app or its agent indicator (its colours are used as given). Only host themes passed to `mountNuoCAD` carry CSS, and that CSS
   goes through a sanitizer that blocks fetches (`@import`, `url(...)`) and caps its length.
 - **Custom themes live in storage (owner, 2026-12-21):** every import, delete and Cancel re-reads `nuocad.themes`,
   computes the new list from that read and writes it back; a failed read or write refuses the action and the gallery
-  says why. Other tabs follow through the storage event.
+  says why. Other tabs follow through the storage event. A Cancel that can't put the themes back keeps Preferences open
+  on Appearance, so a theme deleted in the window isn't lost, and when two tabs change the themes at the same moment
+  both changes are kept (unless both add a theme with the same id).
 - **Embedding (`mountNuoCAD`, step E7 of the extensions plan):** `themes` adds host themes and `theme` takes any theme
   id as well as `"dark"`/`"light"`; `unmount()` restores every root property, attribute and adopted style sheet. The
-  `dark` class sits on `.nuocad-root`, never on the host's `<html>`.
+  `dark` class sits on `.nuocad-root`, never on the host's `<html>`, and so do the viewport colours, whose variable
+  names are generic (`--accent`, `--border`), so a host's own variables of those names are left alone (in browsers with
+  adopted style sheets). A host theme's
+  `cad` section takes only the documented keys, and Restore page defaults goes back to the host's palette.
 - **Primitives (T2, `src/ui/components/ui/`):** Base UI buttons, dialogs, alert dialogs, popovers, menus, selects,
   comboboxes, inputs, number fields, switches, tabs, tooltips, sheets, toasts and more at a dense CAD scale.
 - **Shell and dialogs (T3, T4):** the app bar, toolbar, browser, timeline, command box, replay bar, voice panel and
-  the dialogs restyled on the new tokens; ChoiceMenu, Tooltips and Menu, and the dialogs' own controls, still use
-  their own markup rather than Base UI (noted in the plan).
+  the dialogs restyled on the new tokens, most dialogs' buttons and fields on the shared `Button` and `Input`;
+  ChoiceMenu, Tooltips and Menu, and some dialog controls, still use their own markup rather than Base UI (noted in
+  the plan). The in-app MCP Tutorial wears the same look: the
+  Preferences window's frame, sidebar and headings, and the theme's code, success and warning colours.
 - **Chat dock seam (T5, `src/ui/shell/SideDock.tsx`):** a collapsible, resizable right-side dock, off until embedded
   chat lands, with the porting checklist in the plan.
 

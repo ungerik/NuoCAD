@@ -7,7 +7,7 @@ are still plain `input`, `select` and `button` elements.
 
 ## Summary
 
-- Replace NuoCAD's hand-written stylesheet (`src/ui/styles.css`, 560 lines) and raw HTML controls with **T3 Code's
+- Replace NuoCAD's hand-written stylesheet (`src/ui/styles.css`, 560 lines when planned, 696 at the merge with #92) and raw HTML controls with **T3 Code's
   core React UI stack**: **Tailwind CSS v4** (`@tailwindcss/vite`), **`@base-ui/react`**,
   **`class-variance-authority`**, **`tailwind-merge`**, and **`lucide-react`**, using the shadcn / `coss` copy-paste
   primitive layout (`src/ui/components/ui/`).
@@ -90,15 +90,16 @@ are still plain `input`, `select` and `button` elements.
 
 * **New runtime dependencies** (`package.json` `dependencies` — imported strictly under `src/ui/`, never by headless
   library entries):
-  * `@base-ui/react` (`^1.9.0`, MIT)
-  * `@fontsource-variable/inter` (`^5.3.0`, OFL-1.1) — cross-platform fallback in T3 Code's `--font-sans` stack
+  * Ranges as shipped (2026-12-21); the plan named older ones.
+  * `@base-ui/react` (`^1.10.0`, MIT)
+  * `@fontsource-variable/inter` (`^5.3.2`, OFL-1.1) — cross-platform fallback in T3 Code's `--font-sans` stack
   * `class-variance-authority` (`^0.7.1`, Apache-2.0)
-  * `tailwind-merge` (`^3.4.0`, MIT)
-  * `lucide-react` (`^0.564.0`, ISC) — for generic app chrome icons (close, chevron, search, settings, theme, copy,
+  * `tailwind-merge` (`^3.7.3`, MIT)
+  * `lucide-react` (`^1.94.0`, ISC) — for generic app chrome icons (close, chevron, search, settings, theme, copy,
     future chat actions). CAD command icons continue to render through `src/ui/icons/Icon.tsx`.
 * **New build dependencies** (`devDependencies`):
-  * `tailwindcss` (`^4.0.0`, MIT)
-  * `@tailwindcss/vite` (`^4.0.0`, MIT)
+  * `tailwindcss` (`^4.3.5`, MIT)
+  * `@tailwindcss/vite` (`^4.3.5`, MIT)
 * **Vite builds:**
   * `vite.config.ts` (app) and `vite.lib.config.ts` (library) both add `tailwindcss()`.
   * `bun run build:lib` compiles all Tailwind utilities used by `src/ui/**` into `dist/lib/style.css`, so embedding
@@ -121,20 +122,23 @@ NuoCAD has two distinct visual consumers that must stay in sync:
      `searchMatch*`, `terminal*`), mapped in `src/ui/styles/index.css` via `@theme inline` to standard Tailwind/shadcn
      utilities (`bg-background`, `bg-card`, `bg-popover`, `text-foreground`, `text-muted-foreground`, `border-border`,
      `bg-sidebar`, `bg-message`, `bg-code`, etc.).
-   * Uses OKLCH contrast derivation (adapted from `pingdotgg/t3code` `packages/shared/src/themeColors.ts`) so custom or
-     partial themes automatically achieve readable foregrounds, borders, hover states, and focus rings.
-   * Sets `data-theme="dark" | "light"`, `data-theme-id="<id>"`, and `color-scheme` on the page's root element; the
-     `.dark` class sits on NuoCAD's own `.nuocad-root` (App.tsx), never on the page's `<html>`, so an embedding host's
-     dark mode stays its own (review 2026-12-21).
+   * Uses OKLCH contrast derivation (adapted from `pingdotgg/t3code` `packages/shared/src/themeColors.ts`) so the
+     roles a custom or partial theme leaves out get readable foregrounds, borders, hover states, and focus rings. Roles
+     a theme gives are used as given (a VS Code import also checks its muted text and selection fill).
+   * Sets `data-theme="dark" | "light"` and `data-theme-id="<id>"` on the page's root element; the `.dark` class sits
+     on NuoCAD's own `.nuocad-root` (App.tsx), never on the page's `<html>`, so an embedding host's dark mode stays its
+     own (review 2026-12-21). `color-scheme`, `accent-color` and the CAD variables, whose names are generic
+     (`--accent`, `--border`, `--text`), go in an adopted style sheet rule for `.nuocad-root` (`theme.ts`
+     `applyScopedCadVariables`), so a host's own variables of those names are left alone (review 2026-12-21).
 2. **CAD Viewport, Sketch Overlays, Icons & Headless Renderer:**
-   * Keeps `CadTokens` (`src/ui/theme.ts`, backed by `src/ui/generated/theme-tokens.json` light/dark baselines) for
+   * Keeps the CAD `Tokens` (`src/ui/theme.ts`, backed by `src/ui/generated/theme-tokens.json` light/dark baselines) for
      Three.js (`scene.tsx`, `CanvasImages.tsx`, `InsertSvgGhost.tsx`), SVG overlays (`SketchOverlay.tsx`,
      `ToolOverlay.tsx`, `EvidenceOverlay.tsx`, `Compass.tsx`), CAD icons (`Icon.tsx`), and `tests/headless-view.test.ts`.
-   * A theme's `resolveCadTokens(theme)` starts from the light or dark CAD baseline matching `theme.appearance`,
-     harmonizes `accent`, `accent_soft`, `overlay`, `text`, `text_dim`, `panel`, `border`, and subtly harmonizes
-     `viewport_top` / `viewport_bottom` with the theme's `canvas`/`chrome`, then merges any explicit `theme.cad`
-     overrides. Geometry contrast colors (`FIXED`: selection, hover halo, XYZ axes, sketch origin, agent highlight)
-     remain invariant unless explicitly overridden.
+   * `resolveCadTokens(appearance, colors, cad)` starts from the light or dark CAD baseline of `appearance`,
+     harmonizes `accent`, `accent_soft`, `overlay`, `text`, `text_dim`, `panel`, `border`, and blends
+     `viewport_top` / `viewport_bottom` 22% towards the theme's `canvas`, then merges the theme's `cad` overrides
+     (`CadTokenOverrides`, only the keys in `CAD_TOKEN_OVERRIDE_KEYS`). Geometry contrast colors (`FIXED`: selection,
+     hover halo, XYZ axes, sketch origin, agent highlight) never change: no `cad` key reaches them.
 
 ### 3. Theme loading sources & schema
 
@@ -180,6 +184,10 @@ Four loading paths:
 * *(Decided 2026-12-21, owner.)* Storage is the source of truth for custom themes: every import, delete and Cancel
   re-reads it, computes the new list from that read and writes it back; a failed read or write refuses the action
   (nothing changes) and the gallery shows why. Delete refuses a theme another tab changed meanwhile.
+* How that plays out (review 2026-12-21): a Cancel that can't put the themes back is refused as a whole, and the
+  window stays open on Appearance, so a theme deleted in the window isn't lost. When another tab writes a list that
+  lacks this tab's change of the last second (both wrote at once), the change is applied to that list again and
+  written back (`registry.ts` `reconcileOwnChanges`); a later change in the other tab stands.
 * A host theme's `css` is applied via a dedicated `CSSStyleSheet` passed through T3 Code's fetch-blocking sanitizer
   (adapted from `apps/web/src/themeCss.ts`: parses through the browser CSSOM, strips `@import` and any `url(...)` /
   network-fetching values, enforces max length).
@@ -211,7 +219,7 @@ component library, automatic theme parity across CAD chrome and chat).
 | Stage | What | Size | Waits for |
 |---|---|---|---|
 | **T0** | **Build pipeline & UI stack foundation.** Add `tailwindcss`, `@tailwindcss/vite`, `@base-ui/react`, `@fontsource-variable/inter`, `class-variance-authority`, `tailwind-merge`, `lucide-react`; configure `vite.config.ts`, `vite.lib.config.ts`, `components.json`, `src/ui/lib/cn.ts`, `src/ui/styles/index.css` (T3 font stack, `.nuocad-root` scoping, coexisting cleanly with legacy `styles.css`); add T3 Code MIT notice (and Inter OFL-1.1 notice) to `NOTICE` and row structure to `ATTRIBUTION.md`. Verify `scripts/test.sh --all` and `bun run build:lib`. | S | nothing |
-| **T1** | **Unified multi-theme engine & loader.** Adapt T3 Code's MIT theme utilities (`themeColors`, `themeFile`, `themeCss` sanitizer) into `src/ui/theme/`; ship built-in palettes (`nuocad`, `neutral`, `grove`, `ocean`, `ember`, `iris`); build the UI↔CAD two-tier token bridge; add T3 v1 JSON + VS Code JSON theme import/export; extend `prefs.ts` and `mountNuoCAD` (E7 host themes + clean unmount); add Preferences › Appearance theme gallery UI + unit tests. | M | T0 |
+| **T1** | **Unified multi-theme engine & loader.** Adapt T3 Code's MIT theme utilities (`themeColors`, `themeFile`, `themeCss` sanitizer) into `src/ui/theme/`; ship built-in palettes (`nuocad`, `neutral`, `grove`, `ocean`, `ember`, `iris`); build the UI↔CAD two-tier token bridge; add T3 v1 JSON + VS Code JSON theme import and T3 v1 export; extend `prefs.ts` and `mountNuoCAD` (E7 host themes + clean unmount); add Preferences › Appearance theme gallery UI + unit tests. | M | T0 |
 | **T2** | **Core Base UI primitives (`src/ui/components/ui/`).** Add/adapt T3 & `coss`-aligned Base UI primitives (`Button`, `Dialog`, `AlertDialog`, `Popover`, `Menu`, `Select`, `Combobox`, `Input`, `InputGroup`, `Textarea`, `NumberField`, `Checkbox`, `Switch`, `RadioGroup`, `Tabs`, `Tooltip`, `ScrollArea`, `Collapsible`, `Badge`, `Kbd`, `Separator`, `Toast`, `Sheet`, `Skeleton`, `Spinner`) with a dense CAD control scale and tabular numerals. | M | T0, T1 |
 | **T3** | **Shell & chrome overhaul.** Migrate `AppBar`, `Toolbar`, `Menu`, `ChoiceMenu`, `Browser`, `Timeline`, `Tooltips`, `CommandLine`/`SBox`, `NavBar`, `ReplayBar`, `VoicePanel`, and viewport HUD overlays onto Base UI + Tailwind v4. Replaces brittle absolute positioning, upgrades menus/tooltips/focus/elevation, and sets up floating/compact panel styling. | L | T2 |
 | **T4** | **Dialogs & windows migration.** Migrate `Preferences`, `Dialogs.tsx`, and all specialized feature/property/export/import/demo windows onto Base UI `Dialog`, `NumberField` (with `tabular-nums`), `Select`, `Switch`, `Tabs`, and Tailwind layout; retire legacy `src/ui/styles.css` rules and the 657 KB vendored IBM Plex `.ttf` files (updating `NOTICE`). | L | T2 |

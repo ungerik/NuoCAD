@@ -25,7 +25,9 @@ With Theme set to System, two more rows choose a palette for each appearance:
 - **System dark palette**: the palette used while it is in dark mode.
 
 Each defaults to "Follow color palette", which uses the Color palette choice. Each lists only the themes that have
-that variant.
+that variant. They also count under Dark or Light: when the Color palette lacks the appearance chosen, the System
+palette of that appearance is used if it has one, and the default NuoCAD palette otherwise. Under System, a palette
+with only one variant shows that variant whatever the operating system's setting.
 
 ## Importing and exporting
 
@@ -34,7 +36,8 @@ formats, told apart by their content:
 
 - **T3 Code v1 theme files**: the format below. A file with `"version": 1` is read as this format.
 - **VS Code and OpenVSX colour themes** (JSON with comments). A file is read as this format when its `colors` keys are
-  VS Code names such as `editor.background`, or it has `type` or `tokenColors`. The editor background becomes the
+  VS Code names such as `editor.background`, or it has `type` or `tokenColors`. It needs a background that is at least
+  half opaque: `editor.background`, or else `workbench.background` or `sideBar.background`. The editor background becomes the
   canvas, an accent is taken from the button, focus or badge colours, and the rest is derived from those two and
   mapped from the theme's workbench colours. Muted and label text is checked against its background and made
   readable (contrast 4.5:1) when the theme left it too faint, and a selection colour that would hide the accent text on
@@ -42,7 +45,8 @@ formats, told apart by their content:
 
 The imported theme is added to the gallery and selected. An import never replaces another theme:
 
-- An id that a built-in theme or the embedding app's theme has gets `-custom` appended.
+- A built-in theme's id is replaced by one made from the theme's name (the file format, below). When that id, or the
+  file's own, is a built-in's or the embedding app's theme's, `-custom` is appended.
 - An id that a different imported theme has gets `-2`, `-3` and so on.
 - Importing a theme identical to one already imported selects that one and adds nothing.
 
@@ -55,16 +59,20 @@ Each imported tile has two buttons:
 Imported themes are stored with your preferences under the key `nuocad.themes` and are shared by every NuoCAD tab in
 the browser. The stored list is read again before every import, delete and Cancel, and the result is written back. If
 the storage can't be read or written, the action is refused and the gallery says why. A theme another tab changed in
-the meantime is kept, not deleted. When two tabs change the themes at the same moment (within a second), both changes are kept; a later change in
-another tab, such as deleting the theme this tab just added, stands.
+the meantime is kept, not deleted. When two tabs change the themes at the same moment (within a second), both changes
+are kept, unless both added a theme with the same id: then the later write's theme stays. A later change in another
+tab, such as deleting the theme this tab just added, stands.
 
-Cancel in Preferences puts the imported themes back as they were when the window opened. If the storage refuses that,
+Cancel in Preferences puts the imported themes back as they were when the window opened, or at the last Apply. Only
+what this window changed goes back: a theme another tab added, changed or removed meanwhile keeps that tab's version,
+and a Cancel with nothing to put back leaves the storage alone. If the storage refuses that,
 Cancel is refused too: the window stays open on the Appearance page, the gallery says why, and OK closes it keeping
 the changes.
 
-**Theme files keep colours only.** A file's `css` field is ignored: it is not stored or applied, and the gallery says
-so after the import. CSS from a file could hide or cover parts of the app, such as the indicator that shows an agent
-is working. Only an app that embeds NuoCAD can give a theme CSS ([below](#themes-in-an-embedding-app)).
+**Theme files keep colours only.** A T3 Code file's `css` field is ignored: it is not stored or applied, and the
+gallery says so after the import. CSS from a file could hide or cover parts of the app, such as the indicator that
+shows an agent is working. Colours a file gives are used as given: only the colours NuoCAD fills in, and a VS Code
+theme's muted text and selection, are checked for contrast, so a file can still make text hard to read. Only an app that embeds NuoCAD can give a theme CSS ([below](#themes-in-an-embedding-app)).
 
 ## The theme file format
 
@@ -94,7 +102,7 @@ optional `cad` section added:
 | `colors` | yes | The colour roles of that variant (below). Missing roles are filled in. |
 | `variants` | no | `{ "light": {…}, "dark": {…} }`: colour roles for the other appearance, filled in the same way. Without one, the theme has a single appearance. |
 | `cad` | no | Viewport and geometry colours (below). |
-| `syntax` | no | Code highlighting colours per appearance, kept for T3 Code compatibility: `{ "dark": { "<token>": { "color": "#rrggbb", "font_style": "italic", "font_weight": 700 } } }`. NuoCAD stores them but draws nothing with them yet. |
+| `syntax` | no | Code highlighting colours per appearance, kept for T3 Code compatibility: `{ "dark": { "<token>": { "color": "#rrggbb", "font_style": "italic", "font_weight": 700 } } }`. NuoCAD stores them but draws nothing with them yet. At most 256 entries per appearance are kept; token names longer than 128 characters, and colours other than `#rrggbb` or `#rrggbbaa`, are dropped. |
 | `css` | no | Ignored in a file (above). |
 
 Colours may be written as hex (`#rgb`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()`, `hsl()`/`hsla()` or `oklch()`. A
@@ -131,7 +139,9 @@ Without a `cad` section, a theme changes the viewport only a little:
 
 - The viewport's background gradient keeps NuoCAD's own colours, blended 22% towards the theme's `canvas`.
 - The viewport's accent highlights take the theme's `accent` and `accentSurface`.
-- All other geometry and sketch colours stay NuoCAD's own, so a model looks the same under every theme.
+- Selected and hovered sketch dimensions take the theme's `accent` too.
+- All other geometry and sketch colours stay NuoCAD's own for the appearance (light and dark have their own set), so a
+  model looks the same under every theme of that appearance.
 
 A `cad` section sets these colours directly:
 
@@ -186,6 +196,9 @@ plan). This will be reconsidered if the embedded chat agent is later asked to ma
   default palette, with that theme's appearance. The user's own choice in Preferences wins over both.
 - **`themes`**: `ThemeDefinition[]`, themes the app provides. They appear in the gallery after the built-in ones while
   NuoCAD is mounted and go away on unmount. The user can't delete them, and an imported theme can't take their ids.
+  Their ids follow the file format's rule (letters, digits, `.`, `_` and `-`, at most 64 characters, starting with a
+  letter or digit): a theme with another id is listed but can't be chosen. An app theme with a built-in theme's id
+  takes that theme's place in the gallery.
 
 A `ThemeDefinition` is the in-memory form of a theme: `id`, `label`, `appearance`, a complete `colors` object with all
 61 roles, and optionally `variants` (complete too), `syntax`, `cad` and `css`. Unlike a file, an app's theme is not
@@ -203,8 +216,10 @@ with these limits:
 The theme's colours are written as `--app-theme-*` variables on the page's root element, and `.nuocad-root` maps them
 to its own Tailwind tokens. The viewport and geometry colours, whose variable names are generic (`--accent`, `--border`,
 `--text`), and NuoCAD's `color-scheme` and `accent-color` go in a style sheet rule for `.nuocad-root` only. So a host's
-own `--background`, `--primary`, `--accent` and similar variables are left alone. Unmount removes that style sheet and
-restores everything NuoCAD set on the root element.
+own `--background`, `--primary`, `--accent` and similar variables are left alone. A browser without adopted style
+sheets (constructable `CSSStyleSheet`) gets them on the root element instead, where they can override the host's
+variables of those names until unmount. Unmount removes that style sheet and restores everything NuoCAD set on the
+root element.
 
 When the app's `theme` names a palette that lacks the appearance the user saved (a dark-only palette for a user who
 chose Light), NuoCAD shows the default palette that has it, and goes back to the app's palette once the appearance

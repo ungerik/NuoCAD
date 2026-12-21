@@ -99,7 +99,10 @@ so it does not resize `html`, `body`, or `#root` or override an embedding host's
 mounted per page (its state is one store; `mountNuoCAD` throws while another is mounted). It mounts again only on the
 runtime it was first mounted on (it throws for another), since the store holds that runtime's design; a host that
 replaces its worker reloads the page. NuoCAD's `dark` class sits on its own `.nuocad-root`, never on the page's
-`<html>`, so a host's own dark mode stays the host's. Unmount puts the page root's theme properties, `data-theme`,
+`<html>`, so a host's own dark mode stays the host's. The viewport and geometry colours, whose variable names are
+generic (`--accent`, `--border`, `--text`), live in a style sheet rule for `.nuocad-root`, so a host's own variables
+of those names are left alone (in a browser with adopted style sheets; without them they go on the root element);
+unmount removes that sheet. Unmount puts the page root's theme properties, `data-theme`,
 `data-theme-id`, and adopted theme `CSSStyleSheet` back as they were and leaves the runtime running: the host owns it
 and terminates its worker itself. Host-provided themes (`MountOptions.themes`, E7) are registered while mounted and
 cleared on unmount; only they may carry CSS (`css`, applied with remote fetches stripped and every rule scoped to
