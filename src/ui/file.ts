@@ -386,14 +386,15 @@ export async function watchRecording(): Promise<boolean> {
  *  open design as an unsaved design `name` with no file to write back to, so Save asks where. It counts as saved as it
  *  opens: leaving it untouched asks nothing. The replay ends only once the person agreed to drop their changes; a
  *  refusal leaves it running where it was. The answer: the warnings of opening it (a canvas image the file lacks), or null
- *  when it did not open. */
-export async function openHandedOver(project: Project, name: string): Promise<readonly string[] | null> {
-  if (!(await dropChanges("Take over"))) return null;
+ *  when it did not open. Open Demo Design (src/ui/demos.ts openDemoDesign) opens a whole demo the same way, named `action` in what it
+ *  asks and says. */
+export async function openHandedOver(project: Project, name: string, action = "Take over"): Promise<readonly string[] | null> {
+  if (!(await dropChanges(action))) return null;
   await stopReplay();
   endTool();
   const s = useStore.getState();
   const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
-  if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), null;
+  if (!r.ok) return s.say(`${action}: ${r.error.what}`, true), null;
   getStorageHooks()?.clearCurrent();
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();

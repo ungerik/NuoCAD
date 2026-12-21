@@ -244,6 +244,57 @@ describe("Help › Demos… in the mounted app", () => {
   });
 });
 
+describe("File › Open Demo Design… in the mounted app", () => {
+  /** The File menu's items, by label. */
+  async function fileItems(): Promise<string[]> {
+    document.querySelector<HTMLButtonElement>(".appbar button.file")!.click();
+    await until(() => document.querySelector(".menu") !== null);
+    return [...document.querySelectorAll(".menu [role=menuitem]")].map((e) => e.textContent ?? "");
+  }
+
+  // A demo's finished design opens at once, without its replay, as an unsaved design of the person's own (the same
+  // hand-over as Take over at the demo's last step), and only in an app that has demos. Unsaved changes are asked about
+  // first, and a refusal keeps the design as it was.
+  it("opens a demo's finished design without playing it", async () => {
+    await mounted();
+    expect((await fileItems()).some((l) => l.startsWith("Open Demo Design…"))).toBe(false);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const file = await import("../src/ui/file.js");
+    const asked: string[] = [];
+    let agree = false;
+    file.setFileIO({ pick: async () => null, save: async (name: string) => ({ name, handle: null }), confirm: (t: string) => (asked.push(t), agree) });
+
+    expect(await fileItems()).toContainEqual(expect.stringMatching(/^Open Demo Design…/));
+    [...document.querySelectorAll<HTMLElement>(".menu [role=menuitem]")].find((e) => e.textContent?.startsWith("Open Demo Design…"))!.click();
+    await until(() => document.querySelector('[role="dialog"][aria-label="Open Demo Design"]') !== null);
+    expect(document.querySelector(".demos-intro")?.textContent).toContain("without watching it being built");
+    const card = [...document.querySelectorAll<HTMLButtonElement>(".demo-card")].find((b) => b.title === 'Open "Sketch basics"')!;
+    card.click();
+    await until(() => useStore.getState().doc.name === "Sketch basics (from demo)");
+    const s = useStore.getState();
+    expect(s.replay).toBeNull();
+    expect(demos.useDemos.getState()).toMatchObject({ open: false, playing: null });
+    expect(s.snapshot!.state.revision).toBe(demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!.steps);
+    expect(s.doc.handle).toBeNull();
+    expect(asked).toEqual([]); // a clean design is replaced without asking
+
+    // Over unsaved changes it asks first; a refusal keeps the design.
+    const { unsaved } = await import("../src/ui/store.js");
+    useStore.getState().setDoc({ ...useStore.getState().doc, savedRevision: 0 });
+    expect(unsaved(useStore.getState())).toBe(true);
+    const shapes = demos.useDemos.getState().list.find((d) => d.name !== "sketch-basics")!;
+    expect(await demos.openDemoDesign(shapes)).toBe(false);
+    expect(asked).toEqual(["Open Demo Design: the changes to Sketch basics (from demo) since it was last saved will be lost. Continue?"]);
+    expect(useStore.getState().doc.name).toBe("Sketch basics (from demo)");
+    agree = true;
+    expect(await demos.openDemoDesign(shapes)).toBe(true);
+    expect(useStore.getState().doc.name).toBe(`${shapes.title} (from demo)`);
+    file.setFileIO(null);
+  });
+});
+
 describe("the demo banner", () => {
   const banner = () => document.querySelector<HTMLElement>(".demo-banner");
   const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".demo-banner button")].find((b) => b.textContent?.includes(text)) ?? null;

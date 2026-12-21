@@ -1,11 +1,12 @@
 // Help › Demos… (docs/plans/2026-11-18-construction-replay.md, "Feature demos", D3): a large window with the demos as
 // cards by feature group, each led by its picture of the finished part, then what it builds, its step count and the
 // commands it shows. Picking one closes the window and plays the demo over
-// the open design, which the replay leaves untouched. Modal, as Preferences: the rest of the app is inert meanwhile.
+// the open design, which the replay leaves untouched. File › Open Demo Design… opens the same window to open a demo's finished
+// design instead, without its replay (openDemoDesign). Modal, as Preferences: the rest of the app is inert meanwhile.
 
 import { useEffect, useRef } from "react";
 import { Badge, Button } from "../components/ui/index.js";
-import { closeDemos, openDemos, playDemo, useDemos, type Demo } from "../demos";
+import { closeDemos, openDemoDesign, openDemos, playDemo, useDemos, type Demo } from "../demos";
 import { useStore, type AppState } from "../store";
 
 /** The demos grouped for the window, in the catalog's order. */
@@ -20,7 +21,8 @@ export function demoGroups(list: readonly Demo[]): { group: string; demos: Demo[
 }
 
 export function DemosWindow() {
-  const { list, open } = useDemos();
+  const { list, open, mode } = useDemos();
+  const toOpen = mode === "open";
   const backdrop = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   /** Whether the window closes to play a demo: the focus then stays off the button that opened it (Help, in the app
@@ -54,23 +56,33 @@ export function DemosWindow() {
   let n = 0;
   return (
     <div ref={backdrop} className="prefs-backdrop" onPointerDown={(e) => e.target === e.currentTarget && closeDemos()}>
-      <div className="prefs demos" role="dialog" aria-modal="true" aria-label="Demos">
+      <div className="prefs demos" role="dialog" aria-modal="true" aria-label={toOpen ? "Open Demo Design" : "Demos"}>
         <div className="prefs-title">
-          <span>Demos</span>
+          <span>{toOpen ? "Open Demo Design" : "Demos"}</span>
           <Button variant="unstyled" size="unstyled" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeDemos}>
             ×
           </Button>
         </div>
         <div className="demos-body">
-          <p className="demos-intro">Watch how a part is built, step by step. Your design stays as it is; orbit the view while a demo plays, and press Esc to end it.</p>
+          <p className="demos-intro">
+            {toOpen
+              ? "Open the finished design of a demo, without watching it being built. It replaces your design as a new, unsaved design; undo walks back through the demo's steps."
+              : "Watch how a part is built, step by step. Your design stays as it is; orbit the view while a demo plays, and press Esc to end it."}
+          </p>
           {demoGroups(list).map(({ group, demos }) => (
             <section key={group}>
               <h3>{group}</h3>
               <div className="demo-grid">
                 {demos.map((d) => (
-                  <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-card" title={`Watch "${d.title}": ${d.steps} steps`} onClick={() => {
-                    toDemo.current = true;
+                  <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-card" title={toOpen ? `Open "${d.title}"` : `Watch "${d.title}": ${d.steps} steps`} onClick={() => {
                     const back = opener.current;
+                    if (toOpen) {
+                      void openDemoDesign(d).then((ok) => {
+                        if (!ok && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
+                      });
+                      return;
+                    }
+                    toDemo.current = true;
                     // A demo that could not start gives the focus back; one a later pick replaced leaves it to that pick.
                     void playDemo(d).then((ok) => {
                       if (ok === false && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
