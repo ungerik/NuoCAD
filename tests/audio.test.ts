@@ -13,6 +13,7 @@ import { UNTITLED, unsaved, useStore } from "../src/ui/store.js";
 import { endTool } from "../src/ui/sketch/tools.js";
 import { holdForAudio } from "../src/ui/pacing.js";
 import { clearReplayAudio, clipsAt, setAudioBackend, setReplayAudio, useNarration, type AudioBackend } from "../src/ui/narration.js";
+import { useMcpTutorial } from "../src/ui/mcpTutorial.js";
 import { DEFAULT_VOICE, installVoice, MIC_IDLE_MS, MIN_CLIP_MS, parseVoiceSettings, setMicDeps, startVoice, stopVoice, useVoice, voiceAction, type MicDeps } from "../src/ui/voice.js";
 import { kernel, solver } from "./support.js";
 
@@ -504,6 +505,15 @@ describe("recording voice notes", () => {
     handlers.get("blur")!({});
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800]));
     expect(useVoice.getState().recording).toBeNull();
+    // Behind the in-app MCP Tutorial window (a modal like Preferences) the voice key is not a note: this listener runs
+    // before the window's own, so only its modal check (modals.ts anyModalOpen) keeps V from recording there.
+    useMcpTutorial.setState({ open: true });
+    try {
+      key("keydown");
+      expect(useVoice.getState().recording).toBeNull();
+    } finally {
+      useMcpTutorial.setState({ open: false });
+    }
     // Value (extension): protects=a held note ends when Cmd goes down (macOS sends no keyup for a key released while Cmd
     // is held), and a release with a modifier held still ends it; fails_when=the handler drops every event with a
     // modifier, so the note runs on for up to 15 minutes; why_new=/ship review pass 1 (red team); seam=none;

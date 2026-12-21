@@ -80,14 +80,16 @@ function Answer({ c }: { c: Check }) {
   );
 }
 
-export function ComputePage({ section = "all", searching = false }: { readonly section?: "all" | "mcp" | "provider"; readonly searching?: boolean }) {
+/** `providerShown`: whether the Compute provider row is on screen too (a search can show the MCP row alone); the MCP
+ * row then leaves the Local bridge's address and pairing to it. */
+export function ComputePage({ section = "all", providerShown = true }: { readonly section?: "all" | "mcp" | "provider"; readonly providerShown?: boolean }) {
   const { settings: s, check } = useCompute();
   const set = setComputeSettings;
   const showProvider = section === "all" || section === "provider";
   const showMcp = section === "all" || section === "mcp";
   return (
     <div className="compute-page">
-      {showMcp && <AgentAccess heading={section === "all"} forceBridgeRows={section === "mcp" && searching} />}
+      {showMcp && <AgentAccess heading={section === "all"} forceBridgeRows={section === "mcp" && !providerShown} />}
       {showProvider && (
         <>
           <div className="prow">

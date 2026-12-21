@@ -18,7 +18,7 @@ const rgb = (h: string): Rgb | null => {
   return m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : null;
 };
 
-function Setting({ row, p, outlined, current, searching }: { row: Row; p: Prefs; outlined: boolean; current: boolean; searching: boolean }) {
+function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row; p: Prefs; outlined: boolean; current: boolean; computeProviderShown: boolean }) {
   const enabled = rowEnabled(row, p);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -113,7 +113,7 @@ function Setting({ row, p, outlined, current, searching }: { row: Row; p: Prefs;
     case "compute":
       return (
         <div ref={ref} className={cls}>
-          <ComputePage section={row.section ?? "all"} searching={searching} />
+          <ComputePage section={row.section ?? "all"} providerShown={computeProviderShown} />
         </div>
       );
     case "action":
@@ -208,6 +208,9 @@ export function PreferencesWindow() {
   const body = querying
     ? PAGES.map((pg, i) => ({ pg, i, sections: pg.sections.map((s) => ({ ...s, rows: s.rows.filter((r) => rowMatches(r, w.filter)) })).filter((s) => s.rows.length) })).filter((x) => x.sections.length)
     : [{ pg: page, i: w.page, sections: page.sections }];
+  // The bridge's address and pairing belong to whichever Compute & MCP row is on screen: the provider row draws them
+  // for the Local bridge provider, so the MCP row draws them too only when a search left the provider row out.
+  const computeProviderShown = body.some((b) => b.sections.some((s) => s.rows.some((r) => r.kind === "compute" && r.section === "provider")));
   return (
     <div ref={backdrop} className="prefs-backdrop">
       <div className="prefs" role="dialog" aria-modal="true" aria-label="Preferences">
@@ -242,7 +245,7 @@ export function PreferencesWindow() {
                   <section key={s.title} className="prefs-section">
                     <h3>{s.title}</h3>
                     {s.rows.map((r) => (
-                      <Setting key={r.label} row={r} p={p} outlined={!querying && w.reveal?.page === i && w.reveal.label === r.label} current={querying && current?.page === i && current.label === r.label} searching={querying} />
+                      <Setting key={r.label} row={r} p={p} outlined={!querying && w.reveal?.page === i && w.reveal.label === r.label} current={querying && current?.page === i && current.label === r.label} computeProviderShown={computeProviderShown} />
                     ))}
                   </section>
                 ))}

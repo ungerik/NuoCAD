@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filterEdition, generateModule, parseCliArgs, renderMarkdown, resolveTutorialLink } from "../scripts/gen-mcp-tutorial.js";
 import { useAgent } from "../src/ui/agent/agent.js";
 import { closeMcpTutorial, configureMcpTutorial, detectMcpEdition, openMcpTutorial, renderMcpTutorialHtml, renderMcpTutorialView, useMcpTutorial } from "../src/ui/mcpTutorial.js";
+import { statusCards } from "../src/ui/mcpTutorialTemplate.js";
 import { DEFAULT_COMPUTE, setComputeEnv, setComputeSettings, useCompute } from "../src/ui/compute.js";
 import { ComputePage } from "../src/ui/dialogs/ComputePage.js";
 import { McpTutorialWindow } from "../src/ui/dialogs/McpTutorialWindow.js";
@@ -61,9 +62,8 @@ function render(...els: Parameters<typeof createElement>[0][]): HTMLElement {
 }
 
 describe("scripts/gen-mcp-tutorial.ts", () => {
-  // Value: protects=edition filtering, tab/callout/code/link rendering, roving tabIndex, and CLI flag parsing;
-  // fails_when=edition blocks leak across editions, relative repo links break in standalone HTML, or unknown flags
-  // overwrite the generated module; why_new=new generator; seam=renderMarkdown, parseCliArgs, filterEdition.
+  // The generator keeps each edition's blocks to that edition, renders tabs, callouts, code and links (repo-relative
+  // links must still resolve from the standalone page), and refuses unknown flags rather than overwrite the module.
   it("filters edition blocks, renders tabs with roving tabindex, rewrites relative links, and enforces CLI args", () => {
     const sample = [
       "# Sample <Title> & Co",
@@ -118,11 +118,25 @@ describe("scripts/gen-mcp-tutorial.ts", () => {
     expect(parseCliArgs(["--help"])).toEqual({ kind: "help" });
     expect(parseCliArgs(["-h"])).toEqual({ kind: "help" });
     expect(parseCliArgs(["--chekc"])).toEqual({ kind: "error", message: "unknown argument: --chekc" });
+
+    // A broken tab marker fails the build instead of silently swallowing the rest of the tutorial into a tab panel.
+    const tabs = (...lines: string[]) => () => renderMarkdown(["<!-- tabs -->", ...lines].join("\n"), "web");
+    expect(tabs("<!-- tab:A -->", "a", "<!-- tab:B -->")).toThrow(/nested <!-- tab: -->/);
+    expect(tabs("<!-- /tab -->")).toThrow(/unexpected <!-- \/tab -->/);
+    expect(tabs("<!-- tab:A -->", "a", "<!-- /tabs -->")).toThrow(/unclosed <!-- tab:A --> before <!-- \/tabs -->/);
+    expect(tabs("<!-- tab:A -->", "a", "<!-- /tab -->")).toThrow(/unclosed <!-- tabs -->/);
+
+    // Two headings with the same text get distinct anchors, so the table of contents jumps to each.
+    expect(renderMarkdown("## Setup\n\n## Setup", "web").toc.map((t) => t.id)).toEqual(["setup", "setup-1"]);
+
+    // Relative links keep their fragment; in-page anchors stay in the page; a path above the repo root is left alone.
+    expect(resolveTutorialLink("compute-bridge.md#pairing")).toBe("https://github.com/ungerik/NuoCAD/blob/main/docs/compute-bridge.md#pairing");
+    expect(resolveTutorialLink("#step-1")).toBe("#step-1");
+    expect(resolveTutorialLink("../../outside.md")).toBe("../../outside.md");
   });
 
-  // Value: protects=docs/mcp-tutorial.md and src/ui/generated/mcp-tutorial.ts never drift out of sync;
-  // fails_when=the markdown is edited without running bun scripts/gen-mcp-tutorial.ts; why_new=new generated file;
-  // seam=generateModule.
+  // The committed module is exactly what the generator makes from docs/mcp-tutorial.md: an edit to the Markdown
+  // without `bun scripts/gen-mcp-tutorial.ts` fails here.
   it("matches the committed src/ui/generated/mcp-tutorial.ts file", () => {
     const md = fs.readFileSync(path.join(ROOT, "docs/mcp-tutorial.md"), "utf8");
     const generated = fs.readFileSync(path.join(ROOT, "src/ui/generated/mcp-tutorial.ts"), "utf8");
@@ -131,9 +145,8 @@ describe("scripts/gen-mcp-tutorial.ts", () => {
 });
 
 describe("Web vs Electron edition detection and HTML rendering", () => {
-  // Value: protects=Electron detection across nuocadDesktop preload, userAgent, process.versions.electron, and
-  // configureMcpTutorial cleanup (including undefined options); fails_when=configureMcpTutorial(undefined) fails to
-  // restore the prior host override on unmount; why_new=code-review finding; seam=detectMcpEdition, configureMcpTutorial.
+  // Each way the desktop edition shows itself (preload, user agent, process.versions) picks the Electron text, and
+  // unmounting a host restores the override it replaced, also when it passed no options.
   it("detects Electron from nuocadDesktop, userAgent, or process.versions.electron and restores config on cleanup", () => {
     expect(detectMcpEdition({ userAgent: "Mozilla/5.0 Chrome/140.0.0.0 Safari/537.36", electronVersion: null, desktopEdition: null })).toBe("web");
     expect(detectMcpEdition({ userAgent: "Mozilla/5.0", electronVersion: null, desktopEdition: "desktop" })).toBe("electron");
@@ -151,9 +164,8 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(detectMcpEdition({ userAgent: "Mozilla/5.0", electronVersion: null, desktopEdition: null })).toBe("web");
   });
 
-  // Value: protects=Web tutorial customization with live bridge URL, custom origin allowedOrigins caveat, and live
-  // pairing status; fails_when=web-specific steps or live settings drop out; why_new=new feature;
-  // seam=renderMcpTutorialHtml.
+  // The web edition shows the bridge address the user set, the allowedOrigins caveat on a non-default origin, and
+  // the tab's live pairing state.
   it("customizes the HTML tutorial to Web with live bridge settings and custom origin hint", () => {
     const html = renderMcpTutorialHtml({
       edition: "web",
@@ -176,9 +188,8 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(html).not.toContain("Preload IPC");
   });
 
-  // Value: protects=Electron tutorial customization with live listening/configured port in both mcpUrl and curl
-  // healthUrl, and accurate PR #83 desktop controls; fails_when=Electron hardcodes port 8765 or shows web pairing steps;
-  // why_new=PR #83 integration + code-review finding; seam=renderMcpTutorialHtml, useAgent, useCompute.
+  // The Electron edition uses the port the app listens on (or is set to) in both the MCP URL and the health check,
+  // and never shows the browser's pairing steps.
   it("customizes the HTML tutorial to Electron using live listener port and without web bridge pairing steps", () => {
     setComputeSettings({ agentAccess: true, agentPort: 8768 });
     useAgent.setState({ server: { state: "listening", port: 8770, linked: true, sessions: 1 }, link: { state: "linked" } });
@@ -202,9 +213,8 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(html).not.toContain("nuocad-bridge --mcp-setup");
   });
 
-  // Value: protects=escaping dynamic runtime values without double-escaping plain-text title; fails_when=untrusted
-  // appName/mcpUrl injects raw HTML or double-escapes & in <title>; why_new=code-review finding;
-  // seam=renderMcpTutorialView.
+  // Host-supplied values (app name, MCP URL) are escaped once: no raw HTML gets in, and the plain-text title is not
+  // escaped twice.
   it("escapes dynamic runtime values in HTML without double-escaping plain text title", () => {
     const view = renderMcpTutorialView({
       edition: "electron",
@@ -217,11 +227,36 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(view.fullHtml).not.toContain("&amp;amp;");
     expect(view.fullHtml).not.toContain('"><img src=x>');
   });
+
+  // The tutorial's status card is the first thing a user reads to learn why an agent cannot connect. Each listener and
+  // link state gets its own pill; a port held by another program must never read as "Listening & Linked" just because
+  // the window was linked before, and the holder's name (from outside the page) is escaped.
+  it("shows the status card for every Electron listener state and every Web pairing state", () => {
+    const base = { appName: "NuoCAD", bridgeUrl: "http://127.0.0.1:8765", mcpUrl: "http://127.0.0.1:8765/mcp", origin: "https://nuocad.com", agentAccess: true, paired: false, linked: false, server: null };
+    const pill = (html: string) => /<span class="pill (\w+)">([^<]*)<\/span>/.exec(html)!.slice(1);
+
+    expect(pill(statusCards("electron", { ...base, agentAccess: false, linked: true }))).toEqual(["dim", "Off (enable in Preferences › Compute &amp; MCP)"]);
+    expect(pill(statusCards("electron", { ...base, linked: true, server: { state: "taken", port: 8765, holder: "<evil>", free: 8766 } }))).toEqual(["warn", "Port 8765 in use by &lt;evil&gt;"]);
+    expect(pill(statusCards("electron", { ...base, server: { state: "taken", port: 8765, holder: null, free: null } }))).toEqual(["warn", "Port 8765 in use"]);
+    expect(pill(statusCards("electron", { ...base, linked: true, server: { state: "failed", port: 8765, message: "EACCES" } }))).toEqual(["warn", "Listener error"]);
+    expect(pill(statusCards("electron", { ...base, server: { state: "starting", port: 8765 } }))).toEqual(["warn", "Starting listener…"]);
+    expect(pill(statusCards("electron", { ...base, server: { state: "listening", port: 8765, linked: false, sessions: 0 } }))).toEqual(["ok", "Listening &amp; Linked"]);
+    expect(pill(statusCards("electron", base))).toEqual(["warn", "Enabled"]);
+
+    expect(pill(statusCards("web", { ...base, agentAccess: false, linked: true }))).toEqual(["ok", "Linked"]);
+    expect(pill(statusCards("web", { ...base, paired: true }))).toEqual(["warn", "Enabled · Waiting for bridge"]);
+    expect(pill(statusCards("web", base))).toEqual(["warn", "Enabled · Not paired yet"]);
+    expect(pill(statusCards("web", { ...base, agentAccess: false }))).toEqual(["dim", "Off (enable in Preferences › Compute &amp; MCP)"]);
+
+    // The allowedOrigins hint shows only for an origin the bridge does not allow by default (and never for an opaque
+    // "null" origin such as a file:// page).
+    for (const origin of ["https://nuocad.com", "http://localhost:5173", "null", ""]) expect(statusCards("web", { ...base, origin })).not.toContain("Custom Origin");
+    expect(statusCards("web", { ...base, origin: "https://cad.example" })).toContain("<code>https://cad.example</code>");
+  });
 });
 
 describe("Help › MCP Tutorial menu, viewer, and modal key guards", () => {
-  // Value: protects=Help › MCP Tutorial opens a Blob tab with opener cleared; fails_when=menu item disappears or leaves
-  // window.opener attached; why_new=new Help menu item; seam=AppBar, openMcpTutorial.
+  // Help › MCP Tutorial opens the page in a new tab that cannot reach back through window.opener.
   it("appears in the Help menu and opens a Blob tab with opener cleared", async () => {
     await connected();
     const fakeWin = { opener: window as Window | null };
@@ -243,10 +278,8 @@ describe("Help › MCP Tutorial menu, viewer, and modal key guards", () => {
     expect(useMcpTutorial.getState().open).toBe(false);
   });
 
-  // Value: protects=CSP-safe modal fallback (no iframe), click + keyboard ArrowRight/ArrowLeft tab navigation,
-  // anyModalOpen() blocking Ctrl+, behind the modal, and Esc closing cleanly; fails_when=capture-phase stopPropagation
-  // kills arrow keys on tabs or Ctrl+, opens Preferences behind the tutorial; why_new=code-review findings;
-  // seam=McpTutorialWindow, installKeys, anyModalOpen.
+  // With pop-ups blocked the tutorial opens in the in-app window (no iframe, for Electron's CSP): arrow keys move
+  // between tabs, Ctrl+, does not open Preferences behind it, and Esc closes it.
   it("falls back to a CSP-safe modal, supports click + arrow-key tabs, blocks global shortcuts, and closes on Esc", async () => {
     await connected();
     vi.spyOn(window, "open").mockReturnValue(null);
@@ -290,9 +323,8 @@ describe("Help › MCP Tutorial menu, viewer, and modal key guards", () => {
     }
   });
 
-  // Value: protects=opening MCP Tutorial modal from Preferences and pressing Esc closes ONLY the tutorial without
-  // cancelling Preferences or reverting un-applied edits; fails_when=Preferences' earlier capture keydown listener
-  // intercepts Esc and reverts agentAccess; why_new=code-review finding; seam=PreferencesWindow + McpTutorialWindow.
+  // Esc in a tutorial opened from Preferences closes the tutorial alone: Preferences stays open and keeps the edits
+  // the user has not applied yet.
   it("preserves unsaved Preferences changes when MCP Tutorial modal opens from Preferences and closes with Esc", () => {
     vi.spyOn(window, "open").mockReturnValue(null);
     openPreferences("Compute");
@@ -334,9 +366,8 @@ describe("Help › MCP Tutorial menu, viewer, and modal key guards", () => {
 });
 
 describe("Preferences › Compute & MCP UX improvements", () => {
-  // Value: protects=Compute & MCP discoverability, MCP-only search result, pairing visible when searching MCP even
-  // with provider="bridge", and the Open MCP Tutorial… link; fails_when=MCP is hidden under Compute or searching MCP
-  // hides pairing controls; why_new=UX improvements + code-review finding; seam=PreferencesWindow, PAGES.
+  // Searching "MCP" finds the Compute & MCP page's MCP row, which keeps the pairing controls even with the Local
+  // bridge provider chosen, and links to the tutorial.
   it("labels the page Compute & MCP, surfaces MCP directly in search with pairing visible, and links the tutorial", () => {
     const computePage = PAGES.find((p) => p.id === "Compute")!;
     expect(computePage.label).toBe("Compute & MCP");
@@ -364,10 +395,8 @@ describe("Preferences › Compute & MCP UX improvements", () => {
     expect(customOpen).toHaveBeenCalledTimes(1);
   });
 
-  // Value: protects=Enter in the Pairing code field submits pairing even inside a live PreferencesWindow (whose
-  // capture keydown listener must not swallow Enter inside text inputs); fails_when=Preferences.tsx calls
-  // stopPropagation() on window capture before React's onKeyDown runs; why_new=code-review finding;
-  // seam=PreferencesWindow + ComputePage.
+  // Enter in the Pairing code field pairs, also inside the Preferences window, whose capture-phase key handler must
+  // let Enter through to text fields.
   it("submits the pairing code on Enter inside PreferencesWindow", async () => {
     const sent: string[] = [];
     const mockToken = "bridgeTOKEN_0123456789_ABCD_EFGH";
@@ -395,8 +424,7 @@ describe("Preferences › Compute & MCP UX improvements", () => {
     expect(useCompute.getState().settings.bridgeToken).toBe(mockToken);
   });
 
-  // Value: protects=typing letters routes to Preferences search when a checkbox has focus; fails_when=checkbox is
-  // treated as a text input by Preferences' key handler; why_new=UX fix; seam=PreferencesWindow.
+  // With a checkbox focused, typed letters go to the Preferences search box.
   it("lets typing search Preferences even when a checkbox has focus", () => {
     openPreferences("Compute");
     const el = render(PreferencesWindow);
@@ -406,5 +434,24 @@ describe("Preferences › Compute & MCP UX improvements", () => {
       checkbox.dispatchEvent(new KeyboardEvent("keydown", { key: "m", bubbles: true, cancelable: true }));
     });
     expect(usePrefsWindow.getState().filter).toBe("m");
+  });
+
+  // The Compute & MCP page draws its two rows separately, and the MCP row adds the bridge's address and pairing while
+  // searching. A search both rows match ("pairing", "Local bridge") with the Local bridge provider chosen must still
+  // show one Bridge address and one Pairing code field, not a copy under each row with its own half-typed code.
+  it("shows the bridge's address and pairing once when a search matches both Compute & MCP rows", () => {
+    setComputeSettings({ provider: "bridge", agentAccess: true });
+    openPreferences("Compute");
+    const el = render(PreferencesWindow);
+    expect(el.querySelectorAll('input[aria-label="Pairing code"]').length).toBe(1);
+    const search = el.querySelector<HTMLInputElement>(".prefs-search")!;
+    for (const query of ["MCP", "Unlimited", "pairing", "Local bridge"]) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, query);
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect([query, el.querySelectorAll('input[aria-label="Pairing code"]').length]).toEqual([query, 1]);
+      expect([query, el.querySelectorAll('input[aria-label="Bridge address"]').length]).toEqual([query, 1]);
+    }
   });
 });

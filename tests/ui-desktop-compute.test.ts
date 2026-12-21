@@ -150,10 +150,20 @@ describe("compute in the desktop edition", () => {
       expect(host.textContent).toContain("Let a local agent work in this window");
       expect(host.textContent).toContain("Port 8765 is in use by nuocad-bridge");
       expect(host.textContent).not.toContain("Pairing");
+      // The pill beside the checkbox follows the listener first: a taken port reads as such even while the window's
+      // link still says linked, as the Agent chip does.
+      const pill = () => host.querySelector<HTMLElement>(".mcp-pill")!;
+      act(() => useAgent.setState({ link: { state: "linked" } }));
+      expect([pill().textContent, pill().className]).toEqual(["Port in use", "mcp-pill bad"]);
       const use = [...host.querySelectorAll("button")].find((b) => b.textContent === "Use Port 8766")!;
       act(() => use.click());
       expect(m.useCompute.getState().settings.agentPort).toBe(8766);
+      act(() => useAgent.setState({ server: { state: "starting", port: 8766 } }));
+      expect([pill().textContent, pill().className]).toEqual(["Starting…", "mcp-pill warn"]);
+      act(() => useAgent.setState({ server: { state: "failed", port: 8766, message: "EACCES" } }));
+      expect([pill().textContent, pill().className]).toEqual(["Not listening", "mcp-pill bad"]);
       act(() => useAgent.setState({ server: { state: "listening", port: 8766, linked: true, sessions: 1 }, link: { state: "linked" } }));
+      expect([pill().textContent, pill().className]).toEqual(["Linked", "mcp-pill ok"]);
       expect(host.textContent).toContain("Listening at http://127.0.0.1:8766/mcp · 1 agent session.");
       expect(host.textContent).toContain("works in this window");
       const copy = [...host.querySelectorAll("button")].find((b) => b.textContent === "Copy Setup Commands")!;
