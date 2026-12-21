@@ -210,7 +210,7 @@ export async function removeRequirement(row: RequirementRow): Promise<void> {
   const s = useStore.getState();
   let weaken: { reason: string } | undefined;
   if (isUnmet(row.status)) {
-    const reason = askUser(`"${row.prose}" is ${statusText(row.status)}. Removing it weakens the design's limits: say why.`);
+    const reason = await askUser(`"${row.prose}" is ${statusText(row.status)}. Removing it weakens the design's limits: say why.`);
     if (reason === null) return;
     if (!reason.trim()) return s.say("Remove requirement: a requirement not met is removed only with why", true);
     weaken = { reason: reason.trim() };

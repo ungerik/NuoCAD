@@ -89,6 +89,13 @@ too: deleting an old `lgpl-sources-*` release leaves the offer to be met by hand
 A host other than nuocad.com builds with `bun run build:distribution` (README, "Notices"), which puts the archives
 beside `licences.txt` in `sources/` and carries no offer: that host distributes the source itself.
 
+The desktop app (docs/plans/2026-12-20-electron-edition.md, step EL4) links the same release: its download sits on the
+same repository's releases, LGPL 2.1 §6(d)'s "same place". `.github/workflows/release.yml` publishes a version only
+once the archives' release its `licences.txt` names is public with every file, which this workflow makes on the push
+to `main` the tag's commit came with. Every desktop version still downloadable keeps that release in use, not only the
+latest one. Electron's own LGPL libraries (FFmpeg, Blink's parts from WebKit and KHTML) are not in these archives: the
+desktop app's `licences.txt` makes a written offer for them instead (`electronNotice` in `vite.config.ts`).
+
 ## Legal pages
 
 nuocad.com has its own **legal notice** (`/legal-notice/`, the operator's Impressum under § 5 ECG and § 25 MedienG)
@@ -97,13 +104,17 @@ release beside the app; they load nothing from elsewhere, and the host serves th
 `/assets/`. The app's Help menu links both, Help › About NuoCAD shows them too, with the copyright (© Erik Unger), a
 link to the licence and the source on GitHub. Only nuocad.com's release holds the pages and sets the links:
 `scripts/build-release.sh` builds with `VITE_LEGAL_LINKS=nuocad.com`, and `src/ui/main.tsx` sets them
-(`src/ui/about.ts`) only then. Any other build (`bun run build:distribution`, the dev server) and an embedding app
-have their own operator and show none; whoever hosts such a build links legal pages of their own.
+(`src/ui/about.ts`) only then. The desktop app, which the same operator distributes, links the site's pages
+(`https://nuocad.com/...`, opened in the browser): `scripts/electron-package.ts` builds with `VITE_EDITION=desktop`.
+Any other build (`bun run build:distribution`, the dev server) and an embedding app have their own operator and show
+none; whoever hosts such a build links legal pages of their own.
 
 The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
 designs stay on the visitor's computer, preferences are in the browser's localStorage, voice notes are saved in the
 design, nuocad-bridge on `127.0.0.1` is reached only when the visitor turns it on, and a Vectorize service gets the
-picture only when the visitor chooses one. A change to any of that (a feature that sends data off the computer, a
+picture only when the visitor chooses one. Its section on the desktop app says the same for the app, where the main
+process keeps the preferences and the service's token, and This computer runs nuocad-bridge's programs. A change to
+any of that (a feature that sends data off the computer, a
 third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
 
 ## Unported placeholders and visitor wording

@@ -61,6 +61,15 @@ case "$LANE" in
       { ! grep -rqF "Coming later:" "$out/assets" || { echo "a plain build bundles nuocad.com'"'"'s visitor wording (main.tsx)" >&2; false; }; } &&
       bash scripts/lib/check-unported-bundle.sh "$out/assets" &&
       grep -rqF "ledger: not_started" "$out/assets" && rm -rf "$out"'
+    # The desktop app's build for GitHub Releases (scripts/electron-package.ts --release) links nuocad.com's legal pages
+    # online and bundles the visitor wording; its local package keeps the developer wording (main.tsx).
+    stage "desktop release build (vite)" sh -c 'out=$(mktemp -d); dev=$(mktemp -d) &&
+      VITE_EDITION=desktop VITE_DESKTOP_RELEASE=github bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null &&
+      VITE_EDITION=desktop bunx vite build --logLevel error --outDir "$dev" --emptyOutDir >/dev/null &&
+      { grep -rqF "https://nuocad.com/legal-notice/" "$out/assets" || { echo "the desktop release does not link nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } &&
+      { grep -rqF "Coming later: rolling back the history" "$out/assets" || { echo "the desktop release does not bundle the visitor wording (main.tsx)" >&2; false; }; } &&
+      { ! grep -rqF "Coming later:" "$dev/assets" || { echo "a local desktop package bundles the visitor wording (main.tsx)" >&2; false; }; } &&
+      rm -rf "$out" "$dev"'
     ;;
 esac
 case "$LANE" in

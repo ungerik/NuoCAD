@@ -72,23 +72,73 @@ export function openAiChatAdapter(name: string, c: OpenAiChatAdapterConfig, env:
 
 const group = process.platform !== "win32";
 
-/** Sends `signal` to the program and everything it started (its process group). */
+/** Sends `signal` to the program and everything it started: its process group, or on Windows (no groups, no signals)
+ *  its process tree, ended by taskkill. */
 export function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
   try {
     if (group) process.kill(-child.pid, signal);
-    else child.kill(signal);
+    else spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).once("error", () => child.kill(signal));
   } catch {
     child.kill(signal);
   }
 }
 
-/** SIGTERM, then SIGKILL after `graceMs` if it is still there. */
-export function stopTree(child: ChildProcess, graceMs = 3000): void {
-  killTree(child, "SIGTERM");
-  const t = setTimeout(() => killTree(child, "SIGKILL"), graceMs);
-  t.unref?.();
-  child.once("exit", () => clearTimeout(t));
+/** Whether anything of the process group `pid` is left (a program it started may outlive it). */
+function groupLeft(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Programs whose process group was empty when they exited: the group's id may be another program's by now (process
+ *  ids are reused), so nothing is sent to it again. */
+const emptied = new WeakSet<ChildProcess>();
+const watched = new WeakSet<ChildProcess>();
+/** Notes, when `child` exits, whether its group went with it. Called at its start, so it is known however much later a
+ *  stop comes. */
+export function watchGroup(child: ChildProcess): void {
+  if (!group || watched.has(child) || child.pid === undefined) return;
+  watched.add(child);
+  const pid = child.pid;
+  child.once("exit", () => !groupLeft(pid) && emptied.add(child));
+}
+
+/** SIGTERM to the program and what it started, then SIGKILL after `graceMs` to whatever of them is still there; the
+ *  program leaving first does not spare the rest of its group. Settles once all of it is gone, or a second after the
+ *  SIGKILL at the latest, and never signals a group that was empty when its program exited. */
+export function stopTree(child: ChildProcess, graceMs = 3000): Promise<void> {
+  const pid = child.pid;
+  if (pid === undefined) return Promise.resolve();
+  watchGroup(child);
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  const left = () => (group ? !emptied.has(child) && groupLeft(pid) : !exited());
+  const send = (signal: NodeJS.Signals) => {
+    if (!group) return killTree(child, signal);
+    if (emptied.has(child)) return;
+    try {
+      process.kill(-pid, signal);
+    } catch {
+      if (!exited()) child.kill(signal);
+    }
+  };
+  if (!left()) return Promise.resolve();
+  send("SIGTERM");
+  const started = Date.now();
+  let killed = false;
+  return new Promise((resolve) => {
+    const look = () => {
+      if (!left()) return resolve();
+      const ms = Date.now() - started;
+      if (!killed && ms >= graceMs) (killed = true), send("SIGKILL");
+      if (killed && ms >= graceMs + 1000) return resolve();
+      setTimeout(look, 50);
+    };
+    look();
+  });
 }
 
 /** The last `n` characters of a growing text. */
@@ -112,6 +162,7 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
           return reject(new ComputeError("server", `adapter ${name} could not start ${program}: ${errorText(e)}`));
         }
         owned.add(child);
+        watchGroup(child);
         let settled = false, out = 0, buf = "", stderr = "", result: { ok: unknown } | { err: ComputeError } | null = null;
         const finish = (r: { ok: unknown } | { err: ComputeError }) => {
           if (settled) return;
@@ -121,9 +172,14 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
           if ("ok" in r) resolve(r.ok);
           else reject(r.err);
         };
+        // A job ends once its program has: a slot (an adapter's concurrency) it frees is free, not still held by a
+        // program that is still stopping.
+        let stopping = false;
         const fail = (err: ComputeError) => {
-          stopTree(child);
-          finish({ err });
+          if (settled || stopping) return;
+          stopping = true;
+          // Stays among the owned programs until all of it is gone, so a quit meanwhile waits for it too.
+          void stopTree(child).then(() => (owned.delete(child), finish({ err })));
         };
         const onAbort = () => fail(new ComputeError("cancelled", "Cancelled."));
         ctx.signal.addEventListener("abort", onAbort);
@@ -164,15 +220,15 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
         child.stdin!.on("error", () => undefined); // a program that never reads its input
         child.stdin!.end(`${JSON.stringify({ kind, input })}\n`);
         child.on("error", (e) => fail(new ComputeError("server", `adapter ${name} could not run ${program}: ${e.message}`)));
-        child.on("exit", () => owned.delete(child));
         // Settle on "close", after the program's output is read to its end: "exit" can come while the last of it (the
         // result line, often) is still in the pipe.
         child.on("close", (code, signal) => {
-          owned.delete(child);
+          if (!stopping) owned.delete(child);
           buf += outText.end();
           stderr = tail(stderr + errText.end());
           if (buf.trim()) line(buf.trim());
-          if (settled) return;
+          // Being stopped: the job ends with why it was (cancelled, a timeout), once all of the program has gone.
+          if (settled || stopping) return;
           if (result && "err" in result) return finish(result);
           if (result && code === 0) return finish(result);
           const why = signal ? `was killed (${signal})` : `exited with ${code}`;

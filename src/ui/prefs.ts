@@ -94,10 +94,14 @@ export interface Prefs {
   readonly save_mesh_units: "mm" | "cm" | "m" | "in" | "ft";
   readonly save_mesh_bodies: "selected" | "visible" | "all";
   readonly save_mesh_per_body: boolean;
+  /** The desktop app checks GitHub Releases for a newer version by itself (NuoCAD's own, docs/plans/2026-12-20-
+   *  electron-edition.md EL5); Help › Check for Updates works either way. */
+  readonly check_for_updates: boolean;
 }
 
-/** The Preferences pages: upstream's, and NuoCAD's own Compute (its settings are src/ui/compute.ts's, not fields here). */
-export type PageId = "Appearance" | "Design" | "Sketch" | "Tools" | "Navigation" | "Shortcuts" | "Compute";
+/** The Preferences pages: upstream's, and NuoCAD's own Compute (its settings are src/ui/compute.ts's, not fields here).
+ *  General holds only the desktop app's update setting so far, and only the desktop app shows it. */
+export type PageId = "General" | "Appearance" | "Design" | "Sketch" | "Tools" | "Navigation" | "Shortcuts" | "Compute";
 
 /** What a stored value must be to be taken (anything else falls back to the field's default). */
 type Check<T> = (v: unknown) => v is T;
@@ -196,6 +200,7 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   save_mesh_units: { default: "mm", page: null, check: oneOf("mm", "cm", "m", "in", "ft") },
   save_mesh_bodies: { default: "visible", page: null, check: oneOf("selected", "visible", "all") },
   save_mesh_per_body: { default: false, page: null, check: bool },
+  check_for_updates: { default: true, page: "General", check: bool },
 };
 
 const KEYS = Object.keys(FIELDS) as (keyof Prefs)[];

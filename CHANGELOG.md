@@ -4,6 +4,125 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the desktop edition (Electron, steps EL1 to EL6) (2026-12-20)
+
+Steps **EL1** to **EL6** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
+(macOS, Windows and Linux builds from GitHub Releases, macOS signed, updates installed in place, the first release
+free to go without the agent link, a written offer for Electron's LGPL libraries, nuocad.com's legal links in the
+app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port iteration: no solidcraft commit.
+
+- **The window (`src/electron/main.ts`):** the browser app's build (`dist/app`) in an Electron 45.8.2 window, served
+  from `app://nuocad/`, a standard and secure scheme, so storage, the module worker and WASM behave as on https. Node
+  integration off, context isolation and the sandbox on; no navigation off the app, links open in the user's browser,
+  no new windows or webviews; the microphone (voice notes), clipboard writes, picked files and full screen granted to
+  the app's own page only; IPC accepted from the window's main frame only; one instance; a native menu with the app
+  menu, Edit and Window (the app keeps its own menu bar).
+- **Served files (`src/electron/appFiles.ts`):** a URL maps to a file inside the app folder or to nothing; WASM as
+  `application/wasm`; the HTML under a Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval'`, no frames,
+  plugins or form posts).
+- **The preload (`src/electron/preload.ts`, `api.ts`):** `window.nuocadDesktop` with the edition, version and
+  platform, and `ready()`, which the app calls once its runtime answered (`src/ui/main.tsx`).
+- **Running it:** `bun run electron` (builds, then opens), `bun run electron:dev` (on Vite's dev server, unpackaged
+  only), and `--smoke`, which opens the window on a fresh profile and exits 0 once the CAD runtime answered;
+  `tests/electron.test.ts` runs it (skipped without the Electron binary or a display) beside the URL mapping's tests.
+  The smoke run also reports the web APIs the app needs in the window (the File System Access pickers for Open, Save
+  and Also save as, the microphone and MediaRecorder for voice notes, the clipboard, storage): all there.
+- **What the desktop does differently (EL2):** the window's title is the design's name, with macOS's edited mark or a
+  `•` while it has unsaved changes; closing it then asks (Discard Changes or Cancel) where Electron would refuse the
+  close without a word; Help › Licences and source opens in a window of the app's own, without scripts; About says
+  "desktop".
+- **Downloads in the web edition (`src/ui/desktop.ts`):** Help › Download the Desktop App links the newest release's
+  file for the visitor's system (`releases/latest/download/NuoCAD-mac-arm64.dmg`, `NuoCAD-win-x64.exe`,
+  `NuoCAD-linux-x64.AppImage`), or the release page where there is none; About lists all three. Only the app's own web
+  edition offers it, not an embedding app or the desktop app. The files appear with EL4's first release.
+- **Compute in the main process (EL3, `src/electron/compute.ts`; docs/compute-bridge.md "Electron"):** the
+  `ComputeHost` runs there over Electron's `net.fetch`; the page sends the provider's fields and its tasks over IPC and
+  gets the results, progress and cancel as before. The HF token goes to the main process once and stays there,
+  encrypted by the system's keychain (`safeStorage`), or in a file only the user can read where there is none; a token
+  left in the page's storage moves there at start (once) and leaves the page then, even if it could not be kept on
+  disk; Preferences' Cancel never brings a forgotten one back. The token goes only to huggingface.co, the default Space, or the one address it was
+  kept for (a Space or an Inference Endpoint runs its maker's code), over https or on this computer; an address that
+  does not parse gets none. Preferences says when it could not be kept or removed, and no copy is left beside the
+  file. A job reads the settings once and waits its turn on a program that runs a set number of jobs; a cancel, a
+  timeout and quitting end everything the program started, its process group (`taskkill /T` on Windows), before the
+  job ends or the app goes (nuocad-bridge's own shutdown too); a crash or reload of the window cancels its jobs. A
+  task names the provider the page set out with (Vectorize prepares the picture first), and the main process refuses
+  it if Preferences changed the provider since. On Linux, Chromium's `basic_text` fallback (no secret service) counts
+  as no keychain: the token is kept, and said to be kept, as a file only the user can read. The keychain is touched
+  only to read or keep a token: a start with none kept never makes macOS ask for the login password, which it does
+  for every new ad hoc signature (each local build, each test run of the real app).
+  **This computer** replaces Local bridge in the desktop app: the
+  programs of nuocad-bridge's config file run in the app itself, no bridge, no pairing. The page's policy no longer
+  lets it reach web servers. `wireOutput` (`src/compute/bridgeClient.ts`) reads a job's result for the bridge client and
+  the desktop alike.
+- **Packaging (EL4, `bun run package:desktop [--mac | --win | --linux] [--dir] [--release]`,
+  `scripts/electron-package.ts`):** electron-builder 26.18.0 makes `NuoCAD-mac-arm64.dmg` and `.zip`,
+  `NuoCAD-win-x64.exe` (NSIS, for the user's account) and `NuoCAD-linux-x64.AppImage`, with the `latest*.yml` files
+  updates will read, from an app staged with its own `package.json` (no npm dependencies inside) and the `.wasm` files
+  unpacked beside `app.asar`. macOS is signed and notarized when the Apple secrets are there, else signed ad hoc;
+  Windows is not signed. Electron's fuses are set: the app cannot be started as plain Node, with `NODE_OPTIONS` or
+  with `--inspect`, and loads only its own `app.asar`, whose hash is checked. A local macOS build is signed with
+  "NuoCAD Local Signing" where `scripts/macos-local-signing.sh` made it (a self-signed certificate trusted for code
+  signing on that Mac), so every local build keeps one identity and the keychain's "Always Allow" lasts; a `--release`
+  build never uses it. The icon comes from the logo (`scripts/gen-brand-icons.sh` now also renders
+  `src/electron/resources/icon.png`).
+- **The release (`.github/workflows/release.yml`):** a version tag also builds the desktop app on macOS, Windows and
+  Linux runners; the release starts as a draft, gets the tarball and every desktop file, and is published as the latest
+  only once the source archives' release its `licences.txt` links is public, and marked Latest only when it is the
+  highest `vX.Y.Z` (one release published at a time); a release with only some of the desktop files fails rather
+  than being filled in.
+- **`.nuocad` files open the app:** the system hands the file to the main process (macOS's open-file event, the
+  arguments on Windows and Linux, also to the running app), which reads it and gives the page its bytes; the page asks
+  before dropping unsaved changes, as File › Open does (`openGiven` in `src/ui/file.ts`). A file opened, a new start
+  or the Dock icon while the app quits starts it again once it has ended, with the files (on Linux the version
+  Restart to Update installed starts so), instead of being lost.
+- **Asking for a line of text:** removing a requirement that is not met asks why in a window of the app's own
+  (`src/ui/ask.ts`, `dialogs/AskWindow.tsx`), in both editions: Electron has no `prompt()`, so the desktop app removed
+  nothing.
+- **The desktop's notices:** its `licences.txt` names the app as the place that ships the LGPL libraries, adds
+  Electron's licence and a written offer of FFmpeg's and Chromium's source (LGPL 2.1 §6(c)); About links Chromium's
+  licences, and Help and About link nuocad.com's legal notice and privacy policy, whose new section describes the
+  desktop app (`site/privacy/index.html`): what of the browser app's section holds for it, agent access through the
+  app's own listener on 127.0.0.1 (no nuocad-bridge, no pairing token in browser storage; the client credential and
+  the port in files only the user's account can read), This computer without nuocad-bridge, where the HF token is
+  kept, and that an update check sends no install id.
+- **Updates (EL5, `src/electron/updates.ts`, `src/ui/updates.ts`):** electron-updater 6.8.11 asks GitHub Releases a
+  short while after the start and then daily, downloads a new version in the background, and installs it on quit or
+  by Help › Restart to Update; Help › Check for Updates asks at once. Preferences › General (desktop only) has Check
+  for updates automatically. A build that cannot replace itself (macOS signed ad hoc) says a new version is out and
+  offers its download; a local package never updates; a downloaded version that fails to install says so in a dialog,
+  the window opens again, and Check for Updates fetches it again. On macOS a downloaded version Squirrel.Mac then
+  refuses is no longer offered for Restart to Update (which waited for ever with no window), and a failed background
+  download raises nothing unhandled. The id electron-updater keeps for each install (`x-user-staging-id`) goes to
+  GitHub empty. The privacy policy says what the checks send to GitHub and how to turn them off.
+- **The release's wording:** the build for GitHub Releases (`--release`) words what is not ported yet for users, as
+  nuocad.com does (`VISITOR_WORDING`); a local package keeps the developer wording. The package script refuses a
+  build with the wrong one, and `scripts/test.sh` gets a stage that builds both ("desktop release build").
+- **Agents in the desktop app (EL6, agent views V6; `src/electron/agentServer.ts`, `src/ui/agent/windowLink.ts`):**
+  with Preferences › Compute › Agent access on, the main process serves MCP on 127.0.0.1 (port 8765 by default,
+  nuocad-bridge's) with the bridge's relay, and the window answers its requests over IPC with the same tools a tab
+  uses: Claude Code and Codex work in the window with no bridge installed and no pairing. The bridge's checks hold
+  (the Host name, no web page, the client credential, which is the bridge's own file, so one `claude mcp add` reaches
+  either), the port goes in `bridge-current.port`, and `nuocad-mcp`'s auto mode relays to the window as it does to a
+  tab. A reload, a crash or a closed window answers the calls it held Unavailable at once. A port nuocad-bridge (or
+  another program) holds is named, with Use Port N for the next free one; Copy Setup Commands puts the commands for
+  Claude Code and Codex, credential included, on the clipboard without the credential entering the page; Open MCP
+  Debug Window opens the bridge's debug page in a window of its own. The page's Content-Security-Policy no longer
+  reaches loopback.
+- **The relay, both editions (`src/bridge/relay.ts`):** a tab is a port (`link`), which the bridge's `/v1/tab/` routes
+  and the desktop's IPC both use, and every request it forwards has an upper bound (a batch's hour and 15 minutes),
+  past which it answers Unavailable, side effects unknown. An answer too large for the link goes back as an error for
+  the same request (`src/ui/agent/answerer.ts`, the answering code both links share). Before, either left the call
+  Running and its session's changes refused Busy until the tab reloaded (PR #69's review). At the bound the relay also
+  tells the tab to drop the change, so a change still waiting its turn never runs after the agent was told Unavailable;
+  queued changes are dropped when the link ends; an answer that cannot be carried, or an error too long, comes back as
+  a short error at once. An answer whose POST the network refused is left to the relay's bound, not reported as one
+  the link cannot carry. An error the desktop's listener reports after it listens is logged; it goes on listening and
+  says so.
+- **Checks:** `tests/electron-agent.test.ts` (the listener and the window's link), a smoke run of the real window with
+  an agent's call (`tests/electron.test.ts`, `NUOCAD_SMOKE_AGENT_PORT`), and the bridge's upper bound and too-large
+  answer (`tests/bridge-long-calls.test.ts`); by hand, Claude Code and Codex against the window.
+
 ## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A3a (linked STEP

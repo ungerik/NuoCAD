@@ -130,6 +130,19 @@ export function wireInput(task: ComputeTask): Record<string, unknown> {
   return { ...task.input };
 }
 
+/** A job's result as the wire carries it, as the task's output: `svg.vectorize`'s checked and given its meta; another
+ *  kind's as it came. Also how the desktop edition reads a local program's result (src/electron/compute.ts). */
+export function wireOutput<T extends ComputeTask>(task: T, result: unknown, provider: SvgVectorizeOutput["meta"]["provider"], elapsedMs: number): TaskOutput<T> {
+  if (task.kind !== "svg.vectorize") return result as TaskOutput<T>;
+  const r = result as { svg?: unknown; meta?: { model?: unknown; tokens?: unknown; takes?: unknown } } | null;
+  if (!r || typeof r.svg !== "string") throw new ComputeError("malformed", "The result holds no SVG.");
+  const out: SvgVectorizeOutput = {
+    svg: r.svg,
+    meta: { provider, model: typeof r.meta?.model === "string" ? r.meta.model : "Unlimited-SVG", tokens: typeof r.meta?.tokens === "number" ? r.meta.tokens : null, takes: typeof r.meta?.takes === "number" ? r.meta.takes : 1, elapsedMs },
+  };
+  return out as TaskOutput<T>;
+}
+
 /** Runs `task` as a bridge job and follows its events to the result. */
 export async function runOnBridge<T extends ComputeTask>(env: ComputeEnv, url: string, token: string, task: T, opts: RunOptions = {}): Promise<TaskOutput<T>> {
   const root = rootOrThrow(url);
@@ -181,16 +194,7 @@ export async function runOnBridge<T extends ComputeTask>(env: ComputeEnv, url: s
     }
     d.check();
     if (!ended) throw new ComputeError("server", "The bridge's event stream ended before the job did.", { retryable: true });
-    if (task.kind === "svg.vectorize") {
-      const r = result as { svg?: unknown; meta?: { model?: unknown; tokens?: unknown; takes?: unknown } };
-      if (!r || typeof r.svg !== "string") throw new ComputeError("malformed", "The bridge's result holds no SVG.");
-      const out: SvgVectorizeOutput = {
-        svg: r.svg,
-        meta: { provider: "bridge", model: typeof r.meta?.model === "string" ? r.meta.model : "Unlimited-SVG", tokens: typeof r.meta?.tokens === "number" ? r.meta.tokens : null, takes: typeof r.meta?.takes === "number" ? r.meta.takes : 1, elapsedMs: now() - started },
-      };
-      return out as TaskOutput<T>;
-    }
-    return result as TaskOutput<T>;
+    return wireOutput(task, result, "bridge", now() - started);
   } finally {
     d.dispose();
     // Cancelled, timed out or failed on this side while the job still runs: stop it on the bridge (not awaited by the
