@@ -10,6 +10,7 @@
 @import "@fontsource-variable/inter";
 @import "tailwindcss";
 @import "../styles.css" layer(legacy);
+@import "./shell.css";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));

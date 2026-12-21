@@ -1,0 +1,714 @@
+/* Stage T3: Modernized shell, chrome, floating menus/tooltips, browser, timeline, and viewport HUD overlays.
+   Uses T3 Code's semantic Tailwind v4 tokens (--background, --card, --popover, --sidebar, --toolbar, --border, etc.)
+   while preserving semantic hook class names asserted by existing UI tests (.toolbar, .panel, .menu, .tip, etc.). */
+
+@layer components {
+  .app {
+    display: grid;
+    grid-template-rows: 36px 92px 1fr 30px 42px;
+    height: 100%;
+    background: var(--color-background);
+    color: var(--color-foreground);
+  }
+
+  .main {
+    display: flex;
+    min-height: 0;
+  }
+
+  /* ---- App bar ---- */
+  .appbar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 36px;
+    background: var(--color-toolbar);
+    color: var(--color-toolbar-foreground);
+    border-bottom: 1px solid var(--color-toolbar-border);
+  }
+
+  .appbar .brand {
+    position: static;
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border-radius: 4px;
+  }
+
+  .appbar .wordmark {
+    position: static;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--color-foreground);
+    margin-right: 4px;
+  }
+
+  .appbar .file {
+    position: static;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: var(--control-radius);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-toolbar-foreground);
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .appbar .file:hover,
+  .appbar .file.open {
+    background: var(--color-toolbar-control-hover);
+    border-color: var(--color-border);
+  }
+
+  .appbar .iconbtn,
+  .appbar .rbtn {
+    position: static;
+    width: 26px;
+    height: 26px;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: var(--control-radius);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--color-toolbar-foreground);
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+
+  .appbar .iconbtn:hover:not(:disabled),
+  .appbar .rbtn:hover:not(:disabled) {
+    background: var(--color-toolbar-control-hover);
+    border-color: var(--color-border);
+  }
+
+  .appbar .iconbtn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .appbar .tabs {
+    position: static;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .appbar .doctab {
+    position: relative;
+    height: 26px;
+    border-radius: var(--control-radius);
+    border: 1px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-muted-foreground);
+    background: transparent;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .appbar .doctab.home {
+    width: auto;
+    padding: 0 9px;
+  }
+
+  .appbar .doctab.home:hover {
+    background: var(--color-toolbar-control-hover);
+    color: var(--color-foreground);
+  }
+
+  .appbar .doctab.active {
+    background: var(--color-card);
+    border-color: var(--color-border);
+    color: var(--color-foreground);
+    max-width: 240px;
+    min-width: 140px;
+    padding-right: 24px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  }
+
+  .appbar .doctab .dirty {
+    margin-left: 5px;
+    color: var(--color-primary);
+    font-weight: 700;
+  }
+
+  .appbar .doctab .close {
+    position: absolute;
+    right: 5px;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .appbar .doctab .close:hover {
+    opacity: 1;
+    background: var(--color-muted);
+  }
+
+  .appbar .right {
+    position: static;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .appbar .version {
+    color: var(--color-muted-foreground);
+    font-size: 11px;
+    margin-left: 4px;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .appbar .agentchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    max-width: 300px;
+    padding: 0 9px;
+    border: 1px solid var(--color-border);
+    border-radius: 9999px;
+    background: var(--color-card);
+    color: var(--color-foreground);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .appbar .agentchip:hover {
+    background: var(--color-accent);
+  }
+
+  .appbar .agentchip .dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--color-muted-foreground);
+  }
+
+  .appbar .agentchip.linked .dot {
+    background: var(--color-success);
+  }
+
+  .appbar .agentchip.busy .dot {
+    background: var(--color-primary);
+  }
+
+  .appbar .agentchip.bad .dot {
+    background: var(--color-error);
+  }
+
+  /* ---- Ribbon toolbar ---- */
+  .toolbar {
+    background: var(--color-toolbar);
+    border-bottom: 1px solid var(--color-toolbar-border);
+    height: 92px;
+    position: relative;
+  }
+
+  .workspace {
+    position: absolute;
+    left: 6px;
+    top: 5px;
+    width: 98px;
+    height: 81px;
+    border-radius: 8px;
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: default;
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .workspace:hover {
+    border-color: var(--color-input);
+    background: var(--color-toolbar-control-hover);
+  }
+
+  .workspace .name {
+    font-size: 11.5px;
+    font-weight: 600;
+    margin-top: 4px;
+    color: var(--color-foreground);
+  }
+
+  .workspace .sub {
+    font-size: 10px;
+    color: var(--color-muted-foreground);
+    margin-top: 1px;
+  }
+
+  .tbtabs {
+    position: absolute;
+    left: 112px;
+    top: 3px;
+    height: 22px;
+    display: flex;
+    gap: 2px;
+  }
+
+  .tbtab {
+    height: 22px;
+    padding: 0 8px;
+    min-width: 44px;
+    border: none;
+    background: transparent;
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--color-muted-foreground);
+    border-radius: 5px;
+    position: relative;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .tbtab:hover {
+    background: var(--color-toolbar-control-hover);
+    color: var(--color-foreground);
+  }
+
+  .tbtab.active {
+    color: var(--color-foreground);
+    font-weight: 600;
+  }
+
+  .tbtab.active::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 9999px;
+    background: var(--color-primary);
+  }
+
+  .tbtab.sketch {
+    color: var(--sketch_accent);
+  }
+
+  .tbtab.sketch.active::after {
+    background: var(--sketch_accent);
+  }
+
+  .panel::after {
+    background: var(--color-toolbar-border);
+    opacity: 0.85;
+  }
+
+  .tbbtn {
+    border-radius: 6px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .tbbtn:hover:not(.disabled) {
+    background: var(--color-toolbar-control-hover);
+    border-color: var(--color-border);
+  }
+
+  .tbbtn.active {
+    background: var(--color-accent);
+    border-color: color-mix(in oklch, var(--color-primary) 55%, var(--color-border));
+  }
+
+  .tbbtn.disabled {
+    cursor: default;
+  }
+
+  .panel .plabel {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    color: var(--color-muted-foreground);
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .panel .plabel:not(.empty):hover {
+    background: var(--color-toolbar-control-hover);
+    color: var(--color-foreground);
+  }
+
+  .tbmore {
+    border-radius: 6px;
+    cursor: pointer;
+    color: var(--color-foreground);
+    transition: background-color 120ms ease;
+  }
+
+  .tbmore:hover {
+    background: var(--color-toolbar-control-hover);
+  }
+
+  /* ---- Floating menus & S-box ---- */
+  .menu {
+    position: fixed;
+    z-index: 50;
+    min-width: 210px;
+    max-height: calc(100vh - 12px);
+    overflow-y: auto;
+    background: color-mix(in oklch, var(--color-popover) 96%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    padding: 4px;
+    color: var(--color-popover-foreground);
+    box-shadow: 0 10px 28px -6px rgb(0 0 0 / 35%), 0 2px 6px rgb(0 0 0 / 16%);
+  }
+
+  .menu .row {
+    height: 26px;
+    display: flex;
+    align-items: center;
+    padding: 0 8px 0 6px;
+    border-radius: 6px;
+    font-size: 12px;
+    gap: 8px;
+    white-space: nowrap;
+    cursor: default;
+    transition: background-color 80ms ease;
+  }
+
+  .menu .row.lit {
+    background: var(--color-accent);
+    color: var(--color-accent-foreground);
+  }
+
+  .menu .row.disabled {
+    color: var(--color-muted-foreground);
+    opacity: 0.55;
+  }
+
+  .menu .row .key {
+    margin-left: auto;
+    padding-left: 20px;
+    color: var(--color-muted-foreground);
+    font-size: 10.5px;
+  }
+
+  .menu .sep {
+    height: 1px;
+    background: var(--color-border);
+    margin: 4px 6px;
+  }
+
+  .menu .heading {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--color-muted-foreground);
+    text-transform: uppercase;
+    padding: 5px 8px 3px;
+  }
+
+  .sbox {
+    position: fixed;
+    z-index: 60;
+    width: 360px;
+    max-height: 400px;
+    background: color-mix(in oklch, var(--color-popover) 96%, transparent);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    padding: 6px;
+    color: var(--color-popover-foreground);
+    box-shadow: 0 14px 36px -8px rgb(0 0 0 / 42%), 0 2px 8px rgb(0 0 0 / 18%);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sbox .caption {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--color-muted-foreground);
+    padding: 4px 8px 2px;
+  }
+
+  .sbox .row {
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: default;
+  }
+
+  .sbox .row.lit {
+    background: var(--color-accent);
+    color: var(--color-accent-foreground);
+  }
+
+  .sbox .row .where {
+    margin-left: auto;
+    font-size: 10.5px;
+    color: var(--color-muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Browser sidebar ---- */
+  .browser {
+    background: var(--color-sidebar);
+    color: var(--color-sidebar-foreground);
+    border-right: 1px solid var(--color-sidebar-border);
+    padding: 8px 6px;
+  }
+
+  .browser .head {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-sidebar-muted-foreground);
+    margin: 0 0 6px 6px;
+  }
+
+  .brow {
+    height: 24px;
+    border-radius: 5px;
+    font-size: 12px;
+    transition: background-color 80ms ease;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .brow:hover {
+    background: var(--color-sidebar-row-hover);
+  }
+
+  .brow.selected {
+    background: var(--color-sidebar-row-selected);
+  }
+
+  .brow.lit::before {
+    background: var(--color-primary);
+    border-radius: 9999px;
+  }
+
+  .brow .rename {
+    height: 20px;
+    color: var(--color-foreground);
+    background: var(--color-card);
+    border: 1px solid var(--color-ring);
+    border-radius: 4px;
+    padding: 0 4px;
+  }
+
+  .browser .rail:hover {
+    background: color-mix(in oklch, var(--color-primary) 28%, transparent);
+  }
+
+  /* ---- Command line & Timeline ---- */
+  .cmdline {
+    background: var(--color-card);
+    border-top: 1px solid var(--color-border);
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .cmdline .prompt {
+    color: var(--color-primary);
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
+
+  .cmdline input {
+    font-size: 12px;
+    color: var(--color-foreground);
+  }
+
+  .cmdline input::placeholder {
+    color: var(--color-placeholder);
+  }
+
+  .cmdline .reqs {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 9999px;
+    border: 1px solid color-mix(in oklch, var(--color-error) 35%, transparent);
+    background: var(--color-error-surface);
+    color: var(--color-error-foreground);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cmdline .log {
+    color: var(--color-muted-foreground);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .timeline {
+    height: 42px;
+    background: var(--color-sidebar);
+    border-top: 1px solid var(--color-sidebar-border);
+    padding-left: 10px;
+  }
+
+  .timeline .play {
+    border-radius: 5px;
+    color: var(--color-sidebar-foreground);
+    transition: background-color 100ms ease;
+  }
+
+  .timeline .play:hover:not(:disabled) {
+    background: var(--color-sidebar-row-hover);
+  }
+
+  .tlitem {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+    cursor: pointer;
+    transition: background-color 100ms ease, border-color 100ms ease;
+  }
+
+  .tlitem:hover {
+    background: var(--color-accent);
+    border-color: var(--color-input);
+  }
+
+  .tlitem.selected {
+    background: var(--color-sidebar-row-selected);
+    border-color: var(--color-primary);
+  }
+
+  .tlitem.error {
+    background: var(--color-error-surface);
+    border-color: var(--color-error);
+  }
+
+  .tlmarker {
+    width: 4px;
+    height: 26px;
+    border-radius: 9999px;
+    background: var(--color-primary);
+    opacity: 0.7;
+  }
+
+  /* ---- Viewport HUD overlays & Tooltips ---- */
+  .navbar {
+    background: color-mix(in oklch, var(--color-popover) 90%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px -4px rgb(0 0 0 / 28%);
+    padding: 3px 6px;
+    height: 34px;
+  }
+
+  .navbar button {
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+
+  .navbar button:hover {
+    background: var(--color-accent);
+  }
+
+  .overlay-chip {
+    background: color-mix(in oklch, var(--color-popover) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 20%);
+  }
+
+  .tip {
+    background: color-mix(in oklch, var(--color-popover) 96%, transparent);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 6px 9px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--color-popover-foreground);
+    box-shadow: 0 8px 24px -4px rgb(0 0 0 / 32%);
+  }
+
+  .tip .weak {
+    margin-top: 3px;
+    color: var(--color-muted-foreground);
+  }
+
+  .demos-link,
+  .replay-card,
+  .replay-caption,
+  .wheel-hint,
+  .demo-banner {
+    background: color-mix(in oklch, var(--color-popover) 94%, transparent);
+    backdrop-filter: blur(12px);
+    border-color: var(--color-border);
+    border-radius: 10px;
+    color: var(--color-popover-foreground);
+    box-shadow: 0 8px 24px -6px rgb(0 0 0 / 28%);
+  }
+
+  /* ---- Tabular numerals across all CAD numeric readouts & editors (Decision 3) ---- */
+  .coords,
+  .dof,
+  .dimeditor,
+  .canvas-value input,
+  .canvas-readout,
+  .sketch-overlay text,
+  .replaybar .count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .coords {
+    position: absolute;
+    pointer-events: none;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: color-mix(in oklch, var(--color-popover) 88%, transparent);
+    border: 1px solid var(--color-border);
+    color: var(--color-muted-foreground);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    z-index: 5;
+  }
+
+  .dimeditor {
+    border-radius: 5px;
+    border: 1px solid var(--color-ring);
+    background: var(--color-card);
+    color: var(--color-foreground);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+  }
+}

@@ -4,6 +4,7 @@
 // own: while Agent access is on, a chip says whether the agent link holds and what the agent is doing (upstream's
 // Operations panel names the running command; docs/plans/2026-12-18-agent-views.md).
 
+import { Palette } from "lucide-react";
 import { useRef, useState } from "react";
 import logo from "../assets/brand/logo.svg";
 import { version } from "../../../package.json";
@@ -12,8 +13,11 @@ import { BY_ID } from "../commands";
 import type { HistoryStepView } from "../../ops/cadops";
 import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
+import { setPref, usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
+import { getThemeModes } from "../theme/palettes";
+import { listThemes, useThemeRegistry } from "../theme/registry";
 import { Menu, type MenuItem } from "./Menu";
 import { unported } from "../unported";
 import { MicButton } from "./VoicePanel";
@@ -66,6 +70,31 @@ export function AppBar() {
   const dirty = useStore(unsaved);
   const demos = useDemos((d) => d.list.length > 0);
   const legal = useAbout((a) => a.legal);
+  const darkUi = useStore((s) => s.theme === "dark");
+  const prefTheme = usePrefs((s) => s.prefs.theme);
+  const prefThemeId = usePrefs((s) => s.prefs.theme_id);
+  useThemeRegistry();
+
+  const themeItems: MenuItem[] = [
+    { heading: "Appearance" },
+    { label: "Dark", checked: prefTheme === "dark", stay: true, run: () => setPref("theme", "dark") },
+    { label: "Light", checked: prefTheme === "light", stay: true, run: () => setPref("theme", "light") },
+    { label: "System", checked: prefTheme === "system", stay: true, run: () => setPref("theme", "system") },
+    "sep",
+    { heading: "Color theme" },
+    ...listThemes().map((t) => ({
+      label: t.label,
+      checked: prefThemeId === t.id,
+      stay: true,
+      run: () => {
+        setPref("theme_id", t.id);
+        const modes = getThemeModes(t);
+        if (modes.length === 1 && modes[0]) setPref("theme", modes[0]);
+      },
+    })),
+    "sep",
+    { label: "Import or manage themes…", run: () => openPreferences("Appearance") },
+  ];
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
@@ -107,41 +136,71 @@ export function AppBar() {
     setMenu({ x: r.left, y: r.bottom + 2, items, anchor });
   };
   const fileOpen = useRef<HTMLButtonElement>(null);
+  const themeBtn = useRef<HTMLButtonElement>(null);
   /** A button that opens a menu says so, and whether its menu is open. */
   const opens = (button: Element | null) => ({ "aria-haspopup": "menu", "aria-expanded": menu !== null && menu.anchor === button }) as const;
   const help = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="appbar">
-      <Brand />
-      <span className="wordmark">NuoCAD</span>
-      <button ref={fileOpen} className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`} {...opens(fileOpen.current)} onClick={(e) => open(e, fileItems)}>
+    <div className="appbar flex h-9 items-center gap-1.5 border-b border-toolbar-border bg-toolbar px-2.5 text-toolbar-foreground">
+      <div className="flex items-center gap-1.5 shrink-0">
+        <Brand />
+        <span className="wordmark text-xs font-semibold tracking-tight text-foreground">NuoCAD</span>
+      </div>
+      <button
+        ref={fileOpen}
+        className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`}
+        {...opens(fileOpen.current)}
+        onClick={(e) => open(e, fileItems)}
+      >
         File
       </button>
-      <button className="iconbtn" style={{ left: 172 }} title={historyTip("Undo (Ctrl+Z)", next?.undo)} disabled={Boolean(disabledReason("edit.undo"))} onClick={() => void start("edit.undo")}>
-        <Icon id="undo" size={16} dark />
-      </button>
-      <button className="iconbtn" style={{ left: 202 }} title={historyTip("Redo (Ctrl+Y)", next?.redo)} disabled={Boolean(disabledReason("edit.redo")) || revision === 0} onClick={() => void start("edit.redo")}>
-        <Icon id="redo" size={16} dark />
-      </button>
-      <div className="tabs" style={{ left: 240 }}>
+      <div className="flex items-center gap-0.5 shrink-0">
+        <button
+          className="iconbtn"
+          title={historyTip("Undo (Ctrl+Z)", next?.undo)}
+          disabled={Boolean(disabledReason("edit.undo"))}
+          onClick={() => void start("edit.undo")}
+        >
+          <Icon id="undo" size={16} dark={darkUi} />
+        </button>
+        <button
+          className="iconbtn"
+          title={historyTip("Redo (Ctrl+Y)", next?.redo)}
+          disabled={Boolean(disabledReason("edit.redo")) || revision === 0}
+          onClick={() => void start("edit.redo")}
+        >
+          <Icon id="redo" size={16} dark={darkUi} />
+        </button>
+      </div>
+      <div className="tabs flex items-center gap-1 min-w-0 ml-1">
         <div className="doctab home" title={unported().startPage}>Home</div>
         <div className="doctab active" title={dirty ? `${doc.name}: changed since it was last saved` : doc.name}>
-          {doc.name}
+          <span className="truncate">{doc.name}</span>
           {dirty && <span className="dirty">•</span>}
           <span className="close" title={unported().closeDesign}>×</span>
         </div>
       </div>
-      <div className="right">
+      <div className="right ml-auto flex items-center gap-1 shrink-0">
         <AgentChip />
         <MicButton />
+        <button
+          ref={themeBtn}
+          className="rbtn"
+          title="Switch UI theme"
+          aria-label="Switch UI theme"
+          {...opens(themeBtn.current)}
+          onClick={(e) => open(e, themeItems)}
+        >
+          <Palette className="size-3.5" />
+        </button>
         <button ref={help} className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, helpItems)}>
-          <Icon id="help" size={16} dark />
+          <Icon id="help" size={16} dark={darkUi} />
         </button>
         <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
-          <Icon id="settings" size={16} dark />
+          <Icon id="settings" size={16} dark={darkUi} />
         </button>
-        <span className="version" title={`NuoCAD ${version} · ${COPYRIGHT}`}>v{version}</span>
+        <span className="version cad-num tabular-nums" title={`NuoCAD ${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>

@@ -3,6 +3,7 @@
 // For assistive technology: a combobox whose listbox of options has the lit row as its active descendant; closing gives
 // the focus back to where it was.
 
+import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { searchCommands } from "../commands";
@@ -52,28 +53,32 @@ export function SBox() {
   const x = Math.max(4, Math.min(at.x, innerWidth - 344));
   const y = Math.max(4, Math.min(at.y, innerHeight - 384));
   return (
-    <div ref={ref} className="sbox" role="dialog" aria-label="Search commands" style={{ left: x, top: y }}>
-      <input
-        ref={field}
-        role="combobox"
-        aria-expanded={rows.length > 0}
-        aria-controls={`${id}-list`}
-        aria-autocomplete="list"
-        aria-activedescendant={rows[lit] ? `${id}-${lit}` : undefined}
-        placeholder="Search commands"
-        value={q}
-        onChange={(e) => {
-          setQ(e.target.value);
-          setLit(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") close();
-          else if (e.key === "ArrowDown") setLit((i) => Math.min(rows.length - 1, i + 1));
-          else if (e.key === "ArrowUp") setLit((i) => Math.max(0, i - 1));
-          else if (e.key === "Enter" && rows[lit]) run(rows[lit].id);
-          e.stopPropagation();
-        }}
-      />
+    <div ref={ref} data-slot="popover-popup" className="sbox" role="dialog" aria-label="Search commands" style={{ left: x, top: y }}>
+      <div className="flex items-center gap-1.5 rounded-md border border-input bg-card px-2 mb-1 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
+        <Search className="size-3.5 shrink-0 text-muted-foreground" />
+        <input
+          ref={field}
+          role="combobox"
+          aria-expanded={rows.length > 0}
+          aria-controls={`${id}-list`}
+          aria-autocomplete="list"
+          aria-activedescendant={rows[lit] ? `${id}-${lit}` : undefined}
+          placeholder="Search commands…"
+          className="h-7 w-full bg-transparent text-xs text-foreground outline-none placeholder:text-placeholder"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setLit(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") close();
+            else if (e.key === "ArrowDown") setLit((i) => Math.min(rows.length - 1, i + 1));
+            else if (e.key === "ArrowUp") setLit((i) => Math.max(0, i - 1));
+            else if (e.key === "Enter" && rows[lit]) run(rows[lit].id);
+            e.stopPropagation();
+          }}
+        />
+      </div>
       {!q && recent.length > 0 && <div className="caption">RECENT</div>}
       <div className="list" role="listbox" id={`${id}-list`} aria-label="Commands">
         {rows.map((c, i) => {

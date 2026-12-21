@@ -124,17 +124,30 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
   return (
     // A press on the menu is the menu's: the viewport it opens in would take it as a click on the model (and close the
     // menu before the row's click lands).
-    <div ref={ref} className="menu" role="menu" tabIndex={-1} aria-activedescendant={lit >= 0 ? `${id}-${lit}` : undefined} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onPointerLeave={() => setLit(-1)}>
+    <div
+      ref={ref}
+      data-slot="menu-popup"
+      className="menu"
+      role="menu"
+      tabIndex={-1}
+      aria-activedescendant={lit >= 0 ? `${id}-${lit}` : undefined}
+      style={{ left: pos.x, top: pos.y }}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+      onPointerLeave={() => setLit(-1)}
+    >
       {items.map((it, i) => {
         if (it === "sep") return <div key={i} className="sep" role="separator" />;
         if ("heading" in it) return <div key={i} className="heading" role="presentation">{it.heading}</div>;
         return (
-          <div key={i}
+          <div
+            key={i}
             id={`${id}-${i}`}
             role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={it.checked}
             aria-disabled={it.disabled ? true : undefined}
-            className={`row ${it.disabled ? "disabled" : ""}`}
+            className={`row ${it.disabled ? "disabled" : ""} ${lit === i ? "lit" : ""}`}
             style={lit === i ? { background: "var(--hover)" } : undefined}
             title={it.tip ?? it.disabled ?? undefined}
             onPointerEnter={() => setLit(it.disabled ? -1 : i)}
@@ -144,9 +157,11 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
               it.run?.();
             }}
           >
-            <span style={{ width: 16, display: "flex" }} aria-hidden="true">{it.icon ? <Icon id={it.icon} size={16} opacity={it.disabled ? 0.5 : 1} /> : it.checked ? "✓" : null}</span>
-            <span>{it.label}</span>
-            {it.key && <span className="key">{it.key}</span>}
+            <span className="flex w-4 shrink-0 items-center justify-center text-primary" aria-hidden="true">
+              {it.icon ? <Icon id={it.icon} size={16} opacity={it.disabled ? 0.5 : 1} /> : it.checked ? "✓" : null}
+            </span>
+            <span className="truncate">{it.label}</span>
+            {it.key && <span className="key font-mono text-3xs">{it.key}</span>}
           </div>
         );
       })}
