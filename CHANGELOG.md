@@ -39,6 +39,11 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
   `tests/surface-match.test.ts` (upstream's skirt and cylinder at g1), the recorded sessions
   `tests/sessions/surface-fair` and `tests/sessions/surface-match`, the demo `demos/fairing-and-matching` (Surface
   modeling).
+- **The recorded sessions' checks run in parallel:** with the surfaces slices' demos, `tests/sessions.test.ts` alone
+  took 217 s locally and kept CI's check past its 15 minutes, as every recording's checks ran one after another in it.
+  They are now split by kind over `tests/sessions-golden`, `-backwards`, `-undo-runtime` and `-rerecord.test.ts` (about
+  50 s each, from `tests/sessions-recorded.ts`); `tests/sessions.test.ts` keeps the demos' checks, the coverage gates
+  and the player's, and checks that every kind runs in exactly one part.
 
 ## Unreleased: surfaces slice T4 (ruled, blend, boundary, surface fillet and chamfer), ported from b01cd951 (2026-12-20)
 

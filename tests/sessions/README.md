@@ -1,11 +1,12 @@
 # Recorded sessions
 
 Each `<name>.nuocad` here is a design's whole log, recorded by hand in the app or from a calls file, with
-`<name>.golden.json` beside it: what the design was after every entry. `tests/sessions.test.ts` runs on every change
-(`scripts/test.sh`, CI) and gives every recording the same checks: each entry builds what it recorded, the file reads
-back unchanged, stepping back and a cold replay agree, the final path alone builds the same design, undoing everything
-and redoing it comes back, the app's Open shows it, and a scripted session records the same log again. A coverage gate
-fails when a command the core implements is in no recording.
+`<name>.golden.json` beside it: what the design was after every entry. `tests/sessions-recorded.ts` runs on every
+change (`scripts/test.sh`, CI, split by kind over the `tests/sessions-<part>.test.ts` files so they run in parallel)
+and gives every recording the same checks: each entry builds what it recorded, the file reads back unchanged, stepping
+back and a cold replay agree, the final path alone builds the same design, undoing everything and redoing it comes
+back, the app's Open shows it, and a scripted session records the same log again. A coverage gate fails when a command
+the core implements is in no recording (`tests/sessions.test.ts`).
 
 A **demo** (`demos/`, its README says how) is recorded the same way and gets the same checks; it shows a feature group
 to a person, so it holds no refusals, reads or dead ends. Behaviour to pin down belongs here.

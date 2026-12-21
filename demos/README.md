@@ -6,9 +6,9 @@ step by step and then taken over as an editable design. The plan is "Feature dem
 empty design links there too) and plays the one picked at the demo pace; File › Watch Recording… on its `.nuocad`
 plays it too. Every demo here is in the gallery: the app bundles this folder (`src/ui/demoCatalog.ts`).
 
-Every demo is also a test. `tests/sessions.test.ts` gives each one the recorded sessions' checks (golden, file round
-trip, backwards, cold, path, undo/redo, the app's Open, re-record from its calls and the same generated track) and the
-demos' own: a title, a group and an order, a caption on every step, no refused call, no failed step and no open conflict
+Every demo is also a test. `tests/sessions-recorded.ts` gives each one the recorded sessions' checks (golden, file round
+trip, backwards, cold, path, undo/redo, the app's Open, re-record from its calls and the same generated track), and
+`tests/sessions.test.ts` the demos' own: a title, a group and an order, a caption on every step, no refused call, no failed step and no open conflict
 at any entry, a track made for its log, its picture drawn again with at most 0.5 % of the pixels moved, and a line in
 the table below. `tests/handover.test.ts` opens each one cut at its first, middle and last step, as Take over does.
 

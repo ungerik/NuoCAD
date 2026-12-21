@@ -836,7 +836,7 @@ expect "project: more than 10,000 entries → E_PROJECT_BOUNDS" 1 "E_PROJECT_BOU
 # Value: protects=a calls file whose call does not do what it says is refused (it would record a session that tests
 # nothing), and a recording whose golden no longer matches names its first entry; fails_when=record writes a log past a
 # refused call or an unmet `refused`, or replay passes a moved golden; why_new=the session corpus is new; seam=scripts/
-# project.ts record and replay; no_claim=the invariant checks (tests/sessions.test.ts).
+# project.ts record and replay; no_claim=the invariant checks (tests/sessions-recorded.ts).
 printf '{"description":"x","calls":[{"intent":"finish nothing","call":{"op":"sketch.finish","params":{}}}]}\n' > "$P/bad.calls.json"
 expect "project: a refused call in a calls file → E_RECORD_CALL" 1 "E_RECORD_CALL" -- bun "$S/project.ts" record "$P/bad.calls.json"
 printf '{"description":"x","calls":[{"intent":"a sketch","refused":"Disabled","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/unmet.calls.json"
