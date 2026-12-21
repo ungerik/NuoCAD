@@ -412,8 +412,9 @@ export function installVoice(): () => void {
   // released, so a button pressed while another is held (the left one, to orbit while speaking) would be missed.
   const button = (down: boolean) => (e: MouseEvent) => {
     // A modal window takes the bound button's press as it takes the key's: no note starts behind it (the browser's
-    // own action for the button, Back for a side button, stays suppressed). A release still ends a note running.
-    if (down && anyModalOpen()) {
+    // own action for the button, Back for a side button, stays suppressed). A note already running still ends: by its
+    // release (hold) or by the next press (toggle), so a window opened while speaking cannot leave the microphone on.
+    if (down && anyModalOpen() && !useVoice.getState().recording) {
       if (bound(e)) e.preventDefault(), e.stopPropagation();
       return;
     }

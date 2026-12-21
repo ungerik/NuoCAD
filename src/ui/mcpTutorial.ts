@@ -103,6 +103,11 @@ function healthUrlForMcp(mcpUrl: string, fallbackBase: string): string {
   }
 }
 
+/** One shell word for any text, in single quotes: an apostrophe inside closes the quote, adds an escaped one and reopens. */
+function shellWord(text: string): string {
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
 function interpolatePlain(text: string, vars: Readonly<Record<string, string>>): string {
   return text.replace(/\{\{(\w+)\}\}/g, (match, key: string) => (key in vars ? vars[key]! : match));
 }
@@ -139,7 +144,10 @@ export function renderMcpTutorialView(ctx: McpTutorialContext = {}): RenderedMcp
     version: ver,
     bridgeUrl,
     mcpUrl,
+    // The copied shell commands take the endpoints as quoted words: an embedding host may configure any URL.
+    mcpUrlShell: shellWord(mcpUrl),
     healthUrl,
+    healthUrlShell: shellWord(healthUrl),
     origin,
     editionLabel,
   };

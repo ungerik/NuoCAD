@@ -3,6 +3,7 @@
 // customization (src/ui/mcpTutorial.ts, mcpTutorialTemplate.ts, dialogs/McpTutorialWindow.tsx), and
 // Preferences › Compute & MCP UX + keyboard/modal stacking regressions.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { act, createElement } from "react";
@@ -209,7 +210,7 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(html).toContain("Electron Edition");
     expect(html).toContain("Wingwright Studio");
     expect(html).toContain("http://127.0.0.1:8770/mcp");
-    expect(html).toContain("curl -s http://127.0.0.1:8770/v1/health");
+    expect(html).toContain("curl -s 'http://127.0.0.1:8770/v1/health'");
     expect(html).toContain("Listening &amp; Linked");
     expect(html).toContain("Preload IPC");
     expect(html).toContain("Copy Setup Commands");
@@ -232,6 +233,20 @@ describe("Web vs Electron edition detection and HTML rendering", () => {
     expect(view.fullHtml).toContain("A &amp; B &lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
     expect(view.fullHtml).not.toContain("&amp;amp;");
     expect(view.fullHtml).not.toContain('"><img src=x>');
+  });
+
+  // The setup commands are copied into a terminal as they stand, and an embedding host may configure any endpoint URL:
+  // each URL must stay one shell word, an apostrophe or a parenthesis in it included (a URL in plain single quotes
+  // breaks at its first apostrophe).
+  it("keeps a configured endpoint URL one shell word in the copied commands", () => {
+    const mcpUrl = "https://example.test/'team(1)'/mcp";
+    for (const edition of ["web", "electron"] as const) {
+      const html = renderMcpTutorialView({ edition, mcpUrl }).fullHtml;
+      const line = html.match(/codex mcp add nuocad --url (.*?) --bearer-token-env-var NUOCAD_MCP_TOKEN/)?.[1];
+      expect(line).toBe(`'https://example.test/'\\''team(1)'\\''/mcp'`);
+      // The shell reads it back as the one URL configured.
+      expect(execFileSync("/bin/sh", ["-c", `printf %s ${line}`], { encoding: "utf8" })).toBe(mcpUrl);
+    }
   });
 
   // The tutorial's status card is the first thing a user reads to learn why an agent cannot connect. Each listener and

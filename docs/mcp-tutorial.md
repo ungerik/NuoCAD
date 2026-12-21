@@ -71,7 +71,7 @@ In {{appName}} Desktop, the MCP Streamable HTTP listener runs directly inside El
 You can verify the listener from any terminal:
 
 ```sh
-curl -s {{healthUrl}}
+curl -s {{healthUrlShell}}
 # {"ok":true,"name":"nuocad-desktop","version":"{{version}}"}
 ```
 
@@ -111,7 +111,7 @@ npx --no-install nuocad-bridge --mcp-setup
 It outputs a command of the form:
 
 ```sh
-claude mcp add --transport http nuocad '{{mcpUrl}}' \
+claude mcp add --transport http nuocad {{mcpUrlShell}} \
   --header "Authorization: Bearer <your-bridge-mcp-token>"
 ```
 <!-- /edition -->
@@ -121,7 +121,7 @@ claude mcp add --transport http nuocad '{{mcpUrl}}' \
 Click **Copy Setup Commands** in **Preferences › Compute & MCP** and run the copied Claude Code command, which has the form:
 
 ```sh
-claude mcp add --transport http nuocad '{{mcpUrl}}' \
+claude mcp add --transport http nuocad {{mcpUrlShell}} \
   --header "Authorization: Bearer <your-mcp-token>"
 ```
 <!-- /edition -->
@@ -144,7 +144,7 @@ Run `npx --no-install nuocad-bridge --mcp-setup` to print your token, then expor
 
 ```sh
 export NUOCAD_MCP_TOKEN=<your-bridge-mcp-token>
-codex mcp add nuocad --url '{{mcpUrl}}' --bearer-token-env-var NUOCAD_MCP_TOKEN
+codex mcp add nuocad --url {{mcpUrlShell}} --bearer-token-env-var NUOCAD_MCP_TOKEN
 ```
 <!-- /edition -->
 <!-- edition:electron -->
@@ -154,7 +154,7 @@ Click **Copy Setup Commands** in **Preferences › Compute & MCP** and run the c
 
 ```sh
 export NUOCAD_MCP_TOKEN=<your-mcp-token>
-codex mcp add nuocad --url '{{mcpUrl}}' --bearer-token-env-var NUOCAD_MCP_TOKEN
+codex mcp add nuocad --url {{mcpUrlShell}} --bearer-token-env-var NUOCAD_MCP_TOKEN
 ```
 <!-- /edition -->
 
