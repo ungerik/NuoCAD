@@ -45,11 +45,12 @@ export function mcpClientToken(file: string | null): string {
   return token;
 }
 
-/** The commands that add the bridge's MCP endpoint to Claude Code and to Codex. */
-export function mcpSetupText(port: number, token: string): string {
+/** The commands that add the bridge's MCP endpoint to Claude Code and to Codex; `where` says what the agent works in
+ *  (the desktop app's window, for its own listener). */
+export function mcpSetupText(port: number, token: string, where = "the NuoCAD tab that turned on Agent access"): string {
   const url = `http://127.0.0.1:${port}/mcp`;
   return [
-    `NuoCAD's MCP endpoint: ${url} (the agent works in the NuoCAD tab that turned on Agent access)`,
+    `NuoCAD's MCP endpoint: ${url} (the agent works in ${where})`,
     "",
     "Claude Code:",
     `  claude mcp add --transport http nuocad ${url} --header "Authorization: Bearer ${token}"`,

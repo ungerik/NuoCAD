@@ -4,6 +4,10 @@
 // the agent changes reaches the user's view as any other client's change does (a pushed revision), and its undo
 // history is the design's. The link to the bridge is link.ts; this file starts and stops it with the setting and keeps
 // its state for the Preferences page and the status chip.
+//
+// In the desktop app (EL6 of docs/plans/2026-12-20-electron-edition.md) the same tools answer over IPC instead
+// (windowLink.ts): the app's main process listens for agents itself, on the port the setting names, with no bridge and
+// no pairing.
 
 import { create } from "zustand";
 import { bridgeDebugLink, findBridge } from "../../compute/bridgeClient.js";
@@ -22,6 +26,9 @@ import { tabViewEndpoint } from "./view.js";
 import { uiTools } from "../../mcp/ui.js";
 import { tabUiEndpoint } from "./input.js";
 import { APP_FILE_TOOL, appLinkHandlers, withAppLinkStates } from "./links.js";
+import { startWindowLink } from "./windowLink.js";
+import { desktop } from "../desktop.js";
+import type { AgentServerState, DesktopAgent } from "../../electron/api.js";
 
 interface AgentState {
   readonly link: LinkState;
@@ -33,9 +40,14 @@ interface AgentState {
   readonly debugProblem: string | null;
   /** Where nuocad-bridge answers while the address set does not (it took another port of its range; V9), or null. */
   readonly found: string | null;
+  /** The desktop app's MCP listener (EL6), or null in the browser. */
+  readonly server: AgentServerState | null;
 }
 
-export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, showing: null, debugProblem: null, found: null }));
+export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null, showing: null, debugProblem: null, found: null, server: null }));
+
+/** The desktop app's Agent access, or null in the browser (or a desktop app without it). */
+const desktopAgent = (): DesktopAgent | null => desktop()?.agent ?? null;
 
 /** The address the last look for the bridge was made for: one look while the link stays unreachable. */
 let lookedFor: string | null = null;
@@ -103,24 +115,30 @@ function start(s: ComputeSettings, takeover: boolean): void {
   }
   const endpoint = tabViewEndpoint({ onShow: sayShowing });
   const files = appLinkHandlers();
-  const link = startAgentLink({
-    bridgeUrl: s.bridgeUrl,
-    token: s.bridgeToken,
-    // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
-    // selection while something is selected, and every change's reply whether the user can see what it made (V3).
-    // The ui tool sends a person's input, when the user allows it (V8).
-    // Linked STEP files (step A3a): the app is their host, as the MCP server is (agent/links.ts): component.links with
-    // what the page finds of each file, and component.update_links through the file tool.
-    surface: { tools: agentTools(endpoint, files), resources: [...nuocadResources({ files }), ...viewResources(endpoint)], context: session.ctx },
-    fetch: globalThis.fetch.bind(globalThis),
-    takeover,
-    onState: (state) => {
-      useAgent.setState({ link: state, ...(state.state === "linked" ? { found: null } : {}) });
-      if (state.state === "linked") lookedFor = null;
-      else if (state.state === "unreachable") lookForBridge(s.bridgeUrl);
-    },
-    onCall: (call) => useAgent.setState({ call }),
-  });
+  // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
+  // selection while something is selected, and every change's reply whether the user can see what it made (V3).
+  // The ui tool sends a person's input, when the user allows it (V8).
+  // Linked STEP files (step A3a): the app is their host, as the MCP server is (agent/links.ts): component.links with
+  // what the page finds of each file, and component.update_links through the file tool. The same in the desktop app's
+  // window, whose link carries them over IPC.
+  const surface = { tools: agentTools(endpoint, files), resources: [...nuocadResources({ files }), ...viewResources(endpoint)], context: session.ctx };
+  const onCall = (call: AgentCall | null) => useAgent.setState({ call });
+  const d = desktopAgent();
+  const link = d
+    ? startWindowLink({ agent: d, surface, onCall, onState: (state) => useAgent.setState({ link: state }) })
+    : startAgentLink({
+        bridgeUrl: s.bridgeUrl,
+        token: s.bridgeToken,
+        surface,
+        fetch: globalThis.fetch.bind(globalThis),
+        takeover,
+        onState: (state) => {
+          useAgent.setState({ link: state, ...(state.state === "linked" ? { found: null } : {}) });
+          if (state.state === "linked") lookedFor = null;
+          else if (state.state === "unreachable") lookForBridge(s.bridgeUrl);
+        },
+        onCall,
+      });
   // The selection changed: subscribed agents are told, at most every 100 ms.
   let told: ReturnType<typeof setTimeout> | null = null;
   const offSelection = useStore.subscribe((n, p) => {
@@ -130,9 +148,53 @@ function start(s: ComputeSettings, takeover: boolean): void {
   running = { link, ...session, url: s.bridgeUrl, token: s.bridgeToken, offSelection: () => (offSelection(), told && clearTimeout(told)) };
 }
 
+/** The port the desktop's listener was last asked for, on or off (null: not asked yet). */
+let configured: { on: boolean; port: number } | null = null;
+let configureSeq = 0;
+
+/** Keeps the window's link aligned with the desktop listener: only linked while the listener is actually listening. */
+function applyDesktopServer(server: AgentServerState): void {
+  useAgent.setState({ server });
+  const s = useCompute.getState().settings;
+  const wantOn = s.agentAccess && runtime !== null;
+  if (wantOn && server.state === "listening") {
+    if (!running) start(s, false);
+  } else {
+    stop();
+    useAgent.setState({ link: wantOn && server.state === "starting" ? { state: "connecting" } : { state: "off" } });
+  }
+}
+
+/** The desktop app: its listener follows Agent access and the port, and the window links only while it is listening. */
+function followDesktop(d: DesktopAgent, s: ComputeSettings): void {
+  const want = { on: s.agentAccess && runtime !== null, port: s.agentPort };
+  if (!configured || configured.on !== want.on || configured.port !== want.port) {
+    configured = want;
+    const seq = ++configureSeq;
+    if (!want.on) {
+      stop();
+      useAgent.setState({ link: { state: "off" } });
+    } else if (!running) {
+      useAgent.setState({ link: { state: "connecting" } });
+    }
+    void d.configure(want).then((server) => {
+      if (seq === configureSeq) applyDesktopServer(server);
+    });
+    return;
+  }
+  if (!want.on) {
+    stop();
+    useAgent.setState({ link: { state: "off" } });
+  } else if (!running && useAgent.getState().server?.state === "listening") {
+    start(s, false);
+  }
+}
+
 /** Links when Agent access is on and the tab is paired, unlinks when either goes; a changed bridge address or token
  *  links anew. */
 function follow(s: ComputeSettings): void {
+  const d = desktopAgent();
+  if (d) return followDesktop(d, s);
   const wanted = s.agentAccess && s.bridgeToken !== "" && runtime !== null;
   // A link this tab held and restarts at once is taken back: the bridge may not have seen the old stream close yet, and
   // would refuse the new one as another tab's.
@@ -151,6 +213,7 @@ let unsubscribe: (() => void) | null = null;
 export function attachAgentAccess(onRuntime: Transport | Worker): () => void {
   runtime = onRuntime;
   unsubscribe?.();
+  desktopAgent()?.onState((server) => applyDesktopServer(server));
   unsubscribe = useCompute.subscribe((state, before) => {
     if (state.settings !== before.settings) follow(state.settings);
   });
@@ -160,6 +223,10 @@ export function attachAgentAccess(onRuntime: Transport | Worker): () => void {
     unsubscribe = null;
     stop();
     runtime = null;
+    const d = desktopAgent();
+    if (d && configured?.on) void d.configure({ on: false, port: configured.port });
+    configured = null;
+    configureSeq++;
     useAgent.setState({ link: { state: "off" } });
   };
 }
@@ -175,6 +242,9 @@ export function takeOverAgentLink(): void {
 /** Opens the bridge's MCP debug window in a new tab (docs/plans/2026-12-18-agent-views.md, step V1). The tab opens
  *  within the click, before the bridge answers: one opened after an await is a popup the browser blocks. */
 export async function openDebugWindow(): Promise<void> {
+  const d = desktopAgent();
+  // The desktop app opens it in a window of its own, from its listener.
+  if (d) return void useAgent.setState({ debugProblem: await d.openDebugWindow().then((why) => (why ? `The MCP debug window did not open: ${why}` : null)) });
   const s = useCompute.getState().settings;
   const w = window.open("", "_blank");
   if (!w) return useAgent.setState({ debugProblem: "The browser blocked the new tab: allow pop-ups for this site, or open the link nuocad-bridge printed when it started." });
@@ -189,15 +259,34 @@ export async function openDebugWindow(): Promise<void> {
   }
 }
 
+/** What the desktop's MCP listener says to the user. */
+export function desktopServerText(v: AgentServerState): { readonly text: string; readonly good: boolean } {
+  switch (v.state) {
+    case "off":
+      return { text: "Not listening.", good: false };
+    case "starting":
+      return { text: `Starting on port ${v.port}…`, good: false };
+    case "listening":
+      return { text: `Listening at http://127.0.0.1:${v.port}/mcp · ${v.sessions} agent session${v.sessions === 1 ? "" : "s"}.`, good: true };
+    case "taken":
+      return {
+        text: `Port ${v.port} is in use by ${v.holder === "nuocad-bridge" ? "nuocad-bridge (agents set up for it reach the bridge, not this window): stop it, or" : v.holder ? `${v.holder}: stop it, or` : "another program:"} use another port.`,
+        good: false,
+      };
+    case "failed":
+      return { text: `NuoCAD could not listen on port ${v.port}: ${v.message}`, good: false };
+  }
+}
+
 /** What the agent link's state says to the user. */
 export function agentLinkText(l: LinkState): { readonly text: string; readonly good: boolean } {
   switch (l.state) {
     case "off":
       return { text: "Off.", good: false };
     case "connecting":
-      return { text: "Linking to the bridge… (Chrome may be asking whether NuoCAD may reach devices on your local network)", good: false };
+      return desktopAgent() ? { text: "Linking this window…", good: false } : { text: "Linking to the bridge… (Chrome may be asking whether NuoCAD may reach devices on your local network)", good: false };
     case "linked":
-      return { text: "Linked: an agent connected to the bridge works in this tab.", good: true };
+      return desktopAgent() ? { text: "Linked: an agent connected to NuoCAD works in this window.", good: true } : { text: "Linked: an agent connected to the bridge works in this tab.", good: true };
     case "taken":
       return { text: `Another NuoCAD tab holds the agent link. ${l.detail}`, good: false };
     case "unpaired":

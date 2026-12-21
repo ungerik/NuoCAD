@@ -7,6 +7,63 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** `sketch.create` → `sketch.rectangle.two_point` → `sketch.finish` → `solid.extrude` → `solid.fillet` → `inspect.measure` over three oracle recipes, now step 3a of `docs/plans/2026-10-18-solidcraft-port-plan.md`.
 - **Context:** Deferred by the 2026-10-18 CEO review; the owner accepted both voices' challenge at the 2026-10-19 gate (uc1b), so the pilot blocks the full contract instead of following it.
 
+## P1 — The desktop edition on Electron (the plan)
+
+- **What:** `docs/plans/2026-12-20-electron-edition.md`. EL1 (the window: `src/electron/`, `app://nuocad/`, the
+  guards, `--smoke`), EL2 (title, closing with unsaved changes, the download link) and EL3 (compute and the HF
+  token in the main process, This computer running bridge.json's programs) and EL4 (`bun run package:desktop`, the
+  release workflow's desktop jobs and draft-then-publish, `.nuocad` files opening the app, the desktop's notices with
+  the written offer for Electron's LGPL libraries, nuocad.com's legal links) and EL5 (electron-updater: checks at the
+  start and daily, installs on quit or by Help › Restart to Update; Preferences › General turns the checks off; the
+  policy's paragraph on them) and EL6 (the agent link, agent views V6: the bridge's relay in the main process,
+  `src/electron/agentServer.ts`, its window linked over IPC, `src/ui/agent/windowLink.ts`; the bridge's credential and
+  port file; Preferences' port, Use Port N and Copy Setup Commands) built 2026-12-20. Not offered to agents: Check for
+  Updates and the update setting are the installed app's, and preferences (Agent access and its port among them) have
+  no MCP tool in either edition. Left for the first release: the owner's Apple secrets (`MAC_CSC_LINK`,
+  `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a signed, notarized macOS
+  build; the owner's legal sign-off on the privacy policy's desktop section (its wording was checked against the app
+  on 2026-12-21: agent access without nuocad-bridge, the files it keeps, no install id sent). Left, not blocking: the MCP debug page says "bridge" and
+  "tab" where the desktop serves it (`src/bridge/debugPage.ts`). Found by the ship review (2026-12-21), not fixed yet:
+  a `.nuocad` file near `MAX_OPEN_BYTES` (512 MiB, `src/electron/api.ts`) goes to the window as one IPC message; on
+  macOS 520 MiB arrived whole through a sandboxed preload (Electron 45.8.2, the final review's red team), Windows and
+  Linux are untested, so check them before lowering the cap or streaming the file; the port file names only one listener, so with the bridge and the desktop both running the
+  CLI's `nuocad-mcp` reaches whichever wrote it last, and after the desktop's listener stops, a bridge running beside
+  it is found again only once it writes the file anew (restart it, or pass `nuocad-mcp` its port). The desktop does
+  not write the bridge's port back: whatever answers that port could only prove it is the bridge by being sent the
+  credential (a challenge the bridge answers without it would allow that). Tests not written yet: the redaction of the
+  credential in Copy Setup Commands (`setupText` in `src/electron/main.ts`) and the update mode chosen per platform
+  in `scripts/electron-package.ts`. Found by the final review (2026-12-21), left for later:
+  - On Linux the AppImage often runs without Chromium's sandbox: electron-builder writes `--no-sandbox` into its
+    desktop entry (`toolsets.appimage` unset), and its start script adds it where unprivileged user namespaces are
+    refused (Ubuntu 24.04). Fix by building with a newer AppImage toolset, or ship a .deb or Flatpak beside it; the
+    plan's EL1 says so.
+  - electron-updater's AppImage install (`AppImageUpdater.doInstall`) deletes the old AppImage before it moves the
+    new one in, so a failed move leaves no app. Upstream's; report it, or install by our own copy-then-rename.
+  - On Windows a stop (cancel, quit) misses programs left running after the adapter's launcher exited: `taskkill /T`
+    needs the root alive. A Job Object per job would end them all (`src/bridge/adapters.ts`, the bridge too).
+  - A late installer error on Windows (an `error` event after `quitAndInstall` returned) quits the app anyway, as
+    electron-updater scheduled the quit: the error box shows, the window it reopens closes with the quit.
+  - The agent call log (`Tap`, `src/bridge/tap.ts`) keeps up to 500 calls with whole text results, as nuocad-bridge
+    does: large exports can hold much memory. Cap the bytes kept as the pictures already are.
+  - Test Connection for This computer shows each adapter's whole command line (`health()` in
+    `src/bridge/adapters.ts`, as the bridge's /v1/health does): a credential passed as an argument would show.
+  - No CI job starts the real app: the release workflow packages and publishes without a `--smoke` run. Add
+    `node node_modules/electron/install.js` and the smoke tests (`xvfb-run` on Linux) to the desktop job.
+  - A macOS build signed ad hoc (every build until the Apple secrets are in) has a new signature each time, so where
+    an HF token is kept the keychain asks for its password again after every update (or local build) before the app
+    reads its "NuoCAD Safe Storage" key; a start with no token kept never asks (the keychain is touched only to read
+    or keep one). A Developer ID keeps one identity, so one "Always Allow" lasts; for local builds, signing with a
+    self-signed code-signing certificate does the same: `scripts/macos-local-signing.sh` makes one, which
+    `bun run package:desktop --mac` then signs with (2026-12-21).
+- **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
+  local agent in without `nuocad-bridge`.
+- **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's
+  decisions 1 to 4), the notices, legal links and wording the same day (decisions 5 to 7), and asked for the newest
+  stable Electron (45.8.2) and downloads straight from GitHub Releases. All six steps (EL1 to EL6) are built; macOS
+  signing needs the owner's Apple Developer ID and its secrets in the repository.
+- **Effort:** human ~4 weeks / CC ~4.5 days, per the plan's table. **Priority:** P1. **Depends on:** Apple Developer ID
+  secrets in the repository for a signed, notarized macOS release.
+
 ## P1 — What can be built in parallel (analysis of 2026-11-24)
 
 - **What:** Which entries of this file can run as their own Conductor workspace now, and which wait for an owner
@@ -642,20 +699,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sessions (a worker thread); a session counts as having reached the tab when its call is sent, so a tab that lost its
   pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
   server's instructions.
-- **Left: V6 (Electron).** design.md's ELECTRON-MCP: a local MCP server in Electron's main process (the bridge's
-  forwarder, `/mcp` and `/debug` on loopback) and the link to the renderer over preload IPC carrying MCP's requests, so
-  the tab and Electron keep one tool implementation (`src/mcp/dispatch.ts`) and V7 to V10 work in both (the plan's
-  "V6 and the control channel"). It waits for the Electron edition, which a separate thread started building on
-  2026-12-20 (its own plan and PR); PR #69 lands without it, and V6 goes in on that thread once #69 is in `main`. Its
-  forwarder needs a timer for a tab answer that never comes (the first item below).
+- **V6 (Electron) built 2026-12-20** as the electron-edition plan's EL6 (PR #83): the bridge's relay in Electron's
+  main process (`src/electron/agentServer.ts`: `/mcp`, `/mcp/status` and `/debug` on loopback, the bridge's client
+  credential and port file), and the window linked over preload IPC (`src/ui/agent/windowLink.ts`), answering through
+  the same code as the tab (`src/ui/agent/answerer.ts`, `src/mcp/dispatch.ts`). The relay takes either link as a port
+  (`link`), and every request it forwards has an upper bound (`maxCallMs`), which closed the review item below on a
+  tab answer that never comes.
 - **Left from the V5–V10 final review (2026-12-20, PR #69), none blocking:**
-  - A tab answer the relay never gets leaves its call pending for good. V7 dropped the relay's 60 s timer for tool
-    calls, and the tab drops an answer the relay refuses: `answer()` in `src/ui/agent/link.ts` ignores the POST's
-    status, so an answer over `maxRequestBytes` (48 MiB: a large `file.export_step` or `file.save_mesh` through `read`)
-    gets a 413 nobody sees. The call then answers `Running`, every later change of that session is refused `Busy`,
-    `cancel` says it will finish, and only a tab reload ends it. Fix: the tab checks `res.ok` and posts a small error
-    for the same id, and the relay gives a waited-out call a long upper bound (`batchTimeoutMs` and a margin) that
-    settles it `Unavailable` with side effects unknown. Two reviewers found it (red team and adversarial).
+  - ~~A tab answer the relay never gets leaves its call pending for good~~ — fixed with V6 (EL6, 2026-12-20): an
+    answer refused for its size goes back as a short error for the same request (`src/ui/agent/answerer.ts`), and
+    every forwarded request settles `Unavailable`, side effects unknown, past `maxCallMs` (a batch's hour and 15
+    minutes); `tests/bridge-long-calls.test.ts` holds both.
   - `sketch.picture` loops forever on a region a picometre wide far from the origin (the grid's `k++` stops moving
     past 2^53): refuse a side below `MIN_LENGTH_MM`, or cap the loop at the region's width over the step.
   - A port file a crashed bridge left behind makes `nuocad-mcp` send the bridge's client credential to whatever

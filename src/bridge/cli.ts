@@ -137,6 +137,18 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     return 1;
   }
   if (port === null && bound !== settings.port) process.stderr.write(`nuocad-bridge: port ${settings.port} is taken, so this bridge took ${bound}\n`);
+  // A signal stops the bridge and its programs, and removes the port file. Handled from before the file is written: a
+  // SIGTERM that came between the write and the handlers would end the process with the file left naming its port.
+  let stopping = false;
+  const stop = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    process.stderr.write(`nuocad-bridge: ${signal}, stopping (cancelling jobs, stopping the programs it started)\n`);
+    void bridge.close().then(() => process.exit(0));
+  };
+  process.on("SIGINT", () => stop("SIGINT"));
+  process.on("SIGTERM", () => stop("SIGTERM"));
+  process.on("SIGHUP", () => stop("SIGHUP"));
   // The port taken, for local programs (--mcp-setup, nuocad-mcp); never a token. Removed at exit if still ours.
   const current = portFile(settings.stateFile);
   if (current) {
@@ -157,15 +169,5 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   );
   process.stderr.write(`  MCP debug window (opens once; NuoCAD's Preferences › Compute opens it too): ${bridge.debugLink()}\n`);
   bridge.pairing.code();
-  let stopping = false;
-  const stop = (signal: string) => {
-    if (stopping) return;
-    stopping = true;
-    process.stderr.write(`nuocad-bridge: ${signal}, stopping (cancelling jobs, stopping the programs it started)\n`);
-    void bridge.close().then(() => process.exit(0));
-  };
-  process.on("SIGINT", () => stop("SIGINT"));
-  process.on("SIGTERM", () => stop("SIGTERM"));
-  process.on("SIGHUP", () => stop("SIGHUP"));
   return null;
 }

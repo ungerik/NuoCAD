@@ -7,6 +7,9 @@
 //   flood     writes lines until it is stopped
 //   crash     writes to stderr and exits 3 without a result
 //   noise     a line that is not JSON, then the result
+//   wrapper   starts a worker that ignores SIGTERM (its pid in input.pidFile) and waits; the wrapper itself ends on
+//             SIGTERM, as a shell script or a Python launcher does, leaving the worker
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 
 let text = "";
@@ -41,6 +44,12 @@ process.stdin.on("end", () => {
       process.stderr.write("Traceback: something broke\n");
       process.exit(3);
       break;
+    case "wrapper": {
+      const worker = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"], { stdio: "ignore" });
+      fs.writeFileSync(input.pidFile, String(worker.pid));
+      setInterval(() => undefined, 1000);
+      break;
+    }
     case "noise":
       process.stdout.write("loading library…\n");
       say({ type: "result", output: { ok: true } });

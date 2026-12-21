@@ -40,8 +40,8 @@ NuoCAD is built around three pillars:
   schemas and reached by agents through a small set of generic MCP tools (`read`, `execute`,
   `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
   `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers, and `screenshot` and `view`
-  for pictures, cameras, picks and the user's selection; through `nuocad-bridge` also `ui` for a person's clicks and
-  keys in the open tab, and `pending`, `cancel` and `running` for long calls). Mutations
+  for pictures, cameras, picks and the user's selection; through `nuocad-bridge` or the desktop app also `ui` for a
+  person's clicks and keys in the open tab or window, and `pending`, `cancel` and `running` for long calls). Mutations
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
   silent `ok`.
@@ -172,7 +172,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`nuocad/mcp/server`), and the `nuocad-mcp` CLI.
 - **Agent views** (`src/mcp/view.ts`, `src/ui/agent/`, `src/view/`, `src/bridge/`,
   [docs/plans/2026-12-18-agent-views.md](docs/plans/2026-12-18-agent-views.md)): a local agent (Claude Code, Codex)
-  works in the open tab through `nuocad-bridge` (Preferences › Compute › Agent access), and before a tab links on a
+  works in the open tab through `nuocad-bridge` (Preferences › Compute › Agent access), or in the desktop app's window
+  with no bridge (its own listener, the same Agent access), and before a tab links on a
   design of the bridge's own; `screenshot` and `view` give
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
   user's selection; `sketch.picture` draws one sketch plane at a known scale and `inspect.compare_picture` scores the
@@ -180,6 +181,14 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   file works in the tab linked to the bridge, or on a design of its own that moves into a tab linking later while it
   changed nothing; the bridge's MCP debug window
   shows every call, reply and picture and exports a session as a calls file for `tests/sessions/`.
+- **Desktop app** (`src/electron/`,
+  [docs/plans/2026-12-20-electron-edition.md](docs/plans/2026-12-20-electron-edition.md)): the browser app in an
+  Electron window for macOS, Windows and Linux, built for each version's GitHub release and updated from there; compute
+  jobs and the HF token stay in the app's main process (This computer runs nuocad-bridge's configured programs without
+  the bridge), and local agents reach the window without `nuocad-bridge`
+  ([docs/compute-bridge.md](docs/compute-bridge.md), "Electron"). Desktop docs:
+  [tutorial](docs/desktop/tutorial.md), [how-to guides](docs/desktop/howto.md),
+  [reference](docs/desktop/reference.md), and [architecture & security explanation](docs/desktop/explanation.md).
 - **Plugin for Claude Code, Codex and Antigravity** ([plugins/nuocad/](plugins/nuocad/README.md),
   [docs/plans/2026-12-20-agent-plugin.md](docs/plans/2026-12-20-agent-plugin.md)): `nuocad-mcp` as the plugin's
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
@@ -218,13 +227,19 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, replicad, planegcs, fflate, MCP SDK)
 bun run dev                     # launch the browser CAD app at http://localhost:5173
 bun run build:lib               # build the embeddable `nuocad` package and the `nuocad-mcp` and `nuocad-bridge` CLIs into dist/lib and dist/types
+bun run electron                # build and open the desktop app (Electron); electron:dev opens it on the dev server
+bun run package:desktop         # package the desktop app for this system into dist/desktop (--mac, --win, --linux, --dir)
+scripts/macos-local-signing.sh  # once per Mac: an identity local macOS builds are signed with, so the keychain asks once
 bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
 ```
 
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
-(e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md).
+(e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md). For running, packaging, signing, and
+connecting agents to the Electron desktop app, see the [desktop tutorial](docs/desktop/tutorial.md),
+[how-to guides](docs/desktop/howto.md), [reference](docs/desktop/reference.md), and
+[architecture explanation](docs/desktop/explanation.md).
 
 To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
 `claude plugin marketplace add ungerik/NuoCAD` and then `claude plugin install nuocad@nuocad`, in Codex
@@ -249,11 +264,11 @@ headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do 
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
-| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source, the legal pages, the visitor wording, rollback |
+| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source (the desktop app's `licences.txt` links them too), the legal pages, the visitor wording, rollback |
 | [plugins/nuocad/README.md](plugins/nuocad/README.md) | NuoCAD as a plugin for Claude Code, Codex and Antigravity: install, the launcher, what it fetches, where files go |
 | [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
-| [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters |
+| [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters, and the desktop app's compute, token and agent listener ("Electron") |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
 | [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
 | [docs/solidcraft-investigation.md](docs/solidcraft-investigation.md) | Source-level findings and legal analysis behind the SolidCraft port |
@@ -317,7 +332,9 @@ For browser distribution, run `bun run build:distribution` (requires network acc
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
 is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
 that its `licences.txt` links, together with a written offer of the same source, valid for at least three years
-([docs/deploy.md](docs/deploy.md)). Hosts that bundle the library's peers must
+([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the same repository's releases, links the
+same archives; its `licences.txt` adds Electron's licence and a written offer of the source of Electron's own LGPL
+libraries. Hosts that bundle the library's peers must
 provide notices and sources for the versions they ship.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)

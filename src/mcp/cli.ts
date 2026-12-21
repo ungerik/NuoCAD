@@ -33,11 +33,13 @@ import { bridgeAddress, createAutoServer, headlessUpstream, tabLinked, tabUpstre
 import { localLongCallTools } from "./longCalls.js";
 import { uiTools } from "./ui.js";
 import type { ToolAnnotations } from "./tool.js";
-import { defaultConfigPath, defaultSettings, parseSettings } from "../bridge/config.js";
+import { bridgeStateFile } from "../bridge/config.js";
 import { DEFAULT_TOOLS, defaultInstructions, nuocadTools } from "./tools.js";
 import { HEADLESS_VIEW_INSTRUCTIONS, viewResources, viewTools } from "./view.js";
 import { headlessViewEndpoint } from "../view/headless.js";
 import { errorText } from "../util/error.js";
+
+export { bridgeStateFile };
 
 export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless]";
 
@@ -213,15 +215,3 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   return null;
 }
 
-/** The bridge's state file, where it writes its port and keeps the client credential: its config's stateFile (the
- *  default config file), else the default. */
-export function bridgeStateFile(env: NodeJS.ProcessEnv = process.env): string | null {
-  const file = defaultConfigPath(env);
-  try {
-    const parsed = parseSettings(JSON.parse(fs.readFileSync(file, "utf8")), file, env);
-    if (parsed.ok) return parsed.settings.stateFile;
-  } catch {
-    // no config, or one the bridge itself would refuse: the default
-  }
-  return defaultSettings(env).stateFile;
-}

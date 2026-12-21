@@ -14,5 +14,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "resolveJsonModule": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "spec/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "vite.config.ts", "vite.lib.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "spec/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "vite.config.ts", "vite.lib.config.ts", "vite.electron.config.ts"]
 }

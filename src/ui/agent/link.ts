@@ -1,12 +1,9 @@
 // The tab's end of the agent link (docs/plans/2026-12-18-agent-views.md, step V0; the bridge's end is
-// src/bridge/relay.ts): it holds GET /v1/tab/requests open on nuocad-bridge, answers each MCP request that comes down
-// it with NuoCAD's own tools over this tab's runtime (mcp/dispatch.ts), posts the answer back, and tells the bridge
-// when the design or the command list changed. No DOM and no React: the app's agent.ts builds the surface from its
-// worker, and the tests from a runtime in process.
-//
-// Step V7 (long calls): the agent's design changes run one at a time, each waiting its turn behind the one before (the
-// worker runs them in order anyway), so a cancel the relay forwards (mcp/longCalls.ts's CANCEL_METHOD) can take back
-// one that has not started: "removed". One already running answers "running": nothing stops a computation yet.
+// src/bridge/relay.ts): it holds GET /v1/tab/requests open on nuocad-bridge, has each MCP request that comes down it
+// answered (answerer.ts: NuoCAD's own tools over this tab's runtime, design changes one at a time, V7's cancel), posts
+// the answer back, and tells the bridge when the design or the command list changed. No DOM and no React: the app's
+// agent.ts builds the surface from its worker, and the tests from a runtime in process. The desktop's window links
+// over IPC instead (windowLink.ts).
 //
 // Chrome asks the person, once per site, before a public page may reach 127.0.0.1 (Local Network Access): the first
 // request waits for that answer, so it has no timeout. A denied permission and a bridge that is not running look the
@@ -14,10 +11,12 @@
 
 import { bridgeRoot } from "../../compute/bridgeClient.js";
 import { bearer, sseEvents } from "../../compute/net.js";
-import { answerMcp, McpRequestError, type McpSurface } from "../../mcp/dispatch.js";
-import { CANCEL_METHOD, changesDesign, relayRefusal, type CancelOutcome } from "../../mcp/longCalls.js";
+import type { McpSurface } from "../../mcp/dispatch.js";
 import { isRecord } from "../../util/json.js";
 import { errorText } from "../../util/error.js";
+import { createAnswerer, type AgentCall, type Deliver } from "./answerer.js";
+
+export type { AgentCall } from "./answerer.js";
 
 export type LinkState =
   | { readonly state: "connecting" }
@@ -31,12 +30,6 @@ export type LinkState =
   /** The bridge answered, but not as a relay does (an older bridge, no MCP SDK beside it). Retried. */
   | { readonly state: "failed"; readonly detail: string }
   | { readonly state: "off" };
-
-/** A call the agent made, while it runs: the tool and the intent the agent gave, for the status chip. */
-export interface AgentCall {
-  readonly tool: string;
-  readonly intent: string | null;
-}
 
 export interface AgentLinkOptions {
   readonly bridgeUrl: string;
@@ -67,11 +60,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
   let tabId: string | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retry = firstRetry;
-  let calls = 0;
-  // The requests this tab holds, for a cancel: waiting their turn, or running.
-  const held = new Map<string, { state: "queued" | "running" }>();
-  // The end of the line of design changes: each waits for the one before.
-  let turn: Promise<void> = Promise.resolve();
+  const answerer = createAnswerer({ surface: o.surface, ...(o.onCall ? { onCall: o.onCall } : {}) });
   const set = (s: LinkState) => !stopped && o.onState(s);
 
   const post = (path: string, body: unknown) =>
@@ -83,66 +72,19 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
     void post("/v1/tab/events", { tabId, changed: p.kind === "revision" ? "revision" : "commands" }).catch(() => undefined);
   });
 
-  const answer = async (id: string, method: string, params: unknown, linkedAs: string, session: string | undefined) => {
-    const args = isRecord(params) && isRecord(params["arguments"]) ? params["arguments"] : {};
-    const call = method === "tools/call" && isRecord(params) ? { tool: String(params["name"]), intent: typeof args["intent"] === "string" ? args["intent"] : null } : null;
-    const tool = call ? o.surface.tools.find((t) => t.name === call.tool) : undefined;
-    let release = () => {};
-    if (call) {
-      const entry: { state: "queued" | "running" } = { state: "running" };
-      held.set(id, entry);
-      if (tool && changesDesign(tool)) {
-        const before = turn;
-        turn = new Promise<void>((r) => (release = r));
-        entry.state = "queued";
-        await before;
-        // Cancelled while it waited: its answer went already.
-        if (held.get(id) !== entry) return release();
-        entry.state = "running";
-      }
-    }
-    if (call) calls++, o.onCall?.(call);
-    let body: Record<string, unknown>;
-    // The revision around a tool call, for the bridge's debug window (it is not passed on to the agent).
-    const before = o.surface.context.revision;
-    try {
-      const result = await answerMcp(o.surface, method, params, session);
-      body = call ? { result, revision: { before, after: o.surface.context.revision } } : { result };
-    } catch (e) {
-      body = { error: e instanceof McpRequestError ? { code: e.code, message: e.message } : { message: errorText(e) } };
-    } finally {
-      if (call && --calls === 0) o.onCall?.(null);
-      held.delete(id);
-      release();
-    }
-    // An answer for a link that ended (the bridge restarted, another tab took over) goes nowhere: the bridge answered
-    // the agent already.
-    if (tabId !== linkedAs) return;
-    await post("/v1/tab/answers", { tabId: linkedAs, id, ...body }).catch(() => undefined);
-  };
-
-  /** The relay asks to cancel request `target`: one still waiting its turn is removed (its own answer says so), one
-   *  running finishes. */
-  const cancel = (id: string, target: unknown, linkedAs: string) => {
-    const entry = typeof target === "string" ? held.get(target) : undefined;
-    let outcome: CancelOutcome = entry ? "running" : "unknown";
-    if (entry?.state === "queued") {
-      held.delete(target as string);
-      outcome = "removed";
-      void post("/v1/tab/answers", {
-        tabId: linkedAs,
-        id: target,
-        result: relayRefusal({
-          code: "Unavailable",
-          what: "cancelled: it waited its turn and never ran; nothing was applied",
-          recovery: "resend if you still want it; nothing was applied",
-          sideEffects: "none",
-          context: { cancelled: true },
-        }),
-      }).catch(() => undefined);
-    }
-    void post("/v1/tab/answers", { tabId: linkedAs, id, result: { outcome } }).catch(() => undefined);
-  };
+  /** Answers go to the link a request came by: one that ended since (the bridge restarted, another tab took over) takes
+   *  none, since the bridge answered the agent already. A body over the bridge's cap is refused 413. */
+  const deliverTo =
+    (linkedAs: string): Deliver =>
+    async (body) => {
+      if (tabId !== linkedAs) return { kind: "gone" };
+      // A POST the network refused (the bridge restarting, a dropped connection) found no bridge to take the answer:
+      // gone, as an ended link is (the bridge answers the agent itself), never "failed", which would tell the agent the
+      // answer holds data the link cannot carry.
+      const res = await post("/v1/tab/answers", { tabId: linkedAs, ...body }).catch(() => null);
+      if (!res) return { kind: "gone" };
+      return res.ok ? { kind: "ok" } : res.status === 413 ? { kind: "too_large", max: null } : { kind: "gone" };
+    };
 
   const schedule = () => {
     if (stopped) return;
@@ -188,20 +130,22 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
           tabId = data["tabId"];
           retry = firstRetry;
           set({ state: "linked" });
-        } else if (ev.event === "request" && isRecord(data) && typeof data["id"] === "string" && typeof data["method"] === "string" && tabId) {
-          if (data["method"] === CANCEL_METHOD) cancel(data["id"], isRecord(data["params"]) ? data["params"]["id"] : null, tabId);
-          else void answer(data["id"], data["method"], data["params"], tabId, typeof data["session"] === "string" ? data["session"] : undefined);
+        } else if (ev.event === "request" && tabId) {
+          answerer.handle(data, deliverTo(tabId));
         } else if (ev.event === "refused" || ev.event === "unlinked") {
           refused = isRecord(data) && typeof data["reason"] === "string" ? data["reason"] : "another NuoCAD tab holds the agent link";
         }
       }
     } catch (e) {
+      // The link ended: the calls still waiting their turn never run (their answers would have nowhere to go).
+      answerer.abandon();
       if (stopped || ctl.signal.aborted) return;
       tabId = null;
       set({ state: "unreachable", detail: `The link to the bridge broke: ${errorText(e)}` });
       return schedule();
     }
     tabId = null;
+    answerer.abandon();
     if (stopped || ctl.signal.aborted) return;
     // Another tab holds the link, or took it over: this tab waits until the user takes it back.
     if (refused) return set({ state: "taken", detail: refused });
@@ -215,6 +159,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
       if (stopped) return;
       stopped = true;
       tabId = null;
+      answerer.abandon();
       if (retryTimer) clearTimeout(retryTimer);
       current?.abort();
       stopPushes();

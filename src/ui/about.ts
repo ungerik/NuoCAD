@@ -28,7 +28,13 @@ export const NUOCAD_COM: LegalLinks = {
   privacy: "/privacy/",
 };
 
-export const useAbout = create<{ readonly open: boolean; readonly legal: LegalLinks | null }>()(() => ({ open: false, legal: null }));
+/** The same pages for the desktop app, which nuocad.com's operator distributes: on the site, opened in the browser. */
+export const NUOCAD_COM_ONLINE: LegalLinks = {
+  legalNotice: "https://nuocad.com/legal-notice/",
+  privacy: "https://nuocad.com/privacy/",
+};
+
+export const useAbout = create<{ readonly open: boolean; readonly legal: LegalLinks | null; readonly downloads: boolean }>()(() => ({ open: false, legal: null, downloads: false }));
 
 export function openAbout(): void {
   useAbout.setState({ open: true });
@@ -40,6 +46,12 @@ export function closeAbout(): void {
 
 export function setLegalLinks(legal: LegalLinks | null): void {
   useAbout.setState({ legal });
+}
+
+/** Whether Help and About offer NuoCAD's desktop app (src/ui/desktop.ts): only the app's own web edition says so
+ *  (main.tsx); an embedding app, and the desktop app itself, do not. */
+export function setDesktopDownloads(on: boolean): void {
+  useAbout.setState({ downloads: on });
 }
 
 /** The licence a link names: the build's own licences.txt (LICENSE first, then the notices) where the page links it
