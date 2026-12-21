@@ -277,10 +277,10 @@ export function LoadDialog() {
   const configured = cloudConfigured(tab);
 
   return (
-    <div className="storage-backdrop" role="dialog" aria-modal="true" aria-label="Load Design" onPointerDown={(e) => e.stopPropagation()}>
+    <div className="storage-backdrop" role="dialog" aria-modal="true" aria-label="Open Design" onPointerDown={(e) => e.stopPropagation()}>
       <div className="storage-modal load-modal">
         <div className="storage-header">
-          <span>Load Design</span>
+          <span>Open Design</span>
           <button type="button" className="storage-close" aria-label="Close" disabled={loading} onClick={close}>×</button>
         </div>
 

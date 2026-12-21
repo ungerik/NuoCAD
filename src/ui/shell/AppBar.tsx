@@ -14,7 +14,7 @@ import type { HistoryStepView } from "../../ops/cadops";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, loadCommand, newDesign, saveAsCommand, saveCommand, saveCopyWithoutSessions, watchRecording } from "../file";
-// Registers the storage hooks that Load…, Save and Save As… use (src/ui/dialogs/storageState.ts).
+// Registers the storage hooks that Open…, Save and Save As… use (src/ui/dialogs/storageState.ts).
 import "../storage";
 import { usePrefs } from "../prefs";
 import { startReplay } from "../replay";
@@ -123,7 +123,7 @@ export function AppBar() {
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
-    { label: "Load…", key: "Ctrl+O", tip: "Load a design from the Browser Workspace, a local .nuocad file or project folder, GitHub, Dropbox, Google Drive, OneDrive or S3", run: () => void loadCommand() },
+    { label: "Open…", key: "Ctrl+O", tip: "Open a design from the Browser Workspace, a local .nuocad file or project folder, GitHub, Dropbox, Google Drive, OneDrive or S3", run: () => void loadCommand() },
     ...(demos ? [{ label: "Open Demo Design…", tip: "Open the finished design of a demo as a new, unsaved design, without watching it being built", run: chooseDemoDesign }] : []),
     { label: "Save", key: "Ctrl+S", tip: "Save the design back to where it was loaded from or last saved; a design not saved yet opens Save As…", run: () => void saveCommand() },
     { label: "Save As…", key: "Ctrl+Shift+S", tip: "Choose where to save the design (Browser Workspace, a local .nuocad file or folder, GitHub, Dropbox, Google Drive, OneDrive or S3) and frame its preview picture", run: () => void saveAsCommand() },

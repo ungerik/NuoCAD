@@ -692,7 +692,7 @@ export function resetOpenDesignAutoPreview(): void {
 }
 
 // Wire Ctrl+S / File > Save back to the active StorageBackend (and clear on New Design or a local file loaded), and
-// File > Load… / Save As… to the dialogs.
+// File > Open… / Save As… to the dialogs.
 registerStorageHooks({
   openDialog(kind) {
     if (kind === "save") useStorageUI.getState().openSaveDialog();

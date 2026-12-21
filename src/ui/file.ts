@@ -170,7 +170,7 @@ export async function saveAsCommand(): Promise<boolean> {
   return false;
 }
 
-/** File > Load… (Ctrl+O): the Load dialog; with a FileIO stand-in (tests) or no dialogs registered, the file picker. */
+/** File > Open… (Ctrl+O): the Open Design dialog (LoadDialog.tsx); with a FileIO stand-in (tests) or no dialogs registered, the file picker. */
 export async function loadCommand(): Promise<boolean> {
   const hooks = getStorageHooks();
   if (io !== null || !hooks) return openDesign();
