@@ -163,7 +163,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`canvas.to_sketch`); and Vectorize, which draws a canvas as SVG with the Unlimited-SVG model
   through a Hugging Face endpoint, a Hugging Face Space or the local `nuocad-bridge`.
 - **Browser CAD app** (`src/ui/`): React + Three.js viewport, an interface on Tailwind CSS v4 and Base UI, built-in
-  light and dark themes and imported T3 Code or VS Code colour themes (Preferences › Appearance), live previews,
+  light and dark themes and imported T3 Code or VS Code colour themes (Preferences › Appearance;
+  [docs/themes.md](docs/themes.md)), live previews,
   feature timeline, browser tree, preferences, command search, and construction replay bar.
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
   [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
@@ -270,6 +271,7 @@ headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do 
 | [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
 | [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters, and the desktop app's compute, token and agent listener ("Electron") |
+| [docs/themes.md](docs/themes.md) | Themes: picking and importing them (T3 Code and VS Code files), the theme file format and its `cad` section, the theme preferences, and themes in an embedding app |
 | [docs/mcp-tutorial.md](docs/mcp-tutorial.md) | Step-by-step tutorial for connecting Claude Code, Codex, Antigravity or any MCP client to NuoCAD (Web and Electron editions; compiled into Help › MCP Tutorial) |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
 | [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
