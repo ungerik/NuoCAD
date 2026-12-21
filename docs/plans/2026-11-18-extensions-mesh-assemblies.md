@@ -312,6 +312,12 @@ reserved for open branches" below.
     bodies are gone, while what was built on them keeps its shape and still follows a change to
     them. Neither refused, nor a conflict, nor a cascade into other components (the three
     alternatives offered).
+68. **Paste New copies moved work as upstream does, whole** (2026-12-21). Asked when A2 was built: A1's Paste New
+    refused a component whose history moved bodies or steps between components, which includes every component made
+    from bodies. Of three scopes offered (upstream's core with frozen snapshots; a narrow one without them, still
+    refusing a body moved in; all of upstream), the owner chose all of upstream, in #78: frozen snapshots, outside
+    changes brought in or frozen, folding, and the check of the copy ("Paste New of moved work, as upstream" under
+    "References across components (A2)").
 
 ## Decision numbers reserved for open branches (2026-12-20)
 
@@ -324,6 +330,7 @@ number. Each open branch that adds decisions numbers them in its own block, what
 | `ungerik/linked-designs-step` (A3: linked designs, STEP update links) | #74 | 4 | 54 to 57 |
 | `ungerik/body-appearances` (body colours and appearances, STEP colours) | #77 | 3 | 58 to 60 |
 | `ungerik/cross-component-references` (A2: cross-component references, STEP faces) | #78 | 3 | 61 to 63 |
+| `ungerik/cross-component-references` (A2: Paste New of moved work) | #78 | 1 | 68 |
 
 A branch that needs more takes the next number past 63 that is free on `main` when it merges, and so does every
 new branch. A block a branch leaves unused stays a gap. When the last of these branches has merged, this section
@@ -1069,6 +1076,69 @@ move's `translate`/`origin` as typed), which old logs simply lack.
     retracting the import. `tests/step-cross-component.test.ts` and the session
     `tests/sessions/step-cross-component`; the STEP tests and sessions no longer activate the
     import's component first.
+  - **Paste New of moved work, as upstream** (decision 68; upstream `crates/engine/src/cmd/component_clone.rs`,
+    `component_clone_external.rs`, `component.rs` 1306 at `b01cd951`). A1's Paste New re-lands every live step of the
+    component's tree under new step ids and refuses a tree holding a `component.move_bodies` or `.move_features` step,
+    so it refuses every component made with `component.from_bodies`. Lifting that refusal by itself is wrong: the copied
+    `move_bodies` names the original body's maker, so the copy takes the original body into itself (the probe of
+    2026-12-20) and the original component is left empty. Upstream's rules, and where NuoCAD maps them:
+    - **What is copied:** the steps of the component and the components inside it, by the component each step is in
+      now (upstream `owned_feats`, cc 816), in log order, as today. Upstream's `move_features` leaves no step behind
+      (it rewrites a feature's component in place), so the copy sees only the current owner; NuoCAD's
+      `component.move_features` steps are not copied, as each copied step lands where it stands now. A
+      `component.move_bodies` between two components of the copy is copied with both ends remapped
+      (`transfer_into_copy`, cc 2177).
+    - **A body made outside and moved in** (`component.from_bodies` is the common case): upstream never copies the
+      outside steps that made it. It freezes the body (`freeze_body_snapshot`, cc 648): a STEP export as an import
+      named `"<body> Base"`, first among the copy's new steps, in the copy of the component it was moved into, the body
+      as it stood right after the move that brought it in, else just before the first copied step that changes it, else
+      as it is now (cc 981-1034); the entering move becomes no move. NuoCAD writes the body with the kernel's
+      `writeStep`, adds the file to the design's assets (`assets/<sha256>.step`, as an imported file) and lands a
+      `file.import_body` step for it; the body it makes takes the copy's ` (n)` name. The copied steps that read the
+      original body's faces, edges or corners are given the snapshot's faces (`f1`, `f2`… in the file's order), each
+      matched to the face it was written from (upstream `step_export_with_face_ids` and the rebinding of anchors on
+      frozen bodies, cc 1847-1921). The result lists such bodies in `frozen_bodies`. A mesh body moved in is refused
+      with upstream's reason ("Paste New of a reassigned mesh body is not supported yet").
+    - **Outside steps that change a copied body** (`plan_external_features`, cce 477-771): a step outside the tree that
+      only changes or removes bodies of the copy, whose kind upstream classifies and whose inputs and helper sketches
+      all lie in the tree, is brought into the copy, into the copied body's component at its place in the history,
+      moved by the frame change between the two components (`frame_delta`, cce 218: refused for a component placed more
+      than once) and narrowed to the copied bodies (`prepare_brought_feature`, cce 826). Any other change is frozen
+      where it happened: the copy removes its body (`"<body> External Update"`) and imports a new snapshot; a removal,
+      or a move out, becomes a removal (`"<body> External Remove"`); a body that comes back is frozen again just before
+      the move that brings it back (cc 1049-1153). Copied or brought steps that only shaped a body before its last
+      snapshot are dropped, with upstream's notice ("`<body>` copied as it was after `<step>`: its earlier features
+      were folded into the copy", cce 738-755). When the copy with brought steps does not build, it is made again with
+      every brought step frozen instead (cc 737-757).
+    - **A body made inside and moved out** is removed in the copy where it left (`"<body> External Remove"`, at the
+      move's place), and a body made by a copied step that is now outside the tree for any other reason is removed
+      after the copy's last step (`"Assigned-out bodies"`, cc 1507-1522).
+    - **Removing a body** needs upstream's `solid.remove` (`features_more.rs` 88, `eval_more.rs` 151: `bodies`, the
+      named bodies leave the design at the step), which NuoCAD lacks; it is ported first as a command of its own, its
+      bodies bound by their makers' step ids so a rename keeps it.
+    - **What the copy still uses outside** stays on the original's steps and bodies, each reported in `notices` in
+      upstream's words ("`<step>` retains external linked body `<body>`", "… retains external exact face attachment to
+      `<body>` (producer `<step>`)", "… retains external feature reference `<step>`", cc 1670-1830). A copied step that
+      would change a body outside the copy is refused, as upstream ("copy would modify a source body; external
+      destructive dependencies are not supported", cc 2004), and so is one that would remove one (cc 2001).
+    - **Frames and paths:** a copied step's recorded `profile_frame` is computed again when its profile sketch was
+      brought into another component, and cleared where it becomes the identity in one component
+      (`rebase_owned_profile_frame`, cce 910; cc 1325-1331); a `path` (the occurrence ids naming one placement) into
+      the copied tree is re-rooted at the copy's placement and each later occurrence mapped, and one through an
+      occurrence outside the copy is refused (`cloned_path`, cc 76).
+    - **The copy is checked:** after the copy is built, each copied body is compared with the one it copies (volume,
+      area, centroid, bounding box and 27 probe points, `material_probe_matches`, cc 41 and 1997-2051), and the copy
+      that does not reproduce one, or that changes an original step's result, is refused whole ("copy did not
+      reproduce body …", "copy geometry differs for body …", "copy would change an original feature's error state").
+    - **Shared with A3b:** Break Link of a linked design (decision 64, planned in #87) copies a history in and keeps bodies as plain
+      imported bodies when the copy does not build them; the snapshot, the face rebinding and the check are written
+      as helpers it can reuse.
+    - **Steps:** PN1 `solid.remove`. PN2 moves inside the copy, `move_features`, bodies moved out, the refusals of a
+      copy that changes the original, `notices`. PN3 frozen snapshots of bodies moved in, the face rebinding,
+      `frozen_bodies`. PN4 outside changes frozen where they happened, a body moved back, folding. PN5 outside changes
+      brought in, the frame change, the frozen retry, `profile_frame` and `path` in the copy. PN6 the check of the copy.
+      Each lands with its tests (upstream's `component_clone_tests.rs` cases where NuoCAD has the features) and a
+      recorded session.
 - **A design linked into another** (`component.insert_design`) is how one part kept in a file of
   its own is used in several designs; a part from a library is not a link ("Part libraries").
   With parameters (P1) the link carries values for the linked design's parameters, which is how
