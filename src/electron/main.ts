@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE, type AgentDelivered } from "./api.js";
 import { createAgentServer } from "./agentServer.js";
-import { configDir } from "../bridge/config.js";
+import { bridgeStateFile } from "../bridge/config.js";
 import { isValidPort } from "../compute/bridgeProtocol.js";
 import { createDesktopCompute } from "./compute.js";
 import { createSmokeDriver } from "./smoke.js";
@@ -49,8 +49,9 @@ smoke?.initProfile();
 protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true, stream: true } }]);
 
 if (!smoke && !app.requestSingleInstanceLock()) {
-  // A second start shows the first window instead (the second-instance handler below).
-  app.quit();
+  // A second start shows the first window instead (the second-instance handler below), and ends here: app.quit()
+  // would let this module go on, make a window and read the MCP credential before it ended.
+  app.exit(0);
 }
 
 let win: BrowserWindow | null = null;
@@ -60,22 +61,45 @@ let pageReady = false;
 const toOpen: string[] = [];
 /** Restart to Update was chosen: the update installs once the window has closed (it asks about unsaved changes first). */
 let installOnClose = false;
+/** Counts the window's pages: a design read for one page is not handed to the next (it waits for that one's ready). */
+let pageGeneration = 0;
+/** Whether openGiven is handing designs over now: one at a time, in the order given. */
+let opening = false;
+
+/** The window's page went (it reloads, crashed, or the window closed): designs wait for the next page's ready, its
+ *  agent link ends, and the compute jobs it asked for stop. */
+function pageGone(why: string): void {
+  pageReady = false;
+  pageGeneration++;
+  unlinkWindow(why);
+  compute.cancelAll();
+}
 
 /** Hands the page the designs the system asked the app to open, once it can take them: each read here, at most
  *  MAX_OPEN_BYTES, and one that cannot be read named in a message box. */
 async function openGiven(): Promise<void> {
-  while (pageReady && win && toOpen.length) {
-    const file = toOpen.shift()!;
-    const target = win;
-    try {
-      const stat = await fs.stat(file);
-      if (!stat.isFile()) throw new Error("not a file");
-      if (stat.size > MAX_OPEN_BYTES) throw new Error(`larger than ${MAX_OPEN_BYTES / 2 ** 20} MiB`);
-      const bytes = new Uint8Array(await fs.readFile(file));
-      if (!target.isDestroyed()) target.webContents.send(CHANNELS.openFile, { name: path.basename(file), bytes });
-    } catch (err) {
-      if (!target.isDestroyed()) void dialog.showMessageBox(target, { type: "error", message: `${path.basename(file)} could not be opened.`, detail: errorText(err) });
+  if (opening) return;
+  opening = true;
+  try {
+    while (pageReady && win && toOpen.length) {
+      const file = toOpen[0]!;
+      const target = win;
+      const page = pageGeneration;
+      try {
+        const stat = await fs.stat(file);
+        if (!stat.isFile()) throw new Error("not a file");
+        if (stat.size > MAX_OPEN_BYTES) throw new Error(`larger than ${MAX_OPEN_BYTES / 2 ** 20} MiB`);
+        const bytes = new Uint8Array(await fs.readFile(file));
+        // The page went while it was read: the design stays first in line for the next one.
+        if (page !== pageGeneration || !pageReady || target.isDestroyed()) return;
+        target.webContents.send(CHANNELS.openFile, { name: path.basename(file), bytes });
+      } catch (err) {
+        if (!target.isDestroyed()) void dialog.showMessageBox(target, { type: "error", message: `${path.basename(file)} could not be opened.`, detail: errorText(err) });
+      }
+      toOpen.shift();
     }
+  } finally {
+    opening = false;
   }
 }
 
@@ -198,30 +222,34 @@ function createWindow(): BrowserWindow {
     else installOnClose = false;
   });
   w.on("closed", () => {
-    if (win === w) (win = null), (pageReady = false), unlinkWindow("the window closed");
+    if (win === w) (win = null), pageGone("the window closed");
     if (installOnClose) (installOnClose = false), updates.install();
   });
   // A reload starts a page that has not taken given designs yet: they wait for its ready. Its agent link ends, and the
   // calls it held answer Unavailable at once.
   w.webContents.on("did-start-navigation", (d) => {
-    if (reloadsPage(d, devOrigin)) (pageReady = false), unlinkWindow("the window reloaded");
+    if (reloadsPage(d, devOrigin)) pageGone("the window reloaded");
   });
   // The page's process ended (it ran out of memory, or crashed): the window would stay blank, and a packaged app has no
   // reload in its menu, so it offers one. Designs handed over meanwhile wait for the new page's ready.
   w.webContents.on("render-process-gone", (_e, d) => {
-    pageReady = false;
-    unlinkWindow(`the window's page ended (${d.reason})`);
+    pageGone(`the window's page ended (${d.reason})`);
     if (smoke || d.reason === "clean-exit" || w.isDestroyed()) return;
-    const choice = dialog.showMessageBoxSync(w, {
-      type: "error",
-      buttons: ["Reload", "Close Window"],
-      defaultId: 0,
-      cancelId: 1,
-      message: "NuoCAD's page stopped.",
-      detail: `It ended (${d.reason}). Changes that were not saved are lost. Reload starts it again.`,
-    });
-    if (choice === 0) w.webContents.reload();
-    else w.close();
+    // Not the blocking dialog: the MCP listener and compute run in this process and go on answering meanwhile.
+    void dialog
+      .showMessageBox(w, {
+        type: "error",
+        buttons: ["Reload", "Close Window"],
+        defaultId: 0,
+        cancelId: 1,
+        message: "NuoCAD's page stopped.",
+        detail: `It ended (${d.reason}). Changes that were not saved are lost. Reload starts it again.`,
+      })
+      .then(({ response }) => {
+        if (w.isDestroyed()) return;
+        if (response === 0) w.webContents.reload();
+        else w.close();
+      });
   });
   void w.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
   return w;
@@ -296,7 +324,7 @@ ipcMain.on(CHANNELS.updateInstall, (e) => {
 // requests to the page over IPC; the page answers with NuoCAD's tools as a tab does.
 const agent = createAgentServer({
   version: app.getVersion(),
-  stateDir: configDir(),
+  stateFile: bridgeStateFile(),
   toolsFile: path.join(app.getPath("userData"), "mcp-tools.json"),
   log: (line) => process.stderr.write(`${line}\n`),
   onState: (state) => win && !win.isDestroyed() && win.webContents.send(CHANNELS.agentState, state),
@@ -311,7 +339,13 @@ ipcMain.handle(CHANNELS.agentConfigure, (e, c: unknown) => {
   const p = Number(port);
   if (typeof on !== "boolean" || !isValidPort(p)) return agent.state();
   if (!on) unlinkWindow("Agent access was turned off");
-  return agent.configure({ on, port: p });
+  const before = agent.state();
+  return agent.configure({ on, port: p }).then((s) => {
+    // The debug window knew the listener at its old port, with a credential for it: it closes with that listener.
+    const same = before.state === "listening" && s.state === "listening" && before.port === s.port;
+    if (!same && debugWin && !debugWin.isDestroyed()) debugWin.close();
+    return s;
+  });
 });
 ipcMain.on(CHANNELS.agentLink, (e, on: unknown) => {
   if (!fromApp(e)) return;
@@ -349,10 +383,16 @@ ipcMain.handle(CHANNELS.agentSetup, (e) => {
 
 // Tear down compute, update timers and the MCP listener only on `will-quit` (after all windows have closed):
 // `before-quit` fires before `will-prevent-unload`, so cancelling Quit on unsaved changes would otherwise kill them.
-app.on("will-quit", () => {
-  compute.close();
+// The quit waits for the programs started for This computer to end (at most a few seconds), so none outlives the app.
+// It then ends with app.exit, not a second app.quit: after a quit from SIGTERM, Electron ignores a second app.quit
+// (the process stayed up with no window). app.exit still emits `quit`, which electron-updater installs on.
+let tornDown = false;
+app.on("will-quit", (e) => {
+  if (tornDown) return;
+  tornDown = true;
+  e.preventDefault();
   updates.close();
-  void agent.close();
+  void Promise.allSettled([compute.close(), agent.close()]).finally(() => app.exit(0));
 });
 
 function readText(file: string): string | null {

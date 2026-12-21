@@ -35,7 +35,7 @@ async function desktopServer(over: { stateDir?: string; maxAnswerBytes?: number;
   const states: AgentServerState[] = [];
   const server = createAgentServer({
     version: "test",
-    stateDir: over.stateDir ?? null,
+    stateFile: over.stateDir ? path.join(over.stateDir, "bridge-tokens.json") : null,
     toolsFile: null,
     log: () => undefined,
     onState: (s) => states.push(s),
@@ -132,6 +132,39 @@ describe("the desktop's agent listener", () => {
     await expect(c.callTool({ name: "get_state", arguments: {} })).rejects.toThrow(/larger than the agent link takes/);
   });
 
+  // Value: protects=turning Agent access off ends the agent's queued design changes: none runs after the user revoked it;
+  // fails_when=the answerer's queued calls go on after the link stopped; why_new=adversarial review (a queued call ran
+  // after link.stop()); seam=none; no_claim=a call already running, which finishes.
+  it("runs no queued design change after Agent access goes off", async () => {
+    const { server, url } = await desktopServer();
+    const g = gate();
+    let entered = 0;
+    const { link } = await windowOf(server, wrapTools(nuocadTools(), async (call, next) => (call.tool.name === "execute" ? (entered++, await g.wait, next(call)) : next(call))));
+    const [a, b] = [await agent(url), await agent(url)];
+    const change = (intent: string) => ({ name: "execute", arguments: { id: "sketch.create", params: { plane: "XY" }, intent } });
+    void a.callTool(change("first")).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 50));
+    void b.callTool(change("second, queued")).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 50));
+    link.stop();
+    g.open();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(entered).toBe(1);
+  });
+
+  // Value: protects=an answer the link cannot carry (it does not serialise) ends the agent's call with an error at once;
+  // fails_when=agentServer.answer reports "gone" again and the call waits out the relay's upper bound; why_new=
+  // adversarial review; seam=a tool answering a BigInt; no_claim=which real tool could.
+  it("answers an error at once when the window's answer cannot be carried", async () => {
+    const odd = wrapTools(nuocadTools(), async (call, next) => (call.tool.name === "get_state" ? { structured: { n: 1n } as unknown as Record<string, unknown>, text: "odd" } : next(call)));
+    const { server, url } = await desktopServer();
+    await windowOf(server, odd);
+    const c = await agent(url);
+    const started = Date.now();
+    await expect(c.callTool({ name: "get_state", arguments: {} })).rejects.toThrow(/cannot carry|serialize|BigInt/i);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
   // Value: protects=the bridge's boundary holds in the app (design.md: loopback, a client credential, no web page);
   // fails_when=a check of agentServer.ts's handler goes; why_new=the app serves MCP itself since EL6; seam=none;
   // no_claim=what a browser does with a refused CORS request.
@@ -150,7 +183,7 @@ describe("the desktop's agent listener", () => {
 
   // Value: protects=one agent configuration reaches either edition: the bridge's credential file and port file are the
   // app's too, and nuocad-mcp's auto mode relays to the app's window; fails_when=the app keeps its own credential, stops
-  // writing bridge-current.port, or auto.ts stops taking DESKTOP_NAME; why_new=EL6; seam=stateDir; no_claim=Claude Code's
+  // writing bridge-current.port, or auto.ts stops taking DESKTOP_NAME; why_new=EL6; seam=stateFile; no_claim=Claude Code's
   // or Codex's own handling.
   it("keeps the bridge's credential and port file, which nuocad-mcp's auto mode follows to the window", async () => {
     const dir = tmp();
@@ -174,7 +207,7 @@ describe("the desktop's agent listener", () => {
     await new Promise<void>((r) => held.listen(0, "127.0.0.1", () => r()));
     closers.push(() => new Promise<void>((r) => held.close(() => r())));
     const port = (held.address() as AddressInfo).port;
-    const server = createAgentServer({ version: "test", stateDir: null, toolsFile: null, log: () => undefined, onState: () => undefined, mcpToken: CREDENTIAL });
+    const server = createAgentServer({ version: "test", stateFile: null, toolsFile: null, log: () => undefined, onState: () => undefined, mcpToken: CREDENTIAL });
     closers.push(() => server.close());
     const s = await server.configure({ on: true, port });
     expect(s).toMatchObject({ state: "taken", port, holder: "nuocad-bridge" });
@@ -182,5 +215,38 @@ describe("the desktop's agent listener", () => {
       expect(s.free).toBeGreaterThan(port);
       expect(await server.configure({ on: true, port: s.free })).toMatchObject({ state: "listening", port: s.free });
     }
+  });
+
+  // Value: protects=nuocad-bridge running beside the app keeps being found: the app's listener names its own port in the
+  // shared port file while it runs and names the bridge's again when it stops; fails_when=stop deletes the file, or
+  // names nothing back while the bridge still answers; why_new=adversarial review (auto mode lost a live bridge);
+  // seam=a stand-in bridge answering /v1/health; no_claim=two bridges at once.
+  it("names a bridge running beside it in the port file again when it stops", async () => {
+    const held = http.createServer((_req, res) => (res.writeHead(200, { "Content-Type": "application/json" }), res.end(JSON.stringify({ ok: true, name: "nuocad-bridge" }))));
+    await new Promise<void>((r) => held.listen(0, "127.0.0.1", () => r()));
+    closers.push(() => new Promise<void>((r) => held.close(() => r())));
+    const bridgePort = (held.address() as AddressInfo).port;
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, "bridge-current.port"), `${bridgePort}\n`);
+    const { server, port } = await desktopServer({ stateDir: dir });
+    expect(fs.readFileSync(path.join(dir, "bridge-current.port"), "utf8").trim()).toBe(String(port));
+    await server.configure({ on: false, port });
+    expect(fs.readFileSync(path.join(dir, "bridge-current.port"), "utf8").trim()).toBe(String(bridgePort));
+  });
+
+  // Value: protects=a debug window left open after the listener stopped or moved holds a credential nothing answers to,
+  // so a program that takes the old port learns nothing from it, and the new listener refuses it; fails_when=the debug
+  // access survives stop; why_new=adversarial review; seam=none; no_claim=main.ts closing the debug window.
+  it("gives each listener its own debug access, so an old debug window's credential is refused", async () => {
+    const { server, url, port } = await desktopServer();
+    const code = new URL(server.debugLink()!).hash.replace(/^#code=/, "");
+    const traded = await fetch(`${url}/debug/session`, { method: "POST", headers: { "Content-Type": "application/json", Origin: url }, body: JSON.stringify({ code }) });
+    const { token } = (await traded.json()) as { token: string };
+    const ask = (at: string) => fetch(`${at}/debug/transcript`, { headers: { Authorization: `Bearer ${token}`, Origin: at } });
+    expect((await ask(url)).status).toBe(200);
+    await server.configure({ on: false, port });
+    const again = await server.configure({ on: true, port: 0 });
+    if (again.state !== "listening") throw new Error(JSON.stringify(again));
+    expect((await ask(`http://127.0.0.1:${again.port}`)).status).toBe(401);
   });
 });

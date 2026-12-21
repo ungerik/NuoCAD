@@ -109,6 +109,8 @@ export interface TokenState {
   readonly hasToken: boolean;
   /** The operating system's keychain encrypts it (safeStorage); false: a file only the user's account may read. */
   readonly encrypted: boolean;
+  /** Keeping or forgetting it on disk failed: what to tell the user. */
+  readonly problem?: string;
 }
 
 /** A running job's progress, as compute/types.ts Progress has it. */

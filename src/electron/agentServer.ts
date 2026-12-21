@@ -19,10 +19,9 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
 import { createDebug, type Debug } from "../bridge/debug.js";
 import { mcpClientToken, mcpSetupText, mcpTokenFile } from "../bridge/mcpToken.js";
-import { portFile, removePortFile, writePortFile } from "../bridge/portFile.js";
+import { portFile, readPortFile, removePortFile, writePortFile } from "../bridge/portFile.js";
 import { createRelay, type Relay, type TabLink } from "../bridge/relay.js";
 import { Tap } from "../bridge/tap.js";
 import { BRIDGE_PORT_RANGE, DESKTOP_NAME } from "../compute/bridgeProtocol.js";
@@ -38,15 +37,15 @@ export const MAX_ANSWER_BYTES = 48 * 2 ** 20;
 
 export interface AgentServerOptions {
   readonly version: string;
-  /** The bridge's state folder (`~/.config/nuocad`): the client credential and the port file, shared with the bridge. Null
-   *  keeps both in memory (tests). */
-  readonly stateDir: string | null;
+  /** The bridge's state file (its config's stateFile: bridgeStateFile()): the client credential and the port file live
+   *  beside it, shared with the bridge and nuocad-mcp. Null keeps both in memory (tests, or a config that keeps none). */
+  readonly stateFile: string | null;
   /** Where the tool list the window sent last is kept, for an agent that starts while no window is linked. */
   readonly toolsFile: string | null;
   readonly log: (line: string) => void;
   /** The listener's state, at each change. */
   readonly onState: (state: AgentServerState) => void;
-  /** The client credential (tests); by default the bridge's, kept in `stateDir`. */
+  /** The client credential (tests); by default the bridge's, kept beside `stateFile`. */
   readonly mcpToken?: string;
   /** The largest answer the window may send (tests); default MAX_ANSWER_BYTES. */
   readonly maxAnswerBytes?: number;
@@ -73,13 +72,24 @@ export interface AgentServer {
 }
 
 /** Who answers at `port`: the name its /v1/health gives (nuocad-bridge, another NuoCAD), or null (another program, or
- *  none), within a second. */
+ *  none), within a second. Whatever holds the port is a stranger: no redirect is followed, and at most 4 KiB is read. */
 export async function portHolder(port: number): Promise<string | null> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 1000);
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/v1/health`, { signal: ctl.signal });
-    const body = (await res.json()) as { name?: unknown };
+    const res = await fetch(`http://127.0.0.1:${port}/v1/health`, { signal: ctl.signal, redirect: "manual" });
+    if (!res.ok || !res.body) return null;
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 4096) return void reader.cancel().catch(() => undefined), null;
+      chunks.push(value);
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { name?: unknown };
     return typeof body.name === "string" && /^[\w.-]{1,40}$/.test(body.name) ? body.name : null;
   } catch {
     return null;
@@ -105,7 +115,7 @@ const json = (res: http.ServerResponse, status: number, body: unknown) => {
 const refuse = (res: http.ServerResponse, status: number, message: string) => json(res, status, { error: { code: status === 401 || status === 403 ? "auth" : "server", message } });
 
 export function createAgentServer(o: AgentServerOptions): AgentServer {
-  const stateFile = o.stateDir ? path.join(o.stateDir, "bridge-tokens.json") : null;
+  const stateFile = o.stateFile;
   let mcpToken = o.mcpToken ?? "";
   if (!mcpToken) {
     try {
@@ -132,7 +142,10 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
     peer: WINDOW_PEER,
     noLink: NO_WINDOW,
   });
-  const debug: Debug = createDebug({ version: o.version, tap, relay: () => relay, relayProblem: () => null, log: o.log });
+  // The debug window's access lasts as long as the listener it opened on: each listener gets its own (stop renews it), so
+  // a debug page left open after a port change holds a credential nothing answers to.
+  const newDebug = (): Debug => createDebug({ version: o.version, tap, relay: () => relay, relayProblem: () => null, log: o.log });
+  let debug = newDebug();
 
   let state: AgentServerState = { state: "off" };
   const set = (s: AgentServerState) => {
@@ -153,6 +166,9 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
 
   let server: http.Server | null = null;
   let port: number | null = null;
+  /** The port the port file named before this listener wrote its own (a bridge running beside the app), to name again
+   *  when it stops while that one still answers. */
+  let portBefore: number | null = null;
   /** The configure in progress: one at a time, in the order asked. */
   let configureQueue: Promise<unknown> = Promise.resolve();
 
@@ -183,11 +199,21 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
   };
 
   const stop = async () => {
-    const s = server, p = port;
+    const s = server, p = port, before = portBefore;
     server = null;
     port = null;
+    portBefore = null;
     if (!s) return;
-    if (p !== null) removePortFile(portFile(stateFile), p);
+    debug.close();
+    debug = newDebug();
+    const file = portFile(stateFile);
+    if (p !== null && removePortFile(file, p) && file && before !== null && before !== p && (await portHolder(before)) !== null) {
+      try {
+        writePortFile(file, before);
+      } catch (e) {
+        o.log(`could not name port ${before} in the port file again: ${errorText(e)}`);
+      }
+    }
     await new Promise<void>((resolve) => {
       s.close(() => resolve());
       s.closeAllConnections();
@@ -217,8 +243,15 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
     }
     server = s;
     port = (s.address() as AddressInfo).port;
+    // An error after the listen (the system refusing a connection, out of file handles) is told, never thrown: an
+    // unheard 'error' would end the app's main process, and its window with the design.
+    s.on("error", (e) => {
+      o.log(`agent access: the listener failed: ${errorText(e)}`);
+      if (server === s) set({ state: "failed", port: want, message: errorText(e) });
+    });
     try {
       const file = portFile(stateFile);
+      portBefore = readPortFile(file);
       if (file) writePortFile(file, port);
     } catch (e) {
       o.log(`could not write the port file: ${errorText(e)}`);
@@ -258,7 +291,7 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
       try {
         size = Buffer.byteLength(JSON.stringify(body) ?? "");
       } catch {
-        return { kind: "gone" };
+        return { kind: "failed" };
       }
       if (size > maxAnswerBytes) return { kind: "too_large", max: maxAnswerBytes };
       return windowLink.answer(body) ? { kind: "ok" } : { kind: "gone" };

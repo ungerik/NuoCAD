@@ -6,7 +6,7 @@
 
 import type { DesktopAgent } from "../../electron/api.js";
 import type { McpSurface } from "../../mcp/dispatch.js";
-import { createAnswerer, type AgentCall, type Deliver } from "./answerer.js";
+import { createAnswerer, type AgentCall, type Deliver, type Delivered } from "./answerer.js";
 import type { AgentLink, LinkState } from "./link.js";
 
 export interface WindowLinkOptions {
@@ -26,7 +26,7 @@ export function startWindowLink(o: WindowLinkOptions): AgentLink {
   const deliverTo =
     (linkedAs: string): Deliver =>
     async (body) =>
-      linkId === linkedAs ? o.agent.answer(body) : { kind: "gone" };
+      linkId === linkedAs ? o.agent.answer(body).catch((): Delivered => ({ kind: "failed" })) : { kind: "gone" };
 
   const stopPushes = o.surface.context.onPush((p) => {
     if (linkId) o.agent.event(p.kind === "revision" ? "revision" : "commands");
@@ -43,6 +43,7 @@ export function startWindowLink(o: WindowLinkOptions): AgentLink {
       answerer.handle(m.data, deliverTo(linkId));
     } else if (m.event === "ended" || m.event === "unlinked" || m.event === "refused") {
       linkId = null;
+      answerer.abandon();
       set({ state: "connecting" });
     }
   });
@@ -52,6 +53,7 @@ export function startWindowLink(o: WindowLinkOptions): AgentLink {
       if (stopped) return;
       stopped = true;
       linkId = null;
+      answerer.abandon();
       stopPushes();
       o.agent.unlink();
       o.onState({ state: "off" });

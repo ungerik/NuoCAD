@@ -47,6 +47,24 @@ describe("long calls", () => {
     expect(made.isError).toBeFalsy();
   });
 
+  // Value: protects=a design change whose upper bound passed while it waited its turn in the tab never runs later, so an
+  // agent that resends after the Unavailable answer does not get it applied twice; fails_when=the relay's bound stops
+  // sending the tab a cancel; why_new=adversarial review; seam=relayMaxCallMs; no_claim=a change already running.
+  it("tells the tab to drop a change whose upper bound passed while it waited its turn", async () => {
+    const g = gate();
+    let entered = 0;
+    const counted = wrapTools(nuocadTools(), async (call, next) => (call.tool.name === "execute" ? (entered++, await g.wait, next(call)) : next(call)));
+    const { url, token } = await bridge({ relayTimeoutMs: 100, relayMaxCallMs: 300 });
+    await tab(url, token, toolContext(await cad()), { tools: counted }).reach("linked");
+    const [a, b] = [await agent(url), await agent(url)];
+    await a.callTool(sketch("first, held"));
+    await b.callTool(sketch("second, waits its turn"));
+    await settle(500);
+    g.open();
+    await settle(200);
+    expect(entered).toBe(1);
+  });
+
   // Value: protects=an answer over the bridge's body cap reaches the agent as an error naming why, at once;
   // fails_when=the tab ignores the 413 again (answerer.ts) and the call waits out its bound; why_new=the tab's link
   // dropped it unseen (#69's review); seam=maxRequestBytes; no_claim=which tools can answer that much.

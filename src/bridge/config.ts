@@ -3,6 +3,7 @@
 // adapter, `unlimited-svg`, forwarding to the README's local `vllm serve` on port 10000. Keys for the far side live here
 // (or in the environment, `apiKeyEnv`), never in the app.
 
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_BRIDGE_PORT } from "../compute/bridgeProtocol.js";
@@ -175,3 +176,17 @@ export const EXAMPLE_CONFIG = {
     aero: { type: "subprocess", kinds: ["aero.*"], command: ["python3", "aero_runner.py"], cwd: ".", timeoutSeconds: 600, maxOutputBytes: 67108864 },
   },
 };
+
+/** The bridge's state file, where it writes its port and keeps the client credential: its config's stateFile (the
+ *  default config file), else the default. nuocad-mcp's auto mode and the desktop app's listener read it, so all three
+ *  share one credential and one port file. */
+export function bridgeStateFile(env: NodeJS.ProcessEnv = process.env): string | null {
+  const file = defaultConfigPath(env);
+  try {
+    const parsed = parseSettings(JSON.parse(fs.readFileSync(file, "utf8")), file, env);
+    if (parsed.ok) return parsed.settings.stateFile;
+  } catch {
+    // no config, or one the bridge itself would refuse: the default
+  }
+  return defaultSettings(env).stateFile;
+}

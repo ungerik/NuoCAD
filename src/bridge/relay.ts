@@ -421,6 +421,9 @@ export function createRelay(options: RelayOptions): Relay {
         if (waiting.get(id)?.tabId !== t.id) return;
         waiting.delete(id);
         reject(new TabUnavailable(`the ${peer} did not answer within ${formatWait(maxCallMs)}`, "unknown"));
+        // The tab is told to drop it if it still waits its turn: an agent that resends after this answer must not have
+        // the change applied twice.
+        if (method !== CANCEL_METHOD) void cancelInTab(id, session).catch(() => undefined);
       }, maxCallMs);
       bound.unref?.();
       const finish = <T>(f: (v: T) => void) => (v: T) => (clearTimeout(bound), f(v));

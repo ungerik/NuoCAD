@@ -12,12 +12,13 @@ type Listener = (arg: unknown) => void;
 function fakeUpdater(next: () => "none" | { version: string } | Error) {
   const on = new Map<string, Listener[]>();
   const emit = (event: string, arg?: unknown) => (on.get(event) ?? []).forEach((l) => l(arg));
-  const u: Updater & { checks: number; installs: number } = {
+  const u: Updater & { checks: number; installs: number; installFails: boolean } = {
     autoDownload: true,
     autoInstallOnAppQuit: true,
     allowPrerelease: true,
     checks: 0,
     installs: 0,
+    installFails: false,
     async checkForUpdates() {
       u.checks++;
       emit("checking-for-update");
@@ -36,6 +37,7 @@ function fakeUpdater(next: () => "none" | { version: string } | Error) {
     },
     quitAndInstall() {
       u.installs++;
+      if (u.installFails) emit("error", new Error("the installer did not start"));
     },
     on(event, listener) {
       on.set(event, [...(on.get(event) ?? []), listener]);
@@ -87,6 +89,23 @@ describe("updates in the main process", () => {
     expect((await up.check()).version).toBe("0.2.0");
     up.install();
     expect([u.checks, u.installs]).toEqual([3, 1]);
+    up.close();
+  });
+
+  // Value: protects=an install that fails after the download says so and lets Check for Updates try again, instead of
+  // showing a ready version for ever; fails_when=errors are ignored while ready even during the install; why_new=
+  // adversarial review; seam=a stand-in updater; no_claim=which installer errors electron-updater reports.
+  it("says when the downloaded version could not be installed, and checks again after", async () => {
+    let answer: "none" | { version: string } = { version: "0.2.0" };
+    const u = fakeUpdater(() => answer);
+    const up = createUpdates({ updater: u, mode: "install", send: () => undefined });
+    expect((await up.check()).phase).toBe("ready");
+    u.installFails = true;
+    up.install();
+    expect(up.state()).toMatchObject({ phase: "error", message: expect.stringContaining("could not be installed") });
+    answer = "none";
+    await up.check();
+    expect(u.checks).toBe(2);
     up.close();
   });
 

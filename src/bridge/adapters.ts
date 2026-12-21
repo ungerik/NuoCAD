@@ -72,12 +72,13 @@ export function openAiChatAdapter(name: string, c: OpenAiChatAdapterConfig, env:
 
 const group = process.platform !== "win32";
 
-/** Sends `signal` to the program and everything it started (its process group). */
+/** Sends `signal` to the program and everything it started: its process group, or on Windows (no groups, no signals)
+ *  its process tree, ended by taskkill. */
 export function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
   try {
     if (group) process.kill(-child.pid, signal);
-    else child.kill(signal);
+    else spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).once("error", () => child.kill(signal));
   } catch {
     child.kill(signal);
   }

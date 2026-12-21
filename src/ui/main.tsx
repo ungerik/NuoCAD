@@ -30,8 +30,10 @@ setDemoCatalog(appDemos());
 // The web edition offers it for download (Help, About).
 const d = desktop();
 if (d) {
-  // A design the system hands the app (a .nuocad file opened with it) opens as File › Open's would.
-  d.onOpenFile((file) => void openGiven(file));
+  // A design the system hands the app (a .nuocad file opened with it) opens as File › Open's would, each after the one
+  // before (which may still ask about unsaved changes), so the last one given is the one that stays open.
+  let opening: Promise<unknown> = Promise.resolve();
+  d.onOpenFile((file) => void (opening = opening.then(() => openGiven(file)).catch(() => undefined)));
   // Updates (EL5): the main process checks and installs; the page says so and offers Help › Restart to Update.
   followUpdates(d);
   void mounted.ready.then(() => d.ready(useStore.getState().startError));

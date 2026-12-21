@@ -184,11 +184,18 @@ jobs:
             gh release upload "$tag" "$f"
           fi
           # The desktop files: all of a draft's replaced by this build's (they are not byte-reproducible, and each
-          # latest*.yml names its installer's hash). A published release keeps the ones it has; it gets only those it lacks.
+          # latest*.yml names its installer's hash). A published release that has none gets this build's whole set; one
+          # that has some keeps them, and a missing one is refused: a rebuilt installer would not match the published
+          # latest*.yml, and installed apps would refuse the update.
           if [ "$draft" = true ]; then
             (cd desktop && gh release upload "$tag" $desktop --clobber)
           else
             lacking=$(printf '%s\n' $desktop | grep -vxF -e "$assets" || true)
+            present=$(printf '%s\n' $desktop | grep -xF -e "$assets" || true)
+            if [ -n "$lacking" ] && [ -n "$present" ]; then
+              echo "::error::release $tag is published with some desktop files and lacks: $(echo $lacking). A rebuilt installer would not match its published update manifests: delete the release's desktop files by hand, then re-run this job"
+              exit 1
+            fi
             [ -z "$lacking" ] || (cd desktop && gh release upload "$tag" $lacking)
           fi
           # Latest only for the highest version: a re-run of an older tag's job (after its source archives were published)

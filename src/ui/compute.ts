@@ -315,14 +315,22 @@ export async function setDesktopToken(token: string): Promise<void> {
 /** The desktop edition follows the settings: the main process is told each change, and a token an earlier
  *  browser-side setting left in the page's storage goes to the main process and out of the page. */
 function followDesktop(d: DesktopApi, s: ComputeSettings): void {
-  if (s.hfToken) {
-    const t = s.hfToken;
-    setComputeSettings({ hfToken: "" }); // tells the main process the rest, through the subscription below
-    void d.compute.setToken(t).then((k) => useCompute.setState({ desktopToken: k }));
-    return;
-  }
   tellDesktop(d, s);
+  if (s.hfToken && !movingToken) {
+    // It leaves the page's storage only once the main process kept it: a token it could not keep stays where it was.
+    movingToken = true;
+    const t = s.hfToken;
+    void d.compute
+      .setToken(t)
+      .then((k) => {
+        useCompute.setState({ desktopToken: k });
+        if (!k.problem && computeSettings().hfToken === t) setComputeSettings({ hfToken: "" });
+      })
+      .finally(() => (movingToken = false));
+  }
 }
+/** A token from the page's storage is on its way to the main process. */
+let movingToken = false;
 
 {
   const d = desktop();

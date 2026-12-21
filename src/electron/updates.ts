@@ -81,7 +81,17 @@ export function createUpdates(o: UpdatesOptions): Updates {
     if (typeof percent === "number" && state.phase === "downloading") set({ percent: Math.max(0, Math.min(100, Math.round(percent))) });
   });
   u.on("update-downloaded", (info) => set({ phase: "ready", version: versionOf(info) ?? state.version, percent: 100 }));
-  u.on("error", (err) => state.phase !== "ready" && set({ phase: "error", message: shortError(err) }));
+  /** Restart to Update started the installer: an error now is the install's, not a background check's. */
+  let installing = false;
+  const installFailed = (err: unknown) => {
+    installing = false;
+    set({ phase: "error", message: `the downloaded version could not be installed: ${shortError(err)}` });
+  };
+  // A background check's error never hides a downloaded version; an install's error does, so a check can fetch again.
+  u.on("error", (err) => {
+    if (installing) return installFailed(err);
+    if (state.phase !== "ready") set({ phase: "error", message: shortError(err) });
+  });
 
   let first: ReturnType<typeof setTimeout> | null = null;
   let daily: ReturnType<typeof setInterval> | null = null;
@@ -128,7 +138,13 @@ export function createUpdates(o: UpdatesOptions): Updates {
     },
     check,
     install() {
-      if (state.phase === "ready" && o.mode === "install") u.quitAndInstall();
+      if (state.phase !== "ready" || o.mode !== "install") return;
+      installing = true;
+      try {
+        u.quitAndInstall();
+      } catch (e) {
+        installFailed(e);
+      }
     },
     close: stopTimers,
   };

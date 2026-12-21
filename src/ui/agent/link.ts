@@ -133,12 +133,15 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
         }
       }
     } catch (e) {
+      // The link ended: the calls still waiting their turn never run (their answers would have nowhere to go).
+      answerer.abandon();
       if (stopped || ctl.signal.aborted) return;
       tabId = null;
       set({ state: "unreachable", detail: `The link to the bridge broke: ${errorText(e)}` });
       return schedule();
     }
     tabId = null;
+    answerer.abandon();
     if (stopped || ctl.signal.aborted) return;
     // Another tab holds the link, or took it over: this tab waits until the user takes it back.
     if (refused) return set({ state: "taken", detail: refused });
@@ -152,6 +155,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
       if (stopped) return;
       stopped = true;
       tabId = null;
+      answerer.abandon();
       if (retryTimer) clearTimeout(retryTimer);
       current?.abort();
       stopPushes();

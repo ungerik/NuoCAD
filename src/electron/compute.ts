@@ -17,6 +17,7 @@ import { defaultConfigPath, defaultSettings, parseSettings, takesKind, type Adap
 import { wireInput, wireOutput } from "../compute/bridgeClient.js";
 import { ComputeError, isComputeError, redact } from "../compute/errors.js";
 import { createComputeHost, missingSetting } from "../compute/host.js";
+import { spaceUrl } from "../compute/hfSpace.js";
 import type { ComputeTask, Progress, ProviderConfig } from "../compute/types.js";
 import { errorText } from "../util/error.js";
 import type { DesktopComputeConfig, JobAnswer, TokenState } from "./api.js";
@@ -45,9 +46,11 @@ export interface DesktopCompute {
   tokenState(): Promise<TokenState>;
   run(job: string, task: unknown, progress: (p: Progress) => void): Promise<JobAnswer>;
   cancel(job: string): void;
+  /** Cancels every job: the page that asked for them went (it reloaded, crashed or closed). */
+  cancelAll(): void;
   check(): Promise<JobAnswer>;
-  /** Cancels every job and stops the programs started here. */
-  close(): void;
+  /** Cancels every job and stops the programs started here; ends once they exited, or were killed. */
+  close(): Promise<void>;
 }
 
 /** The largest task the page may send: the bridge's own request cap (48 MiB). */
@@ -88,32 +91,116 @@ export function parseTask(v: unknown): ComputeTask | null {
 
 const TOKEN_FILE = "compute-token.json";
 
+/** Hugging Face's own hosts: the HF token may always go there. */
+const HF_HOST = /(^|\.)(huggingface\.co|hf\.space|huggingface\.cloud)$/i;
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Where a provider's requests go, for the token's checks: the web address its settings give, or null (unset, or a
+ *  Space id that is not one, which the provider itself then names). */
+function destinationOf(c: DesktopComputeConfig): URL | null {
+  const raw = c.provider === "hfEndpoint" ? c.endpointUrl.trim() : c.provider === "hfSpace" ? spaceUrl(c.space) : null;
+  if (!raw) return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** The HF token the main process may send to `c`'s destination, or why not. The page sets the destination, so a page
+ *  (or an agent typing into Preferences) must not be able to send the kept token anywhere it likes: it goes to Hugging
+ *  Face's own hosts, and to another only if that is where it was kept for; over https, or http on this computer only. */
+export function tokenFor(c: DesktopComputeConfig, token: string, keptFor: string | null): string {
+  const to = destinationOf(c);
+  if (!to) return token;
+  if (to.protocol !== "https:" && to.protocol !== "http:") throw new ComputeError("not_configured", `${to.protocol} is not a web address the app reaches: use an https address in Preferences › Compute.`);
+  if (!token) return token;
+  if (to.protocol === "http:" && !LOOPBACK.has(to.hostname)) throw new ComputeError("not_configured", `The Hugging Face token goes over https only, and ${to.origin} is http: use its https address.`);
+  if (HF_HOST.test(to.hostname) || to.origin === keptFor) return token;
+  throw new ComputeError("not_configured", `The Hugging Face token was kept for ${keptFor ?? "Hugging Face"}, not ${to.origin}: to send it there, Forget Token and keep it again with this address set.`);
+}
+
+/** Writes `text` to `file` whole or not at all, readable by this account only. */
+function writeWhole(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
 export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
   let config: DesktopComputeConfig = { provider: "none", endpointUrl: "", endpointModel: "", space: "" };
   let token: string | null = null;
+  /** The origin the token was kept for (the destination set when it was kept), for tokenFor. */
+  let keptFor: string | null = null;
   /** The one load of the kept token: every caller waits for it, so none sees the token or `encrypted` before it ends. */
   let tokenLoad: Promise<void> | null = null;
-  let encrypted = false;
+  /** Whether the system's keychain can encrypt a token here. */
+  let available = false;
+  /** How the token on disk is stored: encrypted, or in a file only this account reads; null: none is on disk. */
+  let stored: "encrypted" | "file" | null = null;
+  /** What went wrong keeping or forgetting the token on disk, for the page to say. */
+  let problem: string | null = null;
+  /** Keeping and forgetting run one at a time, in the order asked: a slow encrypt never lands after a Forget. */
+  let tokenOps: Promise<unknown> = Promise.resolve();
   const jobs = new Map<string, AbortController>();
   const owned = new Set<ChildProcess>();
+  /** Each adapter's jobs running now, and the ones waiting their turn (its config's concurrency). */
+  const running = new Map<string, number>();
+  const waiting = new Map<string, (() => void)[]>();
   const file = path.join(o.userData, TOKEN_FILE);
+
+  const save = async (t: string, origin: string | null) => {
+    const data = available ? (await o.box.encrypt(t)).toString("base64") : t;
+    fs.mkdirSync(o.userData, { recursive: true });
+    writeWhole(file, JSON.stringify({ encrypted: available, data, ...(origin ? { for: origin } : {}) }));
+    stored = available ? "encrypted" : "file";
+  };
 
   const loadToken = async (): Promise<string> => {
     tokenLoad ??= (async () => {
-      encrypted = await o.box.available().catch(() => false);
+      available = await o.box.available().catch(() => false);
       try {
-        const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { data?: unknown; encrypted?: unknown };
+        const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { data?: unknown; encrypted?: unknown; for?: unknown };
         if (typeof saved.data !== "string") return;
-        const kept = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
-        token = kept;
+        token = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
+        keptFor = typeof saved.for === "string" ? saved.for : null;
+        stored = saved.encrypted === true ? "encrypted" : "file";
       } catch {
         token = null;
+        return;
       }
+      // Kept in a plain file while the keychain could not encrypt it: now that it can, it moves there.
+      if (stored === "file" && available && token) await save(token, keptFor).catch(() => undefined);
     })();
     await tokenLoad;
     return token ?? "";
   };
-  const state = (): TokenState => ({ hasToken: !!token, encrypted });
+  const state = (): TokenState => ({ hasToken: !!token, encrypted: token ? stored === "encrypted" : available, ...(problem ? { problem } : {}) });
+
+  /** Waits for a place among `adapter`'s running jobs; the returned function gives it back. */
+  const turn = async (adapter: Adapter, signal: AbortSignal, progress: (p: Progress) => void): Promise<() => void> => {
+    const name = adapter.name;
+    while ((running.get(name) ?? 0) >= adapter.concurrency) {
+      progress({ phase: "queued", message: `Waiting for ${name}: it runs ${adapter.concurrency} job${adapter.concurrency === 1 ? "" : "s"} at a time…` });
+      await new Promise<void>((resolve, reject) => {
+        const go = () => (signal.removeEventListener("abort", stop), resolve());
+        const stop = () => {
+          const line = waiting.get(name) ?? [];
+          const i = line.indexOf(go);
+          if (i >= 0) line.splice(i, 1);
+          reject(new ComputeError("cancelled", "Cancelled."));
+        };
+        if (signal.aborted) return stop();
+        signal.addEventListener("abort", stop, { once: true });
+        waiting.set(name, [...(waiting.get(name) ?? []), go]);
+      });
+    }
+    running.set(name, (running.get(name) ?? 0) + 1);
+    return () => {
+      running.set(name, (running.get(name) ?? 1) - 1);
+      waiting.get(name)?.shift()?.();
+    };
+  };
   const secrets = () => (token && token.length >= 4 ? [token] : []);
   const failed = (e: unknown): JobAnswer => {
     const err = isComputeError(e) ? e : new ComputeError("server", errorText(e));
@@ -154,21 +241,32 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
       if (c) config = c;
     },
 
-    async setToken(v) {
-      await loadToken();
-      const t = typeof v === "string" ? v.trim().slice(0, 512) : "";
-      token = t || null;
-      try {
-        if (!token) fs.rmSync(file, { force: true });
-        else {
-          const data = encrypted ? (await o.box.encrypt(token)).toString("base64") : token;
-          fs.mkdirSync(o.userData, { recursive: true });
-          fs.writeFileSync(file, JSON.stringify({ encrypted, data }), { mode: 0o600 });
+    setToken(v) {
+      const op = tokenOps.then(async () => {
+        await loadToken();
+        const t = typeof v === "string" ? v.trim().slice(0, 512) : "";
+        // Kept for the destination set now (an HF host needs none: tokenFor lets it through).
+        const to = destinationOf(config);
+        const origin = to && !HF_HOST.test(to.hostname) ? to.origin : null;
+        token = t || null;
+        keptFor = token ? origin : null;
+        problem = null;
+        try {
+          if (token) await save(token, origin);
+          else {
+            fs.rmSync(file, { force: true });
+            stored = null;
+          }
+        } catch (e) {
+          stored = token ? null : stored;
+          problem = token
+            ? `The token could not be kept on this computer (${errorText(e)}): it lasts until the app quits.`
+            : `The token could not be removed from this computer (${errorText(e)}): it comes back at the next start.`;
         }
-      } catch {
-        // Kept for this run only: the next start asks again.
-      }
-      return state();
+        return state();
+      });
+      tokenOps = op.catch(() => undefined);
+      return op;
     },
 
     async tokenState() {
@@ -177,6 +275,9 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
     },
 
     async run(job, v, progress) {
+      // The provider as the page set it when it asked: a change while this job waits does not move it elsewhere (a
+      // picture meant for this computer never goes to a cloud service).
+      const cfg = config;
       const task = parseTask(v);
       if (!task) return failed(new ComputeError("malformed", "the page sent a task of the wrong shape"));
       if (jobs.has(job)) return failed(new ComputeError("malformed", "a job of that id runs already"));
@@ -184,16 +285,21 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
       jobs.set(job, abort);
       const started = Date.now();
       try {
-        const t = await loadToken();
-        if (config.provider === "none") throw new ComputeError("not_configured", "No compute provider is set up: choose one in Preferences › Compute.");
-        if (config.provider === "local") {
+        if (cfg.provider === "none") throw new ComputeError("not_configured", "No compute provider is set up: choose one in Preferences › Compute.");
+        if (cfg.provider === "local") {
           const adapter = localAdapters().find((a) => takesKind(a.kinds, task.kind));
           if (!adapter) throw new ComputeError("unsupported", `no adapter in the bridge config runs ${task.kind}: add one (docs/compute-bridge.md)`);
-          progress({ phase: "running", message: `Running on this computer (${adapter.name})…` });
-          const out = await adapter.run(task.kind, wireInput(task), { signal: abort.signal, progress });
-          return { ok: true, output: wireOutput(task, out, "local", Date.now() - started) };
+          const done = await turn(adapter, abort.signal, progress);
+          try {
+            progress({ phase: "running", message: `Running on this computer (${adapter.name})…` });
+            const out = await adapter.run(task.kind, wireInput(task), { signal: abort.signal, progress });
+            return { ok: true, output: wireOutput(task, out, "local", Date.now() - started) };
+          } finally {
+            done();
+          }
         }
-        const c = cloudConfig(config, t)!;
+        const t = await loadToken();
+        const c = cloudConfig(cfg, tokenFor(cfg, t, keptFor))!;
         const output = await createComputeHost(c, { fetch: o.fetch }).run(task, { signal: abort.signal, onProgress: progress });
         return { ok: true, output };
       } catch (e) {
@@ -207,16 +313,21 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
       jobs.get(job)?.abort();
     },
 
+    cancelAll() {
+      for (const a of jobs.values()) a.abort();
+    },
+
     async check() {
+      const cfg = config;
       try {
-        const t = await loadToken();
-        if (config.provider === "none") throw new ComputeError("not_configured", "Choose a provider first.");
-        if (config.provider === "local") {
+        if (cfg.provider === "none") throw new ComputeError("not_configured", "Choose a provider first.");
+        if (cfg.provider === "local") {
           const adapters = localAdapters();
           const lines = await Promise.all(adapters.map(async (a) => `${a.name} (${a.kinds.join(", ")}): ${(await a.health().then((h) => `${h.status}${h.detail ? `, ${h.detail}` : ""}`))}`));
           return { ok: true, output: lines.length ? `This computer runs: ${lines.join("; ")}.` : "The bridge config has no adapters: add one (docs/compute-bridge.md)." };
         }
-        const c = cloudConfig(config, t)!;
+        const t = await loadToken();
+        const c = cloudConfig(cfg, tokenFor(cfg, t, keptFor))!;
         const missing = missingSetting(c);
         if (missing) throw new ComputeError("not_configured", `It needs ${missing}.`);
         return { ok: true, output: redact(await createComputeHost(c, { fetch: o.fetch }).check({ signal: AbortSignal.timeout(30_000) }), secrets()) };
@@ -225,9 +336,20 @@ export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
       }
     },
 
-    close() {
+    async close() {
       for (const a of jobs.values()) a.abort();
-      for (const c of owned) stopTree(c, 2000);
+      // Waits for each program to exit: SIGTERM, then SIGKILL after 2 s, so none outlives the app.
+      await Promise.all(
+        [...owned].map(
+          (c) =>
+            new Promise<void>((resolve) => {
+              if (c.exitCode !== null || c.signalCode !== null) return resolve();
+              const t = setTimeout(resolve, 2500);
+              c.once("exit", () => (clearTimeout(t), resolve()));
+              stopTree(c, 2000);
+            }),
+        ),
+      );
     },
   };
 }

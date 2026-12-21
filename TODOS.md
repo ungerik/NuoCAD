@@ -23,7 +23,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a signed, notarized macOS
   build; review of the privacy policy's desktop section. Left, not blocking: the MCP debug page says "bridge" and
   "tab" where the desktop serves it (`src/bridge/debugPage.ts`); the packaged macOS app ignores a first SIGTERM (it
-  quits on a second, and on ⌘Q), as it did before EL6.
+  quits on a second, and on ⌘Q), as it did before EL6. Found by the ship review (2026-12-21), not fixed yet: a
+  `.nuocad` file near `MAX_OPEN_BYTES` (512 MiB, `src/electron/api.ts`) goes to the window as one IPC message, and
+  Electron's message limit is lower, so such a file fails with an IPC error and no named message box (lower the cap
+  or stream the file); the port file names only one listener, so with the bridge and the desktop both running the
+  CLI's `nuocad-mcp` reaches whichever wrote it last (the desktop writes the bridge's port back when it stops, but
+  a bridge started while the desktop listens takes the file over). Tests not written yet: the redaction of the
+  credential in Copy Setup Commands (`setupText` in `src/electron/main.ts`) and the update mode chosen per platform
+  in `scripts/electron-package.ts`.
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's

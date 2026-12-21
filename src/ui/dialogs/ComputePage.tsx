@@ -32,7 +32,7 @@ function DesktopToken(props: { help: string }) {
     return (
       <div className="prow" title={props.help}>
         <span className="plabel">Hugging Face token</span>
-        <span className="psample">{kept.encrypted ? "Kept in the system keychain" : "Kept in a file only your account can read"}</span>
+        <span className="psample">{kept.problem ?? (kept.encrypted ? "Kept in the system keychain" : "Kept in a file only your account can read")}</span>
         <button className="btn" title="Remove the Hugging Face token from this computer" onClick={() => void setDesktopToken("")}>
           Forget Token
         </button>
@@ -40,8 +40,9 @@ function DesktopToken(props: { help: string }) {
     );
   }
   return (
-    <div className="prow" title={props.help}>
+    <div className="prow" title={kept?.problem ?? props.help}>
       <span className="plabel">Hugging Face token</span>
+      {kept?.problem && <span className="psample">{kept.problem}</span>}
       <input className="pwide" type="password" autoComplete="off" spellCheck={false} aria-label="Hugging Face token" placeholder="hf_…" value={typed} onChange={(e) => setTyped(e.target.value)} />
       <button className="btn" disabled={!typed.trim()} onClick={() => void setDesktopToken(typed).then(() => setTyped(""))}>
         Keep

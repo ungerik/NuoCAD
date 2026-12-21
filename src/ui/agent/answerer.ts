@@ -24,9 +24,9 @@ export interface AgentCall {
 /** An answer for request `id`, as the relay takes it. */
 export type AnswerBody = { readonly id: string } & ({ readonly result: unknown; readonly revision?: { readonly before: number; readonly after: number } } | { readonly error: { readonly code?: number; readonly message: string } });
 
-/** What became of an answer: taken, refused for its size (`max` bytes, when the link says), or nowhere to go (the link
- *  ended, the request timed out). */
-export type Delivered = { readonly kind: "ok" } | { readonly kind: "too_large"; readonly max: number | null } | { readonly kind: "gone" };
+/** What became of an answer: taken, refused for its size (`max` bytes, when the link says), not carried (it holds what
+ *  the link cannot send, or the link failed), or nowhere to go (the link ended, the request timed out). */
+export type Delivered = { readonly kind: "ok" } | { readonly kind: "too_large"; readonly max: number | null } | { readonly kind: "failed" } | { readonly kind: "gone" };
 
 /** Sends an answer down the link the request came by. */
 export type Deliver = (body: AnswerBody) => Promise<Delivered>;
@@ -34,6 +34,8 @@ export type Deliver = (body: AnswerBody) => Promise<Delivered>;
 export interface Answerer {
   /** A request the relay sent: `{id, method, params, session?}`; anything else is ignored. */
   handle(request: unknown, deliver: Deliver): void;
+  /** The link ended (Agent access off, the relay gone): the calls still waiting their turn never run. */
+  abandon(): void;
 }
 
 export function createAnswerer(o: { readonly surface: McpSurface; readonly onCall?: (call: AgentCall | null) => void }): Answerer {
@@ -43,12 +45,19 @@ export function createAnswerer(o: { readonly surface: McpSurface; readonly onCal
   // The end of the line of design changes: each waits for the one before.
   let turn: Promise<void> = Promise.resolve();
 
-  /** Delivers, and in place of an answer refused for its size, an error saying so. */
+  /** Delivers, and in place of an answer the link refused (for its size, or what it holds), a short error saying so, so
+   *  the agent's call ends with a reason instead of waiting out the relay's upper bound. */
   const send = async (body: AnswerBody, deliver: Deliver) => {
-    const d = await deliver(body).catch((): Delivered => ({ kind: "gone" }));
-    if (d.kind !== "too_large" || "error" in body) return;
-    const limit = d.max !== null ? ` (${Math.round(d.max / 2 ** 20)} MiB)` : "";
-    await deliver({ id: body.id, error: { message: `the answer is larger than the agent link takes${limit}: ask for less (a smaller export, one file at a time), or save it to a file instead` } }).catch(() => undefined);
+    const d = await deliver(body).catch((): Delivered => ({ kind: "failed" }));
+    if (d.kind === "ok" || d.kind === "gone") return;
+    const limit = d.kind === "too_large" && d.max !== null ? ` (${Math.round(d.max / 2 ** 20)} MiB)` : "";
+    const message =
+      "error" in body
+        ? `${body.error.message.slice(0, 400)}… (the error was cut short: the agent link did not take it whole)`
+        : d.kind === "too_large"
+          ? `the answer is larger than the agent link takes${limit}: ask for less (a smaller export, one file at a time), or save it to a file instead`
+          : "the answer holds data the agent link cannot carry: ask for it another way, or save it to a file instead";
+    await deliver({ id: body.id, error: { ...("error" in body && body.error.code !== undefined ? { code: body.error.code } : {}), message } }).catch(() => undefined);
   };
 
   const answer = async (id: string, method: string, params: unknown, session: string | undefined, deliver: Deliver) => {
@@ -112,6 +121,9 @@ export function createAnswerer(o: { readonly surface: McpSurface; readonly onCal
   };
 
   return {
+    abandon() {
+      for (const [id, entry] of held) if (entry.state === "queued") held.delete(id);
+    },
     handle(request, deliver) {
       if (!isRecord(request) || typeof request["id"] !== "string" || typeof request["method"] !== "string") return;
       const params = request["params"];
