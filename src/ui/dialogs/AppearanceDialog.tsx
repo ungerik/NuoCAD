@@ -58,9 +58,9 @@ export function AppearanceDialog({ d }: { d: AppearanceState }) {
       <span className="lbl">Color</span>
       <input type="color" aria-label="Color" value={/^#[0-9a-f]{6}$/i.test(d.color) ? d.color.toLowerCase() : "#000000"} onChange={(e) => s.patchDialog({ color: e.target.value, look: null })} style={{ justifySelf: "start" }} />
       <span className="lbl">Opacity</span>
-      <Input numeric aria-label="Opacity" value={d.opacity} aria-invalid={opacity === null} onChange={(e) => s.patchDialog({ opacity: e.target.value, look: null })} title="1 is opaque; under 1 the faces are see-through" />
+      <Input unstyled numeric aria-label="Opacity" value={d.opacity} aria-invalid={opacity === null} onChange={(e) => s.patchDialog({ opacity: e.target.value, look: null })} title="1 is opaque; under 1 the faces are see-through" />
       <span className="lbl" />
-      <Button variant="secondary" size="xs" className="btn" disabled={typeof clear === "string"} title="give the objects picked back the look under theirs: their body's, their component's, or the default" onClick={() => void run(clear, removeOverrideIntent(d))} style={{ justifySelf: "start" }}>
+      <Button variant="unstyled" size="unstyled" className="btn" disabled={typeof clear === "string"} title="give the objects picked back the look under theirs: their body's, their component's, or the default" onClick={() => void run(clear, removeOverrideIntent(d))} style={{ justifySelf: "start" }}>
         Remove Override
       </Button>
     </Frame>

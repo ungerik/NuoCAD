@@ -50,7 +50,7 @@ export function ComboboxTrigger({
     <BaseCombobox.Trigger
       data-slot="combobox-trigger"
       className={cn(
-        "inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground outline-none",
+        "inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
       {...props}
@@ -69,7 +69,7 @@ export function ComboboxClear({
     <BaseCombobox.Clear
       data-slot="combobox-clear"
       className={cn(
-        "inline-flex h-full w-5 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground outline-none",
+        "inline-flex h-full w-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
       {...props}
@@ -93,7 +93,7 @@ export function ComboboxPopup({
           data-slot="combobox-popup"
           className={cn(
             "nuocad-root min-w-[var(--anchor-width)] max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none",
-            "transition-all duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
+            "origin-[var(--transform-origin)] transition-[transform,opacity] duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
             className,
           )}
           {...props}

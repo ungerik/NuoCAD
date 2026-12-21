@@ -48,7 +48,7 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
   const field = (label: string, key: "x" | "y" | "z" | "angle", title: string) => (
     <>
       <span className="lbl">{label}</span>
-      <UiInput numeric type="text" aria-label={label} title={title} value={d[key]} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
+      <UiInput unstyled numeric type="text" aria-label={label} title={title} value={d[key]} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
     </>
   );
   return (
@@ -94,7 +94,7 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
           AXES.map((a, i) => (
             <span key={`${key}${i}`} style={{ display: "contents" }}>
               <span className="lbl">{`${a} ${what}`}</span>
-              <UiInput
+              <UiInput unstyled
                 numeric
                 type="text"
                 aria-label={`${a} ${what}`}
@@ -125,7 +125,7 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
         AXES.map((a, i) => (
           <span key={a} style={{ display: "contents" }}>
             <span className="lbl">{`Anchor ${a}`}</span>
-            <UiInput
+            <UiInput unstyled
               numeric
               type="text"
               aria-label={`Anchor ${a}`}
@@ -145,7 +145,7 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
           {(["Anchor X", "Anchor Y"] as const).map((label, i) => (
             <span key={label} style={{ display: "contents" }}>
               <span className="lbl">{label}</span>
-              <UiInput
+              <UiInput unstyled
                 numeric
                 type="text"
                 aria-label={label}

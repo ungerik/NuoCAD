@@ -27,6 +27,7 @@ export const buttonVariants = cva(
         "destructive-outline":
           "border-border bg-card text-destructive hover:border-destructive/40 hover:bg-error-surface",
         link: "border-transparent text-primary underline-offset-4 hover:underline",
+        unstyled: "",
       },
       size: {
         xs: "h-6 px-2 text-2xs",
@@ -35,6 +36,7 @@ export const buttonVariants = cva(
         "icon-xs": "size-6 p-0",
         "icon-sm": "size-7 p-0",
         icon: "size-8 p-0",
+        unstyled: "",
       },
     },
     defaultVariants: {
@@ -50,7 +52,7 @@ export function Button({ className, variant, size, render, ...props }: ButtonPro
   const defaultProps = {
     "data-slot": "button",
     type: render ? undefined : ("button" as const),
-    className: cn(buttonVariants({ variant, size }), className),
+    className: variant === "unstyled" ? className : cn(buttonVariants({ variant, size }), className),
   };
   return useRender({
     defaultTagName: "button",

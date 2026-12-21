@@ -152,7 +152,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls} title={row.help}>
           <span className="plabel">{row.label}</span>
-          <Button variant="secondary" size="xs" className="btn" onClick={row.run}>
+          <Button variant="unstyled" size="unstyled" className="btn" onClick={row.run}>
             {row.button}
           </Button>
         </div>
@@ -165,7 +165,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
 function WholeInput({ label, min, max, value, set }: { label: string; min: number; max: number; value: number; set: (v: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <Input
+    <Input unstyled
       numeric
       type="number"
       aria-label={label}
@@ -241,7 +241,7 @@ export function PreferencesWindow() {
         <div className="prefs-title">
           <span>Preferences</span>
           <input ref={search} className="prefs-search" type="search" placeholder="Search preferences" aria-label="Search preferences" value={w.filter} onChange={(e) => setSearch(e.target.value)} />
-          <Button variant="ghost-muted" size="icon-xs" className="prefs-close" title="Close (Esc): put the settings back as they were" aria-label="Close" onClick={() => pressPrefsButton("cancel")}>
+          <Button variant="unstyled" size="unstyled" className="prefs-close" title="Close (Esc): put the settings back as they were" aria-label="Close" onClick={() => pressPrefsButton("cancel")}>
             ×
           </Button>
         </div>
@@ -279,17 +279,17 @@ export function PreferencesWindow() {
           </div>
         </div>
         <div className="prefs-footer">
-          <Button variant="secondary" size="xs" className="btn" title="Every setting on this page back to its default" disabled={querying} onClick={() => pressPrefsButton("defaults")}>
+          <Button variant="unstyled" size="unstyled" className="btn" title="Every setting on this page back to its default" disabled={querying} onClick={() => pressPrefsButton("defaults")}>
             Restore page defaults
           </Button>
           <span className="spacer" />
-          <Button variant="default" size="xs" className="btn ok" onClick={() => pressPrefsButton("ok")}>
+          <Button variant="unstyled" size="unstyled" className="btn ok" onClick={() => pressPrefsButton("ok")}>
             OK
           </Button>
-          <Button variant="secondary" size="xs" className="btn" onClick={() => pressPrefsButton("cancel")}>
+          <Button variant="unstyled" size="unstyled" className="btn" onClick={() => pressPrefsButton("cancel")}>
             Cancel
           </Button>
-          <Button variant="secondary" size="xs" className="btn" disabled={!pending} onClick={() => pressPrefsButton("apply")}>
+          <Button variant="unstyled" size="unstyled" className="btn" disabled={!pending} onClick={() => pressPrefsButton("apply")}>
             Apply
           </Button>
         </div>

@@ -25,7 +25,7 @@ export function MoveOccurrenceDialog({ d }: { d: MoveOccurrenceState }) {
   const field = (label: string, key: "x" | "y" | "z" | "angle", title: string, autoFocus = false) => (
     <>
       <span className="lbl">{label}</span>
-      <Input numeric type="text" autoFocus={autoFocus} value={d[key]} title={title} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input unstyled numeric type="text" autoFocus={autoFocus} value={d[key]} title={title} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
     </>
   );
   return (

@@ -83,11 +83,20 @@ import {
 } from "../src/ui/components/ui/index.js";
 import { PreferencesWindow } from "../src/ui/dialogs/Preferences.js";
 import { openPreferences, pressPrefsButton } from "../src/ui/dialogs/prefsPages.js";
-import { configurePrefsStorage, usePrefs } from "../src/ui/prefs.js";
+import { cn } from "../src/ui/lib/cn.js";
+import { configurePrefsStorage, usePrefs, type PrefsStorage } from "../src/ui/prefs.js";
 import { AppBar } from "../src/ui/shell/AppBar.js";
 import { SideDock, useSideDock } from "../src/ui/shell/SideDock.js";
 import { DEFAULT_THEME_ID } from "../src/ui/theme/palettes.js";
 import { configureThemes, findTheme } from "../src/ui/theme/registry.js";
+
+function freshPrefsStorage(): PrefsStorage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+  };
+}
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -107,16 +116,31 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  useSideDock.setState({ open: false, content: null, width: 360, title: "Assistant" });
 });
 
 describe("Base UI primitives (Stage T2)", () => {
-  it("renders Button variants with data-slot and handles click", () => {
+  it("renders Button variants with data-slot, preserves unstyled class hooks, and merges custom text-2xs..5xs sizes in cn()", () => {
     const onClick = vi.fn();
-    const el = render(createElement(Button, { variant: "outline", size: "xs", onClick }, "Extrude"));
-    const btn = el.querySelector<HTMLButtonElement>('[data-slot="button"]');
-    expect(btn?.textContent).toBe("Extrude");
-    act(() => btn?.click());
+    const el = render(
+      createElement(
+        "div",
+        null,
+        createElement(Button, { variant: "outline", size: "xs", onClick }, "Extrude"),
+        createElement(Button, { variant: "unstyled", size: "unstyled", className: "tbbtn active" }, "Line"),
+        createElement(Input, { unstyled: true, numeric: true, className: "pcode", "aria-label": "Code" }),
+      ),
+    );
+    const buttons = el.querySelectorAll<HTMLButtonElement>('[data-slot="button"]');
+    expect(buttons[0]?.textContent).toBe("Extrude");
+    act(() => buttons[0]?.click());
     expect(onClick).toHaveBeenCalledTimes(1);
+    // Unstyled Button and Input must not inject conflicting @layer utilities sizing/background classes.
+    expect(buttons[1]?.className).toBe("tbbtn active");
+    const unstyledInput = el.querySelector<HTMLInputElement>('input[aria-label="Code"]');
+    expect(unstyledInput?.className).toBe("cad-num tabular-nums pcode");
+    expect(cn("text-2xs text-muted-foreground")).toBe("text-2xs text-muted-foreground");
+    expect(cn("text-3xs text-foreground")).toBe("text-3xs text-foreground");
   });
 
   it("applies tabular-nums on numeric Input, InputGroupInput, and NumberFieldInput and steps values", () => {
@@ -401,11 +425,10 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
     expect(useSideDock.getState().width).toBe(560);
     act(() => useSideDock.getState().setWidth(50));
     expect(useSideDock.getState().width).toBe(260);
-    act(() => useSideDock.setState({ open: false, content: null, width: 360, title: "Assistant" }));
   });
 
   it("lets ThemeGallery cards work inside PreferencesWindow with proper ARIA radiogroup, sibling buttons, and Space/Enter", () => {
-    const stopPrefs = configurePrefsStorage({ storage: null });
+    const stopPrefs = configurePrefsStorage({ storage: freshPrefsStorage() });
     try {
       const el = render(createElement(PreferencesWindow));
       act(() => openPreferences("Appearance"));
@@ -431,7 +454,7 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
   });
 
   it("updates AppBar quick theme menu checkmarks reactively while stay-open menu remains open", () => {
-    const stopPrefs = configurePrefsStorage({ storage: null });
+    const stopPrefs = configurePrefsStorage({ storage: freshPrefsStorage() });
     try {
       const el = render(createElement(AppBar));
       const themeBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Switch UI theme"]')!;
@@ -454,9 +477,9 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
     }
   });
 
-  it("imports, exports, and deletes custom themes in ThemeGallery and surfaces invalid JSON errors", async () => {
-    const stopPrefs = configurePrefsStorage({ storage: null });
-    const stopThemes = configureThemes({ storage: null });
+  it("imports, exports, and deletes custom themes in ThemeGallery and surfaces invalid/oversized/unreadable file errors", async () => {
+    const stopPrefs = configurePrefsStorage({ storage: freshPrefsStorage() });
+    const stopThemes = configureThemes({ storage: freshPrefsStorage() });
     const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:nuocad-test");
     const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -466,6 +489,25 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
 
       const fileInput = el.querySelector<HTMLInputElement>('input[type="file"]')!;
       expect(fileInput).not.toBeNull();
+
+      // Oversized file (> 1 MB) is rejected before reading.
+      const hugeFile = { name: "huge.json", size: 2 * 1024 * 1024, text: vi.fn() } as unknown as File;
+      Object.defineProperty(fileInput, "files", { value: [hugeFile], configurable: true });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain("too large");
+      expect(hugeFile.text).not.toHaveBeenCalled();
+
+      // Unreadable file catches rejection into role="alert".
+      const failingFile = { name: "err.json", size: 10, text: vi.fn().mockRejectedValue(new Error("I/O")) } as unknown as File;
+      Object.defineProperty(fileInput, "files", { value: [failingFile], configurable: true });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain("Could not read");
 
       // Invalid JSON surfaces an error alert without modifying registry.
       const badFile = new File(["{ not valid json"], "broken.json", { type: "application/json" });
@@ -517,7 +559,7 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
   });
 
   it("enables System light/dark palette selects only in system appearance mode and persists theme_id_light/dark", () => {
-    const stopPrefs = configurePrefsStorage({ storage: null });
+    const stopPrefs = configurePrefsStorage({ storage: freshPrefsStorage() });
     try {
       const el = render(createElement(PreferencesWindow));
       act(() => openPreferences("Appearance"));

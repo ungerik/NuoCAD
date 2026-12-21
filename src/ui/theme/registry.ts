@@ -27,6 +27,8 @@ export const useThemeRegistry = create<ThemeRegistryState>()(() => ({
 
 let activeStorage: PrefsStorage | null = null;
 let storageConfigured = false;
+// In-memory custom themes held across consecutive `storage: null` mounts (matching prefs.ts's `held` semantics).
+let heldCustomThemes: ThemeDefinition[] = [];
 
 function defaultStorage(): PrefsStorage | null {
   try {
@@ -69,7 +71,10 @@ function loadCustomThemesFromStorage(s: PrefsStorage | null): ThemeDefinition[] 
 
 function saveCustomThemesToStorage(themes: readonly ThemeDefinition[]): void {
   const s = storage();
-  if (!s) return;
+  if (!s) {
+    heldCustomThemes = [...themes];
+    return;
+  }
   try {
     s.setItem(THEMES_STORAGE_KEY, JSON.stringify(themes.map(serializeThemeFile)));
   } catch {
@@ -103,33 +108,43 @@ export function configureThemes(options: {
 }): () => void {
   const prevStorage = activeStorage;
   const prevConfigured = storageConfigured;
+  const prevHostThemes = useThemeRegistry.getState().hostThemes;
+  const optedOutStorage = options.storage === null;
   if (options.storage !== undefined) {
     activeStorage = options.storage;
     storageConfigured = true;
   }
   const currentStorage = storage();
   const hostThemes = (options.hostThemes ?? []).map((t) => ({ ...t, source: "host" as const }));
-  const customThemes = loadCustomThemesFromStorage(currentStorage);
+  const customThemes = currentStorage ? loadCustomThemesFromStorage(currentStorage) : [...heldCustomThemes];
   useThemeRegistry.setState({ hostThemes, customThemes });
   const unwatch = watchThemeStorage(currentStorage, () => {
-    useThemeRegistry.setState({ customThemes: loadCustomThemesFromStorage(storage()) });
+    const s = storage();
+    useThemeRegistry.setState({ customThemes: s ? loadCustomThemesFromStorage(s) : [...heldCustomThemes] });
   });
   return () => {
     unwatch();
     activeStorage = prevStorage;
     storageConfigured = prevConfigured;
-    useThemeRegistry.setState({ hostThemes: [], customThemes: loadCustomThemesFromStorage(storage()) });
+    // Never touch browser localStorage when unmounting a host session that explicitly opted out via storage: null.
+    const nextCustom = optedOutStorage && !prevConfigured ? [] : prevConfigured && prevStorage === null ? [...heldCustomThemes] : loadCustomThemesFromStorage(storage());
+    useThemeRegistry.setState({ hostThemes: prevHostThemes, customThemes: nextCustom });
   };
 }
 
-/** All available themes in display order: built-ins, host themes, then user-imported custom themes. */
+/** All available themes in display order: built-ins, host themes, then user-imported custom themes.
+ *  Built-in and active host theme IDs take precedence so an imported JSON cannot shadow a host theme. */
 export function listThemes(): readonly ThemeDefinition[] {
   const { hostThemes, customThemes } = useThemeRegistry.getState();
   const byId = new Map<string, ThemeDefinition>();
+  const hostIds = new Set<string>();
   for (const t of BUILT_IN_THEMES) byId.set(t.id, t);
-  for (const t of hostThemes) byId.set(t.id, t);
+  for (const t of hostThemes) {
+    hostIds.add(t.id);
+    byId.set(t.id, t);
+  }
   for (const t of customThemes) {
-    if (!RESERVED_THEME_IDS.has(t.id)) byId.set(t.id, t);
+    if (!RESERVED_THEME_IDS.has(t.id) && !hostIds.has(t.id)) byId.set(t.id, t);
   }
   return [...byId.values()];
 }

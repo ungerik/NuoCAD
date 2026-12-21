@@ -20,7 +20,7 @@ function Field(props: { label: string; value: string; placeholder?: string; secr
   return (
     <div className="prow" title={props.help}>
       <span className="plabel">{props.label}</span>
-      <Input
+      <Input unstyled
         className="pwide"
         type={props.secret ? "password" : "text"}
         autoComplete={props.secret ? "off" : undefined}
@@ -79,15 +79,15 @@ export function ComputePage() {
         <>
           <div className="prow" title="0 follows the drawing most exactly (the model card: 0 to 0.3 for CAD and diagrams).">
             <span className="plabel">Temperature</span>
-            <Input numeric type="number" aria-label="Temperature" min={0} max={1} step={0.1} value={s.temperature} onChange={(e) => Number.isFinite(Number(e.target.value)) && e.target.value !== "" && set({ temperature: Math.min(1, Math.max(0, Number(e.target.value))) })} />
+            <Input unstyled numeric type="number" aria-label="Temperature" min={0} max={1} step={0.1} value={s.temperature} onChange={(e) => Number.isFinite(Number(e.target.value)) && e.target.value !== "" && set({ temperature: Math.min(1, Math.max(0, Number(e.target.value))) })} />
           </div>
           <div className="prow">
             <span className="plabel">Connection</span>
-            <Button variant="secondary" size="xs" className="btn" disabled={check.state === "busy"} onClick={() => void testConnection()}>
+            <Button variant="unstyled" size="unstyled" className="btn" disabled={check.state === "busy"} onClick={() => void testConnection()}>
               Test Connection
             </Button>
             {s.hfToken && s.provider !== "bridge" && (
-              <Button variant="secondary" size="xs" className="btn" title="Remove the Hugging Face token from this browser" onClick={() => forgetToken("hfToken")}>
+              <Button variant="unstyled" size="unstyled" className="btn" title="Remove the Hugging Face token from this browser" onClick={() => forgetToken("hfToken")}>
                 Forget Token
               </Button>
             )}
@@ -114,14 +114,14 @@ function BridgeRows() {
         {s.bridgeToken ? (
           <>
             <span className="psample">Paired</span>
-            <Button variant="secondary" size="xs" className="btn" title="Forget the bridge's token: pair again to use it" onClick={() => forgetToken("bridgeToken")}>
+            <Button variant="unstyled" size="unstyled" className="btn" title="Forget the bridge's token: pair again to use it" onClick={() => forgetToken("bridgeToken")}>
               Forget
             </Button>
           </>
         ) : (
           <>
-            <Input className="pcode" type="text" aria-label="Pairing code" placeholder="ABCD-EFGH" spellCheck={false} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-            <Button variant="secondary" size="xs" className="btn" disabled={pairing.state === "busy"} onClick={() => void pairWithBridge(code).then((ok) => ok && setCode(""))}>
+            <Input unstyled className="pcode" type="text" aria-label="Pairing code" placeholder="ABCD-EFGH" spellCheck={false} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+            <Button variant="unstyled" size="unstyled" className="btn" disabled={pairing.state === "busy"} onClick={() => void pairWithBridge(code).then((ok) => ok && setCode(""))}>
               Pair
             </Button>
           </>
@@ -181,7 +181,7 @@ function AgentAccess() {
         <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
           {said.text}
           {link.state === "taken" && (
-            <Button variant="secondary" size="xs" className="btn" onClick={() => takeOverAgentLink()}>
+            <Button variant="unstyled" size="unstyled" className="btn" onClick={() => takeOverAgentLink()}>
               Take Over
             </Button>
           )}
@@ -192,7 +192,7 @@ function AgentAccess() {
           <span>
             <code>nuocad-bridge</code> answers at {found}: it took another port because {s.bridgeUrl}'s was taken.
           </span>
-          <Button variant="secondary" size="xs" className="btn" onClick={() => (useAgent.setState({ found: null }), setComputeSettings({ bridgeUrl: found }))}>
+          <Button variant="unstyled" size="unstyled" className="btn" onClick={() => (useAgent.setState({ found: null }), setComputeSettings({ bridgeUrl: found }))}>
             Use It
           </Button>
         </div>
@@ -200,7 +200,7 @@ function AgentAccess() {
       {s.agentAccess && s.bridgeToken && (
         <div className="prow" title="A page of the bridge's own, in a new tab: every call agents made through the bridge, with its arguments and reply, and what an agent sees now. It keeps working while this tab reloads.">
           <span className="plabel">Debugging</span>
-          <Button variant="secondary" size="xs" className="btn" onClick={() => void openDebugWindow()}>
+          <Button variant="unstyled" size="unstyled" className="btn" onClick={() => void openDebugWindow()}>
             Open MCP Debug Window
           </Button>
         </div>

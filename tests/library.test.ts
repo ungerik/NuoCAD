@@ -445,4 +445,23 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
     const { files } = closure("src/lib/ui.ts", true);
     expect([...files].map((f) => path.relative(ROOT, f))).toContain("src/ui/styles/index.css");
   });
+
+  // Value: protects=nuocad/ui exports the runtime theme helpers documented in docs/library.md (parseThemeFile,
+  // parseVsCodeThemeFile, importThemeJson, serializeThemeFile, createVividThemeColors, BUILT_IN_THEMES); fails_when=a
+  // documented runtime export is omitted from src/lib/ui.ts; why_new=catches docs/library.md vs src/lib/ui.ts API
+  // drift; seam=none; no_claim=bundled tarball ESM resolution (covered by package-check).
+  it("exports the documented runtime theme helpers from src/lib/ui.ts", () => {
+    const uiEntry = fs.readFileSync(path.join(ROOT, "src/lib/ui.ts"), "utf8");
+    for (const sym of [
+      "mountNuoCAD",
+      "parseThemeFile",
+      "parseVsCodeThemeFile",
+      "importThemeJson",
+      "serializeThemeFile",
+      "createVividThemeColors",
+      "BUILT_IN_THEMES",
+    ]) {
+      expect(uiEntry).toMatch(new RegExp(`export\\s*\\{[^}]*\\b${sym}\\b`));
+    }
+  });
 });

@@ -17,7 +17,7 @@ import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, s
 import { setPref, usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
-import { selectTheme } from "../theme/hooks.js";
+import { effectiveThemeId, selectTheme } from "../theme/hooks.js";
 import { listThemes, useThemeRegistry } from "../theme/registry";
 import { Menu, type MenuItem } from "./Menu";
 import { unported } from "../unported";
@@ -54,8 +54,8 @@ function AgentChip() {
   const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
   return (
     <Button
-      variant="outline"
-      size="xs"
+      variant="unstyled"
+      size="unstyled"
       className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`}
       title={`${said.text} (Preferences › Compute › Agent access)`}
       onClick={() => openPreferences("Compute")}
@@ -79,9 +79,11 @@ export function AppBar() {
   const dirty = useStore(unsaved);
   const demos = useDemos((d) => d.list.length > 0);
   const legal = useAbout((a) => a.legal);
-  const darkUi = useStore((s) => s.theme === "dark");
-  const prefTheme = usePrefs((s) => s.prefs.theme);
-  const prefThemeId = usePrefs((s) => s.prefs.theme_id);
+  const activeAppearance = useStore((s) => s.theme);
+  const darkUi = activeAppearance === "dark";
+  const prefs = usePrefs((s) => s.prefs);
+  const prefTheme = prefs.theme;
+  const activeThemeId = effectiveThemeId(prefs, activeAppearance);
   useThemeRegistry();
 
   const themeItems: MenuItem[] = [
@@ -93,7 +95,7 @@ export function AppBar() {
     { heading: "Color theme" },
     ...listThemes().map((t) => ({
       label: t.label,
-      checked: prefThemeId === t.id,
+      checked: activeThemeId === t.id,
       stay: true,
       run: () => selectTheme(t),
     })),
@@ -155,8 +157,8 @@ export function AppBar() {
       </div>
       <Button
         ref={fileOpen}
-        variant="ghost"
-        size="xs"
+        variant="unstyled"
+        size="unstyled"
         className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`}
         {...opens(fileOpen.current)}
         onClick={(e) => open(e, "file")}
@@ -165,8 +167,8 @@ export function AppBar() {
       </Button>
       <div className="flex items-center gap-0.5 shrink-0">
         <Button
-          variant="ghost"
-          size="icon-xs"
+          variant="unstyled"
+          size="unstyled"
           className="iconbtn"
           title={historyTip("Undo (Ctrl+Z)", next?.undo)}
           disabled={Boolean(disabledReason("edit.undo"))}
@@ -175,8 +177,8 @@ export function AppBar() {
           <Icon id="undo" size={16} dark={darkUi} />
         </Button>
         <Button
-          variant="ghost"
-          size="icon-xs"
+          variant="unstyled"
+          size="unstyled"
           className="iconbtn"
           title={historyTip("Redo (Ctrl+Y)", next?.redo)}
           disabled={Boolean(disabledReason("edit.redo")) || revision === 0}
@@ -198,8 +200,8 @@ export function AppBar() {
         <MicButton />
         <Button
           ref={themeBtn}
-          variant="ghost"
-          size="icon-xs"
+          variant="unstyled"
+          size="unstyled"
           className="rbtn"
           title="Switch UI theme"
           aria-label="Switch UI theme"
@@ -208,10 +210,10 @@ export function AppBar() {
         >
           <Palette className="size-3.5" />
         </Button>
-        <Button ref={help} variant="ghost" size="icon-xs" className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, "help")}>
+        <Button ref={help} variant="unstyled" size="unstyled" className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, "help")}>
           <Icon id="help" size={16} dark={darkUi} />
         </Button>
-        <Button variant="ghost" size="icon-xs" className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
+        <Button variant="unstyled" size="unstyled" className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark={darkUi} />
         </Button>
         <span className="version cad-num tabular-nums" title={`NuoCAD ${version} · ${COPYRIGHT}`}>v{version}</span>

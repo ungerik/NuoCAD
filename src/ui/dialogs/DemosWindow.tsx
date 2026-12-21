@@ -57,7 +57,7 @@ export function DemosWindow() {
       <div className="prefs demos" role="dialog" aria-modal="true" aria-label="Demos">
         <div className="prefs-title">
           <span>Demos</span>
-          <Button variant="ghost-muted" size="icon-xs" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeDemos}>
+          <Button variant="unstyled" size="unstyled" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeDemos}>
             ×
           </Button>
         </div>
@@ -107,7 +107,7 @@ export function DemosLink() {
   const shown = useStore((s) => showsDemosLink(s, demos));
   if (!shown) return null;
   return (
-    <Button variant="outline" size="sm" className="demos-link" onPointerDown={(e) => e.stopPropagation()} onClick={openDemos}>
+    <Button variant="unstyled" size="unstyled" className="demos-link" onPointerDown={(e) => e.stopPropagation()} onClick={openDemos}>
       New to NuoCAD? Watch a demo
     </Button>
   );

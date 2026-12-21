@@ -5,6 +5,9 @@
 // of docs/plans/2026-11-18-extensions-mesh-assemblies.md.
 
 export { mountNuoCAD, type MountedNuoCAD, type MountOptions } from "../ui/mount.js";
+export { createVividThemeColors } from "../ui/theme/colors.js";
+export { importThemeJson, parseThemeFile, parseVsCodeThemeFile, serializeThemeFile } from "../ui/theme/importers.js";
+export { BUILT_IN_THEMES } from "../ui/theme/palettes.js";
 export type { ThemeName } from "../ui/themeName.js";
 export type { CadTokenOverrides, ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeFile } from "../ui/theme/types.js";
 export type { Prefs, PrefsOptions, PrefsStorage } from "../ui/prefs.js";

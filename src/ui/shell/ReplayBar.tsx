@@ -61,19 +61,19 @@ export function ReplayBar() {
   const out = outLabel(rp.track.length ? stateAt(rp.track, shownRevision(rp)) : {});
   return (
     <div className="timeline replaybar">
-      <Button variant="ghost" size="icon-xs" className="play" title="To the start (the empty design)" disabled={exporting || rp.at === 0} onClick={() => void seek(0)}>
+      <Button variant="unstyled" size="unstyled" className="play" title="To the start (the empty design)" disabled={exporting || rp.at === 0} onClick={() => void seek(0)}>
         <Glyph d="M14.5 6 L8.5 11 L14.5 16 Z" bar="left" />
       </Button>
-      <Button variant="ghost" size="icon-xs" className="play" title="One step back" disabled={exporting || rp.at === 0} onClick={() => void step(-1)}>
+      <Button variant="unstyled" size="unstyled" className="play" title="One step back" disabled={exporting || rp.at === 0} onClick={() => void step(-1)}>
         <Glyph d="M14 6 L8 11 L14 16 Z" />
       </Button>
-      <Button variant="ghost" size="icon-xs" className="play" title={rp.playing ? "Pause" : "Play"} disabled={exporting || !list.length} onClick={() => (rp.playing ? pause() : void play())}>
+      <Button variant="unstyled" size="unstyled" className="play" title={rp.playing ? "Pause" : "Play"} disabled={exporting || !list.length} onClick={() => (rp.playing ? pause() : void play())}>
         {rp.playing ? <Glyph d="M7 6 H10 V16 H7 Z M12 6 H15 V16 H12 Z" /> : <Glyph d="M8 6 L15 11 L8 16 Z" />}
       </Button>
-      <Button variant="ghost" size="icon-xs" className="play" title="One step forward" disabled={exporting || rp.at >= list.length} onClick={() => void step(1)}>
+      <Button variant="unstyled" size="unstyled" className="play" title="One step forward" disabled={exporting || rp.at >= list.length} onClick={() => void step(1)}>
         <Glyph d="M8 6 L14 11 L8 16 Z" />
       </Button>
-      <Button variant="ghost" size="icon-xs" className="play" title="To the end (the design as recorded)" disabled={exporting || rp.at >= list.length} onClick={() => void seek(list.length)}>
+      <Button variant="unstyled" size="unstyled" className="play" title="To the end (the design as recorded)" disabled={exporting || rp.at >= list.length} onClick={() => void seek(list.length)}>
         <Glyph d="M7.5 6 L13.5 11 L7.5 16 Z" bar="right" />
       </Button>
       <input className="scrub" type="range" disabled={exporting} min={0} max={list.length} value={rp.at} aria-label="Replay position" onChange={(e) => void seek(Number(e.target.value))} />
@@ -116,10 +116,10 @@ export function ReplayBar() {
           Audio
         </label>
       )}
-      <Button variant="secondary" size="xs" className="btn ml-2" title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions. The video is made and saved on this machine; nothing leaves it unless you share the file" disabled={exporting || rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
+      <Button variant="unstyled" size="unstyled" className="btn ml-2" title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions. The video is made and saved on this machine; nothing leaves it unless you share the file" disabled={exporting || rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
         Export Video
       </Button>
-      <Button variant="secondary" size="xs" className="btn end" title={`End the replay (Esc)${rp.source ? `: back to ${useStore.getState().doc.name}` : ""}`} onClick={() => void stopReplay()}>
+      <Button variant="unstyled" size="unstyled" className="btn end" title={`End the replay (Esc)${rp.source ? `: back to ${useStore.getState().doc.name}` : ""}`} onClick={() => void stopReplay()}>
         End Replay
       </Button>
     </div>

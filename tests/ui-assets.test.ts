@@ -37,6 +37,10 @@ describe("the UI font stack", () => {
     expect(css).toContain('@import "tailwindcss/utilities.css" layer(utilities);');
     expect(css).not.toMatch(/^\s*html\s*,\s*body/m);
     expect(css).not.toMatch(/^\s*:root\s*\{/m);
+    expect(css).not.toMatch(/@theme\s*\{[^}]*--font-sans/s);
+    expect(css).toContain("--color-border: var(--contrast-border, var(--ui-border, var(--border)));");
+    expect(css).toContain("--color-input: var(--contrast-input, var(--ui-input, var(--input)));");
+    expect(css).toContain("--color-accent: var(--contrast-accent, var(--ui-accent, var(--accent)));");
     expect(css).toContain(".nuocad-root {");
     expect(read("src/ui/index.html")).toContain("html,");
     const cfg = JSON.parse(read("src/ui/components.json")) as { style: string; iconLibrary: string; registries: Record<string, string> };

@@ -59,13 +59,13 @@ export function WheelHintNotice() {
     >
       <span className="wheel-hint-dot" aria-hidden="true" />
       <span className="wheel-hint-text">Scrolling is panning the view. Using a mouse with a smooth-scroll wheel?</span>
-      <Button variant="default" size="xs" className="wheel-hint-btn primary" onClick={() => actOnWheelHint("zoom")}>
+      <Button variant="unstyled" size="unstyled" className="wheel-hint-btn primary" onClick={() => actOnWheelHint("zoom")}>
         Make the wheel zoom
       </Button>
-      <Button variant="secondary" size="xs" className="wheel-hint-btn" onClick={() => actOnWheelHint("dismiss")}>
+      <Button variant="unstyled" size="unstyled" className="wheel-hint-btn" onClick={() => actOnWheelHint("dismiss")}>
         Don't ask again
       </Button>
-      <Button variant="ghost-muted" size="icon-xs" className="wheel-hint-close" aria-label="Close" title="Don't ask again" onClick={() => actOnWheelHint("dismiss")}>
+      <Button variant="unstyled" size="unstyled" className="wheel-hint-close" aria-label="Close" title="Don't ask again" onClick={() => actOnWheelHint("dismiss")}>
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
           <circle key={since ?? 0} className={`wheel-hint-ring ${hovered ? "held" : ""}`} cx="10" cy="10" r="8.5" pathLength="100" style={{ animationDuration: `${SHOW_MS}ms`, animationDelay: `${-elapsed}ms` }} />
           <path d="M7 7l6 6M13 7l-6 6" />

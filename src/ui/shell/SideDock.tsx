@@ -5,10 +5,10 @@
 // Future T3 Code chat component porting checklist (MIT, pingdotgg/t3code `apps/web/src/components/`):
 //   Port into this dock (uses `data-chat-header=""` and `data-workspace-area="conversation"` slots below):
 //     - Message timeline: `chat/MessagesTimeline.tsx`, `chat/ExpandedImagePreview.tsx` (virtualized list + image lightbox)
-//     - Markdown / code / math: `ChatMarkdown.tsx`, `CodeBlock.tsx` (reads `--chat-code-bg`, `--chat-code-header-bg`, `--chat-code-border`)
-//     - Tool-call cards: `chat/ToolCallCard.tsx` (reads `--surface-raised`, `--border`, `--muted-foreground`)
+//     - Markdown / code / math: `ChatMarkdown.tsx`, `CodeBlock.tsx` (reads `--code-background`, `--code-foreground`, `--ui-border` / `--color-border`)
+//     - Tool-call cards: `chat/ToolCallCard.tsx` (reads `--app-theme-surface-raised`, `--ui-border` / `--color-border`, `--muted-foreground`)
 //     - Prompt composer: `chat/PromptInput.tsx` (TipTap + `@` mentions wired to NuoCAD bodies, sketches, parameters, faces)
-//     - Message bubbles: user/assistant surfaces read `--chat-user-bg`, `--chat-user-border`, `--chat-user-text`
+//     - Message bubbles: user/assistant surfaces read `--message-surface`, `--message-foreground`, `--message-action`, `--message-action-foreground`, `--message-action-hover`
 //   Leave out when porting:
 //     - Electron desktop bridge, WebSocket/RPC transport, git diff viewer, worktree/branch controls, terminal drawer,
 //       and any T3 Code branding/logos/names (see `TRADEMARK.md` / `ATTRIBUTION.md`).

@@ -99,8 +99,8 @@ function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride
   const why = disabledReason(c.id);
   return (
     <UiButton
-      variant="ghost"
-      size="icon"
+      variant="unstyled"
+      size="unstyled"
       className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${active ? "active" : ""}`}
       style={{ width: stride - 2 }}
       title={tooltip(c, why)}
@@ -161,7 +161,7 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
       <div className="buttons">
         {collapsed ? (
           // One button: the panel's first command's icon over a caret; it opens the drop-down of every command.
-          <UiButton ref={fold} variant="ghost" size="icon" className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
+          <UiButton ref={fold} variant="unstyled" size="unstyled" className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
             {first && <Icon id={first.icon} size={26} />}
             <span className="caret" aria-hidden="true">▼</span>
           </UiButton>
@@ -173,8 +173,8 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
       </div>
       <UiButton
         ref={label}
-        variant="ghost"
-        size="xs"
+        variant="unstyled"
+        size="unstyled"
         className={`plabel ${enabled ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
         style={{ maxWidth: planWidth(plan) - 6 }}
         {...opens}
@@ -196,8 +196,8 @@ function MoreMenu({ tab, panels }: { tab: string; panels: readonly string[] }) {
     <>
       <UiButton
         ref={button}
-        variant="ghost"
-        size="icon"
+        variant="unstyled"
+        size="unstyled"
         className="tbmore"
         title="More toolbar panels"
         aria-label="More toolbar panels"
@@ -264,11 +264,11 @@ export function Toolbar() {
       </div>
       <div className="tbtabs">
         {sketching && (
-          <UiButton variant="ghost" size="xs" className={`tbtab sketch ${current === "SKETCH" ? "active" : ""}`} onClick={() => setShown("SKETCH")}>
+          <UiButton variant="unstyled" size="unstyled" className={`tbtab sketch ${current === "SKETCH" ? "active" : ""}`} onClick={() => setShown("SKETCH")}>
             SKETCH
           </UiButton>
         )}
-        <UiButton variant="ghost" size="xs" className={`tbtab ${current === "SOLID" ? "active" : ""}`} onClick={() => setShown("SOLID")}>
+        <UiButton variant="unstyled" size="unstyled" className={`tbtab ${current === "SOLID" ? "active" : ""}`} onClick={() => setShown("SOLID")}>
           SOLID
         </UiButton>
       </div>

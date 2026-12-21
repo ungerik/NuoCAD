@@ -32,7 +32,7 @@ export function ToastRoot({ className, ...props }: React.ComponentProps<typeof B
       data-slot="toast-root"
       className={cn(
         "relative flex items-start gap-2.5 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl outline-none",
-        "transition-all duration-150 data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0",
+        "transition-[transform,opacity] duration-150 data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0",
         className,
       )}
       {...props}
@@ -77,7 +77,7 @@ export function ToastClose({ className, children, ...props }: React.ComponentPro
       data-slot="toast-close"
       aria-label="Dismiss"
       className={cn(
-        "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground outline-none",
+        "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
       {...props}

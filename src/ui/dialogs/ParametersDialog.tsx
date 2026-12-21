@@ -39,26 +39,26 @@ function Row({ row, edit, busy }: { row: ParameterRow; edit: RowEdit | undefined
   return (
     <tr className={row.read_only ? "driven" : undefined}>
       <td>
-        <Button variant="ghost" size="icon-xs" className={`star ${row.favorite ? "on" : ""}`} aria-pressed={row.favorite} aria-label={`${row.favorite ? "Unpin" : "Pin"} ${row.name}`} title={row.favorite ? "Unpin" : "Pin"} disabled={busy} onClick={() => void toggleFavorite(row.name)}>
+        <Button variant="unstyled" size="unstyled" className={`star ${row.favorite ? "on" : ""}`} aria-pressed={row.favorite} aria-label={`${row.favorite ? "Unpin" : "Pin"} ${row.name}`} title={row.favorite ? "Unpin" : "Pin"} disabled={busy} onClick={() => void toggleFavorite(row.name)}>
           {row.favorite ? "★" : "☆"}
         </Button>
       </td>
       <td title={usedBy}>
-        <Input type="text" className="name" aria-label={`${row.name} name`} value={edit?.name ?? row.name} readOnly={locked} onChange={(e) => editRow(row.name, "name", e.target.value)} onKeyDown={keys} onBlur={leave} />
+        <Input unstyled type="text" className="name" aria-label={`${row.name} name`} value={edit?.name ?? row.name} readOnly={locked} onChange={(e) => editRow(row.name, "name", e.target.value)} onKeyDown={keys} onBlur={leave} />
       </td>
       <td title={row.read_only ? "A driven (reference) dimension: the sketch measures it" : undefined}>
-        <Input numeric type="text" className="expr" aria-label={`${row.name} expression`} value={edit?.expression ?? row.expression} readOnly={locked} onChange={(e) => editRow(row.name, "expression", e.target.value)} onKeyDown={keys} onBlur={leave} />
+        <Input unstyled numeric type="text" className="expr" aria-label={`${row.name} expression`} value={edit?.expression ?? row.expression} readOnly={locked} onChange={(e) => editRow(row.name, "expression", e.target.value)} onKeyDown={keys} onBlur={leave} />
       </td>
       <td className="unit">{row.unit === "" ? "—" : row.unit}</td>
       <td className={`value cad-num tabular-nums ${row.error ? "error" : ""}`} title={row.error ?? undefined}>
         {shownValue(row)}
       </td>
       <td>
-        <Input type="text" className="comment" aria-label={`${row.name} comment`} value={edit?.comment ?? row.comment} readOnly={locked} onChange={(e) => editRow(row.name, "comment", e.target.value)} onKeyDown={keys} onBlur={leave} />
+        <Input unstyled type="text" className="comment" aria-label={`${row.name} comment`} value={edit?.comment ?? row.comment} readOnly={locked} onChange={(e) => editRow(row.name, "comment", e.target.value)} onKeyDown={keys} onBlur={leave} />
       </td>
       <td>
         {!row.read_only && (
-          <Button variant="ghost" size="icon-xs" className="del" aria-label={`Delete ${row.name}`} title="Delete Parameter" disabled={busy} onClick={() => void deleteParameter(row.name)}>
+          <Button variant="unstyled" size="unstyled" className="del" aria-label={`Delete ${row.name}`} title="Delete Parameter" disabled={busy} onClick={() => void deleteParameter(row.name)}>
             ×
           </Button>
         )}
@@ -107,10 +107,10 @@ export function ParametersDialog({ d }: { d: ParametersState }) {
           <tr className="add">
             <td />
             <td>
-              <Input type="text" className="name" aria-label="New parameter name" placeholder="new parameter" value={d.add.name} readOnly={busy} onChange={(e) => editNew({ name: e.target.value })} onKeyDown={addKeys} />
+              <Input unstyled type="text" className="name" aria-label="New parameter name" placeholder="new parameter" value={d.add.name} readOnly={busy} onChange={(e) => editNew({ name: e.target.value })} onKeyDown={addKeys} />
             </td>
             <td>
-              <Input numeric type="text" className="expr" aria-label="New parameter expression" placeholder="10 mm, width / 2" value={d.add.expression} readOnly={busy} onChange={(e) => editNew({ expression: e.target.value })} onKeyDown={addKeys} />
+              <Input unstyled numeric type="text" className="expr" aria-label="New parameter expression" placeholder="10 mm, width / 2" value={d.add.expression} readOnly={busy} onChange={(e) => editNew({ expression: e.target.value })} onKeyDown={addKeys} />
             </td>
             <td colSpan={2}>
               <select aria-label="New parameter unit" value={UNIT_CHOICES.findIndex((c) => c.unit === d.add.unit)} disabled={busy} onChange={(e) => editNew({ unit: UNIT_CHOICES[Number(e.target.value)]!.unit })}>
@@ -122,10 +122,10 @@ export function ParametersDialog({ d }: { d: ParametersState }) {
               </select>
             </td>
             <td>
-              <Input type="text" className="comment" aria-label="New parameter comment" value={d.add.comment} readOnly={busy} onChange={(e) => editNew({ comment: e.target.value })} onKeyDown={addKeys} />
+              <Input unstyled type="text" className="comment" aria-label="New parameter comment" value={d.add.comment} readOnly={busy} onChange={(e) => editNew({ comment: e.target.value })} onKeyDown={addKeys} />
             </td>
             <td>
-              <Button variant="secondary" size="icon-xs" className="add" title="Add User Parameter" aria-label="Add User Parameter" disabled={busy} onClick={() => void addParameter()}>
+              <Button variant="unstyled" size="unstyled" className="add" title="Add User Parameter" aria-label="Add User Parameter" disabled={busy} onClick={() => void addParameter()}>
                 +
               </Button>
             </td>
@@ -135,15 +135,15 @@ export function ParametersDialog({ d }: { d: ParametersState }) {
       {d.cycles.length > 0 && <span className="error full">{`These parameters use each other in a loop: ${d.cycles.join(", ")}`}</span>}
       <details className="full transfer">
         <summary>Import and export</summary>
-        <Textarea rows={4} aria-label="Parameters as CSV or JSON" placeholder="CSV or JSON: updates existing parameters, adds new ones" value={d.transfer} readOnly={busy} onChange={(e) => editTransfer(e.target.value)} />
+        <Textarea unstyled rows={4} aria-label="Parameters as CSV or JSON" placeholder="CSV or JSON: updates existing parameters, adds new ones" value={d.transfer} readOnly={busy} onChange={(e) => editTransfer(e.target.value)} />
         <div className="buttons">
-          <Button variant="secondary" size="xs" className="btn" disabled={busy} onClick={() => void importParameters()}>
+          <Button variant="unstyled" size="unstyled" className="btn" disabled={busy} onClick={() => void importParameters()}>
             Import
           </Button>
-          <Button variant="secondary" size="xs" className="btn" disabled={busy} onClick={() => void exportParameters("csv")}>
+          <Button variant="unstyled" size="unstyled" className="btn" disabled={busy} onClick={() => void exportParameters("csv")}>
             Export CSV
           </Button>
-          <Button variant="secondary" size="xs" className="btn" disabled={busy} onClick={() => void exportParameters("json")}>
+          <Button variant="unstyled" size="unstyled" className="btn" disabled={busy} onClick={() => void exportParameters("json")}>
             Export JSON
           </Button>
         </div>

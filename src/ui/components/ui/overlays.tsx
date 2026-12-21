@@ -35,7 +35,7 @@ export function PopoverPopup({
           data-slot="popover-popup"
           className={cn(
             "nuocad-root min-w-44 rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg outline-none",
-            "transition-all duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
+            "origin-[var(--transform-origin)] transition-[transform,opacity] duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
             className,
           )}
           {...props}
@@ -70,7 +70,7 @@ export function MenuPopup({
           data-slot="menu-popup"
           className={cn(
             "nuocad-root min-w-48 max-h-[calc(100vh-16px)] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl outline-none",
-            "transition-all duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
+            "origin-[var(--transform-origin)] transition-[transform,opacity] duration-100 data-[starting-style]:scale-97 data-[starting-style]:opacity-0 data-[ending-style]:scale-97 data-[ending-style]:opacity-0",
             className,
           )}
           {...props}

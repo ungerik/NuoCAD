@@ -56,7 +56,7 @@ export function CommandLine() {
       chip comes and goes). Each message is a new node, keyed by when it was said, so the same text said again (a second
       Ctrl+S, "Line done" after every line) is announced again. */}
       {unmet.length > 0 && (
-        <Button variant="destructive-outline" size="xs" className="reqs" title={unmet.map((r) => `• ${r.prose}: ${statusText(r.status)}${r.why ? ` (${r.why})` : ""}`).join("\n")} onClick={() => void focusRequirement(unmet[0]!.step)}>
+        <Button variant="unstyled" size="unstyled" className="reqs" title={unmet.map((r) => `• ${r.prose}: ${statusText(r.status)}${r.why ? ` (${r.why})` : ""}`).join("\n")} onClick={() => void focusRequirement(unmet[0]!.step)}>
           {unmet.length === 1 ? "1 requirement not met" : `${unmet.length} requirements not met`}
         </Button>
       )}

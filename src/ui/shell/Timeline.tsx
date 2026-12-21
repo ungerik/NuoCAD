@@ -19,7 +19,7 @@ function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; 
   // Bars and triangles in the icon ink (assets/icons/ui/source/glyphs.rs:5-23).
   const tri = (dir: 1 | -1, x: number) => (dir === 1 ? `M${x} 6 L${x + 6} 11 L${x} 16 Z` : `M${x + 6} 6 L${x} 11 L${x + 6} 16 Z`);
   return (
-    <Button variant="ghost" size="icon-xs" className="play" title={`${title}\n${unported().rollHistory}`} disabled>
+    <Button variant="unstyled" size="unstyled" className="play" title={`${title}\n${unported().rollHistory}`} disabled>
       <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
         {glyph === "first" && <><rect x="6" y="6" width="1.6" height="10" /><path d={tri(-1, 8.5)} /></>}
         {glyph === "back" && <path d={tri(-1, 8)} />}
@@ -69,8 +69,8 @@ export function Timeline() {
           const selected = selection.some((x) => x.kind === "feature" && x.step === f.step);
           return (
             <Button key={f.step}
-              variant="outline"
-              size="icon-sm"
+              variant="unstyled"
+              size="unstyled"
               className={`tlitem ${selected ? "selected" : ""} ${broken ? "error" : ""}`}
               title={tip(f)}
               onClick={(e) => s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}

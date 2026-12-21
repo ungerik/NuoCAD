@@ -51,7 +51,7 @@ export function SketchReportWindow() {
   return (
     <div className="dialog report-window" role="dialog" aria-label="Sketch Report" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
-        <Button variant="ghost" size="icon-xs" className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</Button>
+        <Button variant="unstyled" size="unstyled" className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</Button>
         <span>SKETCH REPORT</span>
       </div>
       {!collapsed && (
@@ -62,7 +62,7 @@ export function SketchReportWindow() {
           </div>
           <div className="footer">
             <span className="spacer" />
-            <Button variant="secondary" size="xs" className="btn" onClick={() => useStore.setState({ sketchReport: null })}>
+            <Button variant="unstyled" size="unstyled" className="btn" onClick={() => useStore.setState({ sketchReport: null })}>
               Close
             </Button>
           </div>
@@ -100,7 +100,7 @@ function ReportBody({ v }: { v: SketchInspected }) {
           </div>
         </details>
       )}
-      <Button variant="secondary" size="xs" className="btn" style={{ marginTop: 6 }} onClick={() => void navigator.clipboard?.writeText(JSON.stringify(v, null, 2))}>
+      <Button variant="unstyled" size="unstyled" className="btn" style={{ marginTop: 6 }} onClick={() => void navigator.clipboard?.writeText(JSON.stringify(v, null, 2))}>
         Copy JSON
       </Button>
     </div>

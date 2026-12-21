@@ -52,7 +52,7 @@ export function InsertMeshDialog({ d }: { d: InsertMeshState }) {
         ))}
       </select>
       <span className="lbl">Gap (mm)</span>
-      <Input numeric type="text" value={d.gap} title="points closer than this on every axis become one vertex, 0 to 10 mm; 0 joins only equal points, which leaves a file its writer rounded open" onChange={(e) => s.patchDialog({ gap: e.target.value })} />
+      <Input unstyled numeric type="text" value={d.gap} title="points closer than this on every axis become one vertex, 0 to 10 mm; 0 joins only equal points, which leaves a file its writer rounded open" onChange={(e) => s.patchDialog({ gap: e.target.value })} />
       {gltf && (
         <>
           <span className="lbl">Up</span>

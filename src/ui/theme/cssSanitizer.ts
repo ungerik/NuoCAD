@@ -35,7 +35,7 @@ export function themeCssValueFetches(value: string): boolean {
 }
 
 export function themeCssLoadsRemoteFiles(css: string): boolean {
-  const code = withoutStrings(css, true);
+  const code = decodeCssEscapes(withoutStrings(css, true));
   return /@import/i.test(code) || fetchesOutsideStrings(code);
 }
 
@@ -47,12 +47,12 @@ const UNQUOTED_URL = new RegExp(String.raw`(?!${WHITESPACE}*["'])(?:${NAME_ESCAP
 const NAME_ESCAPES = new RegExp(String.raw`\\(?:([0-9a-fA-F]{1,6})(?:\r\n|${WHITESPACE})?|([^]))`, "g");
 const CLOSERS: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 
-const isUrlFunction = (name: string): boolean =>
-  name
-    .replace(NAME_ESCAPES, (_, hex?: string, char?: string) =>
-      hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : (char ?? ""),
-    )
-    .toLowerCase() === "url";
+const decodeCssEscapes = (text: string): string =>
+  text.replace(NAME_ESCAPES, (_, hex?: string, char?: string) =>
+    hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : (char ?? ""),
+  );
+
+const isUrlFunction = (name: string): boolean => decodeCssEscapes(name).toLowerCase() === "url";
 
 export function themeCssWithoutDeclarations(css: string, drop: (candidate: string) => boolean): string {
   let kept = "";
@@ -172,7 +172,8 @@ function stripFetches(parent: RuleParent): void {
   }
 }
 
-/** Applies sanitized optional theme CSS via an adopted stylesheet. */
+/** Applies sanitized optional theme CSS via an adopted stylesheet. Sanitizes a detached sheet before adopting it so
+ *  unstripped rules never appear on the live document. */
 export function applyThemeCss(css: string | undefined): void {
   if (typeof document === "undefined" || typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) {
     return;
@@ -181,22 +182,21 @@ export function applyThemeCss(css: string | undefined): void {
   const next = raw.length > THEME_CSS_MAX_LENGTH ? "" : raw;
   if (next === appliedCss) return;
   if (!next) {
-    if (themeSheet) themeSheet.replaceSync("");
-    appliedCss = "";
+    detachThemeCss();
     return;
   }
-  if (!themeSheet) {
-    themeSheet = new CSSStyleSheet();
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, themeSheet];
-  }
+  const staged = new CSSStyleSheet();
   try {
-    themeSheet.replaceSync(withoutFetchingShorthands(next));
-    stripFetches(themeSheet);
+    staged.replaceSync(withoutFetchingShorthands(next));
+    stripFetches(staged);
   } catch {
-    themeSheet.replaceSync("");
-    appliedCss = "";
+    detachThemeCss();
     return;
   }
+  const prev = themeSheet;
+  const remaining = prev ? document.adoptedStyleSheets.filter((s) => s !== prev) : [...document.adoptedStyleSheets];
+  document.adoptedStyleSheets = [...remaining, staged];
+  themeSheet = staged;
   appliedCss = next;
 }
 
@@ -207,8 +207,4 @@ export function detachThemeCss(): void {
   }
   themeSheet = null;
   appliedCss = "";
-}
-
-export function readAppliedThemeCss(): string {
-  return themeSheet ? Array.from(themeSheet.cssRules, (r) => r.cssText).join("\n") : "";
 }

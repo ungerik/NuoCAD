@@ -53,8 +53,8 @@ export function VectorizeDialog() {
       <div className="footer">
         {v.stage === "setup" && (
           <Button
-            variant="default"
-            size="xs"
+            variant="unstyled"
+            size="unstyled"
             className="btn ok"
             onClick={() => {
               closeVectorize();
@@ -68,8 +68,8 @@ export function VectorizeDialog() {
           <>
             {(v.error?.code === "auth" || v.error?.code === "not_configured" || v.error?.code === "network") && (
               <Button
-                variant="secondary"
-                size="xs"
+                variant="unstyled"
+                size="unstyled"
                 className="btn"
                 onClick={() => {
                   closeVectorize();
@@ -79,14 +79,14 @@ export function VectorizeDialog() {
                 Compute Preferences…
               </Button>
             )}
-            <Button variant="secondary" size="xs" className="btn" onClick={() => v.canvas && void vectorizeCanvas(v.canvas)}>
+            <Button variant="unstyled" size="unstyled" className="btn" onClick={() => v.canvas && void vectorizeCanvas(v.canvas)}>
               Try Again
             </Button>
           </>
         )}
         <Button
-          variant={v.stage === "failed" || v.stage === "setup" ? "secondary" : "default"}
-          size="xs"
+          variant="unstyled"
+          size="unstyled"
           className={`btn${v.stage === "failed" || v.stage === "setup" ? "" : " ok"}`}
           onClick={() => (v.stage === "failed" || v.stage === "setup" ? closeVectorize() : cancelVectorize())}
         >

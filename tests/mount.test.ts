@@ -17,7 +17,6 @@ let mountNuoCAD: typeof import("../src/ui/mount.js").mountNuoCAD;
 let useStore: typeof import("../src/ui/store.js").useStore;
 let recorder: typeof import("../src/ui/track.js").recorder;
 let createVividThemeColors: typeof import("../src/ui/theme/colors.js").createVividThemeColors;
-let readAppliedThemeCss: typeof import("../src/ui/theme/cssSanitizer.js").readAppliedThemeCss;
 let findTheme: typeof import("../src/ui/theme/registry.js").findTheme;
 
 beforeEach(async () => {
@@ -26,7 +25,6 @@ beforeEach(async () => {
   ({ useStore } = await import("../src/ui/store.js"));
   ({ recorder } = await import("../src/ui/track.js"));
   ({ createVividThemeColors } = await import("../src/ui/theme/colors.js"));
-  ({ readAppliedThemeCss } = await import("../src/ui/theme/cssSanitizer.js"));
   ({ findTheme } = await import("../src/ui/theme/registry.js"));
 });
 
@@ -255,7 +253,9 @@ describe("mountNuoCAD", () => {
       expect(page.dataset["theme"]).toBe("dark");
       expect(page.classList.contains("dark")).toBe(true);
       expect(findTheme("com.wingwright.studio")?.source).toBe("host");
-      expect(readAppliedThemeCss()).toContain("--radius");
+      const adoptedRules = () =>
+        document.adoptedStyleSheets.flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join("\n");
+      expect(adoptedRules()).toContain("--radius");
       // Host's own generic --background stays untouched while mounted.
       expect(page.style.getPropertyValue("--background").trim()).toBe("#abcdef");
 
@@ -263,7 +263,7 @@ describe("mountNuoCAD", () => {
       expect(page.hasAttribute("class")).toBe(false);
       expect("themeId" in page.dataset).toBe(false);
       expect(findTheme("com.wingwright.studio")).toBeNull();
-      expect(readAppliedThemeCss()).toBe("");
+      expect(adoptedRules()).not.toContain("--radius");
       expect(page.style.getPropertyValue("--background").trim()).toBe("#abcdef");
     } finally {
       page.removeAttribute("style");

@@ -44,7 +44,7 @@ export function AboutWindow() {
       <div className="prefs about" role="dialog" aria-modal="true" aria-label="About NuoCAD">
         <div className="prefs-title">
           <span>About NuoCAD</span>
-          <Button ref={close} variant="ghost-muted" size="icon-xs" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeAbout}>
+          <Button ref={close} variant="unstyled" size="unstyled" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeAbout}>
             ×
           </Button>
         </div>

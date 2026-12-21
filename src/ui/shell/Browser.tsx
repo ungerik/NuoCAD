@@ -97,8 +97,8 @@ function Row(p: RowProps) {
       {p.eye ? <Eye on={p.eye.on} toggle={p.eye.toggle} /> : <span className="eye" />}
       {p.radio !== undefined && (
         <Button
-          variant="ghost"
-          size="icon-xs"
+          variant="unstyled"
+          size="unstyled"
           className="radio"
           role="radio"
           aria-checked={p.radio.active}
@@ -582,7 +582,7 @@ function RenameField({ name, done, ariaLabel = "Canvas name" }: { name: string; 
     ref.current?.select();
   }, []);
   return (
-    <Input
+    <Input unstyled
       ref={ref}
       className="rename"
       aria-label={ariaLabel}

@@ -72,7 +72,7 @@ function Field(props: { label: string; value: string; onChange: (v: string) => v
   return (
     <>
       <span className="lbl">{props.label}</span>
-      <Input
+      <Input unstyled
         type="text"
         numeric={props.numeric}
         aria-label={props.label}
@@ -103,7 +103,7 @@ function Segments<T extends string>(props: { label: string; value: T; options: r
       <span className="lbl">{props.label}</span>
       <div className="seg" role="group" aria-label={props.label}>
         {props.options.map(([v, text, disabled]) => (
-          <Button key={v} variant="secondary" size="xs" className="btn" aria-pressed={props.value === v} disabled={Boolean(disabled)} title={disabled} onClick={() => props.onChange(v)}>
+          <Button key={v} variant="unstyled" size="unstyled" className="btn" aria-pressed={props.value === v} disabled={Boolean(disabled)} title={disabled} onClick={() => props.onChange(v)}>
             {text}
           </Button>
         ))}
@@ -221,7 +221,7 @@ export function EditCanvasDialog({ d }: { d: EditCanvasState }) {
         <>
           <span className="hint full">{`Its corners follow points of ${anchorName}: change that sketch to move or size it, or untick Follow.`}</span>
           <span className="lbl" />
-          <Button type="button" variant="secondary" size="xs" className="btn" style={{ justifySelf: "start" }} title={`opens ${anchorName} to change the frame that places the image`} onClick={editSketch}>
+          <Button type="button" variant="unstyled" size="unstyled" className="btn" style={{ justifySelf: "start" }} title={`opens ${anchorName} to change the frame that places the image`} onClick={editSketch}>
             Edit Sketch
           </Button>
         </>
@@ -236,7 +236,7 @@ export function EditCanvasDialog({ d }: { d: EditCanvasState }) {
       <span className="lbl">Opacity</span>
       <div className="pair opacity">
         <input type="range" aria-label="Opacity slider" min={0} max={1} step={0.01} value={opacity} title="0 is invisible, 1 opaque" onChange={(e) => patch({ opacity: formatBare(Number(e.target.value)) })} />
-        <Input type="text" numeric aria-label="Opacity" value={d.opacity} title="0 is invisible, 1 opaque (or 0% to 100%)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ opacity: e.target.value })} />
+        <Input unstyled type="text" numeric aria-label="Opacity" value={d.opacity} title="0 is invisible, 1 opaque (or 0% to 100%)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ opacity: e.target.value })} />
       </div>
       <Check label="Flip" checked={d.flip} onChange={(flip) => patch({ flip })} title="mirrors the image left to right" disabled={d.locked ? "locked: untick Locked first" : null} />
       <Field label="Name" value={d.name} onChange={(name) => patch({ name })} title="the canvas's name in the browser" />
@@ -254,8 +254,8 @@ function PointRow({ label, value, onChange, next }: { label: "A" | "B"; value: r
     <>
       <span className={`lbl ${next ? "next" : ""}`} title={next ? "the next click on the image sets this point" : undefined}>{`Point ${label}${next ? " ◂" : ""}`}</span>
       <div className="pair">
-        <Input type="text" numeric aria-label={`Point ${label} x`} value={value[0]} title="x on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([e.target.value, value[1]])} />
-        <Input type="text" numeric aria-label={`Point ${label} y`} value={value[1]} title="y on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([value[0], e.target.value])} />
+        <Input unstyled type="text" numeric aria-label={`Point ${label} x`} value={value[0]} title="x on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([e.target.value, value[1]])} />
+        <Input unstyled type="text" numeric aria-label={`Point ${label} y`} value={value[1]} title="y on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([value[0], e.target.value])} />
       </div>
     </>
   );
@@ -348,11 +348,11 @@ export function TraceRegionDialog({ d }: { d: TraceCanvasState }) {
           {d.points.map((_, i) => (
             <li key={i}>
               <span className="dot" style={{ background: traceRegionColor(i) }} aria-hidden="true" />
-              <Button type="button" variant="secondary" size="xs" className="btn" aria-pressed={d.active === i} title="highlight this region in the view" onClick={() => patch({ active: i })}>
+              <Button type="button" variant="unstyled" size="unstyled" className="btn" aria-pressed={d.active === i} title="highlight this region in the view" onClick={() => patch({ active: i })}>
                 {`Region ${i + 1}`}
               </Button>
               <span className="tol cad-num tabular-nums" title="the region's tolerance: the slider sets every region's">{shown}</span>
-              <Button type="button" variant="secondary" size="xs" className="btn remove" aria-label={`Remove Region ${i + 1}`} title="take this region out of the trace" onClick={() => {
+              <Button type="button" variant="unstyled" size="unstyled" className="btn remove" aria-label={`Remove Region ${i + 1}`} title="take this region out of the trace" onClick={() => {
                 const next = removeTraceRegion(d, i);
                 if (next) patch(next);
               }}>
@@ -365,7 +365,7 @@ export function TraceRegionDialog({ d }: { d: TraceCanvasState }) {
       <span className="lbl">Tolerance</span>
       <div className="trace-tolerance">
         <input type="range" min={0} max={100} step={0.01} aria-label="Tolerance slider" value={tolerance ?? DEFAULT_TRACE_TOLERANCE} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onChange={(e) => patch({ tolerance: e.target.value })} />
-        <Input type="text" numeric aria-label="Tolerance" value={d.tolerance} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ tolerance: e.target.value })} />
+        <Input unstyled type="text" numeric aria-label="Tolerance" value={d.tolerance} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ tolerance: e.target.value })} />
       </div>
       <span className="lbl">Traces</span>
       <span title="what Trace would add to a new sketch">{found}</span>

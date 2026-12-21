@@ -51,8 +51,8 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
       <span className="lbl">Bodies</span>
       <Chip text={d.bodies.length ? `${d.bodies.length} selected` : "All bodies"} filled={d.bodies.length > 0} active title="click bodies in the viewport (click again to remove); none picked checks every body" onClear={() => s.patchDialog({ bodies: [] })} />
       <span className="lbl">Clearance</span>
-      <Input numeric value={d.clearance} aria-label="Clearance" title="pairs closer than this (mm) are listed too" onChange={(e) => s.patchDialog({ clearance: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.stopPropagation(), void compute())} />
-      <Button variant="secondary" size="xs" className="btn full" disabled={running} onClick={() => void compute()}>
+      <Input unstyled numeric value={d.clearance} aria-label="Clearance" title="pairs closer than this (mm) are listed too" onChange={(e) => s.patchDialog({ clearance: e.target.value })} onKeyDown={(e) => e.key === "Enter" && (e.stopPropagation(), void compute())} />
+      <Button variant="unstyled" size="unstyled" className="btn full" disabled={running} onClick={() => void compute()}>
         {running ? "Computing…" : stale ? "Compute again" : "Compute"}
       </Button>
       {r && !running && (
@@ -76,7 +76,7 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
             </div>
           )}
           {csv && (
-            <Button variant="secondary" size="xs" className="btn full" onClick={() => void navigator.clipboard?.writeText(csv).then(() => useStore.getState().say("Interference results copied as CSV"), () => useStore.getState().say("the clipboard refused the CSV", true))}>
+            <Button variant="unstyled" size="unstyled" className="btn full" onClick={() => void navigator.clipboard?.writeText(csv).then(() => useStore.getState().say("Interference results copied as CSV"), () => useStore.getState().say("the clipboard refused the CSV", true))}>
               Copy CSV
             </Button>
           )}
@@ -96,7 +96,7 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
                   <span className="lbl">Why it is meant</span>
                   <span title={pair.intended.reason}>{pair.intended.reason}</span>
                   {pair.intended.saved ? (
-                    <Button variant="secondary" size="xs" className="btn full" disabled={busy || !current} onClick={() => void act(() => markPair(d, pair))}>Unmark</Button>
+                    <Button variant="unstyled" size="unstyled" className="btn full" disabled={busy || !current} onClick={() => void act(() => markPair(d, pair))}>Unmark</Button>
                   ) : (
                     <span className="hint full">Declared intended for this session only; not saved in the design</span>
                   )}
@@ -104,15 +104,15 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
               ) : (
                 <>
                   <span className="lbl">Why it is meant</span>
-                  <Input value={d.reason} placeholder="soldered to its pad" aria-label="Why it is meant" onChange={(e) => s.patchDialog({ reason: e.target.value })} />
-                  <Button variant="secondary" size="xs" className="btn full" disabled={busy || !current || !d.reason.trim()} onClick={() => void act(() => markPair(d, pair))}>Mark intended</Button>
+                  <Input unstyled value={d.reason} placeholder="soldered to its pad" aria-label="Why it is meant" onChange={(e) => s.patchDialog({ reason: e.target.value })} />
+                  <Button variant="unstyled" size="unstyled" className="btn full" disabled={busy || !current || !d.reason.trim()} onClick={() => void act(() => markPair(d, pair))}>Mark intended</Button>
                 </>
               )}
               <span className="lbl">Minimum gap</span>
-              <Input numeric value={d.minimum} placeholder={d.clearance || "0"} aria-label="Minimum gap" title="the gap (mm) the pair must keep: every later change is checked against it" onChange={(e) => s.patchDialog({ minimum: e.target.value })} />
+              <Input unstyled numeric value={d.minimum} placeholder={d.clearance || "0"} aria-label="Minimum gap" title="the gap (mm) the pair must keep: every later change is checked against it" onChange={(e) => s.patchDialog({ minimum: e.target.value })} />
               <span className="lbl">Requirement</span>
-              <Input value={d.prose} placeholder="the lid clears the chip" aria-label="Requirement" title="what the gap is for, in a sentence: the requirement's prose" onChange={(e) => s.patchDialog({ prose: e.target.value })} />
-              <Button variant="secondary" size="xs" className="btn full" disabled={busy || !current || !d.prose.trim()} onClick={() => void act(() => makeRequirement(d, pair))}>Make requirement</Button>
+              <Input unstyled value={d.prose} placeholder="the lid clears the chip" aria-label="Requirement" title="what the gap is for, in a sentence: the requirement's prose" onChange={(e) => s.patchDialog({ prose: e.target.value })} />
+              <Button variant="unstyled" size="unstyled" className="btn full" disabled={busy || !current || !d.prose.trim()} onClick={() => void act(() => makeRequirement(d, pair))}>Make requirement</Button>
             </>
           )}
         </>

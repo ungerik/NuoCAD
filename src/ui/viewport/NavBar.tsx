@@ -34,8 +34,8 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
   const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null; opens?: OpenMenu["which"] } = {}) => (
     <Button
       key={icon}
-      variant="ghost"
-      size="icon-xs"
+      variant="unstyled"
+      size="unstyled"
       {...(opts.opens ? { "aria-haspopup": "menu", "aria-expanded": open?.which === opts.opens } : {})}
       className={opts.active ? "active" : ""}
       title={opts.disabled ?? (run ? title : `${title}\n${unported().control}`)}

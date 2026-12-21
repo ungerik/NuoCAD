@@ -31,29 +31,29 @@ export function DemoBanner() {
         step {rp.at} of {total}
       </span>
       {rp.playing ? (
-        <Button variant="destructive" size="sm" className="demo-btn stop" disabled={exporting} title="Stop the demo at this step, to resume it or to continue yourself from here (Space)" onClick={stopDemo}>
+        <Button variant="unstyled" size="unstyled" className="demo-btn stop" disabled={exporting} title="Stop the demo at this step, to resume it or to continue yourself from here (Space)" onClick={stopDemo}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor" /></svg>
           Stop
         </Button>
       ) : (
         <>
           {!atEnd && (
-            <Button variant="default" size="sm" className="demo-btn primary" disabled={exporting} title="Play the demo on from this step (Space)" onClick={resumeDemo}>
+            <Button variant="unstyled" size="unstyled" className="demo-btn primary" disabled={exporting} title="Play the demo on from this step (Space)" onClick={resumeDemo}>
               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1 L11 6 L2 11 Z" fill="currentColor" /></svg>
               Resume
             </Button>
           )}
-          <Button variant={atEnd ? "default" : "secondary"} size="sm" className={`demo-btn${atEnd ? " primary" : ""}`} disabled={exporting || refusal !== null} title={takeOver} onClick={() => void takeOverDemo()}>
+          <Button variant="unstyled" size="unstyled" className={`demo-btn${atEnd ? " primary" : ""}`} disabled={exporting || refusal !== null} title={takeOver} onClick={() => void takeOverDemo()}>
             {atEnd ? "Take over the design" : "Continue from here myself"}
           </Button>
           {atEnd && (
-            <Button variant="secondary" size="sm" className="demo-btn" disabled={exporting} title="Play the demo again from its start" onClick={() => void watchDemoAgain()}>
+            <Button variant="unstyled" size="unstyled" className="demo-btn" disabled={exporting} title="Play the demo again from its start" onClick={() => void watchDemoAgain()}>
               Watch again
             </Button>
           )}
         </>
       )}
-      <Button variant="ghost-muted" size="icon-sm" className="demo-close" aria-label="Leave the demo" title="Leave the demo, back to your own design (Esc)" onClick={() => void stopReplay()}>
+      <Button variant="unstyled" size="unstyled" className="demo-close" aria-label="Leave the demo" title="Leave the demo, back to your own design (Esc)" onClick={() => void stopReplay()}>
         ×
       </Button>
     </div>

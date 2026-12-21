@@ -63,9 +63,9 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
               {k.label}
             </span>
             {wide ? (
-              <Textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} readOnly={busy} onChange={(e) => edit(e.target.value)} />
+              <Textarea unstyled className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} readOnly={busy} onChange={(e) => edit(e.target.value)} />
             ) : (
-              <Input type="text" value={d.fields[i]} aria-label={k.label} readOnly={busy} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => edit(e.target.value)} />
+              <Input unstyled type="text" value={d.fields[i]} aria-label={k.label} readOnly={busy} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => edit(e.target.value)} />
             )}
             {GROUP_ENDS.has(k.name) && <Separator render={<hr />} className="full group" aria-hidden="true" />}
           </Fragment>

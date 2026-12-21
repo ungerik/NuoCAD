@@ -72,66 +72,6 @@ export function rootThemeCssVariables(c: ThemeColors): [name: string, value: str
   return vars;
 }
 
-/** Maps T3 Code's 61 UI roles onto both `--app-theme-*` and NuoCAD's Tailwind v4 semantic CSS variables. */
-export function uiThemeCssVariables(c: ThemeColors): [name: string, value: string][] {
-  const destructiveFg = readableThemeForeground(parseThemeRgbColor(c.error, { r: 220, g: 38, b: 38 }));
-  const vars = rootThemeCssVariables(c);
-  vars.push(
-    ["--background", c.canvas],
-    ["--foreground", c.text],
-    ["--card", c.surface],
-    ["--card-foreground", c.text],
-    ["--popover", c.surfaceOverlay],
-    ["--popover-foreground", c.text],
-    ["--primary", c.accent],
-    ["--primary-foreground", c.accentForeground],
-    ["--secondary", c.secondary],
-    ["--secondary-foreground", c.secondaryForeground],
-    ["--muted", c.muted],
-    ["--muted-foreground", c.mutedForeground],
-    ["--ui-accent", c.accentSurface],
-    ["--ui-accent-foreground", c.accentSurfaceForeground],
-    ["--destructive", c.error],
-    ["--destructive-foreground", destructiveFg],
-    ["--ui-border", c.border],
-    ["--ui-input", c.input],
-    ["--ring", c.focus],
-    ["--placeholder", c.placeholder],
-    ["--secondary-label", c.secondaryLabel],
-    ["--icon-muted", c.iconMuted],
-    ["--ui-warning", c.warning],
-    ["--warning-foreground", c.warningForeground],
-    ["--warning-surface", c.warningSurface],
-    ["--ui-error", c.error],
-    ["--error-foreground", c.errorForeground],
-    ["--error-surface", c.errorSurface],
-    ["--update", c.update],
-    ["--update-foreground", c.updateForeground],
-    ["--code-background", c.codeBackground],
-    ["--code-foreground", c.codeForeground],
-    ["--message-surface", c.messageSurface],
-    ["--message-foreground", c.messageForeground],
-    ["--message-action", c.messageAction],
-    ["--message-action-foreground", c.messageActionForeground],
-    ["--message-action-hover", c.messageActionHover],
-    ["--sidebar", c.sidebar],
-    ["--sidebar-foreground", c.sidebarForeground],
-    ["--sidebar-muted-foreground", c.sidebarMutedForeground],
-    ["--sidebar-control-surface", c.sidebarControlSurface],
-    ["--sidebar-row-hover", c.sidebarRowHover],
-    ["--sidebar-row-active", c.sidebarRowActive],
-    ["--sidebar-row-selected", c.sidebarRowSelected],
-    ["--sidebar-border", c.sidebarBorder],
-    ["--ui-toolbar", c.toolbar],
-    ["--toolbar-foreground", c.toolbarForeground],
-    ["--toolbar-border", c.toolbarBorder],
-    ["--toolbar-control", c.toolbarControl],
-    ["--toolbar-control-foreground", c.toolbarControlForeground],
-    ["--toolbar-control-hover", c.toolbarControlHover],
-  );
-  return vars;
-}
-
 /** Resolves CAD tokens for the active UI theme (Decision 2): preserves high-contrast geometry/sketch baselines while
  *  harmonizing chrome/accents and subtly tinting viewport gradients, plus honoring any explicit `cad` overrides. */
 export function resolveCadTokens(
