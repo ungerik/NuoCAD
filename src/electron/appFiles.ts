@@ -99,6 +99,13 @@ export function isAppUrl(url: string, devOrigin: string | null): boolean {
   }
 }
 
+/** Whether a navigation the window starts replaces its page with the app's own again (a reload): only then does the page
+ *  lose its agent link and its readiness for given designs. A navigation off the app (a dropped file, a link) is
+ *  cancelled by will-navigate after it started, and the page stays as it was. */
+export function reloadsPage(d: { readonly isMainFrame: boolean; readonly isSameDocument: boolean; readonly url: string }, devOrigin: string | null): boolean {
+  return d.isMainFrame && !d.isSameDocument && isAppUrl(d.url, devOrigin);
+}
+
 /** Whether a link the page opens may go to the user's browser: web pages and mail only, never a file or a program. */
 export function opensOutside(url: string): boolean {
   try {

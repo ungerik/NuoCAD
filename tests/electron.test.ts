@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside } from "../src/electron/appFiles.js";
+import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, reloadsPage } from "../src/electron/appFiles.js";
 import { electronNotice, lgplSources } from "../vite.config.js";
 import { desktop, desktopDownload, downloadUrl, visitorSystem } from "../src/ui/desktop.js";
 import type { DesktopApi } from "../src/electron/api.js";
@@ -67,6 +67,19 @@ describe("app files", () => {
     expect(opensInWindow("app://nuocad/licences.txt")).toBe(true);
     expect(opensInWindow("app://nuocad/LICENSES.chromium.html")).toBe(true);
     for (const url of ["app://nuocad/index.html", "app://other/licences.txt", "https://nuocad.com/licences.txt", "app://nuocad/assets/LICENSES.chromium.html"]) expect(opensInWindow(url), url).toBe(false);
+  });
+
+  // Value: protects=only a reload of the app ends the window's agent link and its readiness for given designs; a file
+  // dropped on the window or a link off the app, which will-navigate cancels after it started, leaves both as they
+  // were; fails_when=main.ts's did-start-navigation resets on every main-frame navigation again; why_new=review finding
+  // (the page showed Linked while agents got Unavailable after a drop); seam=none; no_claim=Electron's event order.
+  it("counts only a navigation to the app itself as a reload of the window's page", () => {
+    const nav = (url: string, more: Partial<{ isMainFrame: boolean; isSameDocument: boolean }> = {}) => ({ isMainFrame: true, isSameDocument: false, url, ...more });
+    expect(reloadsPage(nav("app://nuocad/index.html"), null)).toBe(true);
+    expect(reloadsPage(nav("http://localhost:5173/"), "http://localhost:5173")).toBe(true);
+    for (const url of ["file:///Users/someone/plate.nuocad", "https://nuocad.com/", "app://other/index.html"]) expect(reloadsPage(nav(url), null), url).toBe(false);
+    expect(reloadsPage(nav("app://nuocad/index.html#sketch", { isSameDocument: true }), null)).toBe(false);
+    expect(reloadsPage(nav("app://nuocad/licences.txt", { isMainFrame: false }), null)).toBe(false);
   });
 
   // Value: protects=a .nuocad file opened with the app on Windows or Linux reaches the page, resolved where the start

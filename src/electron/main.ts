@@ -30,7 +30,7 @@ import { createSmokeDriver } from "./smoke.js";
 import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { errorText } from "../util/error.js";
 import { autoUpdater } from "electron-updater";
-import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside } from "./appFiles.js";
+import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, reloadsPage } from "./appFiles.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The built browser app, beside this file in dist/ (and in the packaged app's resources). */
@@ -58,6 +58,8 @@ let win: BrowserWindow | null = null;
 let pageReady = false;
 /** The designs the system handed the app before the page could take them. */
 const toOpen: string[] = [];
+/** Restart to Update was chosen: the update installs once the window has closed (it asks about unsaved changes first). */
+let installOnClose = false;
 
 /** Hands the page the designs the system asked the app to open, once it can take them: each read here, at most
  *  MAX_OPEN_BYTES, and one that cannot be read named in a message box. */
@@ -193,16 +195,34 @@ function createWindow(): BrowserWindow {
       detail: "The design has changes that are not saved, or a voice note is being recorded. They are lost if the window closes now.",
     });
     if (choice === 0) e.preventDefault();
+    else installOnClose = false;
   });
   w.on("closed", () => {
     if (win === w) (win = null), (pageReady = false), unlinkWindow("the window closed");
+    if (installOnClose) (installOnClose = false), updates.install();
   });
   // A reload starts a page that has not taken given designs yet: they wait for its ready. Its agent link ends, and the
   // calls it held answer Unavailable at once.
   w.webContents.on("did-start-navigation", (d) => {
-    if (d.isMainFrame && !d.isSameDocument) (pageReady = false), unlinkWindow("the window reloaded");
+    if (reloadsPage(d, devOrigin)) (pageReady = false), unlinkWindow("the window reloaded");
   });
-  w.webContents.on("render-process-gone", (_e, d) => unlinkWindow(`the window's page ended (${d.reason})`));
+  // The page's process ended (it ran out of memory, or crashed): the window would stay blank, and a packaged app has no
+  // reload in its menu, so it offers one. Designs handed over meanwhile wait for the new page's ready.
+  w.webContents.on("render-process-gone", (_e, d) => {
+    pageReady = false;
+    unlinkWindow(`the window's page ended (${d.reason})`);
+    if (smoke || d.reason === "clean-exit" || w.isDestroyed()) return;
+    const choice = dialog.showMessageBoxSync(w, {
+      type: "error",
+      buttons: ["Reload", "Close Window"],
+      defaultId: 0,
+      cancelId: 1,
+      message: "NuoCAD's page stopped.",
+      detail: `It ended (${d.reason}). Changes that were not saved are lost. Reload starts it again.`,
+    });
+    if (choice === 0) w.webContents.reload();
+    else w.close();
+  });
   void w.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
   return w;
 }
@@ -211,7 +231,8 @@ app.on("web-contents-created", (_e, contents) => guard(contents));
 app.on("second-instance", (_e, argv, cwd) => {
   const files = designPaths(argv.slice(1), cwd);
   if (files.length) return enqueueOpenFiles(files);
-  if (!win) return;
+  // The window was closed while another (the MCP debug window, a licence) kept the app running: a new start brings it back.
+  if (!win) return void (app.isReady() && (win = createWindow()));
   if (win.isMinimized()) win.restore();
   win.focus();
 });
@@ -261,7 +282,15 @@ const updates = createUpdates({
 ipcMain.handle(CHANNELS.updateGet, (e) => (fromApp(e) ? updates.state() : null));
 ipcMain.on(CHANNELS.updateAuto, (e, auto: unknown) => fromApp(e) && updates.configure(auto));
 ipcMain.handle(CHANNELS.updateCheck, (e) => (fromApp(e) ? updates.check() : null));
-ipcMain.on(CHANNELS.updateInstall, (e) => fromApp(e) && updates.install());
+// Restart to Update closes the window first, and the installer starts only once it closed: electron-updater's
+// quitAndInstall starts the installer before app.quit() reaches the window's question about unsaved changes, and on
+// Windows the installer ends the app a second later whatever the answer was. Cancel keeps the window and its design;
+// the update then installs on the next quit.
+ipcMain.on(CHANNELS.updateInstall, (e) => {
+  if (!fromApp(e) || !win) return;
+  installOnClose = true;
+  win.close();
+});
 
 // Agent access (EL6): local agents reach the window through an MCP listener in this process, which forwards their
 // requests to the page over IPC; the page answers with NuoCAD's tools as a tab does.
