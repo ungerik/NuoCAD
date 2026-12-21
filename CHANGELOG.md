@@ -10,7 +10,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 (references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 61 to 63), with
 the frame mapping upstream has at the pin: a reference into a component placed away from its parent's origin reads
 its geometry where the placement puts it (the plan's "Frames, as upstream at `b01cd951`", built after A1, #80). The
-STEP case is built on X1 and X2.
+STEP case is built on X1 and X2. Paste New of moved work (decision 68, steps PN1 to PN6, built 2026-12-21) makes
+`component.paste_new` copy a component whose bodies moved or were changed from outside, as upstream.
 
 - **A step reads another component's geometry** as upstream does: a sketch on its face, a projection of its edges,
   corners or sketches, an extrude, revolve, emboss, engrave or hole from its sketch, an extent up to its face or
@@ -70,117 +71,107 @@ STEP case is built on X1 and X2.
   in upstream's words ("`bodies` must list bodies", "no body `<b>`"); a later step that used a body the remove now
   takes fails naming the remove. The browser's body menu has Remove (upstream `context_menu.rs` 1795), for the row or
   every selected body, and SOLID › MODIFY › Remove removes the selected bodies; upstream's Remove dialog is not ported.
-  Paste New needs it for the removals of moved bodies (PN2 onward). `tests/solid-remove.test.ts`, session
-  `tests/sessions/solid-remove`.
-- **`component.paste_new` copies moved work** (step PN2 of Paste New of moved work; upstream
-  `crates/engine/src/cmd/component_clone.rs` 816, 1083, 1507, 1670-1830, 2001-2004, 2177 and
-  `component_clone_external.rs` 477): each step is copied where it stands now, so no `component.move_features` is
-  copied; a `component.move_bodies` between two components of the copy is copied with both ends in it; a body made in
-  the copy and moved out of it is removed in the copy at the move's place (a `solid.remove`, intent
-  `<body> External Remove`, in the copy of the component it left), and one outside for another reason at the copy's end
-  (`Assigned-out bodies`). A copy whose step would change or remove a body outside it is refused whole in upstream's
-  words ("copy would modify a source body; external destructive dependencies are not supported", "copy would remove a
-  source body outside its independent history"), where a fillet made in one component on another's body used to fail
-  with the kernel's error and a cut would have changed the original twice. A body made outside the component and moved
-  in (`component.from_bodies`) and a body that left and came back are refused, naming the body and the move, until PN3
-  and PN4: lifting A1's refusal alone (738f45e3) let the copy take the original body into itself. The reply carries
-  `frozen_bodies` (empty until PN3) and always `notices`, with one `retains_external` per reference the copy keeps
-  outside, in upstream's words ("`<step>` retains external exact face attachment to `<body>` (producer `<step>`)", "…
-  an external sketch reference to …", "… external linked body …", "… external feature reference …"); upstream's
-  notices are plain strings, NuoCAD's are its notice objects with the sentence as `what`.
-  `src/ops/pastenew.ts`, `tests/paste-new-moved.test.ts`, session `tests/sessions/paste-new-moved` (new).
-- **`component.paste_new` copies a body made outside and moved in as frozen geometry** (step PN3 of Paste New of
-  moved work; upstream `component_clone.rs` 615, 648, 981-1034, 1847-1921, 2177-2186): a component made with
-  `component.from_bodies`, or holding any body whose maker lies outside it, now copies. The body as it stood right
-  after the move that brought it in (else just before the first copied step that changes it, else as it is; the log
-  replayed up to there) is written with the kernel's STEP writer into an asset of the design (`assets/<sha256>.step`,
-  product `<body> independent base`, saved in the project file like an imported file and let go when the paste is
-  refused) and landed as a `file.import_body` step, intent `<body> Base`, first in the copy of the component it came
-  into; the body takes the copy's ` (n)` name, the entering move is not copied (one that also moved bodies inside the
-  tree keeps those). The copied steps' references to the frozen body's faces, edges and corners, through the outside
-  steps that built it or through a copied step's role naming them by the original's ids, are rebound onto the
-  snapshot's `f1`, `f2`… as each step lands, each found where the original stood (a face by a point inside it, or the
-  one face in its plane where a boss covers that point; an edge by its midpoint, or the edge between the faces there;
-  a corner by its point): upstream writes STEP face ids, NuoCAD's reader keeps none. A paste with a reference the
-  snapshot does not hold is refused. `frozen_bodies` names the original bodies, as upstream. The writer and reader keep
-  faces in topology order (tested for a box, a filleted body and a drilled one). Refused, in upstream's words where it
-  has them: a mesh body moved in ("Paste New of a reassigned mesh body is not supported yet"); and until PN4, a body
-  changed outside after it came in, one moved in or out more than once, and one that came in and is gone. Also fixed:
-  a copied role naming copied steps (a joined boss's edge `<plate>:<join>:side:c1|<plate>:top`) kept the original's
-  ids, so Paste New of a part with a fillet round a joined boss failed; step ids inside strings are now remapped.
-  `ReplayState.parts` (each step's bodies as it built them) is new. `src/ops/pastenew.ts` (`rebindRefs`),
-  `tests/paste-new-moved.test.ts` (upstream's `reassigned_body_is_an_independent_base_feature`,
-  `deleting_an_independent_base_keeps_the_copied_component`, `reassigned_plate_fillet_copy_keeps_editable_independent_geometry`,
-  `reassigned_join_fillet_copy_preserves_external_and_owned_faces`, `external_transfer_entry_and_internal_rotated_transfer_clone_once`
-  as NuoCAD's moves allow, `suppressed_external_entry_does_not_supply_clone_baseline`; not ported:
-  `reassigned_body_owned_move_replays_once…`, NuoCAD has no `solid.move`), session `tests/sessions/paste-new-frozen`
-  (new); `tests/sessions/paste-new-moved` recorded again: its `component.from_bodies` paste, refused before, now lands
-  the frozen copy (the entries before it did not move).
-- **`component.paste_new` freezes outside changes where they happened** (step PN4 of Paste New of moved work;
-  upstream `component_clone_external.rs` 477-771, `component_clone.rs` 1036-1153): a step outside the copied tree that
-  changed a body while the tree held it, a body that left and came back, and an outside removal are followed through
-  replay's history of each body (`ReplayState.history`, new: per body, every shape a step gave it, every move, its
-  removal). At the change's place in the copy's history, between the copied steps around it: the copy's own body
-  removed (`solid.remove`, intent `<body> External Update`) and a new STEP snapshot of the body as it stood right
-  after imported (`<body> Base`, as PN3); an outside removal, or a move out, becomes a `solid.remove`
-  (`<body> External Remove`); a body that comes back is frozen again where the move brings it back. Every outside
-  change is frozen at this step; PN5 brings the ones upstream classifies into the copy as its own steps. Folding, as
-  upstream: the copied steps that only shaped bodies before each body's last outside change (and the sketches only
-  they use) are left out, and so are earlier snapshots nothing the copy lands reads; a step that stays brings back
-  what it uses by id and, where it meets a body before that body's last change, every step before it on that body.
-  The copied steps after the change have their references to the folded steps' and the replaced bodies' faces,
-  edges and corners rebound onto the newest snapshot (one that cannot be found refuses the paste); the reply adds
-  upstream's notice, code `folded` ("`<body>` copied as it was after `<step>`: its earlier features were folded into
-  the copy" where steps were left out, "…: its earlier history was folded into a snapshot" where all stayed), and
-  `frozen_bodies` names every body held as a snapshot. A mesh body frozen again is refused in upstream's words ("Paste
-  New of a mesh body modified outside the component is not supported yet"); a copied step that changes a body while
-  it is outside the tree is refused ("copy would modify a source body…"). A move logged without its makers is now
-  followed too, so its body is removed where it left rather than as `Assigned-out bodies` at the copy's end.
-  `src/ops/pastenew.ts` (`bodyChangesOf`, `foldPlan`), `tests/paste-new-moved.test.ts` (upstream's
-  `paste_new_drops_body_removed_by_external_feature`, `paste_new_handles_transferred_body_removed_externally`,
-  `paste_new_handles_owned_body_departed_and_removed_externally`, `paste_new_keeps_reentry_after_external_departure_and_move`
-  and `paste_new_ignores_external_sibling_body_in_shared_external_move` with a fillet and a cut for upstream's
-  `solid.move`, `paste_new_folds_earlier_features_with_notice_when_external_combine_uses_outside_tool` with a fillet for
-  its chamfer, `paste_new_keeps_later_owned_fillet_editable_after_external_cut`,
-  `paste_new_refuses_mesh_body_modified_outside_component_clearly`; the hole and box amended on the copy in two of
-  them wait for PN5), session `tests/sessions/paste-new-outside` (new); `tests/sessions/paste-new-frozen` recorded
-  again: its second paste, refused before, now lands the plate frozen where the root rounded it (the entries before
-  it did not move).
-- **`component.paste_new` brings outside changes into the copy as its own steps, where upstream does** (step PN5 of
-  Paste New of moved work; upstream `component_clone_external.rs` 39-934, `component_clone.rs` 76, 737-757 and
-  1325-1331): a step outside the copied tree that changes or removes bodies of the tree and makes, moves in or moves
-  out none lands in the copy, in the copy of its bodies' component at its place in the history, instead of a snapshot
-  (`bringPlan`): a `solid.remove`, a `solid.fillet` of one body, a `solid.combine` whose target and tools are all in the
-  tree, a `solid.hole`, and a join, cut or intersect `solid.extrude`, `solid.pipe` or `solid.sweep` (upstream's
-  classified kinds; an emboss, an engrave, a thicken and anything else stays frozen). Its face, edge and corner
-  references must be on bodies of the tree, its helper sketches (with their edits and the sketches they project)
-  sketches that built and read only the tree's bodies or bodies copied steps make; they come with it. Its own
-  coordinates (a hole's `position` and `direction`, an extrude's To point, a helper sketch's plane, made explicit) move
-  by the frame change inv(W(component)) · W(its own component), refused, as upstream, when that is not the identity and
-  either component is placed more than once (the change is then frozen); a hole up to a face, corner or point and an
-  extrude up to a face or corner are brought only within one frame. It is narrowed to the tree's bodies (a removal's
-  `bodies`, a hole's or extrude's `targets`), so a cut through a body of the part and one outside lands on the copy's
-  body only. When the copy with brought steps does not land, it is made again with every brought step frozen. A copied
-  or brought step keeps the frames the original recorded (`placement`, `placements`, `to_placement`, `profile_frame`,
-  where it took them again from the parts as they stand): a profile frame is taken again where the step's sketch was
-  brought into another component and cleared where a copied step's sketch is copied into its own component; a face
-  plane's recorded placement moves with a brought sketch. A reference's placement `path` into the copied tree is
-  re-rooted at the copy's placement, each later occurrence the copy's; one through an occurrence outside the copy is
-  refused in upstream's words ("copied `<step>` path has an external descendant"). `src/ops/pastenew.ts`
-  (`bodyStepsOf`, `bringPlan`, `rebasedProfileFrame`), `tests/paste-new-moved.test.ts` (upstream's
-  `paste_new_and_move_copy_keep_external_hole_on_reassigned_component`, `paste_new_keeps_later_owned_fillet_editable_after_external_cut`
-  with the copy's hole, round and plate length amended, `paste_new_keeps_external_hole_and_move_on_owned_component_body`
-  without its `solid.move`, `paste_new_brings_external_edits_in_on_rotated_component_and_sketch_cut` with a root
-  sketch's cut for its cylinder; the frame change and its refusal for a lid placed twice, the frozen retry, a rebased
-  profile frame, a re-rooted path and a refused one; the PN4 tests whose outside hole, fillet or removal is now
-  brought expect it, and two of them use a combine with an outside tool to keep a frozen change), session
-  `tests/sessions/paste-new-brought` (new); recorded again: `tests/sessions/paste-new-frozen` (its second copy brings
-  the root's round in as the copy's fillet, the lid's steps rebuilt after it, where they were folded into a snapshot),
-  `tests/sessions/paste-new-outside` (its plate's outside change is now a cut by a root tool, which stays frozen, and
-  the tab's outside removal is brought in), `tests/sessions/paste-new-moved` (the copied lug sketch on the motor's
-  housing, outside the copy, keeps the placement its original recorded at the pick, the identity, where the copy took
-  it again from the parts as they stand, 80 mm off: the copy's lug now stands in the copy where the original's stands
-  in the original, as upstream's copied pick does).
+  Paste New uses it for the removals below. `tests/solid-remove.test.ts`, session `tests/sessions/solid-remove`.
+- **Paste New of moved work** (`component.paste_new`, steps PN2 to PN6 of "Paste New of moved work, as upstream" in
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, decision 68; upstream `crates/engine/src/cmd/component_clone.rs`
+  and `component_clone_external.rs`, cc and cce below): a component whose history moved bodies between components, or whose bodies steps
+  outside it changed, copies as upstream copies it, and the copy is checked against the original before it lands.
+  `src/ops/pastenew.ts` reads the design, `src/ops/copycheck.ts` checks the copy.
+  - *Moves* (cc 816, 1083, 1507, 2177): each step is copied where it stands now, so no `component.move_features` is
+    copied; a `component.move_bodies` between two components of the copy is copied with both ends in it; a body made in
+    the copy and moved out of it is removed in the copy at the move's place (a `solid.remove`, intent
+    `<body> External Remove`, in the copy of the component it left), and one outside for another reason at the copy's
+    end (`Assigned-out bodies`). A move logged without its makers is followed too. Lifting A1's refusal alone
+    (738f45e3) had let the copy take the original body into itself.
+  - *Bodies from outside, frozen* (cc 615, 648, 981-1034, 1847-1921, 2177-2186): a body made outside the component and
+    moved in (a component made with `component.from_bodies`, say) is written as it stood right after the move with the
+    kernel's STEP writer into an asset of the design (`assets/<sha256>.step`, product `<body> independent base`, saved
+    in the project file like an imported file and let go when the paste is refused) and landed as a
+    `file.import_body` step, intent `<body> Base`, first in the copy of the component it came into, under the copy's
+    ` (n)` name; the entering move is not copied (one that also moved bodies inside the tree keeps those). The copied
+    steps' references to its faces, edges and corners are rebound onto the snapshot's `f1`, `f2`… as each step lands,
+    each found where the original stood (a face by a point inside it, or the one face in its plane where a boss covers
+    that point; an edge by its midpoint, or the edge between the faces there; a corner by its point): upstream writes
+    STEP face ids, NuoCAD's reader keeps none. The writer and reader keep faces in topology order.
+  - *Outside changes frozen where they happened, and folding* (cce 477-771, cc 1036-1153): a step outside the tree that
+    changed a body while the tree held it, a body that left and came back, and an outside removal are followed through
+    replay's history of each body (`ReplayState.history`, new). At the change's place in the copy's history the copy's
+    own body is removed (`<body> External Update`) and a new snapshot of the body as it stood right after imported
+    (`<body> Base`); an outside removal, or a move out, becomes `<body> External Remove`; a body that comes back is
+    frozen again where it came back. The copied steps that only shaped bodies before each body's last outside change
+    (and the sketches only they use) are folded into its snapshot, and so are earlier snapshots nothing reads; a step
+    that stays brings back what it uses, and the later steps' references to folded faces are rebound onto the newest
+    snapshot. The reply adds upstream's notice, code `folded` ("`<body>` copied as it was after `<step>`: its earlier
+    features were folded into the copy", "…: its earlier history was folded into a snapshot").
+  - *Outside changes brought in as the copy's own steps* (cce 39-934, cc 76, 737-757, 1325-1331): an outside step
+    that changes or removes bodies of the tree and makes, moves in or moves out none lands in the copy, in the copy of
+    its bodies' component at its place in the history (`bringPlan`): a `solid.remove`, a `solid.fillet` of one body, a
+    `solid.combine` whose target and tools are all in the tree, a `solid.hole`, and a join, cut or intersect
+    `solid.extrude`, `solid.pipe` or `solid.sweep` (upstream's classified kinds; an emboss, an engrave, a thicken and
+    anything else stays frozen). Its references must be on the tree's bodies or bodies copied steps make, its helper
+    sketches come with it, its own coordinates (a hole's position and direction, an extrude's To point, a helper
+    sketch's plane) move by the frame change inv(W(component)) · W(its own component), and it is narrowed to the tree's
+    bodies, so a cut through a body of the part and one outside lands on the copy's body only. A frame change that is
+    not the identity for a component placed more than once freezes the change, as upstream; a hole up to a face,
+    corner or point and an extrude up to a face or corner are brought only within one frame. When the copy with
+    brought steps does not land, it is made again with every brought step frozen. A copied or brought step keeps the
+    frames its original recorded (`placement`, `placements`, `to_placement`, `profile_frame`): a profile frame is taken
+    again where the step's sketch was brought into another component and cleared where a copied sketch is copied into
+    its own component, so a copied lug sketch on a housing outside the copy stands in the copy where the original's
+    stands in the original. A reference's placement `path` into the tree is re-rooted at the copy's placement.
+  - *The copy checked against the original* (cc 1925-2052, 18-73; `crates/geom/src/mesh.rs` 926-1075): after the copy
+    lands, every original step must build as it did ("copy would change an original feature's error state"), every
+    step of the copy must have built ("copied feature failed: …", now also the words for a copy's step, removal or
+    snapshot import that did not build), the steps and parameters before it must be unchanged ("copy would change
+    original feature history or parameters"), the copy must hold as many bodies as the tree ("copy produced an
+    incomplete or unexpected set of bodies"), every original body must stand as it stood, and each body of the tree
+    must be reproduced in the copy of its component, both in their own component's frame ("body `<b>` has no clone
+    identity", "copy did not reproduce body `<b>`"): volume and area within 1e-5 of their size plus one, the centre of
+    mass and both corners of the bounding box within 1e-5 × (1 + the box's diagonal) plus roundoff, and at 27 probe
+    points (0.2, 0.5 and 0.8 of the box along each axis) material in both or neither ("copy geometry differs for body
+    `<b>`"). The kernel has no point-in-solid test: as upstream, the probes read each body's closed print mesh, meshed
+    at a chord of a thousandth of its size (at least 1 µm), with upstream's three-ray parity test and its rule for a
+    probe the chords put on a surface; past upstream's work limit (50,000,000: triangles × 756 over the copy) the paste
+    is refused ("geometry verification exceeds copy work limit"). Surface bodies are compared by their measures only;
+    upstream's certified prism for a volume a STEP snapshot's mesh biases is not needed (NuoCAD's volumes are the
+    kernel's exact ones). The check is written for A3b's Break Link to call as well.
+  - *Refused whole*, in upstream's words, besides the check: a copied step that would change or remove a body outside
+    the copy ("copy would modify a source body; external destructive dependencies are not supported", "copy would
+    remove a source body outside its independent history", where a fillet made in one component on another's body
+    used to fail with the kernel's error and a cut would have changed the original twice), one that changes a body
+    while it is outside the tree, a mesh body moved in or changed outside ("Paste New of a reassigned mesh body is not
+    supported yet", "Paste New of a mesh body modified outside the component is not supported yet"), a reference the
+    snapshot does not hold, and a path through an occurrence outside the copy ("copied `<step>` path has an external
+    descendant").
+  - *The reply* carries `frozen_bodies` (the original bodies held as snapshots, as upstream) and always `notices`, with
+    one `retains_external` per reference the copy keeps outside ("`<step>` retains external exact face attachment to
+    `<body>` (producer `<step>`)", "… an external sketch reference to …", "… external linked body …", "… external
+    feature reference …"); upstream's notices are plain strings, NuoCAD's are its notice objects with the sentence as
+    `what`.
+  - *Also fixed:* a copied role naming copied steps (a joined boss's edge `<plate>:<join>:side:c1|<plate>:top`) kept
+    the original's ids, so Paste New of a part with a fillet round a joined boss failed; step ids inside strings are now
+    remapped. `ReplayState.parts` (each step's bodies as it built them) is new.
+  - *Tests:* `tests/paste-new-moved.test.ts` ports upstream's `reassigned_body_is_an_independent_base_feature`,
+    `deleting_an_independent_base_keeps_the_copied_component`, `reassigned_plate_fillet_copy_keeps_editable_independent_geometry`,
+    `reassigned_join_fillet_copy_preserves_external_and_owned_faces`, `external_transfer_entry_and_internal_rotated_transfer_clone_once`
+    as NuoCAD's moves allow, `suppressed_external_entry_does_not_supply_clone_baseline`,
+    `paste_new_drops_body_removed_by_external_feature`, `paste_new_handles_transferred_body_removed_externally`,
+    `paste_new_handles_owned_body_departed_and_removed_externally`, `paste_new_keeps_reentry_after_external_departure_and_move`
+    and `paste_new_ignores_external_sibling_body_in_shared_external_move` (a fillet and a cut for upstream's `solid.move`),
+    `paste_new_folds_earlier_features_with_notice_when_external_combine_uses_outside_tool` (a fillet for its chamfer),
+    `paste_new_keeps_later_owned_fillet_editable_after_external_cut` (the copy's hole, round and plate length amended),
+    `paste_new_refuses_mesh_body_modified_outside_component_clearly`,
+    `paste_new_and_move_copy_keep_external_hole_on_reassigned_component`,
+    `paste_new_keeps_external_hole_and_move_on_owned_component_body` (without its `solid.move`),
+    `paste_new_brings_external_edits_in_on_rotated_component_and_sketch_cut` (a root sketch's cut for its cylinder) and
+    `generated_copy_parameters_cannot_heal_an_unrelated_missing_reference` (a stubbed replay: no NuoCAD copy changes an
+    original step), plus the frame change and its refusal for a lid placed twice, the frozen retry, a rebased profile
+    frame, re-rooted and refused paths, the geometry and missing-body refusals (stubbed kernel and replay), every body
+    of a three-body copy checked, and the check's cost on a part of 30 steps (about 0.16 s of a 1.3 s paste, most of it
+    meshing). `tests/copycheck.test.ts` (new) tests the containment, distance, boundary probe, measures, the 27 probes
+    on two blocks with equal measures and the work limit. Not ported: `reassigned_body_owned_move_replays_once…` (no
+    `solid.move` in NuoCAD). Sessions `tests/sessions/paste-new-moved`, `tests/sessions/paste-new-frozen`,
+    `tests/sessions/paste-new-outside` and `tests/sessions/paste-new-brought` (new).
 - **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
   and repeated placements, each recorded frame, `path`, the combine refusal, pipes and sweeps across components),
   `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the

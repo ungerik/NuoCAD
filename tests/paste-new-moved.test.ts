@@ -22,6 +22,9 @@ import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from 
 import type { ComponentPropertiesResult } from "../src/ops/commands/component.properties.js";
 import { stlBinary } from "../src/ops/stl.js";
 import { weldMesh } from "../src/mesh/trimesh.js";
+import type { Body } from "../src/kernel/types.js";
+import { bodyDiffers, copiedFeatureFailed, COPY_CHECK_WORK, probeMesh, probesMatch, probeTolerance, type CopyReads } from "../src/ops/copycheck.js";
+import type { ReplayState } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const CORNER = "side:l1|side:l2";
@@ -1314,5 +1317,178 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
     expect(bodies(ops)).toEqual(before);
     must(ops.edit.redo(meta(ops, "the copy again")));
     expectMovedCopy(ops, "Block", "Block (2)", [30, 0, 0]);
+  });
+});
+
+/** The replayer of `ops`, its state made over by `alter` while `run` runs (a stub for what the copy may do to a design). */
+function withReplay<T>(ops: PilotCadOps, alter: (s: ReplayState) => ReplayState, run: () => T): T {
+  const r = (ops as unknown as { replayer: { replay: (...a: unknown[]) => ReplayState } }).replayer;
+  const own = Object.getPrototypeOf(r).replay as (...a: unknown[]) => ReplayState;
+  r.replay = (...a: unknown[]) => alter(own.apply(r, a));
+  try {
+    return run();
+  } finally {
+    delete (r as { replay?: unknown }).replay;
+  }
+}
+
+/** A part holding a block, a plate with a boss and a rounded corner, and a peg made in the root and moved in (frozen as
+ *  "Peg Base" in the copy). */
+function threeBodies(ops: PilotCadOps): { part: string; block: OpResult; plate: OpResult } {
+  const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+  const block = box(ops, "Block", 50);
+  const p = plate(ops);
+  boss(ops, p);
+  must(ops.solid.fillet({ edges: [{ step: p.feature, role: CORNER }], radius: 2 }, meta(ops, "a round corner")));
+  must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+  box(ops, "Peg", 70, 4);
+  must(ops.component.moveBodies({ bodies: ["Peg"], component: part }, meta(ops, "the peg into the part")));
+  return { part, block, plate: p };
+}
+
+describe("Paste New of moved work (PN6): the copy checked against the original", () => {
+  // Value: protects=upstream's check of every copied body (cc 2007-2052): each body of the copied tree, made by a copied
+  // step or frozen from a snapshot, is measured and meshed against its copy in its own component's frame, two meshes per
+  // body, and the paste lands; fails_when=a body is skipped (a snapshot's, or one a later step changed), or the copy is
+  // compared where it is placed rather than in its component; why_new=PN6; seam=copycheck.ts copyRefusal, cadops
+  // pasteNewComponent; no_claim=surface bodies (measured, not probed).
+  it("checks every body of the copy and lands it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { part } = threeBodies(ops);
+    const replayer = (ops as unknown as { replayer: { printMesh: (b: unknown, t: number) => unknown } }).replayer;
+    const meshed: number[] = [];
+    const own = Object.getPrototypeOf(replayer).printMesh as (b: unknown, t: number) => unknown;
+    replayer.printMesh = (b, t) => (meshed.push(t), own.call(replayer, b, t));
+    let pasted: OpResult;
+    try {
+      pasted = must(ops.component.pasteNew({ component: part, translate: [0, 80, 0] }, meta(ops, "a copy")));
+    } finally {
+      delete (replayer as { printMesh?: unknown }).printMesh;
+    }
+    expect(pasted.frozen_bodies).toEqual(["Peg"]);
+    expect(meshed).toHaveLength(6);
+    for (const [name, copy] of [["Block", "Block (2)"], ["Plate", "Plate (2)"], ["Peg", "Peg (2)"]] as const) expectMovedCopy(ops, name, copy, [0, 80, 0]);
+  });
+
+  // Value: protects=upstream's "copy geometry differs for body …" (cc 2051) and its refusal whole: a copy whose body
+  // measures otherwise than the original's (here the kernel made to measure every new body 1 % larger, as a step whose
+  // result depends on something the copy reads differently would) is refused, nothing of it stays in the log or the
+  // state, and the snapshot written for the peg is dropped from the assets; fails_when=the copy lands, half of it stays,
+  // or its snapshot asset is left behind; why_new=PN6; seam=copycheck.ts sameMeasures, cadops pasteNewComponent
+  // inUnit/letGo; no_claim=which step made the difference (upstream does not say either).
+  it("refuses whole a copy whose body measures otherwise", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { part } = threeBodies(ops);
+    const before = bodies(ops), n = ops.entries().length;
+    const added: string[] = [];
+    const add = ops.assets.add.bind(ops.assets);
+    ops.assets.add = (...a: Parameters<typeof add>) => {
+      const r = add(...a);
+      if (r.ok) added.push(r.value.asset);
+      return r;
+    };
+    const replayer = (ops as unknown as { replayer: { kernel: typeof kernel } }).replayer;
+    replayer.kernel = Object.create(kernel, { measure: { value: (b: Body) => { const m = kernel.measure(b); return { ...m, volume_mm3: m.volume_mm3! * 1.01 }; } } }) as typeof kernel;
+    let why: string;
+    try {
+      why = refused(ops.component.pasteNew({ component: part }, meta(ops, "a copy")), "BadParams").what;
+    } finally {
+      replayer.kernel = kernel;
+    }
+    expect(why).toMatch(/copy geometry differs for body (Block|Plate|Peg)$/);
+    expect(ops.entries()).toHaveLength(n);
+    expect(bodies(ops)).toEqual(before);
+    expect(added).toHaveLength(1);
+    expect(ops.assets.has(added[0]!)).toBe(false);
+  });
+
+  // Value: protects=upstream's "copy produced an incomplete or unexpected set of bodies" (cc 1997) and "copy did not
+  // reproduce body …" (cc 2010): a copy that holds fewer bodies than the copied tree, or whose body is not made by the
+  // copy of the original's maker, is refused whole (here replay made to lose the copy's block, or to name another
+  // maker for it); fails_when=the copy lands without one of the tree's bodies, or with a body it cannot match to the
+  // original; why_new=PN6; seam=copycheck.ts copyRefusal; no_claim=how a real copy would lose a body (every case NuoCAD
+  // knows is refused before it lands).
+  it("refuses a copy that loses a body or cannot match one to the original", () => {
+    for (const [lose, expected] of [[true, "copy produced an incomplete or unexpected set of bodies"], [false, "copy did not reproduce body Block"]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      const { part } = threeBodies(ops);
+      const before = bodies(ops), n = ops.entries().length;
+      const why = withReplay(ops, (s) => {
+        const b = s.bodies.get("Block (2)");
+        if (!b) return s;
+        const kept = new Map(s.bodies);
+        if (lose) kept.delete("Block (2)");
+        else kept.set("Block (2)", { ...b, maker: "elsewhere" });
+        return { ...s, bodies: kept };
+      }, () => refused(ops.component.pasteNew({ component: part }, meta(ops, "a copy")), "BadParams").what);
+      expect(why).toBe(`component.paste_new: ${expected}`);
+      expect(ops.entries()).toHaveLength(n);
+      expect(bodies(ops)).toEqual(before);
+    }
+  });
+
+  // Value: protects=upstream generated_copy_parameters_cannot_heal_an_unrelated_missing_reference (cc 1925): a copy that
+  // changes how an original step built (here replay made to fail the original block's extrude once the copy's block
+  // exists) is refused whole, the original step built as before; and a copied step that does not build names itself in
+  // upstream's words ("copied feature failed"); fails_when=the copy lands over a changed original, or a failed copy step
+  // is reported in other words; why_new=PN6; seam=copycheck.ts copyRefusal, copiedFeatureFailed; no_claim=a real
+  // NuoCAD copy that changes an original step (replay builds the steps before it as they were).
+  it("refuses a copy that changes an original step's error state", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { part, block } = threeBodies(ops);
+    const n = ops.entries().length;
+    const why = withReplay(ops, (s) => (s.bodies.has("Block (2)") ? { ...s, steps: s.steps.map((r) => (r.stepId === block.feature ? { ...r, status: "failed" as const, error: "stubbed" } : r)) } : s), () => refused(ops.component.pasteNew({ component: part }, meta(ops, "a copy")), "BadParams").what);
+    expect(why).toBe("component.paste_new: copy would change an original feature's error state");
+    expect(ops.entries()).toHaveLength(n);
+    expect(ops.getState().steps.find((s) => s.stepId === block.feature)?.status).toBe("ok");
+    expect(copiedFeatureFailed({ stepId: "s", command: "solid.extrude", status: "failed", error: "no faces", memoHit: false }, "the copy of Extrude1")).toBe("copied feature failed: the copy of Extrude1: no faces");
+    expect(copiedFeatureFailed({ stepId: "s", command: "solid.extrude", status: "retracted", memoHit: false }, "x")).toBeNull();
+  });
+
+  // Value: protects=the check's cost on a component of about 30 steps (a plate, 26 holes and a fillet: one body of 30
+  // faces): the paste with the check stays well under a second's work, the check itself a fraction of it; fails_when=
+  // the probes walk every triangle for every point far more often than upstream's charge allows, or meshing is redone
+  // per probe; why_new=PN6; seam=copycheck.ts bodyDiffers; no_claim=timings on a slower machine (the bounds are wide).
+  it("keeps the check's cost reasonable on a component of about 30 steps", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Holed" }, meta(ops, "a part"))).component!;
+    const p = plate(ops);
+    for (let i = 0; i < 26; i++) must(ops.solid.hole({ position: [4 + (i % 13) * 2.6, i < 13 ? 8 : 22, 5], diameter: 1.5, targets: ["Plate"] }, meta(ops, `hole ${i + 1}`)));
+    must(ops.solid.fillet({ edges: [{ step: p.feature, role: CORNER }], radius: 2 }, meta(ops, "a round corner")));
+    const steps = ops.getState().steps.filter((s) => s.component === part || s.stepId === part).length;
+    expect(steps).toBeGreaterThanOrEqual(30);
+    const replayer = (ops as unknown as { replayer: CopyReads }).replayer;
+    let checking = 0;
+    const own = Object.getPrototypeOf(replayer).printMesh as CopyReads["printMesh"];
+    replayer.printMesh = (b, t) => {
+      const t0 = performance.now();
+      try {
+        return own.call(replayer, b, t);
+      } finally {
+        checking += performance.now() - t0;
+      }
+    };
+    const t0 = performance.now();
+    let pasted: OpResult;
+    try {
+      pasted = must(ops.component.pasteNew({ component: part, translate: [0, 40, 0] }, meta(ops, "a copy")));
+    } finally {
+      delete (replayer as { printMesh?: unknown }).printMesh;
+    }
+    const total = performance.now() - t0;
+    expectMovedCopy(ops, "Plate", "Plate (2)", [0, 40, 0]);
+    expect(pasted.component).toBeDefined();
+    const original = (ops as unknown as { state: ReplayState }).state.bodies;
+    const a = original.get("Plate")!.body, b = original.get("Plate (2)")!.body;
+    const budget = { work: 0 };
+    expect(bodyDiffers(a, b, replayer, budget)).toBeNull();
+    expect(budget.work).toBeLessThan(COPY_CHECK_WORK / 5);
+    const m = replayer.measure(a), tol = probeTolerance(m);
+    const meshA = probeMesh(replayer.printMesh(a, tol)), meshB = probeMesh(replayer.printMesh(b, tol));
+    const t1 = performance.now();
+    expect(probesMatch(meshA, meshB, m.bbox, tol, tol)).toBe(true);
+    const probing = performance.now() - t1;
+    expect(checking + probing).toBeLessThan(2000);
+    expect(total).toBeLessThan(10_000);
   });
 });

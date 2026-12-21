@@ -62,6 +62,7 @@ import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, t
 import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
+import { copiedFeatureFailed, copyRefusal } from "./copycheck.js";
 import { bodyChangesOf, bodyMovesOf, bodyStepsOf, bringPlan, foldPlan, profileSketchKey, rebasedProfileFrame, rebindRefs, retainedOf, sourceChangeOf, STEP_IDS_IN, type BodyChange, type Brought, type Rebinding } from "./pastenew.js";
 import { REGISTRY } from "./commands/index.js";
 import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
@@ -3077,7 +3078,8 @@ export class PilotCadOps implements CadOps {
         }
         while (d < placed.length) plan.push({ change: placed[d++]! });
       }
-      // The original's bodies, to check after the copy that none changed (cc 1997-2006).
+      // The design before the copy, which the copy is checked against when it has landed (step PN6, copycheck.ts).
+      const before = { steps: this.folded.steps, state: this.state };
       const sources = [...this.state.bodies].map(([name, b]) => ({ name, maker: b.maker, step: b.step, component: b.component }));
       const fresh = new Map<string, string>();
       for (const s of landing) fresh.set(s.stepId, this.mintStep());
@@ -3266,7 +3268,8 @@ export class PilotCadOps implements CadOps {
               // the step's intent here).
               const r = this.appendOp("solid.remove", { bodies: [held] }, next(`${c.name} ${c.kind === "freeze" ? "External Update" : "External Remove"}`), this.mintStep(), { bodies: [holder!] }, into);
               if (!r.ok) return r;
-              if (r.value.evaluation.status !== "ok") return fail(evaluationFailed(r.value.feature, "solid.remove", `the copy's removal of ${held} did not build`));
+              const failed = copiedFeatureFailed(this.state.steps.find((x) => x.stepId === r.value.feature), `the copy's removal of ${held}`);
+              if (failed) return fail(evaluationFailed(r.value.feature, "solid.remove", failed));
             }
             if (c.kind === "remove") {
               removedOut.add(c.maker);
@@ -3278,7 +3281,8 @@ export class PilotCadOps implements CadOps {
             const r = this.appendOp("file.import_body", { path: f.path, solid: 1, name: held ?? renamed.get(c.name)! }, next(`${c.name} Base`), f.step, undefined, into);
             if (!r.ok) return r;
             const made = this.state.steps.find((x) => x.stepId === f.step);
-            if (made?.status !== "ok") return fail(evaluationFailed(f.step, "file.import_body", `the frozen copy of ${c.name} did not build: ${made?.error ?? made?.status ?? "not on the path"}`));
+            const failed = copiedFeatureFailed(made, `the frozen copy of ${c.name}`);
+            if (failed) return fail(evaluationFailed(f.step, "file.import_body", failed));
             snapNow.set(c.maker, { index: c.index, step: f.step });
             removedOut.delete(c.maker);
             if (!frozenNames.has(c.maker)) frozenNames.set(c.maker, c.name);
@@ -3339,7 +3343,8 @@ export class PilotCadOps implements CadOps {
           }
           if (!r.ok) return r;
           const made = this.state.steps.find((x) => x.stepId === fresh.get(s.stepId));
-          if (made && made.status !== "ok" && made.status !== "retracted") return fail(evaluationFailed(made.stepId, made.command, `the copy of step ${s.stepId} did not build: ${made.error ?? made.status}`));
+          const failed = made && copiedFeatureFailed(made, `the copy of ${sourceLabel(s.stepId)}`);
+          if (failed) return fail(evaluationFailed(made.stepId, made.command, failed));
           snapsAt.set(s.stepId, new Map(snapNow));
         }
         const copy = fresh.get(root)!;
@@ -3350,16 +3355,16 @@ export class PilotCadOps implements CadOps {
         if (outNames.length) {
           const r = this.appendOp("solid.remove", { bodies: outNames }, next("Assigned-out bodies"), this.mintStep(), { bodies: assignedOut }, copy);
           if (!r.ok) return r;
-          if (r.value.evaluation.status !== "ok") return fail(evaluationFailed(r.value.feature, "solid.remove", `the copy's removal of ${outNames.join(", ")} did not build`));
-        }
-        // The original's bodies as they were: a copy that changed or removed one is refused whole (cc 1997-2006).
-        for (const b of sources) {
-          const now = this.state.bodies.get(b.name);
-          if (!now || now.maker !== b.maker) return fail(occurrenceRefused(id, "/component", `copy would remove a source body outside its independent history: ${b.name}`, params["component"]));
-          if (now.step !== b.step || now.component !== b.component) return fail(occurrenceRefused(id, "/component", `copy would modify a source body; external destructive dependencies are not supported: ${b.name}`, params["component"]));
+          const failed = copiedFeatureFailed(this.state.steps.find((x) => x.stepId === r.value.feature), `the copy's removal of ${outNames.join(", ")}`);
+          if (failed) return fail(evaluationFailed(r.value.feature, "solid.remove", failed));
         }
         const last = this.appendOp("component.rename", { component: copy, name: copyName }, next(), this.mintStep(), undefined, copy);
         if (!last.ok) return last;
+        // Step PN6: the copy checked against the original as a whole (copycheck.ts): the original as it was, every step of
+        // the copy built, and each body of the tree reproduced in the copy of its component. Refused whole otherwise.
+        const copies = new Set([...inside].map((c) => fresh.get(c)).filter((c): c is string => c !== undefined));
+        const refusal = copyRefusal({ before, after: { steps: this.folded.steps, state: this.state }, tree: inside, copies, identity: holderOf }, this.replayer);
+        if (refusal) return fail(occurrenceRefused(id, "/component", refusal, params["component"]));
         const o = this.state.occurrences.get(copy)!;
         // What the copy still uses outside (upstream's notices, cc 1670-1830), after the notices of the entry itself, then
         // what it folded into a snapshot (cce 738-755, the notices upstream adds last).

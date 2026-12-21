@@ -1127,7 +1127,7 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       the copied tree is re-rooted at the copy's placement and each later occurrence mapped, and one through an
       occurrence outside the copy is refused (`cloned_path`, cc 76).
     - **The copy is checked:** after the copy is built, each copied body is compared with the one it copies (volume,
-      area, centroid, bounding box and 27 probe points, `material_probe_matches`, cc 41 and 1997-2051), and the copy
+      area, centroid, bounding box and 27 probe points, `material_probe_matches`, cc 41 and 1925-2052), and the copy
       that does not reproduce one, or that changes an original step's result, is refused whole ("copy did not
       reproduce body …", "copy geometry differs for body …", "copy would change an original feature's error state").
     - **Shared with A3b:** Break Link of a linked design (decision 64, planned in #87) copies a history in and keeps bodies as plain
@@ -1138,7 +1138,14 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       `frozen_bodies`. PN4 outside changes frozen where they happened, a body moved back, folding. PN5 outside changes
       brought in, the frame change, the frozen retry, `profile_frame` and `path` in the copy. PN6 the check of the copy.
       Each lands with its tests (upstream's `component_clone_tests.rs` cases where NuoCAD has the features) and a
-      recorded session.
+      recorded session. **PN1 to PN6 are built (2026-12-21):** `src/ops/pastenew.ts`, `src/ops/copycheck.ts` (the
+      check, with `bodyDiffers` for Break Link), `tests/paste-new-moved.test.ts`, `tests/copycheck.test.ts`. The check
+      probes the kernel's print mesh with upstream's ray-parity containment (the kernel has no point-in-solid test),
+      compares surface bodies by their measures only, and needs no certified prism (NuoCAD's volumes are exact). Left,
+      as `TODOS.md` says: an extrude up to a face or corner is brought only within one frame (upstream moves its To
+      pick by the frame change); upstream's `solid.move` (NuoCAD has none) and the cases that use it. Outside this
+      plan, upstream's Paste New also pastes from another design and into an existing component, which NuoCAD's
+      `component.paste_new` does not take.
 - **A design linked into another** (`component.insert_design`) is how one part kept in a file of
   its own is used in several designs; a part from a library is not a link ("Part libraries").
   With parameters (P1) the link carries values for the linked design's parameters, which is how
