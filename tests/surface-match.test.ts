@@ -1,0 +1,169 @@
+// surface.match (docs/plans/2026-12-07-surfaces.md, slice T5), ported from solidcraft at b01cd951
+// (crates/kernel-solidcore/src/matchsurf.rs and matchsurf_tests.rs, crates/engine/src/cmd/surface.rs match). Upstream's
+// sheet and cylinder: a sheet of radius 11 running 0.6 rad round from the line where a wall of radius 10 ends, 30 high,
+// rebuilt to meet that wall. Its near side moves onto the wall's edge and leaves along the wall's tangent plane, its far
+// side stays where it was. NuoCAD matches g1 only: this OCCT build's filling holds no curvature along a face's edge
+// (kernel faceFillOrder), so upstream's g2 and g3 oracles are refused by name instead.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { replayLog } from "../src/ops/player.js";
+import type { ReplayState } from "../src/ops/replay.js";
+import type { Result } from "../src/ops/errors.js";
+import type { Vec3 } from "../src/geom/types.js";
+import { expectClose, kernel, meta, must, solver } from "./support.js";
+
+const R_TARGET = 10, R_SHEET = 11, HEIGHT = 30, SPAN = 0.6;
+
+const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+const topology = (ops: PilotCadOps, id: string) => ops.getState().steps.find((s) => s.stepId === id)!.topology!;
+const sub = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
+const scale = (v: readonly number[], k: number): Vec3 => [v[0]! * k, v[1]! * k, v[2]! * k];
+const len = (v: readonly number[]) => Math.hypot(v[0]!, v[1]!, v[2]!);
+
+/** What a refused call says, and that it changed nothing. */
+function refusal(r: Result<unknown>, code = "BadParams"): string {
+  if (r.ok) throw new Error("expected a refusal, got a committed result");
+  expect(r.error.sideEffects).toBe("none");
+  expect(r.error.code).toBe(code);
+  return r.error.what;
+}
+
+/** An arc of radius `r` round the Z axis from angle `a0` over `sweep` radians, extruded 30 up into a sheet; its step. */
+function sheet(ops: PilotCadOps, r: number, a0: number, sweep: number, name: string): string {
+  must(ops.sketch.create({ plane: "XY", name: `${name} arc` }, meta(ops, `${name}'s arc`)));
+  const arc = must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [r * Math.cos(a0), r * Math.sin(a0)], sweep: (sweep * 180) / Math.PI }, meta(ops, "the arc")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return must(ops.surface.extrude({ curves: [...arc.created!.curves!], distance: HEIGHT, name }, meta(ops, name))).feature;
+}
+
+/** The wall a sheet is matched to (radius 10, from 0.8 rad below the X axis up to it), and the sheet (radius 11, from
+ *  the X axis 0.6 rad round): upstream's cylinder_and_picks and sheet_and_pick, the wall's seam line its straight edge
+ *  on the X axis. */
+function wallAndSheet(ops: PilotCadOps): { wall: string; skirt: string; seam: { step: string; role: string } } {
+  const wall = sheet(ops, R_TARGET, -0.8, 0.8, "Wall");
+  const skirt = sheet(ops, R_SHEET, 0, SPAN, "Skirt");
+  const edge = topology(ops, wall).edges.find((e) => len(sub(e.midpoint, [R_TARGET, 0, HEIGHT / 2])) < 1e-6)!;
+  return { wall, skirt, seam: { step: wall, role: edge.role } };
+}
+
+/** Where the plane z = 15 cuts `name`: its points, from the end on the X axis round to the far end. */
+function midSection(ops: PilotCadOps, name: string): Vec3[] {
+  const body = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!.body;
+  const curves = kernel.section(body, { origin: [0, 0, HEIGHT / 2], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
+  expect(curves).toHaveLength(1);
+  const c = curves[0]!;
+  if (c.kind !== "other") throw new Error(`a free-form section, not a ${c.kind}`);
+  const points = c.points.map((p) => [p[0], p[1], p[2]] as Vec3);
+  return Math.abs(points[0]![1]) < Math.abs(points.at(-1)![1]) ? points : points.reverse();
+}
+
+/** The unit tangent at the first of three points evenly spaced in a curve's parameter (second order). */
+function startTangent(p: readonly Vec3[]): Vec3 {
+  const t = sub(sub(scale(p[1]!, 4), scale(p[0]!, 3)), p[2]!);
+  const n = len(t);
+  return [t[0] / n, t[1] / n, t[2] / n];
+}
+
+/** The curvature of the circle through three points. */
+function curvature(a: Vec3, b: Vec3, c: Vec3): number {
+  const ab = sub(b, a), ac = sub(c, a);
+  const cross = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+  return (2 * len(cross)) / (len(ab) * len(ac) * len(sub(c, b)));
+}
+
+describe("surface.match", () => {
+  // Value: protects=upstream's a_g1_match_holds_the_tangent_and_leaves_the_curvature_free: the near side moves onto the
+  // wall's edge, leaves along the wall's tangent plane, the far side stays on the original edge, the interior stays
+  // near the original sheet, the body keeps its name and roles; undo, redo and a fresh replay follow; fails_when=the
+  // wrong side is moved, the seam is a crease, the normal is turned against the wall's, or the face is written into the
+  // source step's body; why_new=T5 of the surfaces plan; seam=ReplicadKernel.matchSurface through PilotCadOps;
+  // no_claim=upstream's g2 and g3 curvature oracles (refused here) and its exact interior stray (OCCT's filling).
+  it("meets a wall's edge along its tangent plane, the far side kept", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { skirt, seam } = wallAndSheet(ops);
+    const before = measures(ops, "Skirt");
+    const r = must(ops.surface.match({ body: "Skirt", target: "Wall", edges: [seam] }, meta(ops, "match the skirt to the wall")));
+    expect(r.changed_bodies).toEqual(["Skirt"]);
+    expect(r.faces!.map((f) => f.role)).toEqual(["side:a1"]);
+    // The g1 the match takes is written into the step.
+    expect((ops.entries().at(-1)!.entry as { params?: unknown }).params).toEqual({ body: "Skirt", target: "Wall", edges: [seam], order: "g1" });
+    const after = measures(ops, "Skirt");
+    expect([after.faces, after.edges, after.closed]).toEqual([1, 4, false]);
+    expectClose([after.bbox.min[2], after.bbox.max[2]], [0, HEIGHT], 1e-6);
+
+    const s = midSection(ops, "Skirt");
+    // The near side is on the wall's edge, the far side where the sheet's far edge was.
+    expect(len(sub(s[0]!, [R_TARGET, 0, HEIGHT / 2]))).toBeLessThan(1e-5);
+    // OCCT's filling keeps the far edge to its own approximation (upstream: round-off), a few micrometres here.
+    expect(len(sub(s.at(-1)!, [R_SHEET * Math.cos(SPAN), R_SHEET * Math.sin(SPAN), HEIGHT / 2]))).toBeLessThan(1e-2);
+    // It leaves the edge along the wall's own tangent, round the axis (+Y on the X axis): no crease.
+    const t = startTangent(s);
+    expect((Math.acos(Math.min(1, t[1])) * 180) / Math.PI).toBeLessThan(0.05);
+    // A tangent match leaves the curvature free: it is not the wall's 1/10 there.
+    expect(Math.abs(curvature(s[0]!, s[1]!, s[2]!) - 1 / R_TARGET)).toBeGreaterThan(1e-2);
+    // The interior keeps near the sheet it was: the seam moved 1 mm, and a straight fall from there to the far side
+    // would leave 1/√3 ≈ 0.58 mm root mean square across the section. Upstream's bound is 0.6 over its whole face; OCCT's
+    // filling, bent to the wall's tangent, strays a little further here (0.64).
+    const rms = Math.sqrt(s.reduce((a, p) => a + (Math.hypot(p[0], p[1]) - R_SHEET) ** 2, 0) / s.length);
+    expect(rms).toBeLessThan(0.7);
+
+    // The sheet's own step is not touched: undo shows it as it was, redo the match again.
+    must(ops.undo(meta(ops, "unmatch")));
+    expectClose(measures(ops, "Skirt").area_mm2, before.area_mm2, 1e-9);
+    expect(topology(ops, skirt).faces.map((f) => f.role)).toEqual(["side:a1"]);
+    must(ops.redo(meta(ops, "match again")));
+    expectClose(measures(ops, "Skirt").area_mm2, after.area_mm2, 1e-9);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(must(fresh.inspect.measure({ body: "Skirt" })).bodies[0]!.measures.area_mm2, after.area_mm2, 1e-9);
+  });
+
+  // Value: protects=upstream's a_target_that_jumps_in_curvature_supplies_only_g1 turned to what NuoCAD holds: a seam
+  // where the target's own faces meet at an angle holds only g0, so no match may be told to keep a tangent plane there;
+  // fails_when=the supply check is skipped and the fill picks one face's normal at random; why_new=T5; seam=kernel
+  // matchSurfaceShapes' supply check; no_claim=the curvature-jump case (g2 is refused before it is reached).
+  it("refuses a target whose faces part company along the edge", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sheet(ops, R_SHEET, 0, SPAN, "Skirt");
+    // A square block stood on its corner at x = 10 on the X axis, its sides running off at 45° and 135°: the sheet would
+    // leave that corner edge between the two, and both faces meeting there square hold that direction.
+    const d = 6 / Math.SQRT2;
+    must(ops.sketch.create({ plane: "XY", name: "Block sketch" }, meta(ops, "a block")));
+    must(ops.sketch.line({ points: [[10, 0], [10 + d, d], [10, 2 * d], [10 - d, d]], closed: true }, meta(ops, "its sides")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const block = must(ops.solid.extrude({ distance: HEIGHT, name: "Block" }, meta(ops, "the block"))).feature;
+    const corner = topology(ops, block).edges.find((e) => len(sub(e.midpoint, [10, 0, HEIGHT / 2])) < 1e-6)!;
+    expect(refusal(ops.surface.match({ body: "Skirt", target: "Block", edges: [{ step: block, role: corner.role }] }, meta(ops, "onto a corner")))).toMatch(/part company at the picked edges: they hold only g0/);
+  });
+
+  // Value: protects=what match does not take is refused by name before anything is built, and nothing lands;
+  // fails_when=g2 or g3 reaches OCCT's raw "continuity is not G0 G1 or G2", a solid is rebuilt, a body is matched to
+  // itself, an edge of another body or a second face slips through; why_new=T5 (owner decision 2026-12-20: a parameter
+  // OCCT cannot build is refused by name); seam=surfaceToolParamsError, PilotCadOps.matchOp, matchBodiesError.
+  it("refuses what it cannot match", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { skirt, seam } = wallAndSheet(ops);
+    const head = ops.entries().length;
+    const no = (p: Record<string, unknown>) => refusal(ops.surface.match({ body: "Skirt", target: "Wall", edges: [seam], ...p } as never, meta(ops, "no")));
+    for (const order of ["g2", "g3"]) expect(no({ order })).toMatch(/order must be g1: not supported yet: g2 and g3/);
+    expect(no({ order: "g0" })).toMatch(/order must be g1/);
+    expect(no({ target: "Skirt" })).toMatch(/another body than `body`/);
+    expect(no({ target: undefined })).toMatch(/target/);
+    expect(no({ edges: [] })).toMatch(/edges must be a list of 1 to/);
+    expect(no({ edges: [[10, 0, 15]] })).toMatch(/names by reference/);
+    expect(no({ edges: [seam, seam] })).toMatch(/each edge once/);
+    expect(no({ edges: [{ step: skirt, role: "end|side:a1" }] })).toMatch(/an edge of Wall/);
+    expect(no({ faces: [{ step: seam.step, role: "side:a1" }] })).toMatch(/a face of Skirt/);
+    expect(no({ name: "Matched" })).toMatch(/name/);
+    expect(refusal(ops.surface.match({ body: "Skirt", target: "Wall", edges: [{ step: seam.step, role: "nope" }] }, meta(ops, "no edge")), "UnresolvedReference")).toMatch(/nope/);
+    // A solid is not rebuilt: match makes a surface body's face meet another body.
+    must(ops.sketch.create({ plane: "XY", name: "Disc" }, meta(ops, "a disc")));
+    must(ops.sketch.circleCenter({ center: [40, 0], radius: 5 }, meta(ops, "its circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 5, name: "Puck" }, meta(ops, "a puck")));
+    const mid = ops.entries().length;
+    expect(refusal(ops.surface.match({ body: "Puck", target: "Wall", edges: [seam] }, meta(ops, "a solid")))).toMatch(/a surface body: match rebuilds a surface body, and this one is closed/);
+    expect(ops.entries().length).toBe(mid);
+    expect(head).toBeLessThan(mid);
+  });
+});

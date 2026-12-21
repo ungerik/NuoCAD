@@ -1,156 +1,23 @@
 // The recorded-session lane (docs/plans/2026-11-18-construction-replay.md step 2), run by `scripts/test.sh` and CI on
-// every change. Every project file under tests/sessions/ and demos/ gets the same checks, so a recording added for one
-// feature guards every later change (tests/sessions/README.md and demos/README.md say how to add one):
-//
-//   golden       replayed entry by entry, each entry builds what its golden file recorded (bodies' measures within
-//                tolerances, step statuses, sketch ids and freedom, open conflicts); a failure names the first entry
-//   file         the log reads back and writes again byte for byte, and through the zip unchanged
-//   backwards    stepping from the end to the start gives each entry's recorded design (the memo carries nothing over)
-//   cold         the whole log on a fresh replayer builds the recorded final design
-//   path         the entries the final design is built from, alone, build the same design
-//   undo/redo    undoing every step empties the design and redoing them all brings it back
-//   runtime      the app's Open of the log shows the recorded design
-//   re-record    a session written from a calls file (<name>.calls.json) records the same log again: what the app
-//                decides when a step lands (snaps, ids, picked regions) has not changed; a demo, the same track too
-//
-// Below that, the demos' own checks (a title, a group, a caption per step, no refusal, no failed step), a coverage gate
-// (every command a log can name appears in some recording), and the player itself.
+// every change. The checks every recording gets (golden, file, backwards, cold, path, undo/redo, runtime, re-record)
+// are in tests/sessions-recorded.ts, split over the tests/sessions-recorded-<part>.test.ts files so they run in
+// parallel. This file holds the demos' own checks (a title, a group, a caption per step, no refusal, no failed step),
+// the coverage gates (every command a log can name appears in some recording, and in some demo), and the player itself.
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Entry } from "../src/log/document.js";
-import { parseLog, serializeLog } from "../src/log/file.js";
-import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
-import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Fingerprint, type Golden } from "../src/ops/player.js";
-import { AssetStore } from "../src/ops/assets.js";
-import { assetsOf, newProject, readProject, writeProject } from "../src/project/container.js";
+import { loadableCommands, PilotCadOps } from "../src/ops/cadops.js";
+import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Golden } from "../src/ops/player.js";
+import { assetsOf } from "../src/project/container.js";
 import { decodeOwnPng } from "../src/project/png.js";
 import { logIdOf } from "../src/project/track-file.js";
 import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
 import { demoThumbnail, THUMB_HEIGHT, THUMB_WIDTH } from "../src/runtime/thumbnail.js";
 import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
-import { CadRuntime } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
-
-const SESSIONS = path.resolve(import.meta.dirname, "sessions");
-const DEMOS = path.resolve(import.meta.dirname, "..", "demos");
-const projectsIn = (dir: string) => fs.readdirSync(dir).filter((f) => f.endsWith(".nuocad")).sort().map((f) => path.join(dir, f));
-const demos = projectsIn(DEMOS);
-/** Every recording, by path: the sessions, then the demos. */
-const recordings = [...projectsIn(SESSIONS), ...demos];
-/** A recording's name in the test titles: its file name, a demo's under demos/. */
-const nameOf = (file: string) => path.relative(SESSIONS, file).startsWith("..") ? path.relative(path.dirname(DEMOS), file) : path.basename(file);
-
-/** A recording, by path: its log text, the parsed records and its golden file. */
-function load(file: string) {
-  const r = readProject(new Uint8Array(fs.readFileSync(file)));
-  if (!r.ok) throw new Error(`${r.error.code}: ${r.error.what}`);
-  const parsed = parseLog(r.project.log, loadableCommands(), loadedParamsError);
-  if (!parsed.ok) throw new Error(`${parsed.error.code}: ${parsed.error.what}`);
-  const golden = JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".golden.json"), "utf8")) as Golden;
-  // The assets its steps name (canvas images, STEP files), as Open loads them.
-  const assets = new AssetStore();
-  assets.load(Object.entries(assetsOf(r.project)));
-  return { project: r.project, log: parsed.log, entries: parsed.log.entries.map((x) => x.entry), golden, assets };
-}
-
-/** The design a fingerprint describes, without where the head and the revision counter stand (the path and an undo/redo
- *  round trip reach the same design through other entries). */
-function design(f: Fingerprint) {
-  const { revision: _r, head: _h, ...rest } = f;
-  return rest;
-}
-
-/** What differs between two designs, compared with the golden tolerances; the steps' and sketches' lists exactly. */
-function designDiff(want: Fingerprint, got: Fingerprint): string[] {
-  return compareFingerprints({ ...want, revision: 0, head: 0 }, { ...got, revision: 0, head: 0 });
-}
-
-describe("recorded sessions", () => {
-  // Value: protects=every recorded session, hand-made or scripted, against every change: the golden, file, backwards,
-  // cold, path, undo/redo, runtime and re-record checks in the header; fails_when=a change moves what any recorded entry
-  // builds, breaks reading or writing a log, lets the memo carry state between prefixes, makes the path or redo build
-  // something else, or changes what a scripted call decides when it lands; why_new=the corpus is new (owner request
-  // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, PilotCadOps,
-  // CadRuntime, recordCalls; no_claim=re-deciding a hand-made recording's steps (its calls are not kept: "Not in this plan").
-  it("has recordings", () => expect(recordings.length).toBeGreaterThan(0));
-  for (const file of recordings) {
-    describe(nameOf(file), () => {
-      it("builds what it recorded, entry by entry", () => {
-        const { entries, golden, assets } = load(file);
-        const failed = checkGolden(new LogPlayer(kernel, solver, assets), entries, golden);
-        expect(failed, failed ?? "").toBeNull();
-      });
-
-      it("reads back and writes again unchanged", () => {
-        const { project, log } = load(file);
-        expect(serializeLog(log.entries, log.header.saved, log.header.app)).toBe(project.log);
-        const again = readProject(writeProject(project));
-        expect(again.ok && again.project.log).toBe(project.log);
-        expect(log.warnings).toEqual([]);
-      });
-
-      it("steps back to the start through the recorded designs, and builds the end cold", () => {
-        const { entries, golden, assets } = load(file);
-        const player = new LogPlayer(kernel, solver, assets);
-        for (let k = entries.length; k >= 1; k--) {
-          const diff = compareFingerprints(golden.entries[k - 1]!.fingerprint, fingerprint(player.at(entries, k)), golden.tolerances);
-          expect(diff, `stepping back, entry ${k - 1} ("${entries[k - 1]!.intent}")`).toEqual([]);
-        }
-        const cold = fingerprint(new LogPlayer(kernel, solver, assets).at(entries, entries.length));
-        expect(compareFingerprints(golden.entries.at(-1)!.fingerprint, cold, golden.tolerances)).toEqual([]);
-      });
-
-      it("builds the same design from its final path alone", () => {
-        const { log, golden, assets } = load(file);
-        const path = historyOf(log.entries, "path");
-        expect(designDiff(golden.entries.at(-1)!.fingerprint, fingerprint(new LogPlayer(kernel, solver, assets).at(path, path.length)))).toEqual([]);
-      });
-
-      it("undoes every step and redoes them all back to the same design", () => {
-        const { entries, golden, assets } = load(file);
-        const ops = PilotCadOps.fromEntries(kernel, solver, entries, { assets });
-        let n = 0;
-        while (ops.getState().head >= 0) must(ops.undo(meta(ops, `undo ${++n}`)));
-        expect([ops.getState().bodies.length, ops.getState().steps.length]).toEqual([0, 0]);
-        for (let i = 0; i < n; i++) must(ops.redo(meta(ops, `redo ${i + 1}`)));
-        expect(ops.redo(meta(ops, "one redo too many")).ok).toBe(false);
-        expect(designDiff(golden.entries.at(-1)!.fingerprint, fingerprint(ops))).toEqual([]);
-      });
-
-      it("opens in the app's runtime as the recorded design", () => {
-        const { project, golden } = load(file);
-        const rt = new CadRuntime(kernel, solver);
-        const r = rt.handle({ kind: "open", log: project.log, assets: assetsOf(project) });
-        expect(r.kind === "opened" && r.ok).toBe(true);
-        expect(r.kind === "opened" && r.ok && r.warnings.filter((w) => w.startsWith("E_ASSET"))).toEqual([]);
-        expect(compareFingerprints(golden.entries.at(-1)!.fingerprint, fingerprint(rt.ops), golden.tolerances)).toEqual([]);
-        // Each body once, at its first place: a component placed more than once is drawn once per place (step A1).
-        if (r.kind === "opened" && r.ok) expect(r.snapshot.bodies.filter((b) => b.placement === undefined).map((b) => b.name)).toEqual(golden.entries.at(-1)!.fingerprint.bodies.map((b) => b.name));
-      });
-
-      const calls = file.replace(/\.nuocad$/, ".calls.json");
-      if (fs.existsSync(calls)) {
-        it("records the same log again from its calls", () => {
-          const r = recordCalls(kernel, solver, JSON.parse(fs.readFileSync(calls, "utf8")) as CallsFile);
-          if (!r.ok) throw new Error(r.what);
-          const { project } = load(file);
-          // The images its canvases show are saved beside the log, and only those.
-          expect(Object.keys(r.assets).sort()).toEqual(Object.keys(assetsOf(project)).sort());
-          // A difference is what the app now decides when a step lands; if it is meant, record the session again
-          // (`bun scripts/project.ts record <calls>`) and review the golden diff.
-          const want = project.log.split("\n"), got = r.log.split("\n");
-          const first = want.findIndex((l, i) => l !== got[i]);
-          expect(first, first < 0 ? "" : `line ${first + 1} differs:\n  recorded ${want[first]}\n  now      ${got[first]}`).toBe(-1);
-          expect(got.length).toBe(want.length);
-          // A demo's generated track (src/runtime/demo-track.ts) comes out the same too.
-          if (r.track !== undefined) expect(new TextDecoder().decode(project.files.get(`sessions/${DEMO_TRACK_ID}.jsonl`))).toBe(r.track);
-        });
-      }
-    });
-  }
-});
+import { CHECKS, DEMOS, demos, design, load, nameOf, PARTS, recordings } from "./sessions-recorded.js";
 
 describe("demos", () => {
   const callsOf = (file: string) => JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".calls.json"), "utf8")) as CallsFile;
@@ -330,6 +197,21 @@ describe("recording coverage", () => {
     const closed = [...UNCOVERED].filter((c) => seen.has(c));
     expect(missing, "no recording uses these: add one (tests/sessions/README.md)").toEqual([]);
     expect(closed, "covered now: take them off UNCOVERED").toEqual([]);
+  });
+});
+
+describe("the recorded sessions' split", () => {
+  // Value: protects=every kind of recorded-session check still runs on every recording now that they are split over
+  // test files (tests/sessions-recorded.ts); fails_when=a kind is added to CHECKS without a part, is listed in two
+  // parts, or a part's test file is missing or runs another part; why_new=the split is new (CI's 15-minute limit,
+  // 2026-12-21); seam=CHECKS, PARTS and the tests/sessions-<part>.test.ts files; no_claim=what each check asserts.
+  it("runs every kind of check in exactly one test file", () => {
+    expect(Object.values(PARTS).flat().sort()).toEqual(Object.keys(CHECKS).sort());
+    for (const part of Object.keys(PARTS)) {
+      const file = path.join(import.meta.dirname, `sessions-${part}.test.ts`);
+      expect(fs.existsSync(file), `tests/sessions-${part}.test.ts runs that part`).toBe(true);
+      expect(fs.readFileSync(file, "utf8")).toContain(`describeRecordings("${part}");`);
+    }
   });
 });
 

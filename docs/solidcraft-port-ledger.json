@@ -4681,11 +4681,11 @@
       "id": "solid.loft",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:150",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.loft",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): sections {sketch, profiles?} (one profile; default the extrude's rule) or, first or last, {sketch, point, tip: pointed} (an apex); ruled between two sections, smooth through three or more (OCCT ThruSections); each hole lofted through its sections and cut; every section sketch read again on replay; operation new|join|cut|intersect with targets and touching one_body. Not ported: {face, body} sections, tip tangent, rails, rail_fit, centerline, connectors, leave, continuity, new_component, component_name, keep_removed, body_name. Roles side:<curve> by the first section's curves, start, end."
     },
     {
       "id": "solid.loft.handles",
@@ -4801,11 +4801,11 @@
       "id": "solid.revolve",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:114",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.revolve",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): profiles as solid.extrude's; axis a sketch line, x|y, X|Y|Z, {type: world|sketch_axis}, {origin, dir}, {sketch, curve} (by sketch.create step id), {edge} (straight, or circular through its centre) or {face} (cylinder), each read again on replay and required in the sketch plane (upstream line_in_sketch_plane); angle (degrees), angle2, direction symmetric under the sketch_normal convention (canonical_revolve_axis); to a point, a plane through the axis (first half met) or a flat face's plane through it; operation new|join|cut|intersect with targets and touching one_body. Not ported: angle expressions, convention legacy_axis_start, construction axes/planes/points, cone or torus face axes, to a plane not holding the axis (the solid ending in it), a body face as the profile (face, face_body, fixed), new_component, component_name, keep_removed, body_name (name is the body's). Roles side:<curve>, start, end; a full turn's seams seam:<face>."
     },
     {
       "id": "solid.rib",
@@ -4951,41 +4951,41 @@
       "id": "surface.blend",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:133",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.blend",
+      "status": "reconciled",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): from and to (one open chain of one body's edges each, by {step, role}, two bodies), continuity [from, to] g0|g1|g2 (default g1), seam (each chain's starting end, default the untwisted pairing), stitch (sewn onto both surface bodies into the one body name). OCCT BRepOffsetAPI_MakeFilling through the loop [from, line, to reversed, line] with the faces beside the chains as G1/G2 supports and Hermite points leaving each face across the gap, not upstream's exact bridge; a flat loop beside flat faces is its plane. Refused: a fold (twisted seams), g3, bulge other than [0, 0], align, a closed chain, stitch onto a solid, body_name. Roles: blend, its edges blend|<face>.; b01cd9515700: 2026-12-20 (surfaces T5): g2 (and g3) against a face is refused by name (kernel faceFillOrder: not supported yet). This OCCT build's BRepFill_CurveConstraint reads the GeomAbs_Shape as an order 0..2 and threw 'The continuity is not G0 G1 or G2' on GeomAbs_G2 (value 3), so a g2 side beside a face never built; patch's g2 edges and a crowned boundary's g2 and g3 curves are refused the same way, and an uncrowned boundary (the flat patch) still holds every order."
     },
     {
       "id": "surface.boundary",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_boundary.rs:28",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.boundary",
+      "status": "reconciled",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): a loop of 2 to 4 sketch curves in loop order (two: a bridge's sides joined by lines), continuity g0..g3 or per curve, crown (two curves only, as surface.patch's), samples; a network: u (lofted, ThruSections, ruled for two) and v (a filling on the outer four curves through the inner ones; a coplanar network its plane), entries a curve id, {sketch?, curves} or {point}; every u-curve must cross every v-curve within 0.01 mm. A loop is its flat face (every continuity holds exactly there), crowned by OCCT filling through crownPoints. Not ported: network entries on a body's edges (and their continuity and strength), operation join, a crown on three or four curves, g3 with a crown, body_name. Roles: boundary, its edges boundary|side:<curve> or boundary|u1.; b01cd9515700: 2026-12-20 (surfaces T5): g2 (and g3) against a face is refused by name (kernel faceFillOrder: not supported yet). This OCCT build's BRepFill_CurveConstraint reads the GeomAbs_Shape as an order 0..2 and threw 'The continuity is not G0 G1 or G2' on GeomAbs_G2 (value 3), so a g2 side beside a face never built; patch's g2 edges and a crowned boundary's g2 and g3 curves are refused the same way, and an uncrowned boundary (the flat patch) still holds every order."
     },
     {
       "id": "surface.chamfer",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:169",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.chamfer",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): as surface.fillet, bevelled by BRepFilletAPI_MakeChamfer: distance alone (equal), with distance2 (along the other surface) or angle (degrees to the reference); the reference is the surface whose normal at the seam points most up (+Z), flip most down; a seam between one face of each keeps one reference, a seam across several faces whose edges would choose differently is refused (give distance alone). Not ported: extend, expressions. Roles: a bevel is chamfer(<a's face>|<b's face>)."
     },
     {
       "id": "surface.extend",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:73",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.extend",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): open edges by {step, role}; distance (≤1e6) or up_to (a plane, {body}, a face {step, role}, bounds); modes natural (the face grown in its parameter box; a free-form surface past its bounds and tangent/curvature on a curved face by a Taylor strip of the surface's derivatives, sized by arc length), law (a ruled strip at angle; flat off a straight edge of a plane), neighbours, stays_surface. Up to a whole body: cut by the body, or (a body smaller than the edge) by the surface of the face it meets first that passes the surface by, extended (upstream #31077). Not ported: up_to each_other, extend_target, a trimmed edge of a curved face outside law mode, a target already meeting the face outside law mode (upstream cuts only the extension). Roles: a grown face keeps its role, a strip is extend:<edge role>."
     },
     {
       "id": "surface.extrude",
@@ -5001,31 +5001,31 @@
       "id": "surface.fair",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:157",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.fair",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): body, faces {step, role} (default every face), strength (0 < s <= 1, default 1), iterations (1..1000, default 1), keep_edges (default true: two rows held at each side, else one), tolerance (mm, default a thousandth of the body's box diagonal to six decimals, recorded in the step). Upstream's thin-plate fairing (kernel-solidcore fair.rs: Gram matrices, banded Cholesky, Newton step limited to the tolerance ball, halving) ported as src/kernel/fair.ts and run on each picked face's own poles (Geom_BSplineSurface SetPole on a deep copy), so the body keeps its topology and roles; the warning is upstream's 'faired n face(s): energy a -> b in k step(s), control points moved up to m mm'. Differs: Gauss-Legendre with max(4, degree+1) points per span instead of a fixed 4 (exact for OCCT's degree-8 fillings, whose Gram matrices were singular with 4); a trimmed face's edges stay where they were and OCCT's edge tolerance widens to the moved surface (BRepLib.SameParameter) where upstream rebuilds them; a periodic B-spline face is refused (not supported yet); a face that is not a B-spline is refused by its role. Not ported: faces as picked points (named by reference)."
     },
     {
       "id": "surface.fillet",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:163",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.fillet",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): a, b {body, point} (bodies by name, recorded by maker; the points pick the side kept, a solid's the face the ball rolls on), radius, trim both|first|none, name (trim none). Each side cut by the other (BRepAlgoAPI_Splitter), the kept pieces sewn and every seam rounded at once by BRepFilletAPI_MakeFillet; with a solid the surface alone is cut back and the solid never changes. Upstream's oracles hold within 1e-8 (crossing sheets, the L on its floor inside and outside in every trim, a closed square tube, a seam across flush faces, a sheet and an L on a solid's top, an arch's two seams). Refused as upstream: both solids, sides that do not meet, a surface ending inside the other without cutting it through, a ball that does not fit (naming the seam by a point), a point the round cuts away. Not ported: extend, expressions; trim none makes one body with the rounds inside (one body per step), not one per seam. Roles: a round is blend(<a's face>|<b's face>)."
     },
     {
       "id": "surface.loft",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:103",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.loft",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): sections {sketch, curves?, profiles?}, one chain each (curves chained, or one profile without holes), all open or all closed; ruled between two, smooth through more; faced (closed chains counter-clockwise, open as Surface Extrude's); stays_surface. Not ported: {body, edges} sections, continuity, crown, rails, rail_fit, connectors, leave, sampled_ends, body_name. Roles side:<curve> by the first section's curves; open edges <face>|start, |end, |rim; a closed loft's seam seam:<face>."
     },
     {
       "id": "surface.loft.handles",
@@ -5041,11 +5041,11 @@
       "id": "surface.match",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface_match.rs:22",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.match",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): body (a surface body), faces (one face by {step, role}, default the first), target (another body), edges (one chain of the target's edges by {step, role}), order g1 only (default g1, recorded in the step). Upstream's match (kernel-solidcore matchsurf.rs) over OCCT's filling: the face's side nearest the chain is replaced by the chain, the far side's edges stay (held g1 to the face itself), and of upstream's 25 crownings (-0.5, 0, 0.5, 1, 2 at each end) the fill whose root-mean-square stray from the original surface over a 7 x 7 grid is least is kept; the result faces the target's way at the seam. Supply check by the target faces' normals along the chain (faces whose tangent plane holds the leave direction must agree within 0.05 deg, else 'they hold only g0'). Differs: upstream's g2 default and g2/g3 orders are refused by name (this OCCT build's BRepFill_CurveConstraint reads GeomAbs_G2 as order 3 and throws; GeomAbs_C1 sneaks order 2 past it but leaves the seam 0.02 mm off the edge); the far side keeps its edge to OCCT's filling tolerance (a few micrometres) rather than round-off; the interior strays up to 0.64 mm rms on upstream's skirt (upstream < 0.6); the body becomes the rebuilt face alone. Not ported: picked points for faces and edges (named by reference)."
     },
     {
       "id": "surface.midsurface",
@@ -5081,11 +5081,11 @@
       "id": "surface.offset",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:109",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.offset",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): faces by {step, role} (one body; upstream's body param implied), distance (signed, 0 copies), chain (smooth neighbours within 1e-3 rad), tolerance (default 0.01 mm), stays_surface (default true), name; OCCT offset by join per shell, collapse refused at a curved face's radius; offset faces keep the source roles, a one-face edge is open:<face>. Not ported: expressions, body_name."
     },
     {
       "id": "surface.offset_curve",
@@ -5101,11 +5101,11 @@
       "id": "surface.patch",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:55",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.patch",
+      "status": "reconciled",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): sketch + profiles (flat regions, holes kept, default all); edges by {step, role} (a closed loop, end to end) with continuity g0|g1|g2 (word, [{edge, g}] or {all, edges}), points (≤64), crown (−0.9…3; a planar g0 loop is the exact plane; with points crown needs a g1 edge); OCCT BRepOffsetAPI_MakeFilling stands in for upstream's fill_loop, the crown filled again through the plain fill's points moved by upstream's bump along the loop's normal with its largest component positive (loop_frame). Not ported: g3/g4 (OCCT fills to G2), profiles_3d (3D sketches), body_name. Roles: face patch, edges patch|<face beside>.; b01cd9515700: 2026-12-20 (surfaces T5): g2 (and g3) against a face is refused by name (kernel faceFillOrder: not supported yet). This OCCT build's BRepFill_CurveConstraint reads the GeomAbs_Shape as an order 0..2 and threw 'The continuity is not G0 G1 or G2' on GeomAbs_G2 (value 3), so a g2 side beside a face never built; patch's g2 edges and a crowned boundary's g2 and g3 curves are refused the same way, and an uncrowned boundary (the flat patch) still holds every order."
     },
     {
       "id": "surface.rebuild",
@@ -5121,51 +5121,51 @@
       "id": "surface.reverse_normal",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:151",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.reverseNormal",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): body (a surface; a solid refused: 'a solid's faces face out: unstitch it into surfaces first'), faces by {step, role} instead of points, default all; roles kept."
     },
     {
       "id": "surface.revolve",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:91",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.revolve",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): curves and/or profiles as surface.extrude's (Break/Trim splits followed); axis and angles as solid.revolve's; faced (default true: each face faces as Surface Extrude's would) and stays_surface (default true; false makes a closed turn a solid). Each chain turns from its point farthest from the axis; a chain crossing the axis is refused. Not ported: angle expressions, whole_curves false (a face per span), construction axes, cone or torus face axes, a closed curve touching the axis, body_name. Open edges <face>|start, |end, |rim."
     },
     {
       "id": "surface.ruled",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:127",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.ruled",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): edges (a chain of one body's edges by {step, role}, open or closed), distance, mode normal|tangent|angle|direction (angle in degrees, its reference direction or the face's normal), face (a face {step, role} beside the edges; default the face beside the most edges, carried on to neighbours), flip, corners mitre, stays_surface, name. A straight strip off a straight edge is a plane; a ring or cone strip is its exact shape as a B-spline (OCCT ThruSections ruled), a free strip lofted to a fitted far curve; strips sewn, mitred at sharp corners. Not ported: body (the edges' references say it), corners round, far handles, a mitre between a curved strip and one ruled another way, expressions. Roles: a strip is ruled(<edge role>)."
     },
     {
       "id": "surface.stitch",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:61",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.stitch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): bodies (two or more, sewn into the first, which keeps its name and maker; recorded by maker, decided.bodies), tolerance (0 tight: size×1e-6+1e-6), allow_open (upstream's 'Stitch result `X` remains open (boundary edges: N).' warning otherwise), name (a body of its own, every body sewn gone; upstream body_name); closed shells become solids; each sewn body's face roles qualified by its maker as a boolean's operands'. Not ported: tolerance as an expression, form_seam (Forms)."
     },
     {
       "id": "surface.sweep",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:97",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.sweep",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): curves and/or profiles as surface.extrude's carried along path as solid.sweep's (orientation, scale, corners, the tight-bend refusal); walls faced as Surface Extrude's (closed curves turned counter-clockwise); stays_surface. Not ported: twist, rails, rail_fit, path_body/path_edges, {sketch, curve} path entries, whole_curves false, body_name. Roles side:<curve>; open edges <face>|start, |end, |rim; a closed chain's seam seam:<face>."
     },
     {
       "id": "surface.thicken",
@@ -5181,31 +5181,31 @@
       "id": "surface.trim",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:79",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.trim",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): body + keep (a point, or up to 10000 points on the regions to keep) cut by plane (XY/XZ/YZ or {origin, normal}), tool ({body} a whole cutting sheet or solid, or a face {step, role}, its surface extended), curves ({sketch, curves?, direction normal|[x,y,z]}, swept into a cutting sheet), or with (a mutual trim, keep_with, stitch); OCCT BRepAlgoAPI_Splitter stands in for upstream's trim_keep. Refused as upstream: a tool that does not cut, a keep point on the cut or off every piece, keeping every piece. Not ported: extend on a mutual trim, direction face_normal (OCCT normal projection is not in NuoCAD's build), construction planes. Roles: each piece keeps its face's role, a cut edge is trim:<face>."
     },
     {
       "id": "surface.unstitch",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:145",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.unstitch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): body (recorded by maker, decided.body), faces by {step, role} instead of points (references survive renames, owner 2026-12-10), default every face; differs from upstream (owner 2026-12-20): the faces taken out are sheets of one new body (name, default BodyN), not a body each; the rest keeps the body's name, a body with none left is gone; one face: 'the body has one face: nothing to unstitch'."
     },
     {
       "id": "surface.untrim",
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:139",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#surface.untrim",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): face by {step, role}; holes all (default) or an edge on each inner loop; outer (a free-form surface back to its own bounds, any other to the face's parameter box); in_place (the face replaced in its shell; refused on a solid) or a new surface body (name). The face rebuilt on its surface from its kept loops and fixed (ShapeFix_Face). Refused as upstream: nothing to untrim. Roles: the face keeps its role, a new edge is untrim:<face>."
     },
     {
       "id": "timeline.add",
@@ -6231,11 +6231,11 @@
       "id": "Loft",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.loft",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by solid.loft; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "MeshConvert",
@@ -6301,11 +6301,11 @@
       "id": "Patch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.patch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.patch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Pattern",
@@ -6361,21 +6361,21 @@
       "id": "ReverseNormal",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.reverse_normal",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.reverse_normal; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Revolve",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.revolve",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by solid.revolve; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Rib",
@@ -6451,51 +6451,51 @@
       "id": "Stitch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.stitch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.stitch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceBlend",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.blend",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.blend; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceBoundary",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.boundary",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.boundary; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceChamfer",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.chamfer",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.chamfer; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceExtend",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.extend",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.extend; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceExtrude",
@@ -6511,41 +6511,41 @@
       "id": "SurfaceFair",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.fair",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): replayed by surface.fair; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceFillet",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.fillet",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.fillet; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceLoft",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.loft",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by surface.loft; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceMatch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.match",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): replayed by surface.match; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceMidsurface",
@@ -6571,21 +6571,21 @@
       "id": "SurfaceNetwork",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.boundary",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.boundary (its network form: u-curves crossed by v-curves); params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceOffset",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.offset",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.offset; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceRebuild",
@@ -6601,51 +6601,51 @@
       "id": "SurfaceRevolve",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.revolve",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by surface.revolve; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceRuled",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.ruled",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.ruled; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceSweep",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.sweep",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by surface.sweep; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceTrim",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.trim",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.trim; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceUntrim",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.untrim",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.untrim; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Sweep",
@@ -6711,11 +6711,11 @@
       "id": "Unstitch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.unstitch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.unstitch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "tests/oracle/01-box",

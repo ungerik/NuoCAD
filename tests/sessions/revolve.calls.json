@@ -1,0 +1,33 @@
+{
+  "description": "Revolve (docs/plans/2026-12-07-surfaces.md slice T3, upstream at b01cd951): a 5 × 10 profile turned 270° about a construction line of its own sketch into a tube; a groove turned about that line from another sketch and cut from the tube; an L of two curves turned 180° either side of its plane into a capless cup, and its outer wall offset by its role; the profile turned about an axis off to the side into a closed surface made a solid (stays_surface false); a half turn up to the sketch's own plane; a turn about the tube's outer cylinder face to a point. Refused: a world axis out of the sketch's plane, an axis through the profile, and the legacy angle convention. Then the tube amended to a full turn (the groove and the turns about its face following), undone and redone, and the tube renamed (the cut keeping it by its maker).",
+  "calls": [
+    {"intent": "a sketch on XY for the profile", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Profile"}}},
+    {"intent": "the profile, 5 to 10 mm off the axis", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [5, 0], "p1": [10, 10]}}},
+    {"intent": "the axis, a construction line along y", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, -5], [0, 15]], "construction": true}}},
+    {"intent": "done with the profile", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the tube, three quarters of a turn about the axis line", "call": {"op": "execute", "id": "solid.revolve", "params": {"axis": "$2.created.curves.0", "angle": 270, "name": "Tube"}}},
+    {"intent": "the tube is a solid of four faces and its two ends", "read": "inspect.measure", "params": {"body": "Tube"}, "expect": {"bodies": [{"name": "Tube", "measures": {"closed": true, "faces": 6}}]}},
+    {"intent": "a sketch on XY for the groove", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Groove"}}},
+    {"intent": "the groove's section on the tube's inner wall", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [5, 4], "p1": [7, 6]}}},
+    {"intent": "done with the groove", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the groove cut a full turn about the profile sketch's axis line", "call": {"op": "execute", "id": "solid.revolve", "params": {"axis": {"sketch": "$0", "curve": "$2.created.curves.0"}, "operation": "cut"}}},
+    {"intent": "a sketch on XY for the cup", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Cup section"}}},
+    {"intent": "an L: the cup's floor and wall", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[15, 0], [20, 0], [20, 10]]}}},
+    {"intent": "done with the cup", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the cup, 180° split either side of the sketch", "call": {"op": "execute", "id": "surface.revolve", "params": {"curves": ["$11.created.curves.0", "$11.created.curves.1"], "axis": "y", "angle": 180, "symmetric": true, "name": "Cup"}}},
+    {"intent": "the cup is a surface of two faces, no caps", "read": "inspect.measure", "params": {"body": "Cup"}, "expect": {"bodies": [{"name": "Cup", "measures": {"closed": false, "faces": 2}}]}},
+    {"intent": "the cup's wall offset 1 mm by its role", "call": {"op": "execute", "id": "surface.offset", "params": {"faces": [{"step": "$13", "role": "$13.faces.1.role"}], "distance": 1, "name": "Skin"}}},
+    {"intent": "the profile turned about a line 20 mm to the left, its shell a solid", "call": {"op": "execute", "id": "surface.revolve", "params": {"sketch": "$0", "profiles": [0], "axis": {"origin": [-20, 0, 0], "dir": [0, 1, 0]}, "stays_surface": false, "name": "Donut"}}},
+    {"intent": "the donut is closed", "read": "inspect.measure", "params": {"body": "Donut"}, "expect": {"bodies": [{"name": "Donut", "measures": {"closed": true}}]}},
+    {"intent": "a half turn up to the sketch's own plane", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$0", "axis": "y", "to": "XY", "name": "Half"}}},
+    {"intent": "a turn about the tube's outer wall to a point below", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$6", "axis": {"face": {"step": "$4", "role": "side:l2"}}, "to": [0, 5, -10], "name": "Turned"}}},
+    {"intent": "the world Z axis is square to the sketch", "refused": "BadParams", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$0", "axis": "Z", "name": "Off"}}},
+    {"intent": "an axis through the profile", "refused": "BadParams", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$0", "axis": {"origin": [7, 0, 0], "dir": [0, 1, 0]}, "name": "Off"}}},
+    {"intent": "the legacy angle convention is not ported", "refused": "BadParams", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$0", "axis": "y", "convention": "legacy_axis_start", "name": "Off"}}},
+    {"intent": "the tube a full turn: the groove and the turn about its wall follow", "call": {"op": "amend", "stepId": "$4", "params": {"angle": 360}}},
+    {"intent": "back to 270", "call": {"op": "undo"}},
+    {"intent": "a full turn again", "call": {"op": "redo"}},
+    {"intent": "the tube renamed", "call": {"op": "amend", "stepId": "$4", "params": {"name": "Pipe"}}},
+    {"intent": "the pipe keeps its groove", "read": "inspect.measure", "params": {"body": "Pipe"}, "expect": {"bodies": [{"name": "Pipe", "measures": {"closed": true}}]}}
+  ]
+}

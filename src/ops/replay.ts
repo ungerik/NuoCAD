@@ -27,10 +27,10 @@
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
 import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchModel } from "../sketch/model.js";
-import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline, signedArea } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type DisplayTessellation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation, type PlanarAxis, type PlanarPath, type LoftSection, type ProfileSegment, type SegmentChain, type RevolveSpan, type TrimKeep, type TrimTool, type ExtendMode, type ExtendLimit, type NetworkCurve, type PatchContinuity, type CornerShape, type CornerSide, type CornerTrim } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -38,15 +38,19 @@ import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type Entit
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { blendContinuity, blendSeams, boundaryContinuity, CORNER_TRIMS, cornerSide, networkEntries, ruledMode } from "./surfaceshape.js";
+import { CROWN_MAX, CROWN_MIN, cuttingPlane, extendUpTo, keepPoints, OFFSET_TOLERANCE, parseEdgeRefs, parseFaceRefs, patchContinuity, patchPoints, SURFACE_MODIFIERS, SURFACE_TOOLS, surfaceRefList, surfaceToolRefs, trimTool } from "./surfacetools.js";
 import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, regionCentroid, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
+import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
+import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
-import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
+import { curveChains, profileChains, reversedSegment, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { wireById } from "../sketch/wire.js";
@@ -62,7 +66,7 @@ import { readStepText, stepPaints, stepPartProperties, type StepPaint, type Step
 import { readStepAssembly, stepAssemblyPlan, type StepPlan } from "./stepAssembly.js";
 import { parseSources, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
-import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
+import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
@@ -971,6 +975,39 @@ export class Replayer {
         const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
         return withComp([...(finish ? [p["sketch"], finish.stepId] : [p["sketch"]]), ...movesAffecting(step, folded, [p["sketch"]]), ...deletesForName(step, folded)]);
       }
+      case "solid.revolve":
+      case "surface.revolve": {
+        // As an extrude: the sketch and its last finish, and an axis's other sketch and its finish; the steps its axis edge
+        // or face and its To face name (after resolutions); a join, cut or intersect reads the bodies as they stand.
+        const own: string[] = [];
+        const sketchOf = (id: string) => {
+          const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === id && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+          own.push(id, ...(finish ? [finish.stepId] : []));
+        };
+        if (typeof p["sketch"] === "string") sketchOf(p["sketch"]);
+        const axis = parseRevolveAxis(p["axis"]);
+        if (axis?.kind === "other") sketchOf(axis.sketch);
+        for (const { ref } of revolveRefList(p)) {
+          const res = folded.resolutions.get(conflictKey(step.stepId, ref));
+          own.push(res && "rebind" in res ? res.rebind.step : ref.step);
+        }
+        const fresh = step.command === "surface.revolve" || (p["operation"] ?? "new") === "new";
+        return withComp(fresh ? [...own, ...movesAffecting(step, folded, own), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
+      }
+      case "surface.sweep":
+      case "solid.loft":
+      case "surface.loft": {
+        // As a revolve: every sketch it reads (the profile's, the path's, each section's) and its last finish; a join,
+        // cut or intersect reads the bodies as they stand.
+        const own: string[] = [];
+        for (const id of [...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...extraSketches(step.command, p)]) {
+          if (own.includes(id)) continue;
+          const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === id && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+          own.push(id, ...(finish ? [finish.stepId] : []));
+        }
+        const fresh = step.command.startsWith("surface.") || (p["operation"] ?? "new") === "new";
+        return withComp(fresh ? [...own, ...movesAffecting(step, folded, own), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
+      }
       case "surface.thicken": {
         // The step that made the body it thickens, as the thicken recorded it, or for an entry that records none the
         // last step before it in the log that makes a body of that name (thickenMaker).
@@ -984,6 +1021,38 @@ export class Replayer {
         const bound = convertBinding(step) ?? convertMaker(step, folded);
         const own = bound === null ? [] : [bound];
         return withComp([...own, ...movesAffecting(step, folded, own)]);
+      }
+      case "surface.stitch":
+      case "surface.unstitch":
+      case "surface.reverse_normal":
+      case "surface.offset":
+      case "surface.patch":
+      case "surface.trim":
+      case "surface.untrim":
+      case "surface.extend":
+      case "surface.ruled":
+      case "surface.blend":
+      case "surface.boundary":
+      case "surface.fillet":
+      case "surface.chamfer":
+      case "surface.fair":
+      case "surface.match": {
+        // A patch of a sketch's regions and a trim by a sketch's curves read the sketch and its last finish; every surface
+        // tool reads the steps its faces or edges name (after resolutions) and the bodies as they stand at its place.
+        const own: string[] = [];
+        const curves = p["curves"];
+        const sketch = typeof p["sketch"] === "string" ? p["sketch"] : curves !== null && typeof curves === "object" && typeof (curves as { sketch?: unknown }).sketch === "string" ? (curves as { sketch: string }).sketch : undefined;
+        // A boundary network's other sketches too.
+        for (const sk of [...(sketch !== undefined ? [sketch] : []), ...extraSketches(step.command, p)]) {
+          if (own.includes(sk)) continue;
+          const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sk && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+          own.push(sk, ...(finish ? [finish.stepId] : []));
+        }
+        for (const { ref } of surfaceRefList(step)) {
+          const res = folded.resolutions.get(conflictKey(step.stepId, ref));
+          own.push(res && "rebind" in res ? res.rebind.step : ref.step);
+        }
+        return withComp([...own, ...bodyStepsBefore(step, folded)]);
       }
       case "solid.fillet": {
         const edgeSteps = (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
@@ -1798,6 +1867,14 @@ export class Replayer {
         return this.pipe(step, folded, ctx);
       case "solid.sweep":
         return this.sweep(step, folded, ctx, noSketch);
+      case "solid.revolve":
+      case "surface.revolve":
+        return this.revolveStep(step, folded, ctx, ownComp, noSketch);
+      case "surface.sweep":
+        return this.sweepStep(step, folded, ctx, ownComp, noSketch);
+      case "solid.loft":
+      case "surface.loft":
+        return this.loftStep(step, folded, ctx, ownComp);
       case "surface.extrude": {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
@@ -1874,6 +1951,22 @@ export class Replayer {
         const key = hash([...shape, operation, scope.named, scope.targets.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""]), ...crossKeys(ctx, sourceComp, scope.targets)]);
         return this.buildBodies(step, ctx, key, scope.targets.map((b) => b.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named, undefined, sourceComp));
       }
+      case "surface.stitch":
+      case "surface.unstitch":
+      case "surface.reverse_normal":
+      case "surface.offset":
+      case "surface.patch":
+      case "surface.trim":
+      case "surface.untrim":
+      case "surface.extend":
+      case "surface.ruled":
+      case "surface.blend":
+      case "surface.boundary":
+      case "surface.fillet":
+      case "surface.chamfer":
+      case "surface.fair":
+      case "surface.match":
+        return this.surfaceTool(step, folded, ctx, ownComp);
       case "solid.fillet": {
         const radius = p["radius"];
         if (!(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`);
@@ -1938,6 +2031,906 @@ export class Replayer {
       default:
         return stepFailed(base, `no evaluator for ${step.command}`);
     }
+  }
+
+  /**
+   * The surface tools for imported shells (docs/plans/2026-12-07-surfaces.md, slice T1; upstream eval_surface.rs Stitch,
+   * Unstitch, ReverseNormal, SurfaceOffset and Patch). Bodies are read by the makers the step recorded (a rename keeps
+   * the step), faces and edges by their references after resolutions, where they are on the bodies as they stand at the
+   * step's place in the log.
+   */
+  private surfaceTool(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const fail = (error: string) => stepFailed(base, error);
+    const named = (b: ResolvedBody) => ({ body: b.body, topology: ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body) });
+    const bodyOf = (maker: unknown, name: unknown, what: string): ResolvedBody | { result: StepResult } => {
+      const b = this.namedBody(ctx, typeof maker === "string" ? maker : undefined, name, step.stepId);
+      if ("error" in b) return fail(`${what}: ${b.error}`);
+      if (b.component !== ownComp) return fail(`${what}: body ${b.name} belongs to another component; cross-component references wait for step A2`);
+      return b;
+    };
+    const newName = (): string | { result: StepResult } => {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      return holder ? fail(`body name ${name} is already used by step ${holder.step}`) : name;
+    };
+    switch (step.command) {
+      case "surface.stitch": {
+        const names = Array.isArray(p["bodies"]) ? p["bodies"] : [];
+        const makers = Array.isArray(step.decided?.["bodies"]) ? step.decided["bodies"] : [];
+        if (names.length < 2) return fail("bodies must name two or more surface bodies");
+        const parts: ResolvedBody[] = [];
+        for (const [i, n] of names.entries()) {
+          const b = bodyOf(makers[i], n, `body ${i + 1}`);
+          if ("result" in b) return b;
+          if (parts.some((x) => x.maker === b.maker)) return fail(`body \`${b.name}\` was listed more than once`);
+          parts.push(b);
+        }
+        const tolerance = p["tolerance"] ?? 0;
+        if (!(typeof tolerance === "number" && Number.isFinite(tolerance) && tolerance >= 0)) return fail("tolerance must be a finite length of 0 or more (0: tight)");
+        const allowOpen = p["allow_open"] === true;
+        // Sewn into the first body, which keeps its name and maker; a name makes the result a body of the step's own.
+        const name = typeof p["name"] === "string" ? p["name"] : undefined;
+        if (name !== undefined && ctx.bodies.has(name)) return fail(`body name ${name} is already used by step ${ctx.bodies.get(name)!.step}`);
+        const first = parts[0]!;
+        const key = hash([step.stepId, tolerance, allowOpen, name ?? null, parts.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        return this.buildBodies(step, ctx, key, parts.map((b) => b.name), () => {
+          // Each body's faces keep their roles qualified by its maker, as a boolean's operands' (roled): two surfaces of
+          // one sketch both have a `side:l1`.
+          const made = this.kernel.stitch(parts.map((b) => { const n = named(b); return { body: n.body, topology: qualifiedTopology(ctx, b.maker, n.topology) }; }), tolerance);
+          const resultName = name ?? first.name;
+          return {
+            changes: [{ name: resultName, maker: name !== undefined ? step.stepId : first.maker, body: made.body, topology: made.topology }, ...parts.filter((b) => name !== undefined || b !== first).map((b) => ({ name: b.name, maker: b.maker, body: null }))],
+            primary: resultName,
+            // Upstream's warning for a sheet left open; allow_open says it is meant.
+            ...(made.open > 0 && !allowOpen ? { warning: `Stitch result \`${resultName}\` remains open (boundary edges: ${made.open}).` } : {}),
+          };
+        });
+      }
+      case "surface.unstitch":
+      case "surface.reverse_normal":
+      case "surface.fair": {
+        const body = bodyOf(step.decided?.["body"], p["body"], "body");
+        if ("result" in body) return body;
+        const refs = p["faces"] === undefined ? undefined : parseFaceRefs(p["faces"]);
+        if (refs === null) return fail("faces must be a list of {step, role} references");
+        const picked = this.surfaceFaces(step, folded, ctx, body, refs);
+        if ("retracted" in picked) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        if ("result" in picked) return picked;
+        const shape = [step.stepId, picked.faces, body.maker, ctx.stepHash.get(body.step) ?? ""];
+        if (step.command === "surface.fair") {
+          const strength = p["strength"] ?? 1, iterations = p["iterations"] ?? 1, keepEdges = p["keep_edges"] ?? true, tolerance = p["tolerance"];
+          if (!(typeof strength === "number" && typeof iterations === "number" && typeof keepEdges === "boolean" && typeof tolerance === "number")) return fail("strength, iterations, keep_edges and tolerance must be numbers and a boolean");
+          const options = { strength, iterations, keepEdges, tolerance };
+          const count = picked.faces === "all" ? named(body).topology.faces.length : picked.faces.length;
+          return this.buildBodies(step, ctx, hash([...shape, strength, iterations, keepEdges, tolerance]), [body.name], () => {
+            const made = this.kernel.fairFaces(named(body), picked.faces, options);
+            const r = made.report;
+            return {
+              changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
+              primary: body.name,
+              // Upstream's warning: how far the run went.
+              warning: `faired ${count} face(s): energy ${r.energyBefore.toFixed(6)} → ${r.energyAfter.toFixed(6)} in ${r.steps} step(s), control points moved up to ${r.movement.toFixed(4)} mm`,
+            };
+          });
+        }
+        if (step.command === "surface.reverse_normal") {
+          // Upstream: a solid's faces face out; turning one over would turn the solid inside out.
+          if (!this.isSurface(body.body)) return fail("a solid's faces face out: unstitch it into surfaces first");
+          return this.buildBody(step, ctx, hash(shape), body.name, body.maker, () => this.kernel.reverseFaces(named(body), picked.faces));
+        }
+        // The faces taken out go to a new body, a sheet per face (upstream makes a body per face; owner decision
+        // 2026-12-20: one body per step, its pieces inside); the faces left stay under the body's name, and a body with
+        // none left is gone, as upstream's.
+        const name = newName();
+        if (typeof name !== "string") return name;
+        return this.buildBodies(step, ctx, hash([...shape, name]), [body.name], () => {
+          const made = this.kernel.unstitch(named(body), picked.faces);
+          return {
+            changes: [{ name, maker: step.stepId, body: made.taken.body, topology: made.taken.topology }, made.rest ? { name: body.name, maker: body.maker, body: made.rest.body, topology: made.rest.topology } : { name: body.name, maker: body.maker, body: null }],
+            primary: name,
+          };
+        });
+      }
+      case "surface.offset": {
+        const refs = parseFaceRefs(p["faces"]);
+        if (!refs) return fail("faces must be a non-empty list of {step, role} references");
+        const distance = p["distance"];
+        if (!(typeof distance === "number" && Number.isFinite(distance) && Math.abs(distance) <= MODEL_RANGE_MM)) return fail(`distance must be a finite length within ${MODEL_RANGE_MM} mm either way`);
+        const tolerance = p["tolerance"] ?? OFFSET_TOLERANCE;
+        if (!(typeof tolerance === "number" && Number.isFinite(tolerance) && tolerance > 0)) return fail("tolerance must be a finite length above 0");
+        const chain = p["chain"] === true;
+        const solid = p["stays_surface"] === false;
+        // The faces' body: the one the first face is on (each other face must be on it too).
+        const first = this.locateFace(step, refs[0]!, folded, ctx);
+        if ("retracted" in first) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        if ("result" in first) return first;
+        const body = bodyOf(first.part.maker, first.part.name, "faces");
+        if ("result" in body) return body;
+        const picked = this.surfaceFaces(step, folded, ctx, body, refs);
+        if ("retracted" in picked) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        if ("result" in picked) return picked;
+        const name = newName();
+        if (typeof name !== "string") return name;
+        const key = hash([step.stepId, picked.faces, distance, tolerance, chain, solid, name, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.offsetFaces(named(body), picked.faces as number[], distance, tolerance, chain, solid));
+      }
+      case "surface.patch": {
+        const crown = p["crown"] ?? 0;
+        if (!(typeof crown === "number" && Number.isFinite(crown) && crown >= CROWN_MIN && crown <= CROWN_MAX)) return fail(`crown must be a number from ${CROWN_MIN} to ${CROWN_MAX}`);
+        if (p["edges"] === undefined) {
+          // Planar patches of a sketch's regions (upstream Patch on a sketch): every profile unless it picks some.
+          if (p["continuity"] !== undefined || p["points"] !== undefined) return fail("`continuity` and `points` are for a patch on a loop of edges");
+          const target = ctx.sketches.get(String(p["sketch"]));
+          if (!target) return ctx.onPath.has(String(p["sketch"])) ? stepSkipped(base, `sketch ${String(p["sketch"])} did not build`) : fail(`sketch ${String(p["sketch"])} is not on the path`);
+          if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
+          if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+          const name = newName();
+          if (typeof name !== "string") return name;
+          const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? "all";
+          const key = hash([step.stepId, recorded, name, ctx.stepHash.get(target.stepId) ?? ""]);
+          return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchRegions(selectProfiles(target.model, recorded), target.frame));
+        }
+        const refs = surfaceToolRefs(step)?.refs;
+        if (!refs) return fail("edges must be a non-empty list of {step, role} references");
+        const continuity = patchContinuity(p["continuity"], refs);
+        if (typeof continuity === "string") return fail(continuity);
+        const points = patchPoints(p["points"]);
+        if (typeof points === "string") return fail(points);
+        if (points.length && crown !== 0 && continuity.every((g) => g === "g0")) return fail("with points, crown needs a g1 or higher edge");
+        const sources: ResolvedBody[] = [];
+        const edges: { at: Vec3; continuity: (typeof continuity)[number] }[] = [];
+        for (const [i, ref] of refs.entries()) {
+          const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
+          if (resolution && "retract" in resolution) {
+            ctx.onPath.delete(step.stepId);
+            return stepRetracted(base);
+          }
+          const eff = resolution && "rebind" in resolution ? resolution.rebind : ref;
+          const conflictOf = (candidates: readonly string[], error: string): { result: StepResult } => ({
+            result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false },
+          });
+          if (!ctx.onPath.has(eff.step)) return conflictOf([], `edge ${eff.role ?? eff.index} of step ${eff.step} is not on the path`);
+          const producer = ctx.bodyOfStep.get(eff.step);
+          if (!producer) return stepSkipped(base, `producer step ${eff.step} did not build`);
+          const edge = producer.topology.edges.find((e) => (eff.role !== undefined ? e.role === eff.role : e.index === eff.index));
+          if (!edge) return conflictOf(producer.topology.edges.map((e) => e.role), `edge ${eff.role ?? eff.index} does not exist on step ${eff.step}`);
+          const part = partOf(producer, "edges", eff);
+          const b = bodyOf(part.maker, part.name, `edge ${edge.role}`);
+          if ("result" in b) return b;
+          if (!sources.some((x) => x.maker === b.maker)) sources.push(b);
+          edges.push({ at: edge.midpoint, continuity: continuity[i]! });
+        }
+        const name = newName();
+        if (typeof name !== "string") return name;
+        const key = hash([step.stepId, edges, points, crown, name, sources.map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.patchEdges(sources.map(named), edges, points, crown));
+      }
+      case "surface.trim": {
+        const body = bodyOf(step.decided?.["body"], p["body"], "body");
+        if ("result" in body) return body;
+        if (!this.isSurface(body.body)) return fail(`Trim cuts surface bodies, and ${body.name} is a solid: unstitch it into surfaces first`);
+        const keep = keepPoints(p["keep"]);
+        if (!keep) return fail("keep must be [x, y, z] or a list of points");
+        const keepOf = (pts: Vec3[]): TrimKeep => (pts.length === 1 ? { side: pts[0]! } : { regions: pts });
+        // A cut by a surface: the other's one face's surface extended, else its whole sheet as it is (upstream).
+        const cutWith = (b: ResolvedBody): TrimTool => (named(b).topology.faces.length === 1 ? { kind: "surface", body: b.body, face: 0 } : { kind: "sheet", body: b.body });
+        if (p["with"] !== undefined && p["with"] !== null) {
+          const other = bodyOf(step.decided?.["with"], p["with"], "with");
+          if ("result" in other) return other;
+          if (other.maker === body.maker) return fail("`with` must be another surface body");
+          if (!this.isSurface(other.body)) return fail(`a mutual trim cuts two surface bodies, and ${other.name} is a solid`);
+          const keepWith = keepPoints(p["keep_with"]);
+          if (!keepWith) return fail("keep_with must be [x, y, z] or a list of points");
+          const stitch = p["stitch"] === true;
+          const key = hash([step.stepId, keep, keepWith, stitch, [body, other].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+          return this.buildBodies(step, ctx, key, [body.name, other.name], () => {
+            const a = this.kernel.trim(named(body), cutWith(other), keepOf(keep));
+            const b = this.kernel.trim(named(other), cutWith(body), keepOf(keepWith));
+            // Each piece's roles qualified by its body's maker, as a stitch's are: two sheets of the same shape (two walls)
+            // would otherwise both hold side:l1 and trim:side:l1, and a pick of the second would edit the first.
+            if (!stitch) return { changes: [{ name: body.name, maker: body.maker, body: a.body, topology: qualifiedTopology(ctx, body.maker, a.topology) }, { name: other.name, maker: other.maker, body: b.body, topology: qualifiedTopology(ctx, other.maker, b.topology) }], primary: body.name };
+            // Sewn into the body, `with` gone into it (upstream: refused where the pieces share no edge).
+            const sewn = this.kernel.stitch([{ body: a.body, topology: qualifiedTopology(ctx, body.maker, a.topology) }, { body: b.body, topology: qualifiedTopology(ctx, other.maker, b.topology) }], 0);
+            const before = this.kernel.openEdges(a.body) + this.kernel.openEdges(b.body);
+            if (sewn.open >= before) throw new KernelFailure("trim", `the kept pieces of ${body.name} and ${other.name} share no edge to stitch along`, "mutual trim");
+            return { changes: [{ name: body.name, maker: body.maker, body: sewn.body, topology: sewn.topology }, { name: other.name, maker: other.maker, body: null }], primary: body.name };
+          });
+        }
+        let tool: TrimTool;
+        let toolKey: unknown;
+        if (p["plane"] !== undefined) {
+          const plane = cuttingPlane(p["plane"]);
+          if (!plane) return fail("plane must be XY, XZ, YZ or {origin, normal}");
+          tool = { kind: "plane", ...plane };
+          toolKey = plane;
+        } else if (p["tool"] !== undefined) {
+          const t = trimTool(p["tool"]);
+          if (!t) return fail("tool must be {body} or a face {step, role}");
+          if ("body" in t) {
+            const cutter = bodyOf(step.decided?.["tool"], t.body, "tool");
+            if ("result" in cutter) return cutter;
+            if (cutter.maker === body.maker) return fail("the cutting sheet must be another body");
+            tool = { kind: "sheet", body: cutter.body };
+            toolKey = [cutter.maker, ctx.stepHash.get(cutter.step) ?? ""];
+          } else {
+            const face = this.faceOnBody(step, folded, ctx, t.face, bodyOf);
+            if ("retracted" in face) {
+              ctx.onPath.delete(step.stepId);
+              return stepRetracted(base);
+            }
+            if ("result" in face) return face;
+            tool = { kind: "surface", body: face.body.body, face: face.index };
+            toolKey = [face.body.maker, face.index, ctx.stepHash.get(face.body.step) ?? ""];
+          }
+        } else {
+          const c = p["curves"] as { sketch?: unknown; curves?: unknown; direction?: unknown } | undefined;
+          if (!c || typeof c.sketch !== "string") return fail("give `plane`, `tool`, `curves` or `with`");
+          const target = ctx.sketches.get(c.sketch);
+          if (!target) return ctx.onPath.has(c.sketch) ? stepSkipped(base, `sketch ${c.sketch} did not build`) : fail(`sketch ${c.sketch} is not on the path`);
+          if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
+          if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+          const ids = Array.isArray(c.curves) ? c.curves.map(String) : target.model.curves.filter((k) => !k.construction).map((k) => k.id);
+          const gone = ids.find((id) => !target.model.curves.some((k) => k.id === id && !k.construction));
+          if (gone !== undefined) return fail(`curve ${gone} is not in the sketch any more, or is construction geometry now`);
+          if (!ids.length) return fail(`sketch ${target.stepId} has no curves to trim with`);
+          const along = Array.isArray(c.direction) ? (c.direction as unknown as Vec3) : target.frame.normal;
+          let chains: ReturnType<typeof curveChains>;
+          try {
+            chains = curveChains(target.model, ids);
+          } catch (e) {
+            return fail(errorText(e));
+          }
+          tool = { kind: "curves", chains, frame: target.frame, along };
+          toolKey = [ids, along, ctx.stepHash.get(target.stepId) ?? ""];
+        }
+        const key = hash([step.stepId, keep, toolKey, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+        return this.buildBody(step, ctx, key, body.name, body.maker, () => this.kernel.trim(named(body), tool, keepOf(keep)));
+      }
+      case "surface.untrim": {
+        const faceRef = parseFaceRef(p["face"]);
+        if (!faceRef) return fail("face must be a face {step, role}");
+        const face = this.faceOnBody(step, folded, ctx, faceRef, bodyOf);
+        if ("retracted" in face) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        if ("result" in face) return face;
+        let holes: Vec3[] | "all" = "all";
+        if (p["holes"] !== undefined && p["holes"] !== "all") {
+          const refs = parseEdgeRefs(p["holes"]);
+          if (!refs) return fail("holes must be \"all\" or a list of edges {step, role}");
+          holes = [];
+          for (const ref of refs) {
+            const e = this.edgeOnBody(step, folded, ctx, ref, bodyOf);
+            if ("retracted" in e) {
+              ctx.onPath.delete(step.stepId);
+              return stepRetracted(base);
+            }
+            if ("result" in e) return e;
+            if (e.body.maker !== face.body.maker) return fail(`edge ${e.role} is on body ${e.body.name}, not on the face's body ${face.body.name}`);
+            holes.push(e.at);
+          }
+        }
+        const outer = p["outer"] === true;
+        const inPlace = p["in_place"] === true;
+        const shape = [step.stepId, face.index, holes, outer, inPlace, face.body.maker, ctx.stepHash.get(face.body.step) ?? ""];
+        if (inPlace) {
+          if (!this.isSurface(face.body.body)) return fail(`a solid's face is copied out (${face.body.name} is a solid): in_place untrims a surface body's face`);
+          return this.buildBody(step, ctx, hash(shape), face.body.name, face.body.maker, () => this.kernel.untrim(named(face.body), face.index, holes, outer, true));
+        }
+        const name = newName();
+        if (typeof name !== "string") return name;
+        return this.buildBody(step, ctx, hash([...shape, name]), name, step.stepId, () => this.kernel.untrim(named(face.body), face.index, holes, outer, false));
+      }
+      case "surface.extend": {
+        const refs = parseEdgeRefs(p["edges"]);
+        if (!refs) return fail("edges must be a non-empty list of {step, role} references");
+        const at: Vec3[] = [];
+        let body: ResolvedBody | null = null;
+        for (const ref of refs) {
+          const e = this.edgeOnBody(step, folded, ctx, ref, bodyOf);
+          if ("retracted" in e) {
+            ctx.onPath.delete(step.stepId);
+            return stepRetracted(base);
+          }
+          if ("result" in e) return e;
+          if (body && e.body.maker !== body.maker) return fail(`edge ${e.role} is on body ${e.body.name}, not ${body.name}: the edges must be on one body`);
+          body = e.body;
+          at.push(e.at);
+        }
+        const b = body!;
+        if (!this.isSurface(b.body)) return fail(`a solid has no open edge to extend (${b.name} is a solid): Extend grows a surface body`);
+        const mode = (p["mode"] ?? "natural") as ExtendMode;
+        const angle = typeof p["angle"] === "number" ? (p["angle"] * Math.PI) / 180 : 0;
+        const options = { angle, neighbours: p["neighbours"] !== false, solid: p["stays_surface"] === false };
+        let limit: ExtendLimit;
+        let limitKey: unknown;
+        if (p["up_to"] === undefined) {
+          const d = p["distance"];
+          if (!(typeof d === "number" && Number.isFinite(d) && d > 0)) return fail("distance must be a positive length (or give up_to)");
+          limit = { distance: d };
+          limitKey = d;
+        } else {
+          const target = extendUpTo(p["up_to"]);
+          if (!target) return fail("up_to must be a plane, {body}, a face {step, role} or \"bounds\"");
+          if ("bounds" in target) (limit = { bounds: true }), (limitKey = "bounds");
+          else if ("plane" in target) (limit = { upTo: { kind: "plane", ...target.plane } }), (limitKey = target.plane);
+          else if ("body" in target) {
+            const stop = bodyOf(step.decided?.["up_to"], target.body, "up_to");
+            if ("result" in stop) return stop;
+            if (stop.maker === b.maker) return fail("a surface can't extend up to itself");
+            limit = { upTo: { kind: "sheet", body: stop.body } };
+            limitKey = [stop.maker, ctx.stepHash.get(stop.step) ?? ""];
+          } else {
+            const face = this.faceOnBody(step, folded, ctx, target.face, bodyOf);
+            if ("retracted" in face) {
+              ctx.onPath.delete(step.stepId);
+              return stepRetracted(base);
+            }
+            if ("result" in face) return face;
+            limit = { upTo: { kind: "surface", body: face.body.body, face: face.index } };
+            limitKey = [face.body.maker, face.index, ctx.stepHash.get(face.body.step) ?? ""];
+          }
+        }
+        const key = hash([step.stepId, at, mode, options, limitKey, b.maker, ctx.stepHash.get(b.step) ?? ""]);
+        return this.buildBody(step, ctx, key, b.name, b.maker, () => this.kernel.extend(named(b), at, mode, limit, options));
+      }
+      case "surface.ruled": {
+        const refs = parseEdgeRefs(p["edges"]);
+        if (!refs) return fail("edges must be a non-empty list of {step, role} references");
+        const picked = this.edgesOnOneBody(step, folded, ctx, refs, bodyOf);
+        if ("retracted" in picked) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        if ("result" in picked) return picked;
+        const b = picked.body;
+        const distance = p["distance"];
+        if (!(typeof distance === "number" && Number.isFinite(distance) && distance > 0)) return fail("distance must be a positive length");
+        const mode = ruledMode(p);
+        if (typeof mode === "string") return fail(mode);
+        let face: number | null = null;
+        if (p["face"] !== undefined) {
+          const ref = parseFaceRef(p["face"]);
+          if (!ref) return fail("face must be a face {step, role}");
+          const f = this.faceOnBody(step, folded, ctx, ref, bodyOf);
+          if ("retracted" in f) {
+            ctx.onPath.delete(step.stepId);
+            return stepRetracted(base);
+          }
+          if ("result" in f) return f;
+          if (f.body.maker !== b.maker) return fail(`face ${ref.role ?? ref.index} is on body ${f.body.name}, not on the edges' body ${b.name}`);
+          face = f.index;
+        }
+        const name = newName();
+        if (typeof name !== "string") return name;
+        const options = { distance, mode, face, flip: p["flip"] === true, solid: p["stays_surface"] === false };
+        const key = hash([step.stepId, picked.at, options, name, b.maker, ctx.stepHash.get(b.step) ?? ""]);
+        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.ruled(named(b), picked.at, options));
+      }
+      case "surface.match": {
+        const body = bodyOf(step.decided?.["body"], p["body"], "body");
+        if ("result" in body) return body;
+        const target = bodyOf(step.decided?.["target"], p["target"], "target");
+        if ("result" in target) return target;
+        if (body.maker === target.maker) return fail("target must be another body than body");
+        // Upstream: a match rebuilds a surface body.
+        if (!this.isSurface(body.body)) return fail("match rebuilds a surface body: this one is closed");
+        // The op records the order; a log without one reads g1, the default it records (g2 the kernel refuses).
+        const order = p["order"] ?? "g1";
+        if (order !== "g1" && order !== "g2") return fail("order must be g1 or g2");
+        const faceRefs = p["faces"] === undefined ? undefined : parseFaceRefs(p["faces"]);
+        if (faceRefs === null) return fail("faces must be a list of {step, role} references");
+        const picked = this.surfaceFaces(step, folded, ctx, body, faceRefs);
+        if ("retracted" in picked) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        if ("result" in picked) return picked;
+        // Upstream: without picks, the body's first face.
+        const faces = picked.faces === "all" ? [0] : [...new Set(picked.faces)];
+        if (faces.length !== 1) return fail("the faces name different faces: match one face");
+        const edgeRefs = parseEdgeRefs(p["edges"]);
+        if (!edgeRefs) return fail("edges must be a non-empty list of {step, role} references");
+        const chain = this.edgesOnOneBody(step, folded, ctx, edgeRefs, bodyOf);
+        if ("retracted" in chain) {
+          ctx.onPath.delete(step.stepId);
+          return stepRetracted(base);
+        }
+        if ("result" in chain) return chain;
+        if (chain.body.maker !== target.maker) return fail(`edges must be edges of the target ${target.name}`);
+        const key = hash([step.stepId, faces, chain.at, order, [body, target].map((b) => [b.maker, ctx.stepHash.get(b.step) ?? ""])]);
+        return this.buildBody(step, ctx, key, body.name, body.maker, () => this.kernel.matchSurface(named(body), faces[0]!, named(target), chain.at, order));
+      }
+      case "surface.blend": {
+        const sides: { body: ResolvedBody; at: Vec3[] }[] = [];
+        for (const k of ["from", "to"]) {
+          const refs = parseEdgeRefs(p[k]);
+          if (!refs) return fail(`${k} must be a non-empty list of {step, role} references`);
+          const picked = this.edgesOnOneBody(step, folded, ctx, refs, bodyOf);
+          if ("retracted" in picked) {
+            ctx.onPath.delete(step.stepId);
+            return stepRetracted(base);
+          }
+          if ("result" in picked) return picked;
+          sides.push(picked);
+        }
+        const [a, b] = sides as [(typeof sides)[number], (typeof sides)[number]];
+        if (a.body.maker === b.body.maker) return fail("a blend spans two bodies: `to` names edges of `from`'s body");
+        const continuity = blendContinuity(p["continuity"]);
+        if (typeof continuity === "string") return fail(`continuity must be ${continuity}`);
+        const seams = blendSeams(p["seam"]);
+        if (!seams) return fail("seam must be [[x, y, z] | null, [x, y, z] | null]");
+        const name = newName();
+        if (typeof name !== "string") return name;
+        const stitch = p["stitch"] === true;
+        const side = (s: (typeof sides)[number], k: 0 | 1) => ({ source: named(s.body), edges: s.at, continuity: continuity[k], seam: seams[k] });
+        const key = hash([step.stepId, a.at, b.at, continuity, seams, stitch, name, [a, b].map((s) => [s.body.maker, ctx.stepHash.get(s.body.step) ?? ""])]);
+        if (!stitch) return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.blend(side(a, 0), side(b, 1)));
+        const solid = [a, b].find((s) => !this.isSurface(s.body.body));
+        if (solid) return fail(`not supported yet: stitching a blend onto a solid (${solid.body.name}: its edges already join two faces); stitch blends between surface bodies`);
+        // Sewn onto both bodies into one body of the step's own, both gone (upstream: refused where nothing is sewn).
+        return this.buildBodies(step, ctx, key, [a.body.name, b.body.name], () => {
+          const made = this.kernel.blend(side(a, 0), side(b, 1));
+          const parts = [{ body: made.body, topology: qualifiedTopology(ctx, step.stepId, made.topology) }, ...[a, b].map((s) => { const n = named(s.body); return { body: n.body, topology: qualifiedTopology(ctx, s.body.maker, n.topology) }; })];
+          const before = parts.reduce((m, x) => m + this.kernel.openEdges(x.body), 0);
+          const sewn = this.kernel.stitch(parts, 0);
+          if (sewn.open >= before) throw new KernelFailure("blend", `the blend meets neither ${a.body.name} nor ${b.body.name} along an edge to stitch`, "stitch");
+          return { changes: [{ name, maker: step.stepId, body: sewn.body, topology: sewn.topology }, { name: a.body.name, maker: a.body.maker, body: null }, { name: b.body.name, maker: b.body.maker, body: null }], primary: name };
+        });
+      }
+      case "surface.boundary": {
+        const sketchOf = (id: unknown): SketchState | { result: StepResult } => {
+          const target = ctx.sketches.get(String(id));
+          if (!target) return ctx.onPath.has(String(id)) ? stepSkipped(base, `sketch ${String(id)} did not build`) : fail(`sketch ${String(id)} is not on the path`);
+          if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
+          if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+          return target;
+        };
+        const chainOf = (target: SketchState, ids: readonly string[], what: string): SegmentChain | string => {
+          const gone = ids.find((id) => !target.model.curves.some((k) => k.id === id && !k.construction));
+          if (gone !== undefined) return `curve ${gone} is not in sketch ${target.stepId} any more, or is construction geometry now`;
+          try {
+            const chains = curveChains(target.model, ids);
+            return chains.length === 1 ? chains[0]! : `${what}: the curves must meet end to end in one chain (they make ${chains.length})`;
+          } catch (e) {
+            return `${what}: ${errorText(e)}`;
+          }
+        };
+        const name = newName();
+        if (typeof name !== "string") return name;
+        if (p["u"] === undefined) {
+          const target = sketchOf(p["sketch"]);
+          if ("result" in target) return target;
+          const curves = Array.isArray(p["curves"]) ? (p["curves"] as string[]) : [];
+          const continuity = boundaryContinuity(p["continuity"], curves.length);
+          if (typeof continuity === "string") return fail(`continuity must be ${continuity}`);
+          const sides: { chain: SegmentChain; label: string; continuity: PatchContinuity }[] = [];
+          for (const [i, id] of curves.entries()) {
+            const chain = chainOf(target, [id], `curve ${id}`);
+            if (typeof chain === "string") return fail(chain);
+            // g3 holds on the flat patch exactly; a crown with g3 is refused before it lands.
+            const g = continuity[i]!;
+            sides.push({ chain, label: id, continuity: g === "g3" ? "g2" : g });
+          }
+          const crown = typeof p["crown"] === "number" ? p["crown"] : 0;
+          const key = hash([step.stepId, curves, continuity, crown, name, ctx.stepHash.get(target.stepId) ?? ""]);
+          return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.boundaryLoop(target.frame, sides, crown));
+        }
+        const read = (k: "u" | "v"): NetworkCurve[] | { result: StepResult } => {
+          if (p[k] === undefined) return [];
+          const entries = networkEntries(p[k], k);
+          if (typeof entries === "string") return fail(`${k} must be ${entries}`);
+          const out: NetworkCurve[] = [];
+          for (const [i, e] of entries.entries()) {
+            const label = `${k}${i + 1}`;
+            if ("point" in e) {
+              out.push({ point: e.point, label });
+              continue;
+            }
+            const target = sketchOf(e.sketch ?? p["sketch"]);
+            if ("result" in target) return target;
+            const chain = chainOf(target, e.curves, label);
+            if (typeof chain === "string") return fail(chain);
+            out.push({ frame: target.frame, chain, label });
+          }
+          return out;
+        };
+        const u = read("u");
+        if ("result" in u) return u;
+        const v = read("v");
+        if ("result" in v) return v;
+        const sketches = [...new Set([...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...extraSketches(step.command, p)])];
+        const key = hash([step.stepId, p["u"], p["v"] ?? null, name, sketches.map((id) => ctx.stepHash.get(id) ?? "")]);
+        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.boundaryNetwork(u, v));
+      }
+      case "surface.fillet":
+      case "surface.chamfer": {
+        const sides: { body: ResolvedBody; keep: Vec3 }[] = [];
+        for (const k of ["a", "b"] as const) {
+          const side = cornerSide(p[k]);
+          if (!side) return fail(`${k} must be {body, point}`);
+          const body = bodyOf(step.decided?.[k], side.body, k);
+          if ("result" in body) return body;
+          sides.push({ body, keep: side.point });
+        }
+        const [a, b] = sides as [(typeof sides)[number], (typeof sides)[number]];
+        if (a.body.maker === b.body.maker) return fail("a and b must be two different bodies");
+        const solid = sides.map((s) => !this.isSurface(s.body.body));
+        if (solid[0] && solid[1]) return fail(`${a.body.name} and ${b.body.name} are both solids: one of them must be a surface`);
+        const trim = (p["trim"] ?? "both") as CornerTrim;
+        if (!(CORNER_TRIMS as readonly unknown[]).includes(trim)) return fail("trim must be both, first or none");
+        const num = (k: string) => (typeof p[k] === "number" ? (p[k] as number) : null);
+        const shape: CornerShape =
+          step.command === "surface.fillet"
+            ? { kind: "fillet", radius: num("radius") ?? NaN }
+            : { kind: "chamfer", distance: num("distance") ?? NaN, distance2: num("distance2"), angle: num("angle") === null ? null : (num("angle")! * Math.PI) / 180, flip: p["flip"] === true };
+        const side = (s: (typeof sides)[number]): CornerSide => {
+          const n = named(s.body);
+          return { source: { body: n.body, topology: qualifiedTopology(ctx, s.body.maker, n.topology) }, name: s.body.name, keep: s.keep };
+        };
+        const name = trim === "none" ? newName() : null;
+        if (name !== null && typeof name !== "string") return name;
+        const key = hash([step.stepId, shape, trim, name, sides.map((s) => [s.keep, s.body.maker, ctx.stepHash.get(s.body.step) ?? ""])]);
+        if (name !== null) return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.surfaceCorner(side(a), side(b), shape, trim));
+        // Both: sewn into a, b gone; first, or beside a solid: the surface cut back under its own name.
+        const kept = solid[0] ? b : a;
+        const gone = !solid[0] && !solid[1] && trim === "both" ? [b] : [];
+        return this.buildBodies(step, ctx, key, [kept.body.name, ...gone.map((g) => g.body.name)], () => {
+          const made = this.kernel.surfaceCorner(side(a), side(b), shape, trim);
+          return { changes: [{ name: kept.body.name, maker: kept.body.maker, body: made.body, topology: made.topology }, ...gone.map((g) => ({ name: g.body.name, maker: g.body.maker, body: null }))], primary: kept.body.name };
+        });
+      }
+      default:
+        return fail(`no evaluator for ${step.command}`);
+    }
+  }
+
+  /**
+   * solid.revolve and surface.revolve (docs/plans/2026-12-07-surfaces.md, slice T3; upstream features.rs revolve and
+   * surface.rs surface_revolve at b01cd951): a sketch's profiles, or its curves, turned about an axis in the sketch's
+   * plane. The axis and the To object are read again on every replay from what they name (a line of this sketch or of
+   * another, a world axis or line, a model edge or cylinder face, a flat face), so the revolve follows them; the memo keys
+   * on what they read. A solid revolve joins, cuts or intersects as an extrude does.
+   */
+  private revolveStep(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string, noSketch: () => { result: StepResult }): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const fail = (error: string) => stepFailed(base, error);
+    const target = ctx.sketches.get(String(p["sketch"]));
+    if (!target) return noSketch();
+    if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
+    if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+    const bad = revolveParamsError(step.command as "solid.revolve" | "surface.revolve", p);
+    if (bad) return fail(`${bad[0].slice(1)} must be ${bad[1]}`);
+    const axis = this.revolveAxisIn(step, folded, ctx, target, ownComp);
+    if ("retracted" in axis) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(base);
+    }
+    if ("result" in axis) return axis;
+    const span = this.revolveSpanOf(step, folded, ctx);
+    if ("retracted" in span) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(base);
+    }
+    if ("result" in span) return span;
+    if (step.command === "surface.revolve") {
+      // As surface.extrude: a Break or Trim of a listed curve after this step lists every piece.
+      const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+      const curves = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
+      const failedSheet = (error: string) => followedIn(listed, curves, fail(error));
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return failedSheet(`body name ${name} is already used by step ${holder.step}`);
+      const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
+      if (gone !== undefined) return failedSheet(`curve ${gone} is not in the sketch any more, or is construction geometry now (it turns nothing)`);
+      // Upstream sheet_inputs: the profiles picked, and every profile when no curves are.
+      const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
+      // Upstream's defaults: each face faces as Surface Extrude's would, and a full turn that closes stays a surface body.
+      const options = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
+      const key = hash([step.stepId, axis.axis, span.span, options, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? ""]);
+      return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
+        const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded));
+        return this.kernel.revolveSheet(sheetChains(loops, curveChains(target.model, curves)), target.frame, axis.axis, span.span, options);
+      }));
+    }
+    const operation = p["operation"] ?? "new";
+    if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return fail(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
+    const recorded = step.decided?.["profiles"] ?? p["profiles"];
+    const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
+    if (scope && "result" in scope) return scope;
+    const tool = () => this.kernel.revolveProfiles(selectProfiles(target.model, recorded), target.frame, axis.axis, span.span);
+    const shape = [step.stepId, axis.axis, span.span, recorded === NESTED ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
+    // A join with nothing to join makes a new body, as a new revolve does.
+    if (!scope || (operation === "join" && !scope.targets.length)) {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
+      return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+    }
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+  }
+
+  /**
+   * surface.sweep (docs/plans/2026-12-07-surfaces.md, slice T3; upstream surface.rs surface_sweep at b01cd951): a
+   * sketch's curves, or its profiles' boundaries, carried along a chain of another sketch's curves, from the path's end
+   * nearest the profile (upstream path_segments_at). The path is read again on every replay (a Break of a path curve
+   * lists every piece), so the sweep follows it. solid.sweep is `sweep` (the 3D sketches plan's W9).
+   */
+  private sweepStep(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string, noSketch: () => { result: StepResult }): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const fail = (error: string) => stepFailed(base, error);
+    const target = ctx.sketches.get(String(p["sketch"]));
+    if (!target) return noSketch();
+    if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
+    if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+    const bad = sweepParamsError("surface.sweep", p);
+    if (bad) return fail(`${bad[0].slice(1)} must be ${bad[1]}`);
+    const pathSketch = this.otherSketch(step, ctx, ownComp, String(p["path_sketch"]), "path");
+    if ("result" in pathSketch) return pathSketch;
+    const pathIds = followSplits((p["path"] as unknown[]).map(String), pathSketch.model.splits, splitsAfter(step, ctx));
+    const gone = pathIds.find((id) => !pathSketch.model.curves.some((c) => c.id === id));
+    if (gone !== undefined) return fail(`path curve ${gone} is not in sketch ${pathSketch.stepId} any more`);
+    const pathChains = curveChains(pathSketch.model, pathIds);
+    if (pathChains.length !== 1) return fail(`the path curves must meet end to end in one chain (they make ${pathChains.length})`);
+    const options = { orientation: parseSweepOrientation(p["orientation"])!, ...(typeof p["scale"] === "number" ? { scale: p["scale"] } : {}) };
+    // Upstream path_segments_at: an open path runs from its end nearest the profile.
+    const pathFrom = (start: Vec3): PlanarPath => {
+      const chain = pathChains[0]!;
+      const a = toWorld(pathSketch.frame, segmentEnds(chain[0]!)[0]), b = toWorld(pathSketch.frame, segmentEnds(chain.at(-1)!)[1]);
+      const far = Math.hypot(a[0] - start[0], a[1] - start[1], a[2] - start[2]) > Math.hypot(b[0] - start[0], b[1] - start[1], b[2] - start[2]);
+      return { frame: pathSketch.frame, segments: far && Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 1e-9 ? [...chain].reverse().map(reversedSegment) : chain };
+    };
+    const reads = [pathIds, options, ctx.stepHash.get(target.stepId) ?? "", ctx.stepHash.get(pathSketch.stepId) ?? ""];
+    // As surface.revolve: a Break or Trim of a listed curve after this step lists every piece.
+    const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+    const curves = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
+    const failedSheet = (error: string) => followedIn(listed, curves, fail(error));
+    const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+    const holder = ctx.bodies.get(name);
+    if (holder) return failedSheet(`body name ${name} is already used by step ${holder.step}`);
+    const missing = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
+    if (missing !== undefined) return failedSheet(`curve ${missing} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`);
+    const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
+    // Upstream's defaults: each wall faces as Surface Extrude's would, and a sweep whose shells close stays a surface.
+    const sheet = { faced: true, solid: p["stays_surface"] === false };
+    const key = hash([step.stepId, ...reads, sheet, recorded ?? null, curves]);
+    return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
+      const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded));
+      const chains = sheetChains(loops, curveChains(target.model, curves).map(counterClockwise));
+      const along = pathFrom(toWorld(target.frame, chainCentre(chains[0]!)));
+      tooTight(along, chains, target.frame, options.orientation);
+      return this.kernel.sweepSheet(chains, target.frame, along, { ...options, ...sheet });
+    }));
+  }
+
+  /**
+   * solid.loft and surface.loft (slice T3; upstream features.rs loft and surface.rs surface_loft at b01cd951): a body
+   * through sections in order, each a profile (solid) or one chain of curves (surface) of its sketch, or a sketch point
+   * the solid closes at; ruled between two sections, smooth through three or more. Every section's sketch is read
+   * again on each replay, so the loft follows their edits. A solid loft joins, cuts or intersects as an extrude does.
+   */
+  private loftStep(step: FoldedStep, folded: Folded, ctx: Ctx, ownComp: string): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const fail = (error: string) => stepFailed(base, error);
+    const bad = loftParamsError(step.command as "solid.loft" | "surface.loft", p);
+    if (bad) return fail(`${bad[0].slice(1)} must be ${bad[1]}`);
+    const sections: { sketch: SketchState; param: LoftSectionParam }[] = [];
+    // A section's index and point picks build the regions they named when the step landed (CadOps.loftDecision).
+    const recorded = step.decided?.["section_profiles"];
+    for (const [i, given] of loftSections(p)!.entries()) {
+      const sketch = this.otherSketch(step, ctx, ownComp, given.sketch, "section");
+      if ("result" in sketch) return sketch;
+      const picks = Array.isArray(recorded) ? recorded[i] : undefined;
+      const param = picks && "profiles" in given ? { ...given, profiles: picks } : given;
+      sections.push({ sketch, param });
+    }
+    const reads = [sections.map((s) => [s.param, ctx.stepHash.get(s.sketch.stepId) ?? ""])];
+    if (step.command === "surface.loft") {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
+      const sheet = { faced: p["faced"] !== false, solid: p["stays_surface"] === false };
+      return this.buildBody(step, ctx, hash([step.stepId, ...reads, sheet]), name, step.stepId, () =>
+        this.kernel.loftSheet(sections.map((s, i) => ({ frame: s.sketch.frame, chain: loftChain(s.sketch.model, s.param, i) })), sheet),
+      );
+    }
+    const operation = p["operation"] ?? "new";
+    const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation as BooleanOperation);
+    if (scope && "result" in scope) return scope;
+    const tool = () =>
+      this.kernel.loftProfiles(
+        sections.map(({ sketch, param }, i): LoftSection => {
+          if ("point" in param) return { point: toWorld(sketch.frame, pointById(sketch.model, param.point).pos) };
+          const picked = selectProfiles(sketch.model, param.profiles ?? NESTED);
+          if (picked.length !== 1) throw new RangeError(`section ${i}: sketch ${sketch.stepId} has ${picked.length} profiles: pick one`);
+          return { frame: sketch.frame, profile: picked[0]! };
+        }),
+      );
+    const shape = [step.stepId, ...reads];
+    if (!scope || (operation === "join" && !scope.targets.length)) {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
+      return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+    }
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+  }
+
+  /** A sketch a sweep's path or a loft's section is drawn in: on the path, finished, in the step's component. */
+  private otherSketch(step: FoldedStep, ctx: Ctx, ownComp: string, id: string, what: string): SketchState | { result: StepResult } {
+    const base = { stepId: step.stepId, command: step.command };
+    const s = ctx.sketches.get(id);
+    if (!s) return ctx.onPath.has(id) ? stepSkipped(base, `sketch ${id} did not build`) : stepFailed(base, `sketch ${id} of the ${what} is not on the path`);
+    if (s.component !== ownComp) return stepFailed(base, `sketch ${id} of the ${what} belongs to another component; cross-component references wait for step A2`);
+    if (!s.finished) return stepSkipped(base, `sketch ${id} of the ${what} is not finished or did not solve`);
+    return s;
+  }
+
+  /** A revolve's axis in its sketch's plane (upstream eval.rs revolve_axis): a line of the sketch, the sketch's x or y, a
+   *  world axis through the origin, a line in space, a line of another sketch, a straight or circular edge (through its
+   *  centre along its normal) or a cylindrical face's axis. Any but the sketch's own must lie in the sketch's plane. */
+  private revolveAxisIn(step: FoldedStep, folded: Folded, ctx: Ctx, target: SketchState, ownComp: string): { axis: PlanarAxis } | { result: StepResult } | { retracted: true } {
+    const base = { stepId: step.stepId, command: step.command };
+    const fail = (error: string) => stepFailed(base, error);
+    const a = parseRevolveAxis(step.params["axis"]);
+    if (!a) return fail("axis must be a line of the sketch, x, y, X, Y, Z, {origin, dir}, {sketch, curve}, {edge} or {face}");
+    const frame = target.frame;
+    const lineOf = (model: SketchModel, curve: string): [Vec2, Vec2] | string => {
+      const c = model.curves.find((x) => x.id === curve);
+      if (!c) return `unknown sketch line \`${curve}\``;
+      if (c.type !== "line") return `\`${curve}\` is not a line`;
+      return lineEnds(model, c);
+    };
+    // upstream line_in_sketch_plane: a world line as a point and direction in the sketch's plane.
+    const inPlane = (origin: Vec3, dir: Vec3, words = "the revolve axis does not lie in the sketch plane"): { axis: PlanarAxis } | { result: StepResult } => {
+      const len = Math.hypot(...dir);
+      if (!(len > 1e-12)) return fail("revolve axis has no direction");
+      const d: Vec3 = [dir[0] / len, dir[1] / len, dir[2] / len];
+      if (Math.abs(dot(d, frame.normal)) > 1e-9 || Math.abs(heightAbove(frame, origin)) > 1e-6) return fail(words);
+      return { axis: { origin: toLocal(frame, origin), direction: [dot(d, frame.xDir), dot(d, frame.yDir)] } };
+    };
+    switch (a.kind) {
+      case "line": {
+        const ends = lineOf(target.model, a.curve);
+        if (typeof ends === "string") return fail(ends);
+        return { axis: { origin: ends[0], direction: [ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]] } };
+      }
+      case "sketch":
+        return { axis: { origin: [0, 0], direction: a.axis === "x" ? [1, 0] : [0, 1] } };
+      case "world":
+        return inPlane([0, 0, 0], a.axis === "X" ? [1, 0, 0] : a.axis === "Y" ? [0, 1, 0] : [0, 0, 1], `the ${a.axis} axis does not lie in the sketch plane`);
+      case "line3":
+        return inPlane(a.origin, a.dir);
+      case "other": {
+        const other = ctx.sketches.get(a.sketch);
+        if (!other) return ctx.onPath.has(a.sketch) ? stepSkipped(base, `sketch ${a.sketch} did not build`) : fail(`sketch ${a.sketch} of the axis is not on the path`);
+        if (other.component !== ownComp) return fail(`sketch ${a.sketch} of the axis belongs to another component; cross-component references wait for step A2`);
+        const ends = lineOf(other.model, a.curve);
+        if (typeof ends === "string") return fail(ends);
+        const o = toWorld(other.frame, ends[0]);
+        const b = toWorld(other.frame, ends[1]);
+        return inPlane(o, [b[0] - o[0], b[1] - o[1], b[2] - o[2]]);
+      }
+      case "edge": {
+        const bodyOf = (maker: unknown, name: unknown, what: string): ResolvedBody | { result: StepResult } => {
+          const b = this.namedBody(ctx, typeof maker === "string" ? maker : undefined, name, step.stepId);
+          if ("error" in b) return fail(`${what}: ${b.error}`);
+          if (b.component !== ownComp) return fail(`${what}: body ${b.name} belongs to another component; cross-component references wait for step A2`);
+          return b;
+        };
+        const edge = this.edgeOnBody(step, folded, ctx, a.ref, bodyOf);
+        if ("retracted" in edge || "result" in edge) return edge;
+        const curve = this.reads.edgeCurve(edge.body.body, edge.at);
+        if (!curve) return fail(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
+        if (curve.kind === "line") return inPlane(curve.a, sub(curve.b, curve.a));
+        if (curve.kind === "circle" || curve.kind === "arc") return inPlane(curve.center, curve.normal);
+        return fail(`edge ${edge.role} is neither straight nor circular: the axis is a straight edge, a circular edge (through its centre) or a cylindrical face`);
+      }
+      case "face": {
+        const located = this.locateFace(step, a.ref, folded, ctx);
+        if ("retracted" in located || "result" in located) return located;
+        const k = this.reads.facesAt(located.now, located.at);
+        const surface = k.length === 1 ? this.reads.faceSurfaces(located.now)[k[0]!] : undefined;
+        if (surface?.kind === "cylinder") return inPlane(surface.origin, surface.axis);
+        if (surface?.kind === "other" && /cone|torus/i.test(surface.type)) return fail(`not supported yet: the axis of a cone or torus face (face ${located.info.role}); pick a cylindrical face or a straight or circular edge`);
+        return fail(`face ${located.info.role} is not a cylinder, cone or torus`);
+      }
+    }
+  }
+
+  /** Where a revolve runs: its angles (revolveSpan), or To Object: a point, a plane, or a flat face (its plane). */
+  private revolveSpanOf(step: FoldedStep, folded: Folded, ctx: Ctx): { span: RevolveSpan } | { result: StepResult } | { retracted: true } {
+    const p = step.params;
+    if (p["to"] === undefined) return { span: revolveSpan(p) };
+    const to = parseRevolveTo(p["to"]);
+    if (!to) return stepFailed(step, "to must be a point [x, y, z], a plane or {face: {step, role}}");
+    if ("point" in to) return { span: { toPoint: to.point } };
+    if ("plane" in to) return { span: { toPlane: to.plane } };
+    const located = this.locateFace(step, to.face, folded, ctx);
+    if ("retracted" in located || "result" in located) return located;
+    if (!located.geometry.plane) return stepFailed(step, `face ${located.info.role} of step ${located.ref.step} is curved: a revolve turns to a flat face, a plane or a point`);
+    return { span: { toPlane: located.geometry.plane } };
+  }
+
+  /** A face a surface tool names (after resolutions) on the body it is on as that stands at the step: the body and the
+   *  face's number on it. */
+  /** Edges named by reference, all on one body: the body and each edge's midpoint, in the order named. */
+  private edgesOnOneBody(step: FoldedStep, folded: Folded, ctx: Ctx, refs: readonly EntityRef[], bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; at: Vec3[] } | { result: StepResult } | { retracted: true } {
+    const at: Vec3[] = [];
+    let body: ResolvedBody | null = null;
+    for (const ref of refs) {
+      const e = this.edgeOnBody(step, folded, ctx, ref, bodyOf);
+      if ("retracted" in e || "result" in e) return e;
+      if (body && e.body.maker !== body.maker) return stepFailed(step, `edge ${e.role} is on body ${e.body.name}, not ${body.name}: the edges must be on one body`);
+      body = e.body;
+      at.push(e.at);
+    }
+    return { body: body!, at };
+  }
+
+  private faceOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; index: number } | { result: StepResult } | { retracted: true } {
+    const located = this.locateFace(step, ref, folded, ctx);
+    if ("retracted" in located || "result" in located) return located;
+    const body = bodyOf(located.part.maker, located.part.name, `face ${located.info.role}`);
+    if ("result" in body) return body;
+    const k = this.reads.facesAt(body.body, located.at);
+    if (k.length !== 1) return stepFailed(step, `face ${located.info.role} of step ${located.ref.step} is not one face of ${body.name} as it stands`);
+    return { body, index: k[0]! };
+  }
+
+  /** An edge a surface tool names (after resolutions): the body it is on and its midpoint. */
+  private edgeOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; at: Vec3; role: string } | { result: StepResult } | { retracted: true } {
+    const base = { stepId: step.stepId, command: step.command };
+    const resolution = folded.resolutions.get(conflictKey(step.stepId, ref));
+    if (resolution && "retract" in resolution) return { retracted: true };
+    const eff = resolution && "rebind" in resolution ? resolution.rebind : ref;
+    const conflictOf = (candidates: readonly string[], error: string): { result: StepResult } => ({
+      result: { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, ref), ownerStep: step.stepId, ref: { ...ref }, phrase: step.intent, reason: "orphan", candidates }, error, memoHit: false },
+    });
+    if (!ctx.onPath.has(eff.step)) return conflictOf([], `edge ${eff.role ?? eff.index} of step ${eff.step} is not on the path`);
+    const producer = ctx.bodyOfStep.get(eff.step);
+    if (!producer) return stepSkipped(base, `producer step ${eff.step} did not build`);
+    const edge = producer.topology.edges.find((e) => (eff.role !== undefined ? e.role === eff.role : e.index === eff.index));
+    if (!edge) return conflictOf(producer.topology.edges.map((e) => e.role), `edge ${eff.role ?? eff.index} does not exist on step ${eff.step}`);
+    const part = partOf(producer, "edges", eff);
+    const body = bodyOf(part.maker, part.name, `edge ${edge.role}`);
+    if ("result" in body) return body;
+    return { body, at: edge.midpoint, role: edge.role };
+  }
+
+  /** The faces of `body` a surface tool names (`refs`, after resolutions), by their number on the body as it stands at
+   *  the step; every face when it names none. A face on another body, or one named twice, fails the step. */
+  private surfaceFaces(step: FoldedStep, folded: Folded, ctx: Ctx, body: ResolvedBody, refs: readonly EntityRef[] | undefined): { faces: number[] | "all" } | { result: StepResult } | { retracted: true } {
+    if (refs === undefined) return { faces: "all" };
+    const out: number[] = [];
+    for (const ref of refs) {
+      const located = this.locateFace(step, ref, folded, ctx);
+      if ("retracted" in located || "result" in located) return located;
+      const what = `face ${located.info.role} of step ${located.ref.step}`;
+      if (located.part.maker !== body.maker) return stepFailed(step, `${what} is on body ${located.part.name}, not ${body.name}: the faces must be on one body`);
+      const k = this.reads.facesAt(body.body, located.at);
+      if (k.length !== 1) return stepFailed(step, `${what} is not one face of ${body.name} as it stands`);
+      if (out.includes(k[0]!)) return stepFailed(step, `${what} is named twice`);
+      out.push(k[0]!);
+    }
+    return { faces: out };
   }
 
   /**
@@ -4846,14 +5839,19 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
 
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
-  if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") return true;
+  if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || SURFACE_MODIFIERS.has(s.command)) return true;
+  // A blend stitched onto its two bodies takes them in.
+  if (s.command === "surface.blend") return s.params["stitch"] === true;
+  // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
+  if (s.command === "surface.fillet" || s.command === "surface.chamfer") return s.params["trim"] !== "none";
+  if (s.command === "solid.revolve" || s.command === "solid.loft") return s.params["operation"] !== undefined && s.params["operation"] !== "new";
   if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
@@ -4908,8 +5906,20 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     } else if (s.command === "solid.combine") {
       const t = s.decided?.["target"];
       if (typeof t === "string") queue.push(t);
-    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep") && Array.isArray(s.decided?.["targets"])) {
+    } else if (SURFACE_TOOLS.has(s.command)) {
+      for (const t of surfaceToolMakers(s)) queue.push(t);
+      for (const { ref: r } of surfaceRefList(s)) {
+        const res = folded.resolutions.get(conflictKey(s.stepId, r));
+        queue.push(res && "rebind" in res ? res.rebind.step : r.step);
+      }
+    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.revolve" || s.command === "solid.loft") && Array.isArray(s.decided?.["targets"])) {
       for (const t of s.decided["targets"] as unknown[]) if (typeof t === "string") queue.push(t);
+    }
+    if (REVOLVES.has(s.command)) {
+      for (const { ref: r } of revolveRefList(s.params)) {
+        const res = folded.resolutions.get(conflictKey(s.stepId, r));
+        queue.push(res && "rebind" in res ? res.rebind.step : r.step);
+      }
     }
   }
   const out: string[] = [];
@@ -5144,12 +6154,13 @@ function qualified(ctx: Ctx, role: string): boolean {
   return colon > 0 && ctx.order.has(role.slice(0, colon));
 }
 
-/** Upstream's refusal of a surface body as a boolean's target (apply_traced_with, #17587) or a join's operand (Combine):
- *  NuoCAD has no Surface › Trim or Stitch yet, so it names Thicken alone. */
+/** Upstream's refusal of a surface body as a boolean's target (apply_traced_with, #17587) or a join's operand (Combine).
+ *  A join's names Stitch too, as upstream's; a cut's and an intersect's name Thicken alone while NuoCAD has no Surface ›
+ *  Trim (slice T2 of docs/plans/2026-12-07-surfaces.md). */
 function surfaceRefusal(b: { readonly name: string; readonly body: Body }, operation: BooleanOperation): string {
   // A mesh body (step M2 of the extensions plan) takes no boolean either: upstream's words (doc/src/eval.rs).
   if (isMeshBody(b.body)) return operation === "join" ? `${b.name} is a mesh body, and a join needs solids: use Convert Mesh to make it a solid first` : `${b.name} is a mesh body, and ${operation === "cut" ? "a cut" : "an intersect"} needs a solid: use Convert Mesh to make it a solid first`;
-  return operation === "join" ? `${b.name} is a surface body, and a join needs solids: Thicken it first` : `${b.name} is a surface body, and ${operation === "cut" ? "a cut" : "an intersect"} needs a solid: Thicken it first`;
+  return operation === "join" ? `${b.name} is a surface body, and a join needs solids: Thicken it first, or Stitch closed surfaces with Surface › Stitch` : `${b.name} is a surface body, and ${operation === "cut" ? "a cut" : "an intersect"} needs a solid: Thicken it first`;
 }
 
 /** Upstream empty_intersection: nothing of the target would remain; `check` names what should overlap it. */
@@ -5267,6 +6278,26 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "file.import_body": "Import",
   "file.import_mesh": "Mesh",
   "mesh.convert": "MeshConvert",
+  "surface.stitch": "Stitch",
+  "surface.unstitch": "Unstitch",
+  "surface.reverse_normal": "ReverseNormal",
+  "surface.fair": "SurfaceFair",
+  "surface.match": "SurfaceMatch",
+  "surface.offset": "SurfaceOffset",
+  "surface.patch": "Patch",
+  "surface.ruled": "RuledSurface",
+  "surface.blend": "Blend",
+  "surface.boundary": "Boundary",
+  "surface.fillet": "SurfaceFillet",
+  "surface.chamfer": "SurfaceChamfer",
+  "surface.trim": "SurfaceTrim",
+  "surface.untrim": "SurfaceUntrim",
+  "surface.extend": "SurfaceExtend",
+  "solid.revolve": "Revolve",
+  "surface.revolve": "SurfaceRevolve",
+  "surface.sweep": "SurfaceSweep",
+  "solid.loft": "Loft",
+  "surface.loft": "SurfaceLoft",
 };
 export const FEATURE_COMMANDS: ReadonlySet<string> = new Set(Object.keys(FEATURE_KIND_NAMES));
 
@@ -5381,8 +6412,28 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
   return out;
 }
 
+/** The bodies a stitch, an unstitch or a reverse normal reads, by the makers its entry recorded when it landed (cadops
+ *  surfaceBodiesDecision). */
+export function surfaceToolMakers(step: Pick<FoldedStep, "command" | "decided">): string[] {
+  const d = step.decided;
+  if (step.command === "surface.stitch" && Array.isArray(d?.["bodies"])) return (d["bodies"] as unknown[]).filter((x): x is string => typeof x === "string");
+  // A trim's body, the other surface of a mutual trim and its cutting sheet; an extension's body to go up to.
+  return ["body", "with", "tool", "up_to", "a", "b", "target"].flatMap((k) => (typeof d?.[k] === "string" ? [d[k] as string] : []));
+}
+
+/** A body's topology with each role qualified by its maker unless it already is (qualified), token by token for an edge
+ *  or corner between faces (`A|B`). */
+function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
+  const q = (role: string) => role.split("|").map((r) => (qualified(ctx, r) ? r : `${maker}:${r}`)).join("|");
+  return {
+    faces: t.faces.map((f) => ({ ...f, role: q(f.role) })),
+    edges: t.edges.map((e) => ({ ...e, role: q(e.role) })),
+    ...(t.vertices ? { vertices: t.vertices.map((v) => ({ ...v, role: q(v.role) })) } : {}),
+  };
+}
+
 /** The commands that make a new body and name it with their `name` param. */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer"]);
 
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
@@ -5487,6 +6538,76 @@ function trimmedBefore(t: TrimmedPath, before: SketchModel): string[] {
 }
 
 /** A surface extrude's or engrave's result with the curves it followed (StepResult.followed) when a cut changed its list. */
+/** Where a segment starts and ends in its sketch (a circle at the point its wire starts, angle 0). */
+function segmentEnds(s: ProfileSegment): [Vec2, Vec2] {
+  if (s.kind === "circle") {
+    const q: Vec2 = [s.center[0] + s.r, s.center[1]];
+    return [q, q];
+  }
+  return [s.from, s.to];
+}
+
+/** A closed chain turned counter-clockwise, so a faced surface sweep's or loft's walls face out of the region it bounds
+ *  (as a profile's outline runs); an open chain as it is. */
+function counterClockwise(chain: SegmentChain): SegmentChain {
+  const [a] = segmentEnds(chain[0]!), [, b] = segmentEnds(chain.at(-1)!);
+  if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1e-6 || (chain.length === 1 && chain[0]!.kind === "circle")) return chain;
+  return signedArea(loopPolyline({ segments: chain })) >= 0 ? chain : [...chain].reverse().map(reversedSegment);
+}
+
+/** The centre of a polygon's area (its vertices' mean when it has none). */
+function polygonCentroid(poly: readonly Vec2[]): Vec2 {
+  let a = 0, x = 0, y = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!, q = poly[(i + 1) % poly.length]!;
+    const c = p[0] * q[1] - q[0] * p[1];
+    a += c;
+    x += (p[0] + q[0]) * c;
+    y += (p[1] + q[1]) * c;
+  }
+  if (Math.abs(a) > 1e-12) return [x / (3 * a), y / (3 * a)];
+  return chainCentreOf(poly);
+}
+
+function chainCentreOf(poly: readonly Vec2[]): Vec2 {
+  const n = Math.max(poly.length, 1);
+  return [poly.reduce((s, p) => s + p[0], 0) / n, poly.reduce((s, p) => s + p[1], 0) / n];
+}
+
+/** Where a chain of curves stands, for the end of a path nearest it: its area's centre when it closes, else its points'. */
+function chainCentre(chain: SegmentChain): Vec2 {
+  const poly = loopPolyline({ segments: chain });
+  const [a] = segmentEnds(chain[0]!), [, b] = segmentEnds(chain.at(-1)!);
+  return Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1e-6 ? polygonCentroid(poly) : chainCentreOf(poly);
+}
+
+/** Refuses a sweep whose path bends tighter than the profile reaches from where the path starts: carried square to the
+ *  path, the profile would cross itself on the inside of the bend (as an engrave's tool, tightBend). A parallel sweep
+ *  does not turn with the path, so it is left to the kernel's check. */
+function tooTight(path: PlanarPath, loops: readonly SegmentChain[], frame: Frame, orientation: unknown): void {
+  if (orientation === "parallel" || !path.segments.length) return;
+  const start = toWorld(path.frame, segmentEnds(path.segments[0]!)[0]);
+  let reach = 0;
+  for (const loop of loops) {
+    for (const q of loopPolyline({ segments: loop })) {
+      const w = toWorld(frame, q);
+      reach = Math.max(reach, Math.hypot(w[0] - start[0], w[1] - start[1], w[2] - start[2]));
+    }
+  }
+  const bend = tightBend(path.segments.map((segment) => ({ curveId: segment.curveId, segment })), reach);
+  if (bend) throw new RangeError(`path curve ${bend.curveId} bends tighter (radius ${bend.radius.toFixed(3)} mm) than the profile reaches from the path (${reach.toFixed(3)} mm): the sweep would cross itself`);
+}
+
+/** A surface loft's section as one chain (upstream surface_loft sections): its curves chained, its picked profile's
+ *  outline, or by default its one profile's; a profile with holes, or curves that make several chains, are refused. */
+function loftChain(model: SketchModel, param: LoftSectionParam, i: number): SegmentChain {
+  const curves = "curves" in param ? param.curves : undefined;
+  const profiles = "profiles" in param ? param.profiles : undefined;
+  const chains = curves ? curveChains(model, curves).map(counterClockwise) : profileChains(selectProfiles(model, profiles ?? NESTED));
+  if (chains.length !== 1) throw new RangeError(`section ${i}: ${curves ? "the curves make" : "the profile has"} ${chains.length} ${curves ? "chains" : "loops"}: a surface loft's section is one chain (a profile without holes)`);
+  return chains[0]!;
+}
+
 function followedIn(listed: readonly unknown[] | null, followed: StepResult["followed"] | null, r: { result: StepResult }): { result: StepResult } {
   if (!listed || !followed || canonical(listed) === canonical(followed)) return r;
   return { result: { ...r.result, followed } };

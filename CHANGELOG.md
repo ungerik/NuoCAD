@@ -192,6 +192,193 @@ STEP case is built on X1 and X2. Paste New of moved work (decision 68, steps PN1
   Tests in `tests/cross-component.test.ts`; session `tests/sessions/cross-component-kept-edits` (new) replays the first
   two.
 
+## Unreleased: surfaces slice T5 (fair and match), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements the portable part of
+slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
+
+- **Two ported commands (`src/kernel/fair.ts`, `src/ops/surfacetools.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`,
+  `src/kernel/replicad.ts`):**
+  - `surface.fair` (`body`, `faces`, `strength`, `iterations`, `keep_edges`, `tolerance`): upstream's thin-plate
+    fairing moves a B-spline face's own control points to even out its bending, none further than the tolerance (by
+    default a thousandth of the body's size, written into the step). The body keeps its faces, edges and roles; a
+    solid stays closed. The step's warning reports the energy before and after, as upstream's does.
+  - `surface.match` (`body`, `faces`, `target`, `edges`, `order`): a surface body's face is rebuilt so its side nearest a
+    chain of the target's edges lies on that chain and leaves it along the target's tangent plane, its far side kept.
+    Of upstream's 25 crownings, the one that stays nearest the original surface is kept.
+  - Refused by name: a face that is not a B-spline, a periodic B-spline face, a match of order g2 or g3 (upstream's
+    default is g2), a target whose own faces meet at an angle along the chain, a solid body to match.
+- **Fixed (T4):** a g2 side against a face in `surface.blend`, `surface.patch` and a crowned `surface.boundary` failed
+  with OCCT's raw "The continuity is not G0 G1 or G2": this OCCT build reads the continuity as an order 0 to 2 and
+  throws on G2. It is now refused by name (not supported yet); an uncrowned boundary still holds every order.
+- **Not ported (reasons in the plan):** `surface.morph` (upstream deforms the whole B-rep through solidcore-deform,
+  which this OCCT build has no modifier for), `surface.offset_curve` (it adds a linked 3D curve to a sketch, and NuoCAD's sketches hold none), `surface.midsurface` and
+  `surface.midsurface_analyze` (a subsystem of its own).
+- **On imported STEP shells (STEP import landed on main as #66):** an open edge of an imported shell is named by the
+  face it bounds (`open:f1`, `open:f1#2`), no longer by position (`edge:<k>`, which a reference refuses), so Patch
+  closes an imported tube's rims, Stitch sews it into a solid and Thicken grows it; a surface tool takes an imported
+  face by its role (`f1`). `tests/surface-step.test.ts` and the recorded session `tests/sessions/surface-step`.
+- **Fixed in review:** `surface.match` replays a step without an order as g1, the only order built, and has its own
+  timeline icon; a surface tool's amend is built once on trial before it lands, as its first landing is.
+- **Ledger and docs:** the 22 feature kinds of slices T1 to T5 (`Revolve`, `Loft`, `Sweep`, `Patch`, `Stitch`, the
+  `Surface*` kinds but morph, midsurface and rebuild) are `ported`, as S1 and S2 marked theirs; the README, `docs/cad-api.md`,
+  the porting guide's §6, §9 and §16 and the extensions plan's K1 and K3 name what landed.
+- **Tests and sessions:** `tests/fair.test.ts` (upstream's fairing oracles), `tests/surface-fair.test.ts`,
+  `tests/surface-match.test.ts` (upstream's skirt and cylinder at g1), the recorded sessions
+  `tests/sessions/surface-fair` and `tests/sessions/surface-match`, the demo `demos/fairing-and-matching` (Surface
+  modeling).
+- **The recorded sessions' checks run in parallel:** with the surfaces slices' demos, `tests/sessions.test.ts` alone
+  took 217 s locally and kept CI's check past its 15 minutes, as every recording's checks ran one after another in it.
+  They are now split by kind over `tests/sessions-golden`, `-backwards`, `-undo-runtime` and `-rerecord.test.ts` (about
+  50 s each, from `tests/sessions-recorded.ts`); `tests/sessions.test.ts` keeps the demos' checks, the coverage gates
+  and the player's, and checks that every kind runs in exactly one part.
+- **A smooth loft is measured in milliseconds (`src/kernel/replicad.ts` volumeProperties, untrimmedPatch):** a body
+  whose free-form faces are all single polynomial patches (non-rational B-splines of one knot span each way, degree 8
+  or less, with their natural bounds: every wall OCCT's loft builds) is integrated by fixed order instead of
+  Gauss–Kronrod, which took one to several seconds a loft and about a fifth of the test suite's time. Over the 52 such
+  bodies the tests measure, the two agree to 3e-15 of the volume and 2e-14 mm in the centre, so no recording moved. A
+  faired patch of degree 14 (8e-10 off), a trimmed face (an emboss) and a face of several spans keep Gauss–Kronrod;
+  `tests/sweep-loft.test.ts` and `tests/surface-fair.test.ts` check both against Gauss–Kronrod.
+- **CI's check may run 20 minutes** (`.github/workflows/docs-check.yml`, was 15): with the surfaces slices' recordings
+  it takes 12 to 13 minutes on a slow runner, and runners vary by a third from run to run.
+
+## Unreleased: surfaces slice T4 (ruled, blend, boundary, surface fillet and chamfer), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements slice **T4** of
+`docs/plans/2026-12-07-surfaces.md` (the surfaces that shape across or between bodies).
+
+- **Five ported commands (`src/ops/surfaceshape.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`, `src/kernel/replicad.ts`):**
+  - `surface.ruled` (`edges`, `distance`, `mode` normal|tangent|angle|direction, `angle`, `direction`, `face`, `flip`,
+    `corners: mitre`, `stays_surface`, `name`): a strip of straight rulings off a chain of a body's edges, open or
+    closed, mitred at sharp corners. A ring or cone strip keeps its exact shape (as a B-spline).
+  - `surface.blend` (`from`, `to`, `continuity`, `seam`, `stitch`, `name`): a surface spanning two chains of edges on
+    two bodies, meeting the faces beside them at g0 or g1 (g2 is refused by name: see T5). Built by OCCT's filling with points that leave each face
+    across the gap; a flat loop beside flat faces is its exact plane. `stitch` sews it onto two surface bodies.
+  - `surface.boundary` (`sketch`, `curves`, `continuity`, `crown`, `samples`, `u`, `v`, `name`): a loop patch through
+    2 to 4 sketch curves (two are a bridge's sides), crowned with two; or a network of u-curves (lofted) and v-curves
+    crossing them, from one or several sketches.
+  - `surface.fillet` (`a`, `b` as `{body, point}`, `radius`, `trim` both|first|none, `name`): each body cut where the
+    other meets it, the kept pieces sewn, and every seam rounded by an exact rolling ball; one side may be a solid,
+    whose face the ball rolls on and which never changes. Upstream's oracle areas hold within 1e-8.
+  - `surface.chamfer` (`a`, `b`, `distance`, `distance2` or `angle`, `flip`, `trim`, `name`): the same with a flat
+    bevel; the reference surface is the one whose normal at the seam points most up (most down with `flip`).
+  - Refused by name: ruled round corners and far handles, blend g3, bulge, align, closed chains and stitching onto a
+    solid, a boundary crown on three or four curves, a network's body edges and join, a fillet's or chamfer's
+    `extend`, expressions, `body_name`. A surface fillet with `trim: none` makes one body with its rounds inside, not
+    one body per seam.
+- **Kernel:** `faceInside` now picks a point clear of the face's edges, so an L-shaped face resolves to one face.
+- **References:** a ruled strip `ruled(<edge>)`, a blend `blend`, a boundary `boundary` with edges `boundary|side:<curve>`
+  or `boundary|u1`, a round `blend(<a's face>|<b's face>)`, a bevel `chamfer(…)`.
+- **Fixed in review:** a flat boundary patch or network whose side is several curves drawn against the loop kept every
+  curve (OCCT's wire builder skipped one that did not meet the wire yet), and a boundary refuses a face OCCT's checker
+  finds broken (`tests/sessions/extend-and-boundary-fixes`). An amend of a surface fillet or chamfer that keeps a
+  side's body, or that moves `trim` to or from none, no longer refuses itself.
+- **Tests and sessions:** `tests/surface-shape.test.ts` (upstream's oracle areas), the recorded session
+  `tests/sessions/surface-shape`, the demo `demos/shaping-between-bodies` (Surface modeling).
+
+## Unreleased: surfaces slice T3 (sweep and loft), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Completes slice **T3** of
+`docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, each with its `solid.*` twin).
+
+- **Three ported commands (`src/ops/sweeploft.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`, `src/kernel/replicad.ts`):**
+  `solid.sweep` is the one #82 (3D sketches, W9) brought to main while this slice was in review. The rebase kept
+  main's and dropped this slice's, whose `scale` and `touching` are not on it (TODOS).
+  - `surface.sweep` (`sketch`, `curves`, `profiles`, `path_sketch`, `path`, `orientation`, `scale`, `stays_surface`,
+    `name`): carries sketch curves along a chain of another sketch's curves into a capless surface body, from the
+    path's end nearest the profile. The curves turn with the path (perpendicular), keep their direction (parallel) or
+    keep their turn fixed by a direction; `scale` grows or shrinks them linearly to the end. Sharp corners are mitred.
+  - `solid.loft` (`sections`, `operation`, `targets`, `touching`, `name`): a solid through one profile per section
+    sketch, in order; ruled between two sections, smooth through three or more. The first or last section may be a
+    sketch point (an apex). Holes are lofted through their sections and cut.
+  - `surface.loft` (`sections` of curves or a profile, `faced`, `stays_surface`, `name`): a capless surface through
+    one chain per section.
+  - Refused by name: twist, rails, `rail_fit`, a body's edges as the path, path curves from several sketches, a body
+    face as a profile or section, `tip: tangent`, centerline, connectors, `leave`, continuity, crown, `sampled_ends`,
+    `new_component`, `keep_removed`, `whole_curves: false`, `body_name`.
+- **Kernel:** a path whose line meets an arc at a corner is swept with OCCT's transformed transition, because OCCT's
+  mitre fails there; since the rebase main's `solid.sweep` (`sweepPath`) falls back the same way, which the
+  `tests/sessions/sweep-loft` drag needs. A surface sweep whose path bends tighter than the curves reach is refused.
+- **References:** faces `side:<curve>` (one face per path curve, numbered by position), `start`, `end`; a surface's
+  open edges `<face>|start`, `|end`, `|rim`.
+- **Fixed in review:** sweep and loft sheets name their open edges by role (`start`, `end`, `rim`, `rim#2`), not by
+  position, so a reference survives an amend. A loft records each section's pick as the curves of its region, so an
+  earlier edit that makes another region larger no longer moves the loft to it (`tests/sessions/loft-picks`).
+- **Tests and sessions:** `tests/sweep-loft.test.ts` (closed-form volumes and areas; its `solid.sweep` cases now
+  check main's sweep), the recorded session `tests/sessions/sweep-loft`, the demo `demos/sweeping-and-lofting` (Solid modeling).
+
+## Unreleased: surfaces slice T3 (revolve), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements the revolve part of
+slice **T3** of `docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, each with its `solid.*` twin).
+
+- **Two ported commands (`src/ops/revolve.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`, `src/kernel/replicad.ts`):**
+  - `solid.revolve` (`sketch`, `profiles`, `axis`, `angle`, `angle2`, `direction: symmetric`, `to`, `operation`,
+    `targets`, `touching`, `name`): turns a sketch's profiles about an axis in the sketch's plane. The axis is a line of
+    the sketch, the sketch's x or y, a world axis, a line in space, a line of another sketch, a straight or circular
+    model edge, or a cylindrical face; each is read again on replay, so the revolve follows it. `to` turns to a point,
+    a plane through the axis (the first half met) or a flat face's plane. A join, cut or intersect works as an
+    extrude's.
+  - `surface.revolve` (`sketch`, `curves`, `profiles`, `axis`, the angles, `faced`, `stays_surface`, `name`): turns
+    sketch curves into a capless surface body, a face per curve.
+  - Refused by name: angle expressions, the `legacy_axis_start` convention, construction axes, cone or torus face
+    axes, `to` a plane that does not hold the axis, a body face as the profile, `new_component`, `keep_removed`,
+    `whole_curves: false`, `body_name`.
+- **References:** faces `side:<curve>`, `start`, `end`; a full turn's seam edges `seam:<face>`.
+- **Tests and sessions:** `tests/revolve.test.ts` (Pappus volumes and areas), the recorded session
+  `tests/sessions/revolve`, the demo `demos/turning-profiles` (Solid modeling).
+
+## Unreleased: surfaces slice T2 (trim, untrim, extend), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements slice **T2** of
+`docs/plans/2026-12-07-surfaces.md` (the surface editing tools).
+
+- **Three ported commands (`src/ops/surfacetools.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`, `src/kernel/replicad.ts`):**
+  - `surface.trim` (`body`, `keep`, and one of `plane`, `tool`, `curves` or `with` with `keep_with` and `stitch`): cuts
+    a surface body and keeps the pieces on the side of a point, or the regions holding several; `with` trims two
+    sheets by each other and can stitch the kept parts. `extend` on a mutual trim and the `face_normal` direction are
+    refused by name.
+  - `surface.untrim` (`face`, `holes`, `outer`, `in_place`, `name`): removes holes from a face (all, or one per picked
+    rim edge) and with `outer` restores the face's outer boundary, in place or as a new surface body.
+  - `surface.extend` (`edges`, `distance` or `up_to`, `mode` natural/tangent/curvature/law, `angle`, `neighbours`,
+    `stays_surface`): grows open edges by a distance or up to a plane, a face or a whole body (a body smaller than the
+    edge stops it at its nearest face's surface, upstream #31077). `up_to: "each_other"` and `extend_target` are refused
+    by name.
+- **References:** the three commands' faces and edges are referenceable by role (a cut edge `trim:<face>`, a strip
+  `extend:<edge>`, a rebuilt edge `untrim:<face>`).
+- **Fixed in review:** a mutual trim without stitch names each wall's edges by its own body, so extending the second
+  wall's cut edge no longer grows the first. An extension of one sheet of a body of several keeps the others; a
+  tangent or curvature extension of a closed rim goes all the way round (it spanned 15/16 of it); an edge along part
+  of a side of its face grows as a trimmed edge, not the whole side (`tests/sessions/extend-and-boundary-fixes`).
+- **Tests and sessions:** `tests/surface-edit.test.ts` (upstream's oracle areas), the recorded session
+  `tests/sessions/surface-edit`, the demo `demos/trimming-surfaces` (Surface modeling).
+
+## Unreleased: surfaces slice T1 (the import tools), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements slice **T1** of
+`docs/plans/2026-12-07-surfaces.md` (the tools for imported open shells; steps S3 and S4 were reordered into slices
+T1 to T5 on 2026-12-20). The STEP cases (an imported shell patched, stitched and thickened, a tool on face `f1`) came
+once STEP import was on main: see T5.
+
+- **Five ported commands (`src/ops/surfacetools.ts`, `src/ops/replay.ts`, `src/ops/cadops.ts`, `src/kernel/replicad.ts`):**
+  - `surface.stitch` (`bodies`, `tolerance`, `allow_open`, `name`): sews surface bodies into one; a shell that closes
+    becomes a solid. The first body's name and identity carry on unless `name` is given; an open result warns.
+  - `surface.unstitch` (`body`, `faces`, `name`): takes faces out of a body into one new body, a sheet per face.
+  - `surface.reverse_normal` (`body`, `faces`): flips faces of a surface body; a solid is refused.
+  - `surface.offset` (`faces`, `distance`, `chain`, `tolerance`, `stays_surface`, `name`): an offset copy of faces of
+    one body, or a solid between them and the copy.
+  - `surface.patch` (`sketch`/`profiles` or `edges` with `continuity` g0/g1/g2 per edge, `points`, `crown`, `name`):
+    fills sketch regions or a closed loop of a body's edges; `profiles_3d`, g3 and g4 are refused by name.
+- **References:** faces and edges of `surface.extrude`, `surface.thicken` and the five commands are referenceable by
+  role (`NAMED_STEPS`), and can be renamed, amended, rebound and retracted as fillet edges can.
+- **Thicken:** the curvature check samples a trimmed face inside its trim loops only, so a patch fill thickens. A
+  join's refusal of a surface operand names Stitch beside Thicken.
+- **Fixed in review:** an unstitch names an edge it opens `open:<face>` on each side, so a pick of the remaining
+  body's edge no longer edits the taken body (`tests/sessions/unstitch-edge-picks`).
+- **Tests and sessions:** `tests/surface-tools.test.ts`, the recorded session `tests/sessions/surface-tools`, the demo
+  `demos/closing-a-shell` (Surface modeling).
+
+
 ## Unreleased: an agent starts without the app and moves into it (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V10 of `docs/plans/2026-12-18-agent-views.md`, after
