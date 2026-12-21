@@ -365,7 +365,7 @@ describe("sketch tool logic", () => {
     // A drawing tool's box (upstream's 76 × 24 px, the size styles.css gives .valuebox) sits at +(-34, -11) from what it
     // measures, mirrored through the pointer where it would leave the drawing area (in_view, #2201), else pushed inside.
     const area = { width: 800, height: 600 };
-    const css = /\.valuebox \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
+    const css = /\.valuebox \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles/viewport.css", import.meta.url), "utf8"))![1]!;
     const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
     expect({ width: px("width"), height: px("height") }).toEqual(VALUE_BOX);
     expect(valueBoxAt({ x: 400, y: 300 }, area)).toEqual({ left: 366, top: 289 });

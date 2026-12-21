@@ -370,8 +370,9 @@
     position: fixed;
     z-index: 50;
     min-width: 210px;
-    max-height: calc(100vh - 12px);
+    max-height: calc(100vh - 8px);
     overflow-y: auto;
+    box-sizing: border-box;
     background: color-mix(in oklch, var(--color-popover) 96%, transparent);
     backdrop-filter: blur(12px);
     border: 1px solid var(--color-border);

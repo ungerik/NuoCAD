@@ -433,7 +433,7 @@ describe("the navigation bar's menus", () => {
   // limit or does not scroll, or a menu taller than the room below opens off the window's bottom; why_new=2026-12-08 ship
   // review (Codex structured P1); seam=none; no_claim=the scroll-into-view of a lit row (DOM only; Menu.tsx).
   it("keeps a menu longer than the window inside it, scrolling", () => {
-    const menu = /\.menu \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
+    const menu = /\.menu \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles/shell.css", import.meta.url), "utf8"))![1]!;
     expect(menu).toContain("max-height: calc(100vh - 8px)");
     expect(menu).toContain("overflow-y: auto");
     // The drop-down's rows at 24 px are taller than a 1000 px window: capped at 992 px it opens from the top.

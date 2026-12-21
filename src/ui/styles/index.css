@@ -3,14 +3,15 @@
 
    Cascade order:
    - theme, base: Tailwind v4 Preflight & theme tokens
-   - legacy: existing src/ui/styles.css during incremental Stages T0-T4 (beats Preflight, yields to Tailwind utilities)
-   - components, utilities: Base UI primitives and Tailwind utility classes
+   - components: NuoCAD shell, viewport/sketch overlays, and dialog styles
+   - utilities: Tailwind utility classes
 */
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 @import "@fontsource-variable/inter";
 @import "tailwindcss";
-@import "../styles.css" layer(legacy);
 @import "./shell.css";
+@import "./viewport.css";
+@import "./dialogs.css";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
@@ -262,6 +263,19 @@
 
 /* Scoped app root defaults so nuocad/ui/style.css stays polite inside embedding hosts (Decision 5). */
 @layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+
   .nuocad-root {
     font-family: var(--font-sans);
     font-size: 13px;
