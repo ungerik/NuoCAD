@@ -4,7 +4,8 @@
 // body outside the copy, and what the copy still uses outside (upstream's `notices`).
 
 import { ROOT_COMPONENT, type Folded, type FoldedStep } from "../log/document.js";
-import type { ReplayState } from "./replay.js";
+import type { Body, Topology, Vec3 } from "../kernel/types.js";
+import type { ReplayState, StepPart } from "./replay.js";
 
 /** One body moved by a `component.move_bodies` step that built: the body (by the step that made it, and its name in
  *  the move's params), the component it was in just before the move, and the one it went to. */
@@ -88,11 +89,12 @@ const BODY_KEYS = ["target", "targets", "tools", "bodies"] as const;
  * sketch outside a solid step builds from ("… retains an external sketch reference to <sketch>"); a body outside a step
  * names ("… retains external linked body <body>"); any other step outside ("… retains external feature reference
  * <step>"). `steps` are the original steps copied, `fresh` their copies' ids; `labelOf` names a step as the timeline
- * does (the copy's ids after landing, the original's for the outside).
+ * does (the copy's ids after landing, the original's for the outside). `inCopy`: steps outside whose references the copy
+ * no longer keeps (a frozen body's maker, and the producers rebindOnSnapshots gave the snapshot's faces).
  */
-export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<string, string>, root: string, folded: Folded, state: ReplayState, labelOf: (id: string) => string): Retained[] {
+export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<string, string>, root: string, folded: Folded, state: ReplayState, labelOf: (id: string) => string, inCopy: ReadonlySet<string> = new Set()): Retained[] {
   const byId = new Map(folded.steps.map((s) => [s.stepId, s]));
-  const outside = (id: unknown): id is string => typeof id === "string" && byId.has(id) && !fresh.has(id);
+  const outside = (id: unknown): id is string => typeof id === "string" && byId.has(id) && !fresh.has(id) && !inCopy.has(id);
   const bodyName = (maker: string): string => {
     for (const [name, b] of state.bodies) if (b.maker === maker) return name;
     return state.steps.find((r) => r.stepId === maker)?.bodyName ?? labelOf(maker);
@@ -157,3 +159,144 @@ export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<stri
   }
   return out;
 }
+
+/** The reads rebinding needs (Replayer.facesAtPoint, .pointInFace and .faceNormal). */
+export interface SnapshotReads {
+  facesAtPoint(body: Body, at: Vec3): number[];
+  pointInFace(body: Body, index: number): Vec3 | null;
+  faceNormal(body: Body, index: number): Vec3 | null;
+}
+
+/** Which of a body's lists a reference names, by the key it sits under: a sketch plane's or a hole's `face`, a fillet's
+ *  `edges`, a link's `edge` or `vertex`. */
+const REF_KINDS: Readonly<Record<string, "faces" | "edges" | "vertices" | "body">> = { face: "faces", faces: "faces", edge: "edges", edges: "edges", vertex: "vertices", vertices: "vertices", body: "body" };
+
+/** How far two points may lie apart and be one place: a STEP file written and read again moves them by about 1e-13 mm. */
+const SAME_POINT_MM = 1e-6;
+
+const apart = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** A role without the `#<n>` that tells apart entities between the same faces. */
+const unnumbered = (role: string) => role.replace(/#\d+$/, "");
+
+/** What rebindRefs reads and decides with. */
+export interface Rebinding {
+  /** The original's steps as they built their bodies (ReplayState.parts). */
+  readonly original: ReadonlyMap<string, readonly StepPart[]>;
+  /** The copy's steps as built so far (the state after the last step the copy landed). */
+  readonly current: () => ReadonlyMap<string, readonly StepPart[]>;
+  /** The copy's step a reference to `producer` (naming `role`, when it does) is to be found on, and the copy's maker of
+   *  the body it names, or undefined to leave the reference as it is: a frozen body's import for a producer outside the
+   *  copy, a copied producer whose role names the frozen body's faces by the original's ids. */
+  readonly target: (producer: string, role: string | undefined, part: StepPart | undefined) => { readonly step: string; readonly maker: string } | undefined;
+  readonly reads: SnapshotReads;
+  readonly labelOf: (id: string) => string;
+  /** Each original producer a reference was rebound from. */
+  readonly rebound: Set<string>;
+}
+
+/**
+ * `v` (a copied step's params or record) with each reference `target` sends elsewhere given the entity there that stands
+ * where the original stood (upstream's rebinding of anchors on frozen bodies, cc 1847-1921, which names the snapshot's
+ * faces by the STEP entities they were written from; the kernel's reader keeps no entity, so NuoCAD finds each by its
+ * place): a `{step, role}` or `{step, index}` is read where its producer built it (a face by a point inside it, an edge
+ * by its midpoint, a corner by its point, as replay reads them) and found on the target's body, a frozen body's import
+ * naming its faces `f1`, `f2`… in the file's order, its edges and corners by them. A fillet's `{all: <producer>}` and a
+ * body reference `{step}` take the target's step. A reference the target does not hold (the place is on no face of it,
+ * or on two) is the error.
+ */
+export function rebindRefs(v: unknown, r: Rebinding): { value: unknown } | { error: string } {
+  let error: string | null = null;
+  const refAt = (o: Record<string, unknown>, hint: "faces" | "edges" | "vertices" | "body" | undefined): Record<string, unknown> => {
+    const producer = o["step"] as string;
+    const ps = r.original.get(producer);
+    if (!ps?.length) return o;
+    const role = typeof o["role"] === "string" ? o["role"] : undefined;
+    const index = typeof o["index"] === "number" ? o["index"] : undefined;
+    if (role === undefined && index === undefined) {
+      const to = hint === undefined || hint === "body" ? r.target(producer, undefined, ps[0]) : undefined;
+      if (!to) return o;
+      r.rebound.add(producer);
+      return { ...o, step: to.step };
+    }
+    const kinds = hint && hint !== "body" ? [hint] : (["faces", "edges", "vertices"] as const);
+    let kind: "faces" | "edges" | "vertices" | undefined;
+    let part: StepPart | undefined;
+    if (index === undefined || kinds.length === 1) {
+      for (const k of kinds) {
+        part = ps.find((x) => (x.topology[k] ?? []).some((i) => (role !== undefined ? i.role === role : i.index === index)));
+        if (part) {
+          kind = k;
+          break;
+        }
+      }
+    }
+    const to = r.target(producer, role, part ?? ps[0]);
+    if (!to) return o;
+    const what = `${role ?? `#${index}`} of ${r.labelOf(producer)}`;
+    if (!part || !kind) {
+      error ??= `the reference ${what} names no ${index !== undefined ? "face, edge or corner it can tell (an index outside a face, edges or vertex key)" : "face, edge or corner of it"}`;
+      return o;
+    }
+    const there = r.current().get(to.step)?.find((x) => x.maker === to.maker);
+    let found: string | undefined;
+    if (there && kind === "faces") {
+      const info = part.topology.faces.find((f) => (role !== undefined ? f.role === role : f.index === index))!;
+      const at = r.reads.pointInFace(part.body, info.index - part.faceOffset) ?? info.center;
+      const hits = r.reads.facesAtPoint(there.body, at);
+      // A flat face a step covered the point of (a boss joined over it) is the one face in the same plane, facing the
+      // same way, as replay's locateFace finds it.
+      const own = hits.length ? hits : there.topology.faces.flatMap((f) => {
+        const k = f.index - there.faceOffset;
+        const n = r.reads.faceNormal(there.body, k);
+        const q = n && r.reads.pointInFace(there.body, k);
+        return n && q && n[0] * info.normal[0] + n[1] * info.normal[1] + n[2] * info.normal[2] > 1 - 1e-9 && Math.abs((q[0] - at[0]) * n[0] + (q[1] - at[1]) * n[1] + (q[2] - at[2]) * n[2]) < SAME_POINT_MM ? [k] : [];
+      });
+      if (own.length === 1) found = there.topology.faces.find((f) => f.index === own[0]! + there.faceOffset)?.role;
+    } else if (there && kind === "edges") {
+      const info = part.topology.edges.find((e) => (role !== undefined ? e.role === role : e.index === index))!;
+      const near = there.topology.edges.filter((e) => apart(e.midpoint, info.midpoint) < SAME_POINT_MM);
+      if (near.length === 1) found = near[0]!.role;
+      else {
+        // An edge another step made shorter keeps its two faces: the one edge between the faces at its midpoint.
+        const faces = r.reads.facesAtPoint(there.body, info.midpoint).map((k) => there.topology.faces.find((f) => f.index === k + there.faceOffset)?.role);
+        if (faces.length === 2 && faces.every((f) => f !== undefined)) {
+          const between = [...faces].sort().join("|");
+          found = there.topology.edges.filter((e) => unnumbered(e.role) === between).sort((a, b) => apart(a.midpoint, info.midpoint) - apart(b.midpoint, info.midpoint))[0]?.role;
+        }
+      }
+    } else if (there) {
+      const info = (part.topology.vertices ?? []).find((x) => (role !== undefined ? x.role === role : x.index === index))!;
+      const near = (there.topology.vertices ?? []).filter((x) => apart(x.point, info.point) < SAME_POINT_MM);
+      if (near.length === 1) found = near[0]!.role;
+    }
+    if (found === undefined) {
+      error ??= `${kind === "faces" ? "face" : kind === "edges" ? "edge" : "corner"} ${what} is not on the copy's ${part.name}${there ? "" : " (its step did not build)"}`;
+      return o;
+    }
+    r.rebound.add(producer);
+    const { index: _i, ...rest } = o;
+    void _i;
+    return { ...rest, step: to.step, role: found };
+  };
+  const walk = (x: unknown, hint: "faces" | "edges" | "vertices" | "body" | undefined): unknown => {
+    if (Array.isArray(x)) return x.map((y) => walk(y, hint));
+    if (x === null || typeof x !== "object") return x;
+    const o = x as Record<string, unknown>;
+    const keys = Object.keys(o);
+    if (typeof o["step"] === "string" && keys.every((k) => k === "step" || k === "role" || k === "index")) return refAt(o, hint);
+    if (keys.length === 1 && typeof o["all"] === "string") {
+      const ps = r.original.get(o["all"]);
+      const to = ps?.length ? r.target(o["all"], undefined, ps[0]) : undefined;
+      if (!to) return o;
+      r.rebound.add(o["all"]);
+      return { all: to.step };
+    }
+    return Object.fromEntries(Object.entries(o).map(([k, y]) => [k, walk(y, REF_KINDS[k])]));
+  };
+  const value = walk(v, undefined);
+  return error !== null ? { error } : { value };
+}
+
+/** Step ids (ULIDs) inside a string: a role names the faces of the steps that made them (`<maker>:<step>:side:c1`). */
+export const STEP_IDS_IN = /(?<![0-9A-Z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Z])/g;

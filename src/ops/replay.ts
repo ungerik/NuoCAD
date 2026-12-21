@@ -195,6 +195,10 @@ export interface ReplayState {
   readonly makerOf: ReadonlyMap<string, string>;
   /** Per maker whose body a step removed (a boolean consumed it), that step. */
   readonly consumedBy: ReadonlyMap<string, string>;
+  /** Per step that built bodies, each body as that step built it with its part of the step's topology (StepPart): what a
+   *  `{step, role}` reference of a later step names, read where it stood (component.paste_new rebinds references on a
+   *  frozen body, src/ops/pastenew.ts). */
+  readonly parts: ReadonlyMap<string, readonly StepPart[]>;
   readonly conflicts: readonly Conflict[];
   /** The sketch.create step whose sketch is open for editing (created on the path, not yet finished). */
   readonly openSketch: string | null;
@@ -716,7 +720,7 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved };

@@ -250,25 +250,22 @@ describe("component.paste_new and component.mirror (plan A1)", () => {
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Block"]);
   });
 
-  // Value: protects=Paste New refuses a copy it could not make whole: into the component itself, and of a component
-  // holding a body made outside it and moved in (upstream copies that body as frozen geometry, step PN3 of the
-  // extensions plan's Paste New of moved work), each without landing anything; fails_when=the copy lands inside its own
-  // source (a component inside itself), half-built, or takes the original body into itself (the probe of 2026-12-20);
-  // why_new=pre-landing review: only the happy path had a test; PN2 changed the second refusal's reason;
+  // Value: protects=Paste New refuses a copy into the component itself without landing anything, and copies a component
+  // holding a body made outside it and moved in as frozen geometry (step PN3 of the extensions plan's Paste New of moved
+  // work), the original body left where it is; fails_when=the copy lands inside its own source (a component inside
+  // itself), half-built, or takes the original body into itself (the probe of 2026-12-20); why_new=pre-landing review:
+  // only the happy path had a test; PN2 changed the second case's reason and PN3 made it a copy;
   // seam=cadops pasteNewComponent; no_claim=extension steps outside the component, a copied step that fails to build.
-  it("refuses a paste into the component itself and of a component holding a body moved in from outside", () => {
+  it("refuses a paste into the component itself, and copies a body moved in from outside as frozen geometry", () => {
     const { ops } = bracket();
     const rev = ops.getState().revision;
     expect(refused(ops.component.pasteNew({ component: "Bracket", parent: "Bracket" }, meta(ops, "into itself")), "BadParams").what).toMatch(/inside it/);
     expect(ops.getState().revision).toBe(rev);
     const holder = must(ops.component.create({ name: "Holder", parent: "root" }, meta(ops, "a holder"))).component!;
     must(ops.component.moveBodies({ bodies: ["Block"], component: "Holder" }, meta(ops, "the block into the holder")));
-    const before = ops.getState().revision;
-    const comps = ops.getState().components!.length;
-    expect(refused(ops.component.pasteNew({ component: "Holder" }, meta(ops, "a copy of the holder")), "BadParams").what).toMatch(/body Block was made outside Holder .*frozen geometry, not built yet \(PN3 of Paste New of moved work\)/);
-    expect(ops.getState().revision).toBe(before);
-    expect(ops.getState().components!.length).toBe(comps);
-    expect(ops.getState().bodies.map((b) => [b.name, b.component])).toEqual([["Block", holder]]);
+    const pasted = must(ops.component.pasteNew({ component: "Holder" }, meta(ops, "a copy of the holder")));
+    expect(pasted.frozen_bodies).toEqual(["Block"]);
+    expect(ops.getState().bodies.map((b) => [b.name, b.component])).toEqual([["Block", holder], ["Block (2)", pasted.component]]);
   });
 
   // Value: protects=upstream's component.mirror (owner decision 2026-12-20, in place of decision 23's reflected

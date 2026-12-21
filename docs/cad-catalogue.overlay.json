@@ -4798,13 +4798,15 @@
         "parent (default: the source placement's)",
         "in_place, parent_path, translate as occurrence.copy",
         "moved work (step PN2 of Paste New of moved work, as upstream): each step copied where it stands now (no component.move_features is copied); a component.move_bodies between two components of the copy copied with both ends in it; a body made in the copy and moved out removed in the copy where it left (a solid.remove, intent `<body> External Remove`), or at the copy's end when it is outside for another reason (`Assigned-out bodies`)",
-        "result: `notices` (always present) lists, as code retains_external, what the copy still uses outside, in upstream's words; `frozen_bodies` (empty until PN3)"
+        "a body made outside the component and moved into it, as component.from_bodies makes (step PN3, upstream freeze_body_snapshot): copied as frozen geometry, its STEP snapshot (the body right after the move that brought it in) an asset of the design imported by a file.import_body step (intent `<body> Base`) first in the copy of the component it came into, the entering move not copied; the copied steps' references to its faces, edges and corners rebound onto the snapshot's (`f1`, `f2`… in the file's order, found by place)",
+        "result: `notices` (always present) lists, as code retains_external, what the copy still uses outside, in upstream's words; `frozen_bodies` names the original bodies copied as frozen geometry"
       ],
       "rejectedModes": [
         "materials and styles (not ported)",
         "a component holding an extension step that lies outside the copy",
-        "a body made outside the component and moved into it, as component.from_bodies makes (upstream copies it as frozen geometry: step PN3)",
-        "a body that left the component and came back (step PN4)",
+        "a body that left the component and came back, a body made outside moved in or out of it more than once, one changed outside after it came in, and one that came in and is gone (step PN4: upstream freezes it again where it changed)",
+        "a mesh body moved into the component (upstream: \"Paste New of a reassigned mesh body is not supported yet\")",
+        "a frozen body's face, edge or corner a copied step names that the snapshot does not hold at that place",
         "a copy whose step would change or remove a body outside the copy (upstream: \"copy would modify a source body; external destructive dependencies are not supported\", \"copy would remove a source body outside its independent history\")"
       ],
       "dependencies": [],
@@ -4906,7 +4908,7 @@
             "items": {
               "type": "string"
             },
-            "description": "the bodies copied as frozen geometry, their features left with the original (upstream PasteNewResult.frozen_bodies; empty until step PN3)"
+            "description": "the bodies copied as frozen geometry, their features left with the original, by their names in the original as upstream names them (PasteNewResult.frozen_bodies; the copy's body takes the next free ` (n)` name)"
           },
           "notices": {
             "type": "array",

@@ -28,6 +28,7 @@ import type { ComparePictureParams, ComparedPicture } from "./commands/inspect.c
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
 import type { StlToStep, StlToStepParams } from "./commands/file.stl_to_step.js";
+import { withStepHeader } from "./step.js";
 import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
@@ -61,7 +62,7 @@ import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, t
 import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
-import { bodyMovesOf, retainedOf, sourceChangeOf, type BodyMove } from "./pastenew.js";
+import { bodyMovesOf, rebindRefs, retainedOf, sourceChangeOf, STEP_IDS_IN, type BodyMove, type Rebinding } from "./pastenew.js";
 import { REGISTRY } from "./commands/index.js";
 import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
@@ -228,7 +229,7 @@ export interface OpResult extends ParameterReply {
   readonly pending?: boolean;
   readonly placements?: readonly { readonly component: string; readonly occurrence: string; readonly name: string; readonly as?: "instance" | "opposite_hand" }[];
   /** component.paste_new (upstream PasteNewResult.frozen_bodies): the bodies copied as frozen geometry, their features left
-   *  with the original; always empty until step PN3 of the extensions plan's Paste New of moved work. */
+   *  with the original (step PN3 of the extensions plan's Paste New of moved work), by their names in the original. */
   readonly frozen_bodies?: readonly string[];
   /** component.delete: the steps of the deleted tree kept in the history because the components in `users` still use
    *  them (decision 63 of the extensions plan); absent when nothing outside uses the tree. */
@@ -1097,7 +1098,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), parameters: EMPTY_TABLE };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -2942,8 +2943,9 @@ export class PilotCadOps implements CadOps {
   /**
    * component.paste_new: an independent copy of a component, its history and the components inside it, placed where the
    * source is (or translated). Every step of the source's components on the path is landed again under a new step id, its
-   * params with every source step id replaced by the copy's (step ids are ULIDs, unique strings, so a replace of the string
-   * renames every reference and nothing else), body names given a free `(n)` suffix. One unit.
+   * params with every source step id replaced by the copy's (step ids are ULIDs, unique strings, so a replace of each,
+   * whole or inside a role, renames every reference and nothing else), body names given a free `(n)` suffix. A body made
+   * outside the tree and moved into it is a frozen import of its STEP snapshot (step PN3). One unit.
    */
   private pasteNewComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     const id = "component.paste_new";
@@ -2974,25 +2976,83 @@ export class PilotCadOps implements CadOps {
     const live = (s: FoldedStep) => !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && this.state.steps.find((x) => x.stepId === s.stepId)?.status !== "retracted";
     const moves = bodyMovesOf(this.folded, this.state, live);
     const leaving = new Set(moves.filter((m) => inside.has(m.from) && !inside.has(m.to)).map((m) => m.step.stepId));
-    const steps = this.folded.steps.filter((s) => live(s) && s.command !== "component.move_features" && !leaving.has(s.stepId) && (inside.has(s.stepId) && s.command === "component.create" ? true : inside.has(this.stepComponentOf(s.stepId))));
+    // A move that brings a body in from outside is not copied: the copy holds the body as frozen geometry where the move
+    // put it (step PN3; upstream replays the entering transfer as no move, transfer_into_copy cc 2177-2186). One that also
+    // moves bodies inside the tree is copied without the bodies that came in.
+    const entering = moves.filter((m) => !inside.has(m.from) && inside.has(m.to));
+    const enteringOnly = new Set(entering.filter((m) => moves.every((x) => x.step !== m.step || (!inside.has(x.from) && inside.has(x.to)))).map((m) => m.step.stepId));
+    const steps = this.folded.steps.filter((s) => live(s) && s.command !== "component.move_features" && !leaving.has(s.stepId) && !enteringOnly.has(s.stepId) && (inside.has(s.stepId) && s.command === "component.create" ? true : inside.has(this.stepComponentOf(s.stepId))));
     const outside = steps.find((s) => s.owner !== undefined && !steps.some((x) => x.stepId === s.owner));
     if (outside) return fail(occurrenceRefused(id, "/component", `step ${outside.stepId} was generated by extension step ${outside.owner}, which is not in the component: copy the component that holds the extension step`, params["component"]));
     const copied = new Set(steps.map((s) => s.stepId));
     const sourceNames = featureNamesOf(this.folded, this.state.deletedSteps);
     const sourceLabel = (sid: string) => this.stepLabel(sourceNames, sid);
     const treeName = this.componentNameOf(occ.component);
-    // A body that came into the tree from outside: upstream copies it as frozen geometry (freeze_body_snapshot, cc 648),
-    // step PN3; one that left and came back is frozen again where it comes back (cc 1104), step PN4.
+    // A body made in the tree that left it and came back: upstream freezes it again where it comes back (cc 1104), step PN4.
     for (const [i, m] of moves.entries()) {
       if (inside.has(m.from) || !inside.has(m.to)) continue;
       const left = moves.slice(0, i).find((x) => x.maker === m.maker && inside.has(x.from) && !inside.has(x.to));
       if (copied.has(m.maker) && left) {
         return fail(occurrenceRefused(id, "/component", `body ${m.name} left ${treeName} (step ${left.step.stepId}) and came back (step ${m.step.stepId}): a copy freezes it again where it comes back, not built yet (PN4 of Paste New of moved work)`, params["component"]));
       }
-      return fail(occurrenceRefused(id, "/component", `body ${m.name} was made outside ${treeName} (by ${sourceLabel(m.maker)}) and moved in by step ${m.step.stepId}: a copy holds it as frozen geometry, not built yet (PN3 of Paste New of moved work)`, params["component"]));
+    }
+    // A body made outside the tree that is in it now is copied as frozen geometry (step PN3; upstream freeze_body_snapshot,
+    // cc 648, and the loop that picks each body's state, cc 981-1034): the body as it stood right after the move that
+    // brought it in; with no such move, just before the first copied step that changes it, else as it is now. `cut` is
+    // where the log is cut to read it there.
+    const resultOf = new Map(this.state.steps.map((r) => [r.stepId, r]));
+    const changes = (stepId: string, maker: string): boolean => {
+      const r = resultOf.get(stepId);
+      return stepId !== maker && r?.status === "ok" && ((r.bodies ?? []).some((b) => b.maker === maker) || this.state.makerOf.get(stepId) === maker);
+    };
+    const frozen: { readonly maker: string; readonly name: string; readonly entry: BodyMove | undefined; readonly cut: number }[] = [];
+    for (const [name, b] of this.state.bodies) {
+      if (!inside.has(b.component) || copied.has(b.maker)) continue;
+      const ins = entering.filter((m) => m.maker === b.maker);
+      const outs = moves.filter((m) => m.maker === b.maker && inside.has(m.from) && !inside.has(m.to));
+      if (ins.length > 1 || outs.length) {
+        return fail(occurrenceRefused(id, "/component", `body ${name} was made outside ${treeName} (by ${sourceLabel(b.maker)}) and moved in or out of it ${ins.length + outs.length} times: a copy freezes it again where it comes back, not built yet (PN4 of Paste New of moved work)`, params["component"]));
+      }
+      const entry = ins[0];
+      let first: number | undefined;
+      for (const [k, s] of this.folded.steps.entries()) {
+        if (!live(s) || !changes(s.stepId, b.maker)) continue;
+        if (copied.has(s.stepId)) {
+          // Upstream bases the copy on the body after the move, so a copied step that changed it before would change it
+          // twice; it changed the original's body outside the tree (cc 2004).
+          if (entry && k < entry.index) return fail(occurrenceRefused(id, "/component", `copy would modify a source body; external destructive dependencies are not supported: ${sourceLabel(s.stepId)} changes ${name} before step ${entry.step.stepId} moves it into ${treeName}`, params["component"]));
+          first ??= k;
+        } else if (entry && k > entry.index) {
+          return fail(occurrenceRefused(id, "/component", `body ${name} was changed outside ${treeName} by ${sourceLabel(s.stepId)} after step ${entry.step.stepId} moved it in: a copy freezes it again where it changed, not built yet (PN4 of Paste New of moved work)`, params["component"]));
+        }
+      }
+      frozen.push({ maker: b.maker, name, entry, cut: entry ? entry.index + 1 : (first ?? this.folded.steps.length) });
+    }
+    for (const m of entering) {
+      if (frozen.some((f) => f.maker === m.maker) || copied.has(m.maker)) continue;
+      return fail(occurrenceRefused(id, "/component", `body ${m.name} came into ${treeName} (step ${m.step.stepId}) and is no longer in it: a copy removes it where it changed, not built yet (PN4 of Paste New of moved work)`, params["component"]));
+    }
+    const frozenMakers = new Set(frozen.map((f) => f.maker));
+    // Each frozen body as it stood at its cut: the log replayed up to there (every parameter step kept, since the table
+    // is design-wide), each cut once.
+    const cuts = new Map<number, ReplayState>();
+    const stateAt = (cut: number): ReplayState => {
+      if (cut >= this.folded.steps.length) return this.state;
+      let st = cuts.get(cut);
+      if (!st) cuts.set(cut, (st = this.replayer.replay({ ...this.folded, steps: [...this.folded.steps.slice(0, cut), ...this.folded.steps.slice(cut).filter((s) => isParameterCommand(s.command))] }, [])));
+      return st;
+    };
+    const bases: { readonly maker: string; readonly name: string; readonly at: string; readonly body: Body; readonly component: string }[] = [];
+    for (const f of frozen) {
+      const found = [...stateAt(f.cut).bodies].find(([, x]) => x.maker === f.maker);
+      if (!found) return fail(occurrenceRefused(id, "/component", `body ${f.name} is not built where the copy would freeze it${f.entry ? ` (right after step ${f.entry.step.stepId})` : ""}`, params["component"]));
+      const [at, base] = found;
+      if (isMeshBody(base.body)) return fail(occurrenceRefused(id, "/component", `Paste New of a reassigned mesh body is not supported yet: ${f.name}`, params["component"]));
+      if (!inside.has(base.component)) return fail(occurrenceRefused(id, "/component", `reassigned baseline is outside copied component graph: ${f.name} is in ${this.componentNameOf(base.component)} where the copy would freeze it`, params["component"]));
+      bases.push({ maker: f.maker, name: f.name, at, body: base.body, component: base.component });
     }
     // A copied step that changes or removes a body outside the copy would change the original again (cc 2001, 2004).
-    const change = sourceChangeOf(steps.map((s) => s.stepId), (m) => copied.has(m), this.state);
+    const change = sourceChangeOf(steps.map((s) => s.stepId), (m) => copied.has(m) || frozenMakers.has(m), this.state);
     if (change) {
       const body = [...this.state.bodies].find(([, b]) => b.maker === change.maker)?.[0] ?? this.state.steps.find((r) => r.stepId === change.maker)?.bodyName ?? sourceLabel(change.maker);
       const why = change.kind === "modify" ? "copy would modify a source body; external destructive dependencies are not supported" : "copy would remove a source body outside its independent history";
@@ -3001,12 +3061,16 @@ export class PilotCadOps implements CadOps {
     // A body made in the copy that left the tree: the copy removes its own where it left (cc 1083), in the copy of the
     // component it left, between the copied steps around the move.
     const departures = moves.filter((m) => inside.has(m.from) && !inside.has(m.to) && copied.has(m.maker));
-    const plan: ({ readonly copy: FoldedStep } | { readonly departure: BodyMove })[] = [];
+    // A frozen body's import lands first among the copy's steps of the component it was frozen in, right after the
+    // component.create that makes that component's copy (upstream adds it before the copied history, cc 1012).
+    const plan: ({ readonly copy: FoldedStep } | { readonly departure: BodyMove } | { readonly freeze: string })[] = [];
     {
       let d = 0;
       for (const [index, s] of this.folded.steps.entries()) {
         while (d < departures.length && departures[d]!.index <= index) plan.push({ departure: departures[d++]! });
-        if (copied.has(s.stepId)) plan.push({ copy: s });
+        if (!copied.has(s.stepId)) continue;
+        plan.push({ copy: s });
+        if (s.command === "component.create") for (const b of bases) if (b.component === s.stepId) plan.push({ freeze: b.maker });
       }
       while (d < departures.length) plan.push({ departure: departures[d++]! });
     }
@@ -3033,8 +3097,79 @@ export class PilotCadOps implements CadOps {
       if (s.command === "component.create" || s.command === "component.rename" || s.command === "sketch.create") continue;
       if (typeof s.params["name"] === "string" && s.params["name"].trim() && taken.has(s.params["name"])) allocBodyName(s.params["name"]);
     }
+    for (const b of bases) allocBodyName(b.at);
+    // The frozen bodies' snapshots (upstream freeze_body_snapshot): each body written as a STEP file of its own (the
+    // kernel's writeStep, NuoCAD's header), put in the design's assets as an imported file is, and read back as the
+    // copy's file.import_body will read it. An asset added here is let go when the copy lands (the log names it then) and
+    // dropped when it does not.
+    const added: string[] = [];
+    const letGo = (landed: boolean) => {
+      for (const a of added) if (landed) this.assets.release(a);
+      else this.dropAsset(a);
+    };
+    const snapshots = new Map<string, { readonly step: string; readonly path: string; readonly name: string; readonly as: string; readonly component: string }>();
+    for (const b of bases) {
+      let text: string;
+      try {
+        text = withStepHeader(this.replayer.stepText(`${b.at} independent base`, [{ name: b.at, body: b.body }]), { fileName: `${b.at} independent base.step` });
+      } catch (e) {
+        letGo(false);
+        return fail(occurrenceRefused(id, "/component", `the frozen copy of ${b.name} could not be written as STEP: ${e instanceof Error ? e.message : String(e)}`, params["component"]));
+      }
+      const asset = this.addAsset(new TextEncoder().encode(text));
+      if (!asset.ok) {
+        letGo(false);
+        return asset;
+      }
+      added.push(asset.value.asset);
+      const read = this.replayer.stepFile(asset.value.asset, "z", "file");
+      if ("error" in read || read.shapes.length !== 1) {
+        letGo(false);
+        return fail(occurrenceRefused(id, "/component", `the frozen copy of ${b.name} does not read back as one body: ${"error" in read ? read.error : `${read.shapes.length} bodies`}`, params["component"]));
+      }
+      snapshots.set(b.maker, { step: this.mintStep(), path: asset.value.asset, name: b.name, as: renamed.get(b.at)!, component: b.component });
+    }
+    // A copied move that also brought frozen bodies in moves only the others.
+    const given = new Map<string, { readonly params: Record<string, unknown>; readonly decided: Decided | undefined }>();
+    for (const s of steps) {
+      let p = s.params;
+      let d = s.decided;
+      if (s.command === "component.move_bodies" && Array.isArray(d?.["bodies"])) {
+        const came = new Set(entering.filter((m) => m.step === s && frozenMakers.has(m.maker)).map((m) => m.maker));
+        if (came.size) {
+          const keep = (d["bodies"] as unknown[]).map((m) => !(typeof m === "string" && came.has(m)));
+          p = { ...p, bodies: (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]) : []).filter((_, i) => keep[i] !== false) };
+          d = { ...d, bodies: (d["bodies"] as unknown[]).filter((_, i) => keep[i]) };
+        }
+      }
+      if (p !== s.params || d !== s.decided) given.set(s.stepId, { params: p, decided: d });
+    }
+    const frozenStep = new Map([...snapshots].map(([maker, x]) => [maker, x.step]));
+    // The copied steps' references to a frozen body's faces, edges and corners, given the snapshot's as each step lands
+    // (cc 1847-1921): those of a producer outside the copy that built the body, those of a copied step that changed it,
+    // and those of a copied step whose role names the body's faces by the original's ids (a join into another body).
+    const touchesFrozen = (sid: string) => !copied.has(sid) && (frozenMakers.has(sid) || (this.state.parts.get(sid) ?? []).some((x) => frozenMakers.has(x.maker)));
+    const sourceParts = this.state.parts;
+    const rebinding: Rebinding = {
+      original: sourceParts,
+      current: () => this.state.parts,
+      target: (producer, role, part) => {
+        if (!part) return undefined;
+        const frozenAs = frozenStep.get(part.maker);
+        if (!copied.has(producer)) return frozenAs !== undefined ? { step: frozenAs, maker: frozenAs } : undefined;
+        // A copied step's faces on the frozen body keep the original's roles where it did not change them (a fillet's
+        // `top`), which the copy's step names after the snapshot's.
+        const maker = fresh.get(part.maker) ?? frozenAs;
+        if (maker === undefined) return undefined;
+        return frozenAs !== undefined || (role !== undefined && (role.match(STEP_IDS_IN) ?? []).some(touchesFrozen)) ? { step: fresh.get(producer)!, maker } : undefined;
+      },
+      reads: this.replayer,
+      labelOf: sourceLabel,
+      rebound: new Set(),
+    };
+    // Every step id of the copy in a param, whole or inside a string (a role names the faces of the steps that made them).
     const remap = (v: unknown): unknown => {
-      if (typeof v === "string") return fresh.get(v) ?? v;
+      if (typeof v === "string") return fresh.get(v) ?? frozenStep.get(v) ?? v.replace(STEP_IDS_IN, (t) => fresh.get(t) ?? t);
       if (Array.isArray(v)) return v.map(remap);
       if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x)]));
       return v;
@@ -3053,10 +3188,20 @@ export class PilotCadOps implements CadOps {
     const copyName = rawCopyBase.length + copySuffix.length <= MAX_COMPONENT_NAME_CHARS
       ? `${rawCopyBase}${copySuffix}`
       : `${rawCopyBase.slice(0, MAX_COMPONENT_NAME_CHARS - copySuffix.length).trimEnd()}${copySuffix}`;
-    return this.inUnit(meta, (next) => {
+    const landed = this.inUnit(meta, (next) => {
       const copyOf = (maker: string): string | undefined => [...this.state.bodies].find(([, b]) => b.maker === maker)?.[0];
       const removedOut = new Set<string>();
       for (const item of plan) {
+        if ("freeze" in item) {
+          // Upstream's `<body> Base` import of `<body> independent base` (a feature name and file there; the step's
+          // intent and the STEP file's product here).
+          const f = snapshots.get(item.freeze)!;
+          const r = this.appendOp("file.import_body", { path: f.path, solid: 1, name: f.as }, next(`${f.name} Base`), f.step, undefined, remap(f.component) as string);
+          if (!r.ok) return r;
+          const made = this.state.steps.find((x) => x.stepId === f.step);
+          if (made?.status !== "ok") return fail(evaluationFailed(f.step, "file.import_body", `the frozen copy of ${f.name} did not build: ${made?.error ?? made?.status ?? "not on the path"}`));
+          continue;
+        }
         if ("departure" in item) {
           // Upstream's `<body> External Remove` (a feature name there; the step's intent here).
           const m = item.departure;
@@ -3070,7 +3215,18 @@ export class PilotCadOps implements CadOps {
           continue;
         }
         const s = item.copy;
-        let p = remap(structuredClone(s.params)) as Record<string, unknown>;
+        const own = given.get(s.stepId);
+        let source = own?.params ?? s.params;
+        let recorded = own ? own.decided : s.decided;
+        if (snapshots.size) {
+          const rp = rebindRefs(source, rebinding);
+          const rd = recorded ? rebindRefs(recorded, rebinding) : { value: undefined };
+          const bad = "error" in rp ? rp.error : "error" in rd ? rd.error : null;
+          if (bad !== null) return fail(occurrenceRefused(id, "/component", `${sourceLabel(s.stepId)} cannot be copied onto the frozen copy: ${bad}`, params["component"]));
+          source = (rp as { value: unknown }).value as Record<string, unknown>;
+          recorded = (rd as { value: unknown }).value as Decided | undefined;
+        }
+        let p = remap(structuredClone(source)) as Record<string, unknown>;
         if (s.stepId === root) {
           const { transform: _t, grounded: _g, mirror: _m, ...rest } = p;
           void _t, void _g, void _m;
@@ -3088,7 +3244,7 @@ export class PilotCadOps implements CadOps {
           }
         }
         const comp = s.stepId === root ? parent : (remap(this.stepComponentOf(s.stepId)) as string);
-        const decided = s.decided ? (remap(structuredClone(s.decided)) as Decided) : undefined;
+        const decided = recorded ? (remap(structuredClone(recorded)) as Decided) : undefined;
         const owned = s.owner !== undefined && s.local !== undefined ? { owner: fresh.get(s.owner)!, local: s.local } : null;
         const outer = this.owning;
         this.owning = owned;
@@ -3123,9 +3279,11 @@ export class PilotCadOps implements CadOps {
       const o = this.state.occurrences.get(copy)!;
       // What the copy still uses outside (upstream's notices, cc 1670-1830), after the notices of the entry itself.
       const names = featureNamesOf(this.folded, this.state.deletedSteps);
-      const retained: Notice[] = retainedOf(steps, fresh, root, this.folded, this.state, (sid) => this.stepLabel(names, sid)).map((r) => ({ code: "retains_external", what: r.what, entities: [r.step, r.target] }));
-      return ok({ ...this.placementReply(last.value, copy), operationId: meta.operationId, feature: copy, placements: [{ component: copy, occurrence: copy, name: occurrenceName(this.componentNameOf(copy), o.number) }], frozen_bodies: [], notices: [...(last.value.notices ?? []), ...retained] });
+      const retained: Notice[] = retainedOf(steps, fresh, root, this.folded, this.state, (sid) => this.stepLabel(names, sid), new Set([...frozenMakers, ...rebinding.rebound])).map((r) => ({ code: "retains_external", what: r.what, entities: [r.step, r.target] }));
+      return ok({ ...this.placementReply(last.value, copy), operationId: meta.operationId, feature: copy, placements: [{ component: copy, occurrence: copy, name: occurrenceName(this.componentNameOf(copy), o.number) }], frozen_bodies: bases.map((b) => b.name), notices: [...(last.value.notices ?? []), ...retained] });
     });
+    letGo(landed.ok);
+    return landed;
   }
 
   /**
