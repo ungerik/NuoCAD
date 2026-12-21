@@ -1229,9 +1229,9 @@ its bytes in the assets, which are content-addressed. So a link is two things th
 | Command | Runs in | What it does |
 |---|---|---|
 | `file.insert_step` `link` | the core, with the host filling the record | as above |
-| `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `file` as stored, `asset`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, `ambiguous` with both paths, or `needs_permission` in a browser) and `reason`, as upstream's |
-| `component.update_links` | the host (a file-io handler in the MCP server, an action in the app) | for `component`, `components` or every link: reads the file; one not found or unreadable is in `failed` and keeps its bodies; one whose SHA-256 is its asset's is `unchanged` without being parsed (the asset's name is its hash; upstream parses again); each changed one is added as an asset. Then one call of `component.apply_link_update` with every changed import. Answers upstream's fields and the `report` below |
-| `component.apply_link_update` | the core | `updates: [{step, path, link?}]`, assets the host already added: first checks the assets the log keeps plus every new one together against the project's limits and refuses the whole update, naming the size it would reach, before writing anything (`asset.add` checks each asset alone, and an asset no entry names is not saved); then matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
+| `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `path` (`assets/<sha256>.step`), `file` as stored, optional `relative`, `handle`, and `read_at`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, `ambiguous` with both paths, or `needs_permission` in a browser) and `reason`, as upstream's |
+| `component.update_links` | the host (a file-io handler in the MCP server, an action in the app) | for `component`, `components` (at most 1,000) or every link: reads the file; one not found or unreadable is in `failed` and keeps its bodies; one whose SHA-256 is its asset's is `unchanged` without being parsed (the asset's name is its hash; upstream parses again); each changed one is added as an asset. Then one call of `component.apply_link_update` with every changed import. Answers upstream's fields and the `report` below |
+| `component.apply_link_update` | the core | `updates: [{step, path, link?, body_index?}]` (1 to 1,000 entries, nullable `link`), assets the host already added: `asset.add` checks pending additions too (so an oversized file can fail individually while other updates proceed), and `apply_link_update` checks the assets the log keeps plus every new one together against the project's limits and refuses the whole update, naming the size it would reach, before writing anything; then matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
 | `component.relink` | the host | another file for a STEP link (decision 57; upstream refuses): `link` changes and, when the bytes differ, `path` with it, through `component.apply_link_update`, so it is matched as an update is |
 | `component.break_link` | the core | an amend that removes `link`; the bodies, their faces and every reference stay, with upstream's notice that a STEP file has no history |
 
@@ -1298,7 +1298,8 @@ and answers most of those conflicts itself:
     body as a whole can be referenced, and a matched mesh body keeps its step and those references.
   A matched body keeps its local, so its step id, and keeps the name it had (a rename in the new file is not followed).
   A new body gets `body-<next>`; an old body not found again leaves `bodies`, its step goes, and references into it are
-  orphans. An import whose one `body_index` body is not found again keeps its copy and is listed in `failed`.
+  orphans. An import whose one `body_index` body is not found again keeps its copy and is listed in `failed` (when
+  every submitted import fails matching, `component.apply_link_update` refuses with `Disabled`).
 - **Faces within a matched body,** in three tiers (after brepjs's `shapeRef`, `docs/cad-landscape.md` "Topological
   naming: eleven answers": never silently the wrong entity). Every tier matches one to one: an old face whose best new
   face is also another old face's best, or a new face two old faces would take, is ambiguous.
@@ -1466,18 +1467,20 @@ What the build settled that the plan above left open, and where it departs from 
 - **The report** names parts, placements and bodies by name (a body by the name it has in the design, a placement as
   `<component> (<step>)`); `conflicts` holds the steps and requirements whose references into the import the update
   could not carry.
-- **The MCP server** writes `relative` against its root, the design's folder, and reads links only below it
-  (`nodeLinkFiles`, `src/mcp/files.ts`; `linkHandlers`, `src/mcp/links.ts`).
+- **The MCP server** keeps its confinement boundary at the startup root (`nodeLinkFiles`, `src/mcp/files.ts`;
+  `linkHandlers`, `src/mcp/links.ts`) and resolves/writes `relative` against the open design file's folder (tracked
+  dynamically via `onFile` across `doc.open` and `file.save`).
 - **The app** (`src/ui/linkHandles.ts`, `src/ui/links.ts`, `src/ui/dialogs/UpdateLinksDialog.tsx`): a browser without
   file handles (Firefox, Safari, the file input) still links an inserted STEP file, by its name only, as "In the
-  browser" has it (its badge Unchecked, Relink… gives it a handle); "Where a link lives" had `link` default to false
-  without a way to read the file again, and the owner chose the link by name on 2026-12-21. Update does not open a
-  picker for such a link (a browser allows one picker per click): it lists it as not updated and points at the row's
-  Relink…. A file whose size and time did not change is not read again when the window regains focus. The dialog shows
-  the Read column (`read_at`), warnings in the report, and a `Pick again…` button on each conflict row (opening the
-  step's editor). The notice is drawn over the viewport, as the wheel hint is, since the status line has no action,
-  and updates on File › Open, Take over and New Design (clearing on New Design); handles are pruned under the four
-  rules in "In the browser".
+  browser" has it (its badge stays Unchecked; Relink… refreshes the copy there without adding a handle); "Where a link
+  lives" had `link` default to false without a way to read the file again, and the owner chose the link by name on
+  2026-12-21. Update does not open a picker for such a link (a browser allows one picker per click): it lists it as not
+  updated and points at the row's Relink…. A file whose size and time did not change is not read again when the window
+  regains focus. The dialog shows the Read column (`read_at`), warnings in the report, and a `Pick again…` button on
+  each feature conflict row (opening the step's editor; requirement conflicts omit `Pick again…` and clicking their
+  label focuses the requirement). The notice is drawn over the viewport, as the wheel hint is, since the status line
+  has no action, and updates on File › Open, Take over and New Design (clearing on New Design); handles are pruned
+  under the four rules in "In the browser".
 - **Agent parity in the app** (`src/ui/agent/links.ts`): an agent connected through the app's Agent access reads
   `component.links` with its host fields (`found`, `changed`, `state`, `reason`), runs `component.update_links`
   through the `file` tool for handles the browser lets the page read without asking (`queryPermission: "granted"`),
@@ -1491,8 +1494,8 @@ What the build settled that the plan above left open, and where it departs from 
 Planned in full 2026-12-20 on the A3a branch, after A3a was built. Upstream read at `b01cd951` (CL is
 `crates/engine/src/cmd/component_link.rs`, EX `crates/engine/src/cmd/component_extract.rs`, DL
 `crates/engine/src/cmd/design_link.rs`). Four points were the owner's, decided as decisions 64 to 67 at the end of this section; the rest
-below is recommended and not put to the owner. A3b waits for A2 (references across components, #78),
-whose frames and occurrence paths a reference into a placed linked design reads.
+below is recommended and not put to the owner. A2 (references across components, #78), whose frames and occurrence
+paths a reference into a placed linked design reads, is now merged on `main`, so A3b is unblocked.
 
 ##### What upstream does
 

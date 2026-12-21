@@ -108,7 +108,9 @@ nothing; `execute` refuses a read with `BadParams` at `/`.
 `removed_bodies`, `created.{points,curves,constraints,dimensions}`) and adds NuoCAD's stamps
 (`revision`, `head`, `operationId`), what the step exposes for later references (`faces[]`,
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
-the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warnings[]` (open
+the `EvaluationFailed` error; for an orphaned binding the `conflict`), link-command results
+(`link_update` with `{report, failed, warnings?}` from `component.apply_link_update` /
+`PilotCadOps.component.applyLinkUpdate`, and `break_link` from `component.break_link`), and `warnings[]` (open
 conflicts and unbuildable steps elsewhere on the path, and every requirement that fails, conflicts or is unknown
 (2026-12-18), at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
@@ -265,11 +267,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-21 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 177 params schemas, 388 of 565 fell
-back to a draft from the params doc (613 params were opaque and carry only a description; every draft
-validates as JSON Schema), 717,518 bytes of serialised tool definitions (686,869 earlier that day, with 146 params
++ 6 non-catalogue), 182 params schemas (authored or registry), 383 of 565 fell
+back to a draft from the params doc (600 params were opaque and carry only a description; every draft
+validates as JSON Schema), 725,370 bytes of serialised tool definitions (717,518 on 2026-12-20 with 177 params
+schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
 schemas (A1); 657,678 earlier that day before the mesh
@@ -543,9 +546,10 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
-sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
-command takes and to every call the recorded sessions and oracle cases make), the cap-role
+Draft until their units are ported: every `paramsSchema: null` entry (currently 383 of 565 commands in the overlay;
+182 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+`tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
+oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,
 `through_all2`, `taper` and `taper2` were ported 2026-12-14 (CHANGELOG "Extrude extents"); `to2`, `from`, `to_next`
 and the start offset stay refused.

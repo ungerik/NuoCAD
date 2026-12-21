@@ -181,7 +181,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** A3a (linked STEP files) landed (CHANGELOG "linked STEP files"). Left:
   - **A3b, linked designs** (`component.insert_design` of a `.nuocad`, `component.set_link_parameters`): planned in full
-    in the plan's "Linked designs (A3b)" (decisions 64 to 67), waiting on A2 (references across components, #78). L.
+    in the plan's "Linked designs (A3b)" (decisions 64 to 67); A2 (references across components, #78) is now merged, so
+    A3b is ready to build. L.
   - **The app's Update Links** leaves out, as smaller than the plan: a picker for a link with no handle inside Update
     (a browser allows one picker per click; Relink… does it), and an in-viewport conflict-picking flow beyond opening
     the conflicting step's editor (`Pick again…` in the report opens it). S each.
@@ -190,9 +191,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     prompting, but cannot run `component.relink` (refused `Unavailable`) or grant ungranted handles: a browser gives a
     page no file by its path and opens its file picker or permission prompt only on the person's click. The MCP server
     runs all of them. (Browser limitation, not fixable in a web page; an Electron edition can read paths directly.)
-  - **`component.links` for an import whose own component is gone** falls back to the root component. A2 (#78) keeps
-    such an import when its component is deleted while another component uses its bodies (decision 63): fix it, and
-    test Update Links on such an import, when this branch is rebased on A2. S.
+  - **`component.links` for an import whose own component is gone** falls back to the root component when A2's
+    `component.delete` keeps the import alive because another component uses its bodies (decision 63). `component.break_link`
+    now handles a single orphaned import via `root`, but `component.links` and multi-orphan disambiguation (`chooseLinks` /
+    Update Links) still need dedicated handling and tests. S.
   - **References that do not follow:** a reference by index its step recorded no role for (a fillet's edge picks
     follow), an `edge:<k>`, and a bare face role with two changed imports behind it stay conflicts ("A3a as built"). A
     face split in two or two merged are not found, by design. S to M each, if a fixture asks for it.

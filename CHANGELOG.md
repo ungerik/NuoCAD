@@ -13,8 +13,9 @@ the build settled in "A3a as built"). Upstream: `crates/engine/src/cmd/component
 
 - **A link is a value of the import (`file.insert_step` `link`):** `{file, relative?, handle?}`, written by the host
   that read the file; the copy the design builds from stays the asset `assets/<sha256>.step`, so a design opens and
-  builds the same with the file or without it. The MCP server links every STEP file it reads by path (`relative`
-  against its root); the core refuses a bare `link: true`.
+  builds the same with the file or without it. The MCP server defaults every STEP file read by path to linked (`link:
+  false` opts out, and amending an unlinked import keeps it unlinked unless `link` is enabled), recording `relative`
+  against the open design file's folder (tracked across `doc.open` and `file.save`); the core refuses a bare `link: true`.
 - **Commands:** `component.links` (a read; the MCP server adds found, changed, state and reason), `component.update_links`
   and `component.relink` (the host's: they read the files, add the changed ones as assets and make one
   `component.apply_link_update`), `component.apply_link_update` (NuoCAD's own, the core's matching and one undo unit)
@@ -36,14 +37,18 @@ the build settled in "A3a as built"). Upstream: `crates/engine/src/cmd/component
   an update that matched all its faces. A look on an imported face follows its face as any reference does.
 - **References a step no longer holds:** a resolution of a reference the step had stopped holding is no longer checked
   against a changed file, and drops out of the fold when the step is amended, so it cannot come back to life.
-- **The app (`src/ui/links.ts`, `src/ui/dialogs/UpdateLinksDialog.tsx`, `src/ui/viewport/LinksNotice.tsx`):** Insert STEP
-  keeps a link, the file's handle kept in IndexedDB under the link's `handle` id (a browser without file handles links
-  by name only, Unchecked until Relink…); the browser tree badges each linked component Linked, Changed, Missing or
-  Unchecked, checked on open, when the links change and when the window regains focus, without ever asking for
-  permission; a notice on open names the changed and missing files with an Update Links… button; File › Update Links…
-  lists every link with its state, the Changed ones ticked, Relink… and Break Link on each row, and after Update shows
-  the report, a conflict or a moved reference selecting its step; the component's context menu has Update Links…,
-  Relink… and Break Link.
+- **The app (`src/ui/links.ts`, `src/ui/linkHandles.ts`, `src/ui/dialogs/UpdateLinksDialog.tsx`, `src/ui/viewport/LinksNotice.tsx`, `src/ui/agent/links.ts`):** Insert STEP
+  keeps a link, the file's handle kept in IndexedDB under the link's `handle` id and pruned when no saved file can name
+  it (a browser without file handles links by name only, badge Unchecked; Relink… refreshes the copy there while the
+  badge remains Unchecked); the browser tree badges each linked
+  component Linked, Changed, Missing or Unchecked, checked on open, when the links change and when the window regains
+  focus, without ever asking for permission; a notice on open (and after Take over; cleared on New Design) names the
+  changed and missing files with an Update Links… button; File › Update Links… lists every link with its state and
+  when it was last amended (`read_at`), the Changed ones ticked, Relink… and Break Link on each row, and after Update
+  shows the report (warnings included), with a Pick again… button on each feature conflict and click-to-focus on
+  clearance requirement conflicts; the component's context menu offers Relink…, Break Link, and (when Changed or
+  Missing) Update Links…; and agents connected through Agent access read `component.links`' host fields and run
+  `component.update_links` on already-granted handles.
 - **Sessions:** `step-link-update`, `step-link-clearance`; `step-import-changed-file`, `step-import-swapped-names` and
   `step-product-data` recorded again, as a changed file now keeps the references the matching finds;
   `step-link-siblings` for the edges below.
@@ -54,7 +59,8 @@ the build settled in "A3a as built"). Upstream: `crates/engine/src/cmd/component
   imports behind it stay conflicts.
 - **What an update says beside the report:** a warning when the copies take the project past 80% of what a project
   file may hold (decision 56), naming the share and what to do; each `failed` entry names its import's step;
-  `component.links` answers `read_at`, when each copy was last read in.
+  `component.links` answers `read_at`, the timestamp of the import's insert or latest amend (`changedAt`, which also
+  advances on a non-file amend such as a rename).
 
 ## Unreleased: references across components (step A2, with its frame mapping, and the STEP case), ported from b01cd951 (2026-12-20)
 
