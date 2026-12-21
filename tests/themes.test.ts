@@ -554,10 +554,20 @@ describe("two-tier CAD token bridge and DOM application", () => {
   });
 
   it("blocks escaped unquoted url() smuggling in themeCssLoadsRemoteFiles and scopes adopted theme CSS to .nuocad-root", () => {
-    // Regression: backslash-escaped paren inside unquoted url(data:...) must not allow comment-smuggled remote url().
-    expect(
-      themeCssLoadsRemoteFiles("a { background: url(data:x\\)/*); background: url(https://evil.example/x); /* */ }"),
-    ).toBe(true);
+    // Regression: backslash-escaped paren or escaped url( function names must not smuggle remote url() or @import.
+    for (const vector of [
+      "a { background: url(data:x\\)/*); background: url(https://evil.example/x); /* */ }",
+      'a { background: u\\72l(data:x" ); background: url(https://evil.example/x); content: " ); }',
+      "a { background: u\\72l(data:x/* ); background: url(https://evil.example/x); /* */ }",
+      'a { background: u\\72l(data:x" ); } @import "https://evil.example/a.css"; /* " */',
+      'a { background: \\75rl(data:x" ); background: url(https://evil.example/x); }',
+    ]) {
+      expect(themeCssLoadsRemoteFiles(vector), vector).toBe(true);
+    }
+    expect(themeCssValueFetches('u\\72l(data:x" ); url(https://evil.example/x)')).toBe(true);
+    expect(themeCssLoadsRemoteFiles("a { background: url(data:image/png;base64,AAAA); filter: url(#clip); }")).toBe(
+      false,
+    );
 
     // Regression: adopted theme CSS must be scoped to .nuocad-root so host elements outside NuoCAD stay unaffected.
     const beforeCount = document.adoptedStyleSheets.length;

@@ -28,15 +28,130 @@ const VERBATIM_AT_RULES = new Set([
   "font-feature-values",
 ]);
 
+const NAME_ESCAPES = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\f\r])?|([^]))/g;
+
+function decodeCssEscapes(text: string): string {
+  return text.replace(NAME_ESCAPES, (_, hex?: string, ch?: string) =>
+    hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : (ch ?? ""),
+  );
+}
+
+function isCssNewline(ch: string | undefined): boolean {
+  return ch === "\n" || ch === "\r" || ch === "\f";
+}
+
+function isCssWhitespace(ch: string | undefined): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+}
+
+function isValidEscape(css: string, i: number): boolean {
+  return css[i] === "\\" && i + 1 < css.length && !isCssNewline(css[i + 1]);
+}
+
+function skipCssEscape(css: string, i: number): number {
+  let j = i + 1;
+  let hexCount = 0;
+  while (j < css.length && hexCount < 6 && /[0-9a-fA-F]/.test(css[j]!)) {
+    j += 1;
+    hexCount += 1;
+  }
+  if (hexCount > 0) {
+    if (css[j] === "\r" && css[j + 1] === "\n") return j + 2;
+    if (isCssWhitespace(css[j])) return j + 1;
+    return j;
+  }
+  return Math.min(i + 2, css.length);
+}
+
+function isIdentStartChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[a-zA-Z_\u0080-\uffff]/.test(ch);
+}
+
+function isIdentChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[-\w\u0080-\uffff]/.test(ch);
+}
+
+function isIdentStart(css: string, i: number): boolean {
+  const ch = css[i];
+  if (isIdentStartChar(ch)) return true;
+  if (ch === "-") {
+    const next = css[i + 1];
+    return next === "-" || isIdentStartChar(next) || isValidEscape(css, i + 1);
+  }
+  return isValidEscape(css, i);
+}
+
+function skipIdent(css: string, start: number): number {
+  let i = start;
+  while (i < css.length) {
+    if (isValidEscape(css, i)) {
+      i = skipCssEscape(css, i);
+      continue;
+    }
+    if (isIdentChar(css[i])) {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+/** Consumes a CSS `<number-token>` / `<dimension-token>` (digits plus optional unit ident) so `0url(...)` is not
+ *  mistaken for an unquoted `<url-token>`. */
+function skipNumberOrDimension(css: string, start: number): number {
+  let i = start;
+  while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
+  if (css[i] === "." && /[0-9]/.test(css[i + 1] ?? "")) {
+    i += 1;
+    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
+  }
+  if ((css[i] === "e" || css[i] === "E") && /[+-]?[0-9]/.test(css.slice(i + 1, i + 3))) {
+    i += 1;
+    if (css[i] === "+" || css[i] === "-") i += 1;
+    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
+  }
+  if (isIdentStart(css, i)) return skipIdent(css, i);
+  return i;
+}
+
+/** Consumes a CSS ident token, and if it is an unquoted `url(...)` (including CSS-escaped `url(` such as `u\72l(`),
+ *  consumes the entire `<url-token>` / `<bad-url-token>` through its closing `)` per CSS Syntax Level 3 §4.3.6/§4.3.14
+ *  so comment delimiters, braces, brackets, or quotes inside an unquoted URL cannot desync parsing. */
+function skipIdentOrUnquotedUrl(css: string, start: number): number {
+  const identEnd = skipIdent(css, start);
+  if (css[identEnd] === "(" && decodeCssEscapes(css.slice(start, identEnd)).toLowerCase() === "url") {
+    let j = identEnd + 1;
+    while (j < css.length && isCssWhitespace(css[j])) j += 1;
+    if (j < css.length && css[j] !== '"' && css[j] !== "'") {
+      while (j < css.length) {
+        if (isValidEscape(css, j)) {
+          j = skipCssEscape(css, j);
+          continue;
+        }
+        if (css[j] === ")") return j + 1;
+        j += 1;
+      }
+      return css.length;
+    }
+  }
+  return identEnd;
+}
+
 function skipString(css: string, start: number): number {
   const quote = css[start];
   let i = start + 1;
   while (i < css.length) {
     const ch = css[i];
     if (ch === "\\") {
+      if (css[i + 1] === "\r" && css[i + 2] === "\n") {
+        i += 3;
+        continue;
+      }
       i += 2;
       continue;
     }
+    if (isCssNewline(ch)) return i;
     if (ch === quote) return i + 1;
     i += 1;
   }
@@ -61,8 +176,12 @@ function findMatchingBrace(css: string, openBrace: number): number {
       i = skipComment(css, i);
       continue;
     }
-    if (ch === "\\") {
-      i += 2;
+    if (ch !== undefined && /[0-9]/.test(ch)) {
+      i = skipNumberOrDimension(css, i);
+      continue;
+    }
+    if (isIdentStart(css, i)) {
+      i = skipIdentOrUnquotedUrl(css, i);
       continue;
     }
     if (ch === "{") depth += 1;
@@ -75,7 +194,7 @@ function findMatchingBrace(css: string, openBrace: number): number {
   return css.length - 1;
 }
 
-/** Splits a CSS selector list on top-level commas (outside `(...)`, `[...]`, strings, and comments). */
+/** Splits a CSS selector list on top-level commas (outside `(...)`, `[...]`, strings, comments, and unquoted URLs). */
 function splitSelectorList(selectorText: string): string[] {
   const parts: string[] = [];
   let paren = 0;
@@ -92,8 +211,12 @@ function splitSelectorList(selectorText: string): string[] {
       i = skipComment(selectorText, i);
       continue;
     }
-    if (ch === "\\") {
-      i += 2;
+    if (ch !== undefined && /[0-9]/.test(ch)) {
+      i = skipNumberOrDimension(selectorText, i);
+      continue;
+    }
+    if (isIdentStart(selectorText, i)) {
+      i = skipIdentOrUnquotedUrl(selectorText, i);
       continue;
     }
     if (ch === "(") paren += 1;
@@ -110,7 +233,7 @@ function splitSelectorList(selectorText: string): string[] {
   return parts;
 }
 
-/** Strips CSS comments from a selector while preserving strings and escapes. */
+/** Strips CSS comments from a selector while preserving strings, escapes, and unquoted URLs. */
 function stripComments(text: string): string {
   let out = "";
   let i = 0;
@@ -126,9 +249,16 @@ function stripComments(text: string): string {
       i = skipComment(text, i);
       continue;
     }
-    if (ch === "\\") {
-      out += text.slice(i, i + 2);
-      i += 2;
+    if (ch !== undefined && /[0-9]/.test(ch)) {
+      const next = skipNumberOrDimension(text, i);
+      out += text.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (isIdentStart(text, i)) {
+      const next = skipIdentOrUnquotedUrl(text, i);
+      out += text.slice(i, next);
+      i = next;
       continue;
     }
     out += ch;
@@ -153,8 +283,12 @@ function splitFirstCompound(selector: string): {
       i = skipString(selector, i);
       continue;
     }
-    if (ch === "\\") {
-      i += 2;
+    if (ch !== undefined && /[0-9]/.test(ch)) {
+      i = skipNumberOrDimension(selector, i);
+      continue;
+    }
+    if (isIdentStart(selector, i)) {
+      i = skipIdentOrUnquotedUrl(selector, i);
       continue;
     }
     if (ch === "(") {
@@ -308,8 +442,12 @@ function stripNestedBlocks(body: string): string {
       i = skipComment(body, i);
       continue;
     }
-    if (ch === "\\") {
-      i += 2;
+    if (ch !== undefined && /[0-9]/.test(ch)) {
+      i = skipNumberOrDimension(body, i);
+      continue;
+    }
+    if (isIdentStart(body, i)) {
+      i = skipIdentOrUnquotedUrl(body, i);
       continue;
     }
     if (ch === "(") paren += 1;
@@ -378,8 +516,12 @@ export function scopeCssToRoot(
         i = skipComment(css, i);
         continue;
       }
-      if (ch === "\\") {
-        i += 2;
+      if (ch !== undefined && /[0-9]/.test(ch)) {
+        i = skipNumberOrDimension(css, i);
+        continue;
+      }
+      if (isIdentStart(css, i)) {
+        i = skipIdentOrUnquotedUrl(css, i);
         continue;
       }
       if (ch === "(") paren += 1;

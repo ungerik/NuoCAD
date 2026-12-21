@@ -9,41 +9,6 @@ const FETCHES_BY_STRING = /image-set\(|\bsrc\(/i;
 const URL_NOT_LOCAL = /url\((?![ \t\n\f\r]*["']?(?:data:|#))/i;
 const ESCAPE = String.raw`\\(?:(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{1,5}(?![0-9a-fA-F]))(?:\r\n|[\n\r\f])?|\r\n|[^0-9a-fA-F])`;
 const STRING = String.raw`"(?:${ESCAPE}|[^"\\\n\r\f])*"|'(?:${ESCAPE}|[^'\\\n\r\f])*'`;
-const URL_OR_STRING = String.raw`url\((?![ \t\n\f\r]*["'])((?:${ESCAPE}|[^)])*)|url\([ \t\n\f\r]*(${STRING})|${STRING}|${ESCAPE}`;
-const CSS_TOKENS = new RegExp(String.raw`\/\*[\s\S]*?\*\/|${URL_OR_STRING}`, "gi");
-
-function withoutStrings(code: string, stylesheet: boolean): string {
-  return code.replace(CSS_TOKENS, (token, address?: string, urlString?: string) => {
-    if (stylesheet && address !== undefined) {
-      // Any backslash escape inside an unquoted url(...) can smuggle delimiters or schemes past static inspection.
-      if (address.includes("\\")) return "url(";
-      return /^[ \t\n\f\r]*(?:data:|#)/i.test(address) ? "" : "url(";
-    }
-    const url = urlString;
-    if (url !== undefined) {
-      return /^[ \t\n\f\r]*["']?(?:data:|#)/i.test(url) ? "" : "url(";
-    }
-    if (token.startsWith("/*")) {
-      if (stylesheet) return "";
-      return token.includes("\\") ? token : " ";
-    }
-    return /^["']/.test(token) ? "" : token;
-  });
-}
-
-function fetchesOutsideStrings(code: string): boolean {
-  return FETCHES_BY_STRING.test(code) || URL_NOT_LOCAL.test(code);
-}
-
-export function themeCssValueFetches(value: string): boolean {
-  const code = withoutStrings(value, false);
-  return code.includes("\\") || fetchesOutsideStrings(code);
-}
-
-export function themeCssLoadsRemoteFiles(css: string): boolean {
-  const code = decodeCssEscapes(withoutStrings(css, true));
-  return /@import/i.test(code) || fetchesOutsideStrings(code);
-}
 
 const WHITESPACE = String.raw`[ \t\n\f\r]`;
 const NAME_ESCAPE = String.raw`\\(?:[0-9a-fA-F]{1,6}(?:\r\n|${WHITESPACE})?|[^\n\r\f0-9a-fA-F])`;
@@ -59,6 +24,185 @@ const decodeCssEscapes = (text: string): string =>
   );
 
 const isUrlFunction = (name: string): boolean => decodeCssEscapes(name).toLowerCase() === "url";
+
+function isCssNewline(ch: string | undefined): boolean {
+  return ch === "\n" || ch === "\r" || ch === "\f";
+}
+
+function isCssWhitespace(ch: string | undefined): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+}
+
+function isValidEscape(css: string, i: number): boolean {
+  return css[i] === "\\" && i + 1 < css.length && !isCssNewline(css[i + 1]);
+}
+
+function skipCssEscape(css: string, i: number): number {
+  let j = i + 1;
+  let hexCount = 0;
+  while (j < css.length && hexCount < 6 && /[0-9a-fA-F]/.test(css[j]!)) {
+    j += 1;
+    hexCount += 1;
+  }
+  if (hexCount > 0) {
+    if (css[j] === "\r" && css[j + 1] === "\n") return j + 2;
+    if (isCssWhitespace(css[j])) return j + 1;
+    return j;
+  }
+  return Math.min(i + 2, css.length);
+}
+
+function isIdentStart(css: string, i: number): boolean {
+  const ch = css[i];
+  if (ch !== undefined && /[a-zA-Z_\u0080-\uffff]/.test(ch)) return true;
+  if (ch === "-") {
+    const next = css[i + 1];
+    return next === "-" || (next !== undefined && /[a-zA-Z_\u0080-\uffff]/.test(next)) || isValidEscape(css, i + 1);
+  }
+  return isValidEscape(css, i);
+}
+
+function skipIdent(css: string, start: number): number {
+  let i = start;
+  while (i < css.length) {
+    if (isValidEscape(css, i)) {
+      i = skipCssEscape(css, i);
+      continue;
+    }
+    if (css[i] !== undefined && /[-\w\u0080-\uffff]/.test(css[i]!)) {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+function skipNumberOrDimension(css: string, start: number): number {
+  let i = start;
+  while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
+  if (css[i] === "." && /[0-9]/.test(css[i + 1] ?? "")) {
+    i += 1;
+    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
+  }
+  if ((css[i] === "e" || css[i] === "E") && /[+-]?[0-9]/.test(css.slice(i + 1, i + 3))) {
+    i += 1;
+    if (css[i] === "+" || css[i] === "-") i += 1;
+    while (i < css.length && /[0-9]/.test(css[i]!)) i += 1;
+  }
+  if (isIdentStart(css, i)) return skipIdent(css, i);
+  return i;
+}
+
+function skipCssString(css: string, start: number): { readonly end: number; readonly closed: boolean } {
+  const quote = css[start];
+  let i = start + 1;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "\\") {
+      if (css[i + 1] === "\r" && css[i + 2] === "\n") {
+        i += 3;
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+    if (isCssNewline(ch)) return { end: i, closed: false };
+    if (ch === quote) return { end: i + 1, closed: true };
+    i += 1;
+  }
+  return { end: css.length, closed: false };
+}
+
+function withoutStrings(code: string, stylesheet: boolean): string {
+  let out = "";
+  let i = 0;
+  const len = code.length;
+  while (i < len) {
+    const ch = code[i];
+    if (ch === "/" && code[i + 1] === "*") {
+      const end = code.indexOf("*/", i + 2);
+      const next = end === -1 ? len : end + 2;
+      if (!stylesheet) {
+        const token = code.slice(i, next);
+        out += token.includes("\\") ? token : " ";
+      }
+      i = next;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const { end } = skipCssString(code, i);
+      i = end;
+      continue;
+    }
+    if (ch !== undefined && /[0-9]/.test(ch)) {
+      const next = skipNumberOrDimension(code, i);
+      out += code.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (isIdentStart(code, i)) {
+      const identEnd = skipIdent(code, i);
+      const name = code.slice(i, identEnd);
+      if (code[identEnd] === "(" && isUrlFunction(name)) {
+        let j = identEnd + 1;
+        while (j < len && isCssWhitespace(code[j])) j += 1;
+        if (code[j] === '"' || code[j] === "'") {
+          const { end, closed } = skipCssString(code, j);
+          const urlStr = code.slice(j, end);
+          // Reject backslash-escaped url( functions, unclosed strings, and any non-data:/# URL.
+          const safe = !name.includes("\\") && closed && /^["'](?:data:|#)/i.test(urlStr);
+          out += safe ? "" : "url(";
+          i = end;
+          continue;
+        }
+        // Unquoted <url-token> / <bad-url-token>: consume through unescaped ')' per CSS Syntax Level 3 §4.3.6/§4.3.14
+        // so quotes or '/*' inside u\72l(data:x" ) cannot open a string/comment and hide later url() or @import rules.
+        let k = j;
+        while (k < len) {
+          if (isValidEscape(code, k)) {
+            k = skipCssEscape(code, k);
+            continue;
+          }
+          if (code[k] === ")") break;
+          k += 1;
+        }
+        const address = code.slice(j, k);
+        const trimmed = address.trim();
+        const closed = k < len && code[k] === ")";
+        const safe =
+          !name.includes("\\") &&
+          closed &&
+          !address.includes("\\") &&
+          !/["'(\s]/.test(trimmed) &&
+          /^(?:data:|#)/i.test(trimmed);
+        out += safe ? "" : "url(";
+        i = closed ? k + 1 : len;
+        continue;
+      }
+      out += name;
+      i = identEnd;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function fetchesOutsideStrings(code: string): boolean {
+  return FETCHES_BY_STRING.test(code) || URL_NOT_LOCAL.test(code);
+}
+
+export function themeCssValueFetches(value: string): boolean {
+  const code = withoutStrings(value, false);
+  return code.includes("\\") || fetchesOutsideStrings(code);
+}
+
+export function themeCssLoadsRemoteFiles(css: string): boolean {
+  const code = decodeCssEscapes(withoutStrings(css, true));
+  return /@import/i.test(code) || fetchesOutsideStrings(code);
+}
 
 export function themeCssWithoutDeclarations(css: string, drop: (candidate: string) => boolean): string {
   let kept = "";

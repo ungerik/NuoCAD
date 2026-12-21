@@ -118,6 +118,28 @@ body { background: red; }
     expect(untrusted).toContain(".host-banner:where(.nuocad-root), :where(.nuocad-root) .host-banner");
     expect(untrusted).toContain(":where(.nuocad-root) .x + .host-sibling");
     expect(untrusted).not.toContain(".x:where(.nuocad-root) + .host-sibling");
+
+    // Regression: unquoted <url-token> containing '/*', '*/', '[', '{', or '}' must not desync comment/brace/bracket
+    // tracking and let top-level selectors, forbidden at-rules, or CSS Nesting blocks escape .nuocad-root.
+    const urlCommentEscape = scopeCssToRoot(
+      `.a { --x: url(data:x/*); } body { background: red !important; } .host-banner { display: none !important; } @property --leak { syntax: "*"; inherits: false; } .b { --y: url(data:x*/); }`,
+      ".nuocad-root",
+      { trustedRootSelectors: false, mapDocumentElements: true },
+    );
+    expect(urlCommentEscape).not.toMatch(/(?:^|\})\s*body\s*\{/);
+    expect(urlCommentEscape).not.toMatch(/(?:^|\})\s*\.host-banner\s*\{/);
+    expect(urlCommentEscape).not.toContain("@property");
+    expect(urlCommentEscape).toContain(".nuocad-root { background: red !important; }");
+    expect(urlCommentEscape).toContain(".host-banner:where(.nuocad-root), :where(.nuocad-root) .host-banner");
+
+    const urlNestingEscape = scopeCssToRoot(
+      `.nuocad-root { --x: url(data:x[); --y: url(data:x{); body:has(&) { background: red !important; } & ~ .host-banner { display: none !important; } }`,
+      ".nuocad-root",
+      { trustedRootSelectors: false, mapDocumentElements: true },
+    );
+    expect(urlNestingEscape).not.toContain("body:has");
+    expect(urlNestingEscape).not.toContain(".host-banner");
+    expect(urlNestingEscape).toContain("--x: url(data:x[);");
     expect(untrusted).toContain(":where(.nuocad-root) :not(.nuocad-root)");
     expect(untrusted).toContain("color: blue;");
     expect(untrusted).not.toContain(".host-escape");
