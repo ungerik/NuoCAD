@@ -577,4 +577,206 @@ describe("the MCP server's linked files", () => {
     expect((await callTool(tools, "amend", { step_id: step, params: { path: "v2.step" }, intent: "the second version", expected_revision: await revision() }, ctx)).isError).toBeFalsy();
     expect(await links()).toEqual([expect.objectContaining({ file: fs.realpathSync(path.join(dir, "v2.step")), relative: "v2.step", found: true, changed: false })]);
   });
+
+  // Value: protects=findLinkFile flags diverged dual/relative files as ambiguous, follows an identical relative copy, and nodeLinkFiles confines reads with not_allowed;
+  // fails_when=a moved project silently reads an unrelated sibling file, picks one of two differing files arbitrarily, or reads outside the server root;
+  // why_new=existing MCP link test only exercises same-path found and missing; none of ambiguous, relative fallback, or not_allowed run;
+  // seam=none; no_claim=browser File System Access handle permissions (Node fs confinement only)
+  it("flags ambiguous dual or diverged relative files, follows an identical relative copy, and refuses paths outside root", async () => {
+    const outer = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-link-bounds-"));
+    cleanups.push(() => fs.rmSync(outer, { recursive: true, force: true }));
+    const root = path.join(outer, "root");
+    const origDir = path.join(root, "orig");
+    const projDir = path.join(root, "project");
+    fs.mkdirSync(origDir, { recursive: true });
+    fs.mkdirSync(projDir, { recursive: true });
+    const first = stepOf(twoBoxes);
+    const second = stepOf(holed(20));
+    const origPath = path.join(origDir, "fixture.step");
+    const relPath = path.join(projDir, "fixture.step");
+    const outsidePath = path.join(outer, "outside.step");
+    fs.writeFileSync(origPath, first);
+    fs.writeFileSync(relPath, second);
+    fs.writeFileSync(outsidePath, second);
+    const realOrig = fs.realpathSync(origPath);
+    const realRel = fs.realpathSync(relPath);
+    const realOutside = fs.realpathSync(outsidePath);
+
+    const ctx = toolContext(await loadCadRuntime());
+    const stepFiles = nodeStepReader({ root });
+    const linkFiles = nodeLinkFiles({ root, projectDir: projDir });
+    const tools = nuocadTools({ stepFiles, linkFiles, files: linkHandlers(linkFiles, stepFiles) });
+    const revision = async () => ((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision;
+    const links = async () => ((await callTool(tools, "read", { id: "component.links" }, ctx)).structured as { value: { links: Record<string, unknown>[] } }).value.links;
+    const added = await ctx.request({ kind: "asset.add", bytes: new TextEncoder().encode(first) });
+    if (added.kind !== "asset.added" || !added.ok) throw new Error("asset.add failed");
+    const asset = added.asset.asset;
+
+    // Insert a link whose absolute `file` and project-relative `relative` both exist with differing bytes.
+    const ins = await callTool(
+      tools,
+      "execute",
+      { id: "file.insert_step", params: { path: asset, name: "Fixture", link: { file: realOrig, relative: "fixture.step" } }, intent: "linked import", expected_revision: await revision() },
+      ctx,
+    );
+    expect(ins.isError).toBeFalsy();
+    // 1. Both exist and differ -> ambiguous, Update Links refuses to guess and keeps bodies.
+    expect(await links()).toEqual([expect.objectContaining({ name: "Fixture", found: true, changed: true, state: "ambiguous", paths: [realOrig, realRel] })]);
+    const revBefore = await revision();
+    expect((await callTool(tools, "file", { id: "component.update_links", params: { component: "Fixture" } }, ctx)).structured).toMatchObject({
+      updated: [],
+      unchanged: [],
+      failed: [{ name: "Fixture", error: expect.stringContaining("two files differ") }],
+    });
+    expect(await revision()).toBe(revBefore);
+
+    // 2. Absolute `file` is gone, relative exists beside the moved project with different bytes than the copy -> ambiguous.
+    fs.rmSync(origPath);
+    expect(await links()).toEqual([expect.objectContaining({ name: "Fixture", found: true, changed: true, state: "ambiguous", paths: [realOrig, realRel] })]);
+    expect((await callTool(tools, "file", { id: "component.update_links", params: { component: "Fixture" } }, ctx)).structured).toMatchObject({
+      updated: [],
+      unchanged: [],
+      failed: [{ name: "Fixture", error: expect.stringContaining("another file than the copy") }],
+    });
+
+    // 3. Absolute `file` is gone, relative holds the exact copy's bytes -> follows moved project's copy cleanly.
+    fs.writeFileSync(relPath, first);
+    const foundRel = await links();
+    expect(foundRel).toEqual([expect.objectContaining({ name: "Fixture", found: true, changed: false })]);
+    expect(foundRel[0]!["state"]).toBeUndefined();
+    expect((await callTool(tools, "file", { id: "component.update_links", params: { component: "Fixture" } }, ctx)).structured).toMatchObject({
+      updated: [],
+      unchanged: [{ name: "Fixture" }],
+      failed: [],
+    });
+
+    // 4. Link pointing outside the server root -> state not_allowed, never read by Update Links.
+    const insOut = await callTool(
+      tools,
+      "execute",
+      { id: "file.insert_step", params: { path: asset, name: "Escaped", link: { file: realOutside } }, intent: "link outside root", expected_revision: await revision() },
+      ctx,
+    );
+    expect(insOut.isError).toBeFalsy();
+    expect((await links()).find((l) => l["name"] === "Escaped")).toMatchObject({
+      found: false,
+      changed: null,
+      state: "not_allowed",
+      reason: expect.stringContaining("outside"),
+    });
+    expect((await callTool(tools, "file", { id: "component.update_links", params: { component: "Escaped" } }, ctx)).structured).toMatchObject({
+      updated: [],
+      unchanged: [],
+      failed: [{ name: "Escaped", error: expect.stringContaining("outside") }],
+    });
+
+    // 5. Absolute `file` outside root (`not_allowed`) with a diverged `relative` file inside root -> ambiguous, never
+    //    silently overwrites with the relative file.
+    fs.writeFileSync(relPath, second);
+    const insOutRel = await callTool(
+      tools,
+      "execute",
+      { id: "file.insert_step", params: { path: asset, name: "CopiedProject", link: { file: realOutside, relative: "fixture.step" } }, intent: "copied project link", expected_revision: await revision() },
+      ctx,
+    );
+    expect(insOutRel.isError).toBeFalsy();
+    expect((await links()).find((l) => l["name"] === "CopiedProject")).toMatchObject({
+      found: true,
+      changed: true,
+      state: "ambiguous",
+      paths: [realOutside, realRel],
+    });
+    const revBeforeAmb = await revision();
+    expect((await callTool(tools, "file", { id: "component.update_links", params: { component: "CopiedProject" } }, ctx)).structured).toMatchObject({
+      updated: [],
+      unchanged: [],
+      failed: [{ name: "CopiedProject", error: expect.stringContaining("another file than the copy") }],
+    });
+    expect(await revision()).toBe(revBeforeAmb);
+
+    // 6. Relinking to a STEP file with different bytes runs matching and returns a report; ambiguous component names are refused.
+    fs.writeFileSync(path.join(root, "mod.step"), second);
+    const relinkMod = await callTool(tools, "file", { id: "component.relink", params: { component: "CopiedProject", path: "mod.step" } }, ctx);
+    expect(relinkMod.isError).toBeFalsy();
+    expect(relinkMod.structured).toMatchObject({
+      path: fs.realpathSync(path.join(root, "mod.step")),
+      previous_path: realOutside,
+      report: expect.objectContaining({ name: "CopiedProject" }),
+    });
+
+    const dup = await callTool(
+      tools,
+      "execute",
+      { id: "file.insert_step", params: { path: asset, name: "Fixture", link: { file: realRel } }, intent: "duplicate name", expected_revision: await revision() },
+      ctx,
+    );
+    expect(dup.isError).toBeFalsy();
+    const ambName = await callTool(tools, "file", { id: "component.update_links", params: { component: "Fixture" } }, ctx);
+    expect(ambName.isError).toBe(true);
+    expect((ambName.structured as { error: Record<string, unknown> }).error).toMatchObject({
+      code: "BadParams",
+      context: { pointer: "/component", got: "Fixture" },
+    });
+  });
+
+  // Value: protects=mapRole leaves another untouched step's qualified face verbatim in multi-import boolean edges while
+  // still mapping role prefixes like seam:f3; fails_when=updating one import applies its FaceMatch to another import's face;
+  // seam=none; no_claim=kernel boolean naming beyond <step>:<face>
+  it("mapRole preserves an untouched step's qualified face in multi-import roles", () => {
+    const mA = { map: new Map([["f1", "f4"], ["f2", "f5"]]), moved: new Set<string>(), added: [], gone: [], ambiguous: [] };
+    const matches = new Map([["impA", mA]]);
+    const isStep = (id: string) => id === "impA" || id === "impB";
+    // Edge touching impA:f1 and untouched impB:f2: impA remaps f1->f4, impB stays impB:f2 (not impB:f5!).
+    expect(mapRole("impA:f1|impB:f2", matches, isStep)).toEqual({ role: "impA:f4|impB:f2", moved: false });
+    // Non-step role prefix (`seam:f1`) still recurses into the updated import's face match.
+    expect(mapRole("seam:f1", matches, isStep)).toEqual({ role: "seam:f4", moved: false });
+  });
+
+  // Value: protects=updating import A never clears an existing stale-source clearance conflict on untouched import B, and
+  // linkReport.conflicts includes conflicts referencing bodies removed by an update;
+  // fails_when=withSources re-stamps untouched stale import B to pass, or linkReport omits retracted body conflicts;
+  // seam=none; no_claim=UI dialog rendering
+  it("preserves stale-source clearance conflicts on untouched imports and reports removed-body conflicts", () => {
+    const boxA1 = stepOf((o) => box(o, { p0: [0, 0], p1: [20, 20], distance: 10, name: "PartA" }), "PartA");
+    const boxA3 = stepOf((o) => box(o, { p0: [0, 0], p1: [20, 20], distance: 11, name: "PartA" }), "PartA");
+    const boxB1 = stepOf((o) => box(o, { p0: [40, 0], p1: [50, 10], distance: 10, name: "PartB" }), "PartB");
+    const boxB2 = stepOf((o) => box(o, { p0: [40, 0], p1: [80, 40], distance: 40, name: "PartB" }), "PartB"); // scaled so no face matches B1 -> conflict
+    const ops = new PilotCadOps(kernel, solver);
+    const a1 = must(ops.addAsset(new TextEncoder().encode(boxA1))).asset;
+    const a3 = must(ops.addAsset(new TextEncoder().encode(boxA3))).asset;
+    const b1 = must(ops.addAsset(new TextEncoder().encode(boxB1))).asset;
+    const b2 = must(ops.addAsset(new TextEncoder().encode(boxB2))).asset;
+
+    const impA = must(ops.execute("file.insert_step", { path: a1, name: "PartA", link: { file: "/a.step" } }, meta(ops, "insert A"))).feature;
+    const impB = must(ops.execute("file.insert_step", { path: b1, name: "PartB", link: { file: "/b.step" } }, meta(ops, "insert B"))).feature;
+    const bodyA = ops.getState().bodies.find((b) => b.name === "PartA")!.step;
+    const bodyB = ops.getState().bodies.find((b) => b.name === "PartB")!.step;
+
+    const req = must(ops.execute("requirement.clearance", {
+      prose: "A clears B",
+      a: "PartA",
+      b: "PartB",
+      min_mm: 0,
+      a_faces: [{ step: bodyA, role: topOf(ops, bodyA) }],
+      b_faces: [{ step: bodyB, role: topOf(ops, bodyB) }],
+    }, meta(ops, "clearance"))).feature;
+
+    // Update B to unmatched geometry -> clearance becomes a conflict.
+    must(ops.execute("component.apply_link_update", { updates: [{ step: impB, path: b2 }] }, meta(ops, "update B")));
+    expect(ops.getState().requirement_rows?.find((r) => r.step === req)?.status).toBe("conflict");
+
+    // Now update A (matched cleanly) -> clearance MUST stay a conflict because B is still stale!
+    must(ops.execute("component.apply_link_update", { updates: [{ step: impA, path: a3 }] }, meta(ops, "update A")));
+    expect(ops.getState().requirement_rows?.find((r) => r.step === req)?.status).toBe("conflict");
+
+    // Removed-body conflict reporting: import two boxes, reference Peg, then update to a single-box file (Peg gone).
+    const two = must(ops.addAsset(new TextEncoder().encode(stepOf(twoBoxes)))).asset;
+    const one = must(ops.addAsset(new TextEncoder().encode(stepOf((o) => box(o), "Fixture")))).asset;
+    const impTwo = must(ops.execute("file.insert_step", { path: two, name: "Pair", link: { file: "/pair.step" } }, meta(ops, "insert pair"))).feature;
+    const peg = ops.getState().bodies.find((b) => b.name === "Peg")!.step;
+    const sk = must(ops.sketch.create({ plane: { face: { step: peg, role: topOf(ops, peg) } } } as never, meta(ops, "sketch on peg"))).feature;
+    const up = must(ops.execute("component.apply_link_update", { updates: [{ step: impTwo, path: one }] }, meta(ops, "drop peg")));
+    expect(up.link_update?.report[0]?.bodies.gone).toEqual(["Peg"]);
+    expect(up.link_update?.report[0]?.conflicts).toContain(sk);
+  });
 });

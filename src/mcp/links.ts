@@ -98,7 +98,10 @@ export function findLinkFile(link: Pick<LinkEntry, "file" | "relative" | "path">
   }
   if (absOk) return absOk;
   if (relOk) {
-    if ("state" in abs && abs.state === "missing" && sha256Bytes(relOk.bytes) !== copy) return { state: "ambiguous", reason: `${link.file} is gone, and ${relOk.file} beside the project is another file than the copy: Relink picks the one meant`, paths: [link.file, relOk.file] };
+    if ("state" in abs && sha256Bytes(relOk.bytes) !== copy) {
+      const why = abs.state === "missing" ? `${link.file} is gone` : `${link.file} could not be read (${abs.reason})`;
+      return { state: "ambiguous", reason: `${why}, and ${relOk.file} beside the project is another file than the copy: Relink picks the one meant`, paths: [link.file, relOk.file] };
+    }
     return relOk;
   }
   return "state" in abs ? abs : { state: "missing", reason: "no such file" };
@@ -119,8 +122,14 @@ export function chooseLinks(links: readonly LinkEntry[], params: Record<string, 
   if (keys === null) return [...links];
   const out: LinkEntry[] = [];
   for (const [i, k] of keys.entries()) {
-    const l = links.find((x) => x.component === k) ?? links.find((x) => x.name === k);
-    if (!l) return badParams(id, typeof params["component"] === "string" ? "/component" : `/components/${i}`, `a linked component by id or name (${links.map((x) => x.name).join(", ") || "the design has none"})`, k);
+    const pointer = typeof params["component"] === "string" ? "/component" : `/components/${i}`;
+    let l = links.find((x) => x.component === k);
+    if (!l) {
+      const named = links.filter((x) => x.name === k);
+      if (named.length > 1) return badParams(id, pointer, `one linked component (${named.map((x) => `${x.name} (${x.component})`).join(", ")} share that name — give the component id)`, k);
+      l = named[0];
+    }
+    if (!l) return badParams(id, pointer, `a linked component by id or name (${links.map((x) => x.name).join(", ") || "the design has none"})`, k);
     if (!out.includes(l)) out.push(l);
   }
   return out;

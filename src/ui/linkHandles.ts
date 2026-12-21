@@ -5,6 +5,7 @@
 // the app's Agent access (src/ui/agent/links.ts) can share it directly.
 
 import type { LinkEntry } from "../mcp/links";
+import { MAX_STEP_BYTES } from "../ops/assets";
 import { errorText } from "../util/error";
 import { sha256Bytes } from "../util/sha256";
 
@@ -269,6 +270,9 @@ export async function readLink(l: Pick<LinkEntry, "handle">, update: boolean): P
     const perm = (await h.queryPermission?.({ mode: "read" })) ?? "granted";
     if (perm !== "granted") return { badge: "unchecked", unread: "permission", reason: update ? "reading the file was not allowed" : "the browser asks for permission to read the file: Update Links asks" };
     const f = await h.getFile();
+    if (typeof f.size === "number" && f.size > MAX_STEP_BYTES) {
+      return { badge: "unchecked", unread: "unreadable", reason: `the file has ${f.size} bytes, more than the ${MAX_STEP_BYTES} a design keeps` };
+    }
     const known = l.handle !== undefined ? seen.get(l.handle) : undefined;
     if (!update && known && known.size === f.size && known.modified === f.lastModified) return { hash: known.hash };
     const b = new Uint8Array(await f.arrayBuffer());

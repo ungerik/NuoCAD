@@ -6160,6 +6160,10 @@ export class PilotCadOps implements CadOps {
       return { asset: parsed.asset, solid: parsed.solid, frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z") };
     };
     const changedMatches = (sources: RefSource, look: SourceLookup): Map<string, FaceMatch> | "none" | "unmatched" => {
+      // Never rewrite a reference or clearance while another import it depends on is already stale (keeps its conflict).
+      for (const [imp, was] of Object.entries(sources.imports)) {
+        if (!importOf.has(imp) && importSource(look.step(imp)) !== was) return "unmatched";
+      }
       const changed = Object.entries(sources.imports).filter(([imp, was]) => importOf.has(imp) && importSource(look.step(imp)) !== was);
       if (!changed.length) return "none";
       const matches = new Map<string, FaceMatch>();
@@ -6193,7 +6197,7 @@ export class PilotCadOps implements CadOps {
           const after = topologyOf(this.state, binding.step);
           // Not built yet: its step waits on a rebind of its own, tried in the next pass.
           if (!after) continue;
-          const mapped = mapReference(binding, matches, topologyOf(prior, binding.step), after);
+          const mapped = mapReference(binding, matches, topologyOf(prior, binding.step), after, (id) => look.step(id) !== undefined);
           if (!mapped) continue;
           const rebind: EntityRef = { step: binding.step, role: mapped.role };
           const choice = { rebind };
@@ -6237,7 +6241,7 @@ export class PilotCadOps implements CadOps {
         if (!sources) continue;
         const matches = changedMatches(sources, look);
         if (matches === "none") continue;
-        const mapped = matches !== "unmatched" ? mapReference(ref, matches, topologyOf(prior, ref.step), topologyOf(this.state, ref.step)) : null;
+        const mapped = matches !== "unmatched" ? mapReference(ref, matches, topologyOf(prior, ref.step), topologyOf(this.state, ref.step), (id) => look.step(id) !== undefined) : null;
         if (!mapped) {
           whole = false;
           break;
@@ -6322,7 +6326,7 @@ export class PilotCadOps implements CadOps {
     const newProps = this.stepRootProperties(matcher, String(this.folded.steps.find((s) => s.stepId === w.step.stepId)!.params["path"]), w.step.params["up"] === "y" ? "y" : "z");
     const shown = this.state.components.get(w.comp)?.metadata ?? {};
     const properties = [...new Set([...Object.keys(oldProps), ...Object.keys(newProps)])].sort().filter((k) => oldProps[k] !== newProps[k]).map((k) => ({ property: k, from: oldProps[k] ?? null, to: newProps[k] ?? null, hidden: shown[k] !== (newProps[k] ?? undefined) }));
-    const mine = new Set([...after.values()].map((s) => s.stepId));
+    const mine = new Set([...before.values(), ...after.values()].map((s) => s.stepId));
     const conflicts = this.state.steps.filter((s) => s.status === "conflict" && !mine.has(s.stepId)).map((s) => this.folded.steps.find((f) => f.stepId === s.stepId)!).filter((s) => recordedSources(s).some((x) => Object.keys(x.imports).some((imp) => mine.has(imp))) || [...(this.folded.resolutionSources ?? [])].some(([k, v]) => k.startsWith(`${s.stepId}:`) && parseSources(v).some((x) => Object.keys(x.imports).some((imp) => mine.has(imp))))).map((s) => s.stepId);
     // A clearance whose faces the update could not all match is a conflict of the requirement's own.
     for (const v of this.state.requirements) {
@@ -6366,7 +6370,13 @@ export class PilotCadOps implements CadOps {
     if (bad) return fail(bad);
     const c = resolveComponent(this.state, params["component"]);
     if ("error" in c) return fail(badParams(id, "/component", c.error, params["component"]));
-    const step = this.folded.steps.find((s) => s.command === "file.insert_step" && s.decided?.["component"] === c.id && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId));
+    const isLiveLink = (s: (typeof this.folded.steps)[number]) => s.command === "file.insert_step" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && s.params["link"] !== undefined && typeof s.params["link"] !== "boolean";
+    let step = this.folded.steps.find((s) => isLiveLink(s) && s.decided?.["component"] === c.id);
+    if (!step && c.id === ROOT_COMPONENT) {
+      // Matches component.links's fallback for a linked import whose own component was deleted while kept in history.
+      const orphaned = this.folded.steps.filter((s) => isLiveLink(s) && !(typeof s.decided?.["component"] === "string" && this.state.components.has(s.decided["component"])));
+      if (orphaned.length === 1) step = orphaned[0];
+    }
     const link = step?.params["link"];
     if (!step || link === undefined || typeof link === "boolean") return fail(badParams(id, "/component", "a linked component (component.links lists them)", params["component"]));
     const name = this.componentNameOf(c.id);

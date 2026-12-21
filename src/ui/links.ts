@@ -238,7 +238,7 @@ const storeHost: LinkHost = {
 };
 
 /** Brings browser-read links in through `bringInLinks` (src/mcp/links.ts). */
-export function bringIn(reads: readonly { readonly l: LinkEntry; readonly r: Read }[], host: LinkHost, unreadWhy: (l: LinkEntry, r: Extract<Read, { badge: unknown }>) => string): Promise<BroughtIn> {
+function bringIn(reads: readonly { readonly l: LinkEntry; readonly r: Read }[], host: LinkHost, unreadWhy: (l: LinkEntry, r: Extract<Read, { badge: unknown }>) => string): Promise<BroughtIn> {
   return bringInLinks(
     reads.map(({ l, r }) => ({ link: l, read: ("badge" in r ? { error: unreadWhy(l, r) } : r) as LinkRead })),
     host,

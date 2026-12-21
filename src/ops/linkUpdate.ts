@@ -361,7 +361,7 @@ const IMPORTED_FACE = /^f[1-9][0-9]*$/u;
  * bare face may belong to more than one changed import. `moved`: one of its faces matched in the moved tier. Whether the role still names one entity is the caller's
  * check (its topology before and after).
  */
-export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>): { role: string; moved: boolean } | null {
+export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>, isStep?: (id: string) => boolean): { role: string; moved: boolean } | null {
   if (role.includes("#") || role.startsWith("edge:")) return null;
   let moved = false;
   const only = matches.size === 1 ? [...matches.values()][0]! : null;
@@ -381,8 +381,11 @@ export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>): 
         const to = face(m, rest);
         return to === null ? null : `${head}:${to}`;
       }
-      // A step's qualifier, or a role's own prefix (`seam:f3`, a closed wall's seam on face f3; `side:l1`): what follows
-      // is mapped as a role of its own, so an imported face under a prefix moves with its face.
+      // Another, unchanged step's qualifier (e.g. a second operand of a boolean): keep verbatim, never apply another
+      // import's FaceMatch to its faces.
+      if (isStep?.(head)) return p;
+      // A role's own prefix (`seam:f3`, a closed wall's seam on face f3; `side:l1`): what follows is mapped as a role of
+      // its own, so an imported face under a prefix moves with its face.
       const to = part(rest, depth + 1);
       return to === null ? null : `${head}:${to}`;
     }
@@ -409,13 +412,13 @@ const SIBLING = /^(.+\|.+)#([1-9][0-9]*)$/u;
  *   moved; the siblings must be as many as before and the nearest clearly nearest.
  * The role must name an entity of `after`.
  */
-export function mapReference(ref: EntityRef, matches: ReadonlyMap<string, FaceMatch>, before: Topology | undefined, after: Topology | undefined): { role: string; moved: boolean } | null {
+export function mapReference(ref: EntityRef, matches: ReadonlyMap<string, FaceMatch>, before: Topology | undefined, after: Topology | undefined, isStep?: (id: string) => boolean): { role: string; moved: boolean } | null {
   const role = ref.role;
   if (!after || role === undefined) return null;
   const sib = SIBLING.exec(role);
   const base = sib ? sib[1]! : role;
   if (base.includes("#")) return null;
-  const mapped = mapRole(base, matches);
+  const mapped = mapRole(base, matches, isStep);
   if (!mapped) return null;
   const bars = base.split("|").length - 1;
   const list = <T extends { readonly role: string }>(t: Topology | undefined, kind: "faces" | "edges" | "vertices"): readonly T[] => ((t?.[kind] ?? []) as unknown as readonly T[]);
@@ -435,7 +438,7 @@ export function mapReference(ref: EntityRef, matches: ReadonlyMap<string, FaceMa
   const shift: [number, number, number] = [0, 0, 0];
   let n = 0;
   for (const p of base.split("|")) {
-    const q = mapRole(p, matches)?.role;
+    const q = mapRole(p, matches, isStep)?.role;
     const a = before?.faces.find((f) => f.role === p)?.center, b = q !== undefined && mappedParts.includes(q) ? after.faces.find((f) => f.role === q)?.center : undefined;
     if (!a || !b) continue;
     for (let k = 0; k < 3; k++) shift[k] = shift[k]! + (b[k]! - a[k]!);

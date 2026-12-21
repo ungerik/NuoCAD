@@ -35,6 +35,8 @@ export interface FileHandlersOptions {
    *  voice notes and assets, a save keeps). Null for a design not saved yet. */
   readonly file?: string | null;
   readonly project?: Project | null;
+  /** Called whenever file.save or doc.open changes the design's current file path. */
+  readonly onFile?: (file: string | null) => void;
 }
 
 /** The file handlers, sharing one notion of the design's current file: a save to a new path or an open moves it. */
@@ -275,6 +277,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       }
     }
     current = { file: target, project: saved };
+    options.onFile?.(target);
     return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
   };
 
@@ -344,6 +347,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
     current = { file: target, project: read.zip ? read.project : null };
+    options.onFile?.(target);
     opened++;
     const revision = r.snapshot.state.revision;
     return { structured: { path: path.relative(root, target), revision, warnings: [...r.warnings] }, revision };
@@ -397,9 +401,10 @@ export function nodeImageReader(options: { readonly root: string }): ImageReader
 }
 
 /** Reads a STEP file for file.insert_step, confined to `root` as the file handlers are (nuocadTools' `stepFiles`): the
- *  server puts its bytes in the design's assets and the command names the asset. */
-export function nodeStepReader(options: { readonly root: string }): ImageReader {
-  return nodeFileReader(options.root, MAX_STEP_BYTES, "a STEP file", (size) => `the file has ${size} bytes, more than the ${MAX_STEP_BYTES} a design keeps`, "give a smaller STEP file; nothing was changed");
+ *  server puts its bytes in the design's assets and the command names the asset. When `projectDir` is given, `relative`
+ *  is computed against the current design file's folder (omitted when unsaved or outside that folder). */
+export function nodeStepReader(options: { readonly root: string; readonly projectDir?: string | null | (() => string | null) }): ImageReader {
+  return nodeFileReader(options.root, MAX_STEP_BYTES, "a STEP file", (size) => `the file has ${size} bytes, more than the ${MAX_STEP_BYTES} a design keeps`, "give a smaller STEP file; nothing was changed", options.projectDir);
 }
 
 /** Reads a mesh file (STL, OBJ, PLY, 3MF, glTF, GLB) for file.insert_mesh, confined to `root` as the file handlers are
@@ -409,13 +414,31 @@ export function nodeMeshReader(options: { readonly root: string }): ImageReader 
 }
 
 /** Reads a file inside `root` (symbolic links followed) of at most `max` bytes. */
-function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (size: number) => string, smaller: string): ImageReader {
+function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (size: number) => string, smaller: string, projectDir?: string | null | (() => string | null)): ImageReader {
   const root = fs.realpathSync(rootDir);
   return async (given: string) => {
     const refuse = (why: string, recovery: string) => ({ error: { code: "BadParams" as const, what: why, recovery, sideEffects: "none" as const, context: { pointer: "/path", got: given } } });
     const r = readConfined(root, given, max);
-    // Where the file was read (its links followed), and where below the root: a linked STEP import records both.
-    if ("bytes" in r) return { bytes: r.bytes, file: r.real, relative: path.relative(root, r.real).split(path.sep).join("/") };
+    // Where the file was read (its links followed), and where below the design's folder (or root when no projectDir option was supplied).
+    if ("bytes" in r) {
+      let relative: string | undefined;
+      if (projectDir === undefined) {
+        relative = path.relative(root, r.real).split(path.sep).join("/");
+      } else {
+        const dir = typeof projectDir === "function" ? projectDir() : projectDir;
+        if (dir !== null) {
+          let base = dir;
+          try {
+            base = fs.realpathSync(dir);
+          } catch {
+            // Keep dir as given if it cannot be resolved.
+          }
+          const rel = path.relative(base, r.real);
+          if (isBelow(rel)) relative = rel.split(path.sep).join("/");
+        }
+      }
+      return { bytes: r.bytes, file: r.real, ...(relative !== undefined ? { relative } : {}) };
+    }
     if (r.refused === "too large") return refuse(`${given}: ${tooBig(r.size ?? max + 1)}`, smaller);
     if (r.refused.startsWith("it is outside")) return refuse(`${given} is outside ${root}, the directory this server reads`, `name ${what} inside ${root}`);
     if (r.refused === "no such file") return refuse(`${given}: no such file`, `name ${what} inside ${root}`);
@@ -426,7 +449,7 @@ function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (siz
 
 /** How the MCP server looks for a linked STEP file (src/mcp/links.ts LinkFiles): confined to `root`, as every file it
  *  reads; `relative` against `projectDir`, the design file's folder (null without a design file). */
-export function nodeLinkFiles(options: { readonly root: string; readonly projectDir: string | null }): LinkFiles {
+export function nodeLinkFiles(options: { readonly root: string; readonly projectDir: string | null | (() => string | null) }): LinkFiles {
   const root = fs.realpathSync(options.root);
   const look = (file: string): Looked => {
     const r = readConfined(root, file, MAX_STEP_BYTES);
@@ -436,5 +459,11 @@ export function nodeLinkFiles(options: { readonly root: string; readonly project
     if (r.refused === "too large") return { state: "unreadable", reason: `the file has ${r.size ?? MAX_STEP_BYTES + 1} bytes, more than the ${MAX_STEP_BYTES} a design keeps` };
     return { state: "unreadable", reason: r.refused };
   };
-  return { look, lookRelative: (relative) => (options.projectDir === null ? null : look(path.resolve(options.projectDir, relative))) };
+  return {
+    look,
+    lookRelative: (relative) => {
+      const dir = typeof options.projectDir === "function" ? options.projectDir() : options.projectDir;
+      return dir === null ? null : look(path.resolve(dir, relative));
+    },
+  };
 }

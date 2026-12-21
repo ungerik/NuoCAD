@@ -138,11 +138,13 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
     const own = file !== null ? path.resolve(file) : null;
     const root = own !== null ? path.dirname(own) : process.cwd();
+    let currentFile = own;
+    const projectDir = () => (currentFile !== null ? path.dirname(currentFile) : null);
     // A file.insert_step names a STEP file by its path, read in the same directory as the design's files.
-    const stepFiles = nodeStepReader({ root });
-    // Linked STEP files (step A3a) are looked for below root too: `relative` against the design file's folder.
-    const linkFiles = nodeLinkFiles({ root, projectDir: own !== null ? root : null });
-    const files = { ...nodeFileHandlers({ root, file: own, project }), ...linkHandlers(linkFiles, stepFiles) };
+    const stepFiles = nodeStepReader({ root, projectDir });
+    // Linked STEP files (step A3a) are looked for below root too: `relative` against the open design file's folder.
+    const linkFiles = nodeLinkFiles({ root, projectDir });
+    const files = { ...nodeFileHandlers({ root, file: own, project, onFile: (f) => { currentFile = f; } }), ...linkHandlers(linkFiles, stepFiles) };
     // A canvas.insert names an image file by its path, read there too.
     const images = nodeImageReader({ root });
     // A file.insert_mesh names a mesh file by its path, read there too.

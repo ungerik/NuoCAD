@@ -557,6 +557,8 @@ input, select, textarea { font: inherit; }
 .dialog .results .group.warn .head { color: var(--accent); }
 .dialog .results .row span.warning { white-space: normal; overflow: visible; }
 .dialog .results .linkish { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.dialog .results .linkish:hover { opacity: 0.8; }
+.dialog .results .linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 /* Change Parameters (src/ui/dialogs/ParametersDialog.tsx): a window docked left as Design Properties, wider for its table. */
 .dialog.parameters-dialog { z-index: 19; max-width: min(760px, calc(100% - 24px)); right: auto; left: 0; top: 36px; max-height: calc(100% - 92px); border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
 .dialog.parameters-dialog .body { grid-template-columns: 1fr; }

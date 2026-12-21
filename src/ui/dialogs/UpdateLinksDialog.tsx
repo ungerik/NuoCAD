@@ -10,6 +10,7 @@ import { useState } from "react";
 import { BADGE_TEXT, BADGE_TIP, breakLink, fileName, readAtText, relinkLink, reportRows, tickedLinks, updateLinks, useLinks, type LinkOutcome, type UpdateLinksState } from "../links";
 import { featureList } from "../shell/features";
 import { editFeature } from "../shell/Browser";
+import { focusRequirement, requirementTitle } from "../interference";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 
@@ -21,7 +22,9 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
   const [running, setRunning] = useState(false);
   const ticked = tickedLinks(d.ticked, links);
   const names = new Map((snap ? featureList(snap) : []).map((f) => [f.step, f.name]));
-  const stepName = (step: string) => names.get(step) ?? step;
+  const reqs = new Map((snap?.state.requirement_rows ?? []).map((r) => [r.step, requirementTitle(r)]));
+  const stepName = (step: string) => names.get(step) ?? reqs.get(step) ?? step;
+  const isRequirement = (step: string) => reqs.has(step);
   const toggle = (step: string) => s.patchDialog({ ticked: ticked.includes(step) ? ticked.filter((x) => x !== step) : [...ticked, step] });
   const run = async (f: () => Promise<LinkOutcome | null>) => {
     setRunning(true);
@@ -53,17 +56,24 @@ export function UpdateLinksDialog({ d }: { d: UpdateLinksState }) {
           ))}
         </div>
       )}
-      {outcome && <LinkReportView outcome={outcome} stepName={stepName} />}
+      {outcome && <LinkReportView outcome={outcome} stepName={stepName} isRequirement={isRequirement} />}
     </Frame>
   );
 }
 
 /** What the last Update or Relink did, per file (decision 56). */
-function LinkReportView({ outcome, stepName }: { outcome: LinkOutcome; stepName: (step: string) => string }) {
+function LinkReportView({ outcome, stepName, isRequirement }: { outcome: LinkOutcome; stepName: (step: string) => string; isRequirement: (step: string) => boolean }) {
   const s = useStore.getState();
-  const pick = (step: string) => s.select({ kind: "feature", step });
+  const pick = (step: string) => {
+    if (isRequirement(step)) void focusRequirement(step);
+    else s.select({ kind: "feature", step });
+  };
   // A conflict's step opened to pick its reference again: selected, and its editor open (a double-click does the same).
   const pickAgain = (step: string) => {
+    if (isRequirement(step)) {
+      void focusRequirement(step);
+      return;
+    }
     pick(step);
     void editFeature(step);
   };
@@ -80,15 +90,18 @@ function LinkReportView({ outcome, stepName }: { outcome: LinkOutcome; stepName:
               <span role="cell">{row.value}</span>
             </div>
           ))}
-          {r.conflicts.map((step) => (
-            <div key={`c${step}`} className="row conflict" role="row">
-              <span role="cell">Conflict</span>
-              <span role="cell" className="steps">
-                <button className="linkish" title="select it; double-click to open it and pick its reference again" onClick={() => pick(step)} onDoubleClick={() => pickAgain(step)}>{stepName(step)}</button>
-                <button className="btn pick-again" title={`open ${stepName(step)} to pick its reference into the import again`} onClick={() => pickAgain(step)}>Pick again…</button>
-              </span>
-            </div>
-          ))}
+          {r.conflicts.map((step) => {
+            const req = isRequirement(step);
+            return (
+              <div key={`c${step}`} className="row conflict" role="row">
+                <span role="cell">Conflict</span>
+                <span role="cell" className="steps">
+                  <button className="linkish" title={req ? "show this requirement" : "select it; double-click to open it and pick its reference again"} onClick={() => pick(step)} onDoubleClick={() => pickAgain(step)}>{stepName(step)}</button>
+                  {!req && <button className="btn pick-again" title={`open ${stepName(step)} to pick its reference into the import again`} onClick={() => pickAgain(step)}>Pick again…</button>}
+                </span>
+              </div>
+            );
+          })}
           {r.moved_refs.map((m, k) => (
             <div key={`m${k}`} className="row" role="row" title={`rebound from ${m.from} to ${m.to}, a face that moved a little`}>
               <span role="cell">Moved reference</span>

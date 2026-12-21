@@ -10,7 +10,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops";
 import { newDesign, openHandedOver, saveDesign, setFileIO } from "../src/ui/file";
-import { breakLink, bringIn, linkNotice, linkStates, noticeLinksOnOpen, openUpdateLinks, pruneLinkHandles, readAtText, refreshLinks, relinkLink, setLinkHandles, TAB, updateLinks, useLinks, type LinkHandle, type LinkHost, type LinkOutcome, type LinkView } from "../src/ui/links";
+import { breakLink, linkNotice, linkStates, noticeLinksOnOpen, openUpdateLinks, pruneLinkHandles, readAtText, refreshLinks, relinkLink, setLinkHandles, TAB, updateLinks, useLinks, type LinkHandle, type LinkHost, type LinkOutcome, type LinkView } from "../src/ui/links";
+import { readLink } from "../src/ui/linkHandles";
+import { bringInLinks } from "../src/mcp/links";
+import { MAX_STEP_BYTES } from "../src/ops/assets";
 import { insertStep } from "../src/ui/stepFile";
 import { Browser } from "../src/ui/shell/Browser";
 import { DialogDock } from "../src/ui/dialogs/Dialogs";
@@ -371,7 +374,7 @@ describe("the dialog's Read column, warnings and conflicts", () => {
 
   // Value: protects=what an update did not take is told by its import's step, not its component (two imports may share
   // one): only that import's copy is let go and the other counts as updated; fails_when=notTaken is keyed by component,
-  // dropping both copies and counting neither; seam=bringIn with a stand-in host; no_claim=how the core matches.
+  // dropping both copies and counting neither; seam=bringInLinks with a stand-in host; no_claim=how the core matches.
   it("tells the updates not taken by their step", async () => {
     const entry = (step: string) => ({ component: "C1", name: "Shared", step, path: `assets/${"0".repeat(64)}.step`, file: `${step}.step`, importer: { format: "step" as const } });
     const dropped: string[] = [];
@@ -380,11 +383,32 @@ describe("the dialog's Read column, warnings and conflicts", () => {
       drop: async (a) => void dropped.push(a),
       apply: async () => ({ ok: true, report: [], failed: [{ component: "C1", name: "Shared", step: "s2", error: "keeps its bodies: its one body is not in the new file" }], warnings: ["near"] }),
     };
-    const b = await bringIn([{ l: entry("s1"), r: { bytes: new Uint8Array([1]), hash: "1" } }, { l: entry("s2"), r: { bytes: new Uint8Array([2]), hash: "2" } }], host, () => "");
+    const b = await bringInLinks([{ link: entry("s1"), read: { bytes: new Uint8Array([1]), hash: "1" } }, { link: entry("s2"), read: { bytes: new Uint8Array([2]), hash: "2" } }], host);
     expect(b.updated).toEqual([{ component: "C1", name: "Shared" }]);
     expect(b.failed.map((f) => f.step)).toEqual(["s2"]);
     expect(dropped).toEqual([`assets/${"2".padStart(64, "0")}.step`]);
     expect(b.warnings).toEqual(["near"]);
+  });
+
+  // Value: protects=readLink fails fast before allocating arrayBuffer when a granted local file exceeds MAX_STEP_BYTES;
+  // fails_when=readLink loads an oversized file into memory on focus/update; seam=readLink with stub LinkHandle; no_claim=OS file sizes.
+  it("refuses files larger than MAX_STEP_BYTES without calling arrayBuffer", async () => {
+    let allocated = false;
+    handleStore().set("huge", {
+      name: "huge.step",
+      queryPermission: async () => "granted",
+      getFile: async () => ({
+        size: MAX_STEP_BYTES + 1,
+        lastModified: 1,
+        arrayBuffer: async () => {
+          allocated = true;
+          return new ArrayBuffer(0);
+        },
+      }),
+    });
+    const r = await readLink({ handle: "huge" }, true);
+    expect(r).toMatchObject({ badge: "unchecked", unread: "unreadable" });
+    expect(allocated).toBe(false);
   });
 });
 
