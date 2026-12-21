@@ -80,6 +80,7 @@ export function AppBar() {
   const demos = useDemos((d) => d.list.length > 0);
   const legal = useAbout((a) => a.legal);
   const activeAppearance = useStore((s) => s.theme);
+  useStore((s) => s.themeId);
   const darkUi = activeAppearance === "dark";
   const prefs = usePrefs((s) => s.prefs);
   const prefTheme = prefs.theme;

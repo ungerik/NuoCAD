@@ -5,11 +5,13 @@
 import {
   createVividThemeColors,
   parseThemeColor,
+  parseThemeRgbColor,
   readableThemeColorOn,
   themeColorToOpaqueHex,
   themeOklchToRgb,
   themeRelativeLuminance,
   toCanonicalThemeColor,
+  type ThemeRgbColor,
 } from "./colors.js";
 import { themeCssLoadsRemoteFiles } from "./cssSanitizer.js";
 import { getStandardThemeColors, RESERVED_THEME_IDS } from "./palettes.js";
@@ -69,13 +71,17 @@ function parseColorOverrides(raw: unknown): { ok: true; overrides: ThemeColorOve
   return { ok: true, overrides };
 }
 
-function parseCadOverrides(raw: unknown): { ok: true; cad: CadTokenOverrides | undefined } | { ok: false; error: string } {
+function parseCadOverrides(
+  raw: unknown,
+  canvasRgb: ThemeRgbColor,
+): { ok: true; cad: CadTokenOverrides | undefined } | { ok: false; error: string } {
   if (raw === undefined) return { ok: true, cad: undefined };
   if (!isRecord(raw)) return { ok: false, error: "Theme `cad` overrides must be a JSON object." };
   const cad: Record<string, string> = {};
   for (const [key, val] of Object.entries(raw)) {
     if (!CAD_KEY_SET.has(key)) continue;
-    const hex = typeof val === "string" ? themeColorToOpaqueHex(val) : null;
+    // Composite translucent CAD overrides against the theme's own canvas color so imported themes match host themes.
+    const hex = typeof val === "string" ? themeColorToOpaqueHex(val, canvasRgb) : null;
     if (!hex) return { ok: false, error: `Invalid CSS color for CAD token "${key}".` };
     cad[key] = hex;
   }
@@ -158,7 +164,11 @@ export function parseThemeFile(raw: unknown): ThemeImportResult {
     if (raw["css"].trim()) css = raw["css"];
   }
 
-  const parsedCad = parseCadOverrides(raw["cad"]);
+  const canvasRgb = parseThemeRgbColor(
+    colors.canvas,
+    appearance === "dark" ? { r: 20, g: 22, b: 27 } : { r: 247, g: 248, b: 250 },
+  );
+  const parsedCad = parseCadOverrides(raw["cad"], canvasRgb);
   if (!parsedCad.ok) return parsedCad;
   const syntax = parseSyntax(raw["syntax"]);
 
@@ -265,7 +275,8 @@ export function parseVsCodeThemeFile(raw: unknown, fallbackName = "VS Code Theme
   const label =
     (typeof raw["name"] === "string" && raw["name"].trim()) ||
     (typeof raw["label"] === "string" && raw["label"].trim()) ||
-    fallbackName;
+    fallbackName.trim() ||
+    "VS Code Theme";
 
   const editorBg = firstValidColor(colorsMap, ["editor.background", "workbench.background", "sideBar.background"], 0.5);
   if (!editorBg) {

@@ -190,6 +190,69 @@
 
   --app-scrollbar-thumb: rgb(0 0 0 / 22%);
   --app-scrollbar-thumb-hover: rgb(0 0 0 / 36%);
+
+  /* Resolve Tailwind v4 `--color-*` semantic aliases on `.nuocad-root` itself (same element that declares `--background`,
+     `--popover`, `--ui-border`, etc.) so custom-property substitution never evaluates IACVT on `:root`. */
+  --color-background: var(--background);
+  --color-foreground: var(--contrast-foreground, var(--foreground));
+  --color-card: var(--card);
+  --color-card-foreground: var(--contrast-card-foreground, var(--card-foreground));
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--contrast-popover-foreground, var(--popover-foreground));
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--contrast-secondary-foreground, var(--secondary-foreground));
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--contrast-muted-foreground, var(--muted-foreground));
+  --color-accent: var(--contrast-accent, var(--ui-accent, var(--accent)));
+  --color-accent-foreground: var(--contrast-accent-foreground, var(--ui-accent-foreground, var(--accent-foreground)));
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--contrast-border, var(--ui-border, var(--border)));
+  --color-input: var(--contrast-input, var(--ui-input, var(--input)));
+  --color-ring: var(--contrast-ring, var(--ring));
+
+  --color-placeholder: var(--contrast-placeholder, var(--placeholder));
+  --color-secondary-label: var(--contrast-secondary-label, var(--secondary-label));
+  --color-icon-muted: var(--contrast-icon-muted, var(--icon-muted));
+
+  --color-warning: var(--ui-warning, var(--warning));
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-error: var(--ui-error, var(--destructive));
+  --color-error-foreground: var(--error-foreground);
+  --color-error-surface: var(--error-surface);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-update: var(--update);
+  --color-update-foreground: var(--update-foreground);
+
+  --color-code: var(--code-background);
+  --color-code-foreground: var(--code-foreground);
+  --color-message: var(--message-surface);
+  --color-message-foreground: var(--contrast-message-foreground, var(--message-foreground));
+  --color-message-action: var(--message-action);
+  --color-message-action-foreground: var(--message-action-foreground);
+  --color-message-action-hover: var(--message-action-hover);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--contrast-sidebar-foreground, var(--sidebar-foreground));
+  --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground, var(--sidebar-muted-foreground));
+  --color-sidebar-control-surface: var(--sidebar-control-surface);
+  --color-sidebar-row-hover: var(--contrast-sidebar-row-hover, var(--sidebar-row-hover));
+  --color-sidebar-row-active: var(--contrast-sidebar-row-active, var(--sidebar-row-active));
+  --color-sidebar-row-selected: var(--contrast-sidebar-row-selected, var(--sidebar-row-selected));
+  --color-sidebar-border: var(--contrast-sidebar-border, var(--sidebar-border));
+
+  --color-toolbar: var(--ui-toolbar, var(--muted));
+  --color-toolbar-foreground: var(--toolbar-foreground);
+  --color-toolbar-border: var(--toolbar-border);
+  --color-toolbar-control: var(--toolbar-control);
+  --color-toolbar-control-foreground: var(--toolbar-control-foreground);
+  --color-toolbar-control-hover: var(--toolbar-control-hover);
 }
 
 .dark .nuocad-root,

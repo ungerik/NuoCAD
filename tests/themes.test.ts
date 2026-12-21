@@ -43,6 +43,7 @@ import {
   resolveActiveTheme,
   THEMES_STORAGE_KEY,
 } from "../src/ui/theme/registry.js";
+import type { ThemeDefinition } from "../src/ui/theme/types.js";
 import { THEME_CSS_MAX_LENGTH } from "../src/ui/theme/types.js";
 
 function memoryStorage(): PrefsStorage & {
@@ -527,24 +528,126 @@ describe("two-tier CAD token bridge and DOM application", () => {
       expect(usePrefs.getState().prefs[activeSlot]).toBe("ember");
       expect(usePrefs.getState().prefs[otherSlot]).toBe(osAppearance === "light" ? "ocean" : "grove");
 
-      // useCadTokens reacts to store themeId changes.
-      let seenAccent = "";
-      function Probe() {
+      // useCadTokens reacts to store themeId changes and keeps a stable object reference across unrelated renders.
+      const seenTokens: ReturnType<typeof useCadTokens>[] = [];
+      function Probe({ tick }: { tick: number }) {
         const tokens = useCadTokens();
-        seenAccent = tokens.accent;
-        return createElement("span", null, tokens.accent);
+        seenTokens.push(tokens);
+        return createElement("span", null, `${tick}:${tokens.accent}`);
       }
-      act(() => root.render(createElement(Probe)));
-      const before = seenAccent;
+      act(() => root.render(createElement(Probe, { tick: 1 })));
+      act(() => root.render(createElement(Probe, { tick: 2 })));
+      expect(seenTokens[1]).toBe(seenTokens[0]);
+      const before = seenTokens[0]!.accent;
       act(() => useStore.setState({ theme: "dark", themeId: "ember" }));
-      expect(seenAccent).toBe(activeCadTokens("dark", "ember").accent);
-      expect(seenAccent).not.toBe(before);
+      expect(seenTokens.at(-1)!.accent).toBe(activeCadTokens("dark", "ember").accent);
+      expect(seenTokens.at(-1)!.accent).not.toBe(before);
     } finally {
       act(() => root.unmount());
       host.remove();
       useStore.setState({ theme: "dark", themeId: DEFAULT_THEME_ID });
       stopThemes();
       stopPrefs();
+    }
+  });
+
+  it("blocks escaped unquoted url() smuggling in themeCssLoadsRemoteFiles and scopes adopted theme CSS to .nuocad-root", () => {
+    // Regression: backslash-escaped paren inside unquoted url(data:...) must not allow comment-smuggled remote url().
+    expect(
+      themeCssLoadsRemoteFiles("a { background: url(data:x\\)/*); background: url(https://evil.example/x); /* */ }"),
+    ).toBe(true);
+
+    // Regression: adopted theme CSS must be scoped to .nuocad-root so host elements outside NuoCAD stay unaffected.
+    const beforeCount = document.adoptedStyleSheets.length;
+    applyThemeCss("body { background: red; } .host-banner { display: none; }");
+    expect(document.adoptedStyleSheets.length).toBe(beforeCount + 1);
+    const adopted = document.adoptedStyleSheets.at(-1)!;
+    const cssText = Array.from(adopted.cssRules, (r) => r.cssText).join("\n");
+    expect(cssText).not.toMatch(/(^|\n)\s*body\s*\{/);
+    expect(cssText).not.toMatch(/(^|\n)\s*\.host-banner\s*\{/);
+    expect(cssText).toContain(".nuocad-root");
+    detachThemeCss();
+  });
+
+  it("disambiguates host-colliding IDs without overwriting existing custom themes and merges concurrent tab storage writes", () => {
+    const store = memoryStorage();
+    const hostTheme: ThemeDefinition = {
+      id: "studio",
+      label: "Studio",
+      appearance: "dark",
+      colors: createVividThemeColors("dark", "#10141c", "#38bdf8"),
+      source: "host",
+    };
+    const stop = configureThemes({ storage: store, hostThemes: [hostTheme] });
+    try {
+      const existingCustom = installCustomTheme({
+        id: "studio-custom",
+        label: "My Existing Studio Custom",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#1a1a2e", "#e94560"),
+      });
+      expect(existingCustom.id).toBe("studio-custom");
+
+      // Importing a theme colliding with host ID `studio` must not overwrite existing custom `studio-custom`.
+      const second = installCustomTheme({
+        id: "studio",
+        label: "Studio Copy",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#0f172a", "#22c55e"),
+      });
+      expect(second.id).toBe("studio-custom-2");
+      expect(findTheme("studio-custom")?.label).toBe("My Existing Studio Custom");
+      expect(findTheme("studio-custom-2")?.label).toBe("Studio Copy");
+
+      // Concurrent tab writes a third theme directly into shared storage before this tab receives a storage event.
+      const peerTheme: ThemeDefinition = {
+        id: "peer-tab",
+        label: "Peer Tab",
+        appearance: "light",
+        colors: createVividThemeColors("light", "#f8fafc", "#2563eb"),
+        source: "custom",
+      };
+      const existingRaw = JSON.parse(store.getItem(THEMES_STORAGE_KEY) ?? "[]") as unknown[];
+      store.setItem(THEMES_STORAGE_KEY, JSON.stringify([...existingRaw, serializeThemeFile(peerTheme)]));
+
+      // Local install in this tab must merge with storage rather than discarding peer-tab.
+      installCustomTheme({
+        id: "local-tab",
+        label: "Local Tab",
+        appearance: "dark",
+        colors: createVividThemeColors("dark", "#111827", "#f59e0b"),
+      });
+      const persisted = JSON.parse(store.getItem(THEMES_STORAGE_KEY) ?? "[]") as { id: string }[];
+      expect(persisted.map((t) => t.id)).toEqual(expect.arrayContaining(["studio-custom", "studio-custom-2", "peer-tab", "local-tab"]));
+    } finally {
+      stop();
+    }
+  });
+
+  it("preserves alpha on imported CAD overrides until canvas compositing and rejects empty VS Code fallback labels", () => {
+    const lightCanvas = "#ffffff";
+    const parsed = parseThemeFile({
+      version: 1,
+      id: "alpha-cad",
+      name: "Alpha CAD",
+      appearance: "light",
+      colors: { canvas: lightCanvas, accent: "#2563eb" },
+      cad: { grid_major: "rgba(255, 255, 255, 0.5)" },
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      // Half-transparent white over a white canvas must stay white, not gray from pre-compositing over black.
+      const tokens = resolveCadTokens("light", parsed.theme.colors, parsed.theme.cad);
+      expect(tokens.grid_major).toBe("#ffffff");
+    }
+
+    // Empty/whitespace VS Code fallbackName must still produce a valid label that survives serialize -> parse reload.
+    const vs = parseVsCodeThemeFile({ colors: { "editor.background": "#1e1e1e" } }, "   ");
+    expect(vs.ok).toBe(true);
+    if (vs.ok) {
+      expect(vs.theme.label).toBe("VS Code Theme");
+      const reloaded = parseThemeFile(serializeThemeFile(vs.theme));
+      expect(reloaded.ok).toBe(true);
     }
   });
 });

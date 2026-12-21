@@ -2,7 +2,7 @@
 // plus T3 Code v1 JSON and VS Code color-theme JSON import/export (docs/plans/2026-12-21-t3-ui-stack-and-themes.md).
 
 import { Check, Download, Trash2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button } from "../components/ui/index.js";
 import { cn } from "../lib/cn.js";
 import { setPrefs, usePrefs } from "../prefs.js";
@@ -10,7 +10,13 @@ import { useStore } from "../store.js";
 import { effectiveThemeId, selectTheme } from "../theme/hooks.js";
 import { importThemeJson, serializeThemeFile } from "../theme/importers.js";
 import { DEFAULT_THEME_ID, getThemeColorsForMode, getThemeModes } from "../theme/palettes.js";
-import { installCustomTheme, listThemes, removeCustomTheme, useThemeRegistry } from "../theme/registry.js";
+import {
+  getThemeRegistryEpoch,
+  installCustomTheme,
+  listThemes,
+  removeCustomTheme,
+  useThemeRegistry,
+} from "../theme/registry.js";
 import type { ThemeDefinition } from "../theme/types.js";
 
 function downloadJson(filename: string, data: unknown): void {
@@ -20,19 +26,29 @@ function downloadJson(filename: string, data: unknown): void {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 const MAX_THEME_FILE_BYTES = 1024 * 1024;
 
 export function ThemeGallery() {
-  // Subscribe to registry changes so imported/removed themes appear immediately.
+  // Subscribe to registry changes and active store themeId so imported/removed themes and OS system-slot toggles
+  // update active indicators immediately.
   useThemeRegistry();
   const activeAppearance = useStore((s) => s.theme);
+  useStore((s) => s.themeId);
   const prefs = usePrefs((s) => s.prefs);
   const activeThemeId = effectiveThemeId(prefs, activeAppearance);
   const [importError, setImportError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const importSeqRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const themes = listThemes();
 
   const onSelect = (theme: ThemeDefinition) => {
@@ -47,13 +63,18 @@ export function ThemeGallery() {
       setImportError(`Theme file is too large (max ${Math.round(MAX_THEME_FILE_BYTES / 1024)} KB).`);
       return;
     }
+    const startEpoch = getThemeRegistryEpoch();
+    const seq = ++importSeqRef.current;
     let text: string;
     try {
       text = await file.text();
     } catch {
-      setImportError("Could not read theme file.");
+      if (mountedRef.current && startEpoch === getThemeRegistryEpoch() && seq === importSeqRef.current) {
+        setImportError("Could not read theme file.");
+      }
       return;
     }
+    if (!mountedRef.current || startEpoch !== getThemeRegistryEpoch() || seq !== importSeqRef.current) return;
     const fallbackName = file.name.replace(/\.jsonc?$/i, "");
     const res = importThemeJson(text, fallbackName);
     if (!res.ok) {

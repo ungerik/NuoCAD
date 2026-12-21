@@ -27,8 +27,38 @@ export const useThemeRegistry = create<ThemeRegistryState>()(() => ({
 
 let activeStorage: PrefsStorage | null = null;
 let storageConfigured = false;
+// Monotonic counter bumped on every configureThemes mount/unmount so in-flight async imports from a dead session abort.
+let registryEpoch = 0;
 // In-memory custom themes held across consecutive `storage: null` mounts (matching prefs.ts's `held` semantics).
 let heldCustomThemes: ThemeDefinition[] = [];
+const otherTabThemeListeners = new Set<(before: readonly ThemeDefinition[], after: readonly ThemeDefinition[]) => void>();
+
+/** Returns the current registry session epoch (incremented on every `configureThemes` mount/unmount). */
+export function getThemeRegistryEpoch(): number {
+  return registryEpoch;
+}
+
+/** Subscribes to custom-theme updates synced from another tab (used by Preferences Cancel snapshot). */
+export function onOtherTabThemes(
+  fn: (before: readonly ThemeDefinition[], after: readonly ThemeDefinition[]) => void,
+): () => void {
+  otherTabThemeListeners.add(fn);
+  return () => {
+    otherTabThemeListeners.delete(fn);
+  };
+}
+
+/** Returns a shallow snapshot of currently installed custom themes (for Preferences Cancel rollback). */
+export function snapshotCustomThemes(): readonly ThemeDefinition[] {
+  return [...useThemeRegistry.getState().customThemes];
+}
+
+/** Restores custom themes to a previous snapshot (used by Preferences Cancel rollback). */
+export function restoreCustomThemes(themes: readonly ThemeDefinition[]): void {
+  const next = [...themes];
+  useThemeRegistry.setState({ customThemes: next });
+  saveCustomThemesToStorage(next);
+}
 
 function defaultStorage(): PrefsStorage | null {
   try {
@@ -106,6 +136,7 @@ export function configureThemes(options: {
   readonly storage?: PrefsStorage | null;
   readonly hostThemes?: readonly ThemeDefinition[];
 }): () => void {
+  registryEpoch += 1;
   const prevStorage = activeStorage;
   const prevConfigured = storageConfigured;
   const prevHostThemes = useThemeRegistry.getState().hostThemes;
@@ -120,9 +151,13 @@ export function configureThemes(options: {
   useThemeRegistry.setState({ hostThemes, customThemes });
   const unwatch = watchThemeStorage(currentStorage, () => {
     const s = storage();
-    useThemeRegistry.setState({ customThemes: s ? loadCustomThemesFromStorage(s) : [...heldCustomThemes] });
+    const before = useThemeRegistry.getState().customThemes;
+    const after = s ? loadCustomThemesFromStorage(s) : [...heldCustomThemes];
+    useThemeRegistry.setState({ customThemes: after });
+    for (const fn of otherTabThemeListeners) fn(before, after);
   });
   return () => {
+    registryEpoch += 1;
     unwatch();
     activeStorage = prevStorage;
     storageConfigured = prevConfigured;
@@ -158,18 +193,21 @@ export function findTheme(id: string): ThemeDefinition | null {
   return listThemes().find((t) => t.id === id) ?? null;
 }
 
-/** Installs or replaces a custom theme and persists it. Disambiguates IDs colliding with built-in or active host
- *  themes (e.g. exporting, editing, and re-importing a host theme) so the imported theme is immediately visible and
- *  deletable without shadowing the host theme or persisting a hidden ghost entry. */
+/** Installs or replaces a custom theme and persists it. Re-reads persistent storage before mutating so concurrent tabs
+ *  do not clobber each other's themes. Disambiguates IDs colliding with built-in or active host themes against reserved,
+ *  host, and existing custom IDs so an imported theme never shadows a host theme or overwrites an unrelated custom one. */
 export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
-  const { hostThemes, customThemes: current } = useThemeRegistry.getState();
+  const { hostThemes, customThemes: cached } = useThemeRegistry.getState();
+  const s = storage();
+  const current = s ? loadCustomThemesFromStorage(s) : cached;
   const blocked = new Set<string>([...RESERVED_THEME_IDS, ...hostThemes.map((t) => t.id)]);
   let id = theme.id;
   if (blocked.has(id)) {
+    const taken = new Set<string>([...blocked, ...current.map((t) => t.id)]);
     const withSuffix = (suffix: string) => `${id.slice(0, Math.max(1, 64 - suffix.length))}${suffix}`;
     let candidate = withSuffix("-custom");
     let n = 2;
-    while (blocked.has(candidate)) {
+    while (taken.has(candidate)) {
       candidate = withSuffix(`-custom-${n++}`);
     }
     id = candidate;
@@ -181,11 +219,15 @@ export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
   return normalized;
 }
 
-/** Removes a user-imported custom theme by id. Built-in and host themes cannot be removed. */
+/** Removes a user-imported custom theme by id, re-reading persistent storage first to preserve concurrent tab writes.
+ *  Built-in and host themes cannot be removed. */
 export function removeCustomTheme(id: string): boolean {
-  const current = useThemeRegistry.getState().customThemes;
+  const cached = useThemeRegistry.getState().customThemes;
+  const s = storage();
+  const current = s ? loadCustomThemesFromStorage(s) : cached;
   const next = current.filter((t) => t.id !== id);
-  if (next.length === current.length) return false;
+  const removed = next.length !== current.length || cached.some((t) => t.id === id);
+  if (!removed) return false;
   useThemeRegistry.setState({ customThemes: next });
   saveCustomThemesToStorage(next);
   return true;

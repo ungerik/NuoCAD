@@ -2,18 +2,24 @@
 // at 76143fe6955ccdf69291a425d65910d0c06019c3 (MIT License; see NOTICE and ATTRIBUTION.md).
 // Sanitizes optional custom theme CSS so imported theme files cannot fetch remote URLs or @import external sheets.
 
+import { scopeCssToRoot } from "./cssScope.js";
 import { THEME_CSS_MAX_LENGTH } from "./types.js";
 
 const FETCHES_BY_STRING = /image-set\(|\bsrc\(/i;
 const URL_NOT_LOCAL = /url\((?![ \t\n\f\r]*["']?(?:data:|#))/i;
 const ESCAPE = String.raw`\\(?:(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{1,5}(?![0-9a-fA-F]))(?:\r\n|[\n\r\f])?|\r\n|[^0-9a-fA-F])`;
 const STRING = String.raw`"(?:${ESCAPE}|[^"\\\n\r\f])*"|'(?:${ESCAPE}|[^'\\\n\r\f])*'`;
-const URL_OR_STRING = String.raw`url\((?![ \t\n\f\r]*["'])([^)]*)|url\([ \t\n\f\r]*(${STRING})|${STRING}|${ESCAPE}`;
+const URL_OR_STRING = String.raw`url\((?![ \t\n\f\r]*["'])((?:${ESCAPE}|[^)])*)|url\([ \t\n\f\r]*(${STRING})|${STRING}|${ESCAPE}`;
 const CSS_TOKENS = new RegExp(String.raw`\/\*[\s\S]*?\*\/|${URL_OR_STRING}`, "gi");
 
 function withoutStrings(code: string, stylesheet: boolean): string {
   return code.replace(CSS_TOKENS, (token, address?: string, urlString?: string) => {
-    const url = stylesheet ? (address ?? urlString) : urlString;
+    if (stylesheet && address !== undefined) {
+      // Any backslash escape inside an unquoted url(...) can smuggle delimiters or schemes past static inspection.
+      if (address.includes("\\")) return "url(";
+      return /^[ \t\n\f\r]*(?:data:|#)/i.test(address) ? "" : "url(";
+    }
+    const url = urlString;
     if (url !== undefined) {
       return /^[ \t\n\f\r]*["']?(?:data:|#)/i.test(url) ? "" : "url(";
     }
@@ -172,8 +178,9 @@ function stripFetches(parent: RuleParent): void {
   }
 }
 
-/** Applies sanitized optional theme CSS via an adopted stylesheet. Sanitizes a detached sheet before adopting it so
- *  unstripped rules never appear on the live document. */
+/** Applies sanitized optional theme CSS via an adopted stylesheet, scoped strictly to `.nuocad-root` so imported
+ *  theme rules cannot restyle or hide an embedding host's DOM outside NuoCAD. Sanitizes a detached sheet before
+ *  adopting it so unstripped rules never appear on the live document. */
 export function applyThemeCss(css: string | undefined): void {
   if (typeof document === "undefined" || typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) {
     return;
@@ -188,6 +195,14 @@ export function applyThemeCss(css: string | undefined): void {
   const staged = new CSSStyleSheet();
   try {
     staged.replaceSync(withoutFetchingShorthands(next));
+    stripFetches(staged);
+    // Re-serialize the browser-parsed rules and scope every selector strictly to `.nuocad-root`.
+    const sanitizedText = Array.from(staged.cssRules, (r) => r.cssText).join("\n");
+    const scopedText = scopeCssToRoot(sanitizedText, ".nuocad-root", {
+      trustedRootSelectors: false,
+      mapDocumentElements: true,
+    });
+    staged.replaceSync(scopedText);
     stripFetches(staged);
   } catch {
     detachThemeCss();

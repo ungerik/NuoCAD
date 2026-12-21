@@ -8,6 +8,8 @@
 
 import { create } from "zustand";
 import { computeSettings, resetComputeSettings, restoreComputeSettings, type ComputeSettings } from "../compute";
+import { onOtherTabThemes, restoreCustomThemes, snapshotCustomThemes } from "../theme/registry";
+import type { ThemeDefinition } from "../theme/types";
 import { useVoice } from "../voice";
 import { ARCBALL_SENSITIVITY, chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
 
@@ -318,9 +320,11 @@ export interface PrefsWindowState {
   readonly chosen: ReadonlySet<keyof Prefs>;
   /** The Compute page's settings at the snapshot (compute.ts), which Cancel puts back too. */
   readonly compute: ComputeSettings | null;
+  /** The installed custom themes at the snapshot (theme/registry.ts), which Cancel puts back too. */
+  readonly customThemes: readonly ThemeDefinition[] | null;
 }
 
-export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set(), compute: null }));
+export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set(), compute: null, customThemes: null }));
 
 /** Opens Preferences at `page` (prefs.rs open_at), taking the snapshot Cancel puts back. Open already, it shows the page. */
 export function openPreferences(page: PageId | number = 0): void {
@@ -328,7 +332,17 @@ export function openPreferences(page: PageId | number = 0): void {
   const at = Math.max(0, Math.min(PAGES.length - 1, index < 0 ? 0 : index));
   const s = usePrefsWindow.getState();
   const keep = s.open && s.snapshot;
-  usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: keep ? s.snapshot : prefs(), chosen: keep ? s.chosen : chosenPrefs(), compute: keep ? s.compute : computeSettings() });
+  usePrefsWindow.setState({
+    open: true,
+    page: at,
+    filter: "",
+    cursor: 0,
+    reveal: null,
+    snapshot: keep ? s.snapshot : prefs(),
+    chosen: keep ? s.chosen : chosenPrefs(),
+    compute: keep ? s.compute : computeSettings(),
+    customThemes: keep ? s.customThemes : snapshotCustomThemes(),
+  });
 }
 
 // Another tab's settings taken up while the window is open become part of its snapshot, so Cancel puts back only what
@@ -347,8 +361,14 @@ onOtherTab((before, after) => {
   usePrefsWindow.setState({ snapshot: snapshot as unknown as Prefs, chosen });
 });
 
+onOtherTabThemes((_before, after) => {
+  const w = usePrefsWindow.getState();
+  if (!w.open || w.customThemes === null) return;
+  usePrefsWindow.setState({ customThemes: [...after] });
+});
+
 const samePrefs = (a: Prefs, b: Prefs): boolean =>
-  (Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]).every((k) => {
+  (Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]) .every((k) => {
     const x = a[k], y = b[k];
     if (k === "suppress_sketch_snap") return sameCombo(x as ModifierCombo, y as ModifierCombo);
     return JSON.stringify(x) === JSON.stringify(y);
@@ -356,7 +376,13 @@ const samePrefs = (a: Prefs, b: Prefs): boolean =>
 
 /** Whether Apply has anything to do: a setting changed since the window opened or the last Apply. */
 export function applyPending(s: PrefsWindowState = usePrefsWindow.getState()): boolean {
-  return s.open && s.snapshot !== null && (!samePrefs(s.snapshot, prefs()) || (s.compute !== null && JSON.stringify(s.compute) !== JSON.stringify(computeSettings())));
+  return (
+    s.open &&
+    s.snapshot !== null &&
+    (!samePrefs(s.snapshot, prefs()) ||
+      (s.compute !== null && JSON.stringify(s.compute) !== JSON.stringify(computeSettings())) ||
+      (s.customThemes !== null && JSON.stringify(s.customThemes) !== JSON.stringify(snapshotCustomThemes())))
+  );
 }
 
 export type WindowButton = "ok" | "cancel" | "apply" | "defaults";
@@ -368,13 +394,14 @@ export function pressPrefsButton(button: WindowButton): void {
   if (!s.open) return;
   switch (button) {
     case "ok":
-      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null });
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
     case "cancel":
+      if (s.customThemes !== null) restoreCustomThemes(s.customThemes);
       if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
       if (s.compute) restoreComputeSettings(s.compute);
-      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null });
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
     case "apply":
-      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs(), compute: computeSettings() });
+      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs(), compute: computeSettings(), customThemes: snapshotCustomThemes() });
     case "defaults": {
       const page = PAGES[s.page];
       if (page?.id === "Compute") resetComputeSettings();

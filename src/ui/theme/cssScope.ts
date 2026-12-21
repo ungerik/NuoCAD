@@ -1,0 +1,377 @@
+// Scopes CSS rules to a mount root class (`.nuocad-root`) so neither NuoCAD's compiled library stylesheet nor
+// user-imported custom theme CSS can leak `:root` tokens, global utility classes (`.hidden`, `.container`, `.grid`),
+// or arbitrary selectors onto an embedding host's DOM outside `.nuocad-root`.
+
+export interface ScopeCssOptions {
+  /** Keep selectors that explicitly anchor on `.nuocad-root` (e.g. `.nuocad-root`, `.dark .nuocad-root`,
+   *  `[data-theme="dark"] .nuocad-root`). Set to `false` for untrusted user-imported theme CSS so selectors like
+   *  `div:has(.nuocad-root)` or `:not(.nuocad-root)` are still constrained to `.nuocad-root` and its descendants. */
+  readonly trustedRootSelectors?: boolean;
+  /** Rewrite `html` and `body` selectors to `rootSelector` (used for untrusted theme CSS). */
+  readonly mapDocumentElements?: boolean;
+}
+
+const TRANSPARENT_AT_RULES = new Set(["layer", "media", "supports", "container", "document", "starting-style"]);
+
+const VERBATIM_AT_RULES = new Set([
+  "keyframes",
+  "-webkit-keyframes",
+  "-moz-keyframes",
+  "font-face",
+  "property",
+  "page",
+  "counter-style",
+  "font-palette-values",
+  "position-try",
+  "font-feature-values",
+]);
+
+function skipString(css: string, start: number): number {
+  const quote = css[start];
+  let i = start + 1;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === quote) return i + 1;
+    i += 1;
+  }
+  return css.length;
+}
+
+function skipComment(css: string, start: number): number {
+  const end = css.indexOf("*/", start + 2);
+  return end === -1 ? css.length : end + 2;
+}
+
+function findMatchingBrace(css: string, openBrace: number): number {
+  let depth = 0;
+  let i = openBrace;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === '"' || ch === "'") {
+      i = skipString(css, i);
+      continue;
+    }
+    if (ch === "/" && css[i + 1] === "*") {
+      i = skipComment(css, i);
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  return css.length - 1;
+}
+
+/** Splits a CSS selector list on top-level commas (outside `(...)`, `[...]`, strings, and comments). */
+function splitSelectorList(selectorText: string): string[] {
+  const parts: string[] = [];
+  let paren = 0;
+  let bracket = 0;
+  let start = 0;
+  let i = 0;
+  while (i < selectorText.length) {
+    const ch = selectorText[i];
+    if (ch === '"' || ch === "'") {
+      i = skipString(selectorText, i);
+      continue;
+    }
+    if (ch === "/" && selectorText[i + 1] === "*") {
+      i = skipComment(selectorText, i);
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "(") paren += 1;
+    else if (ch === ")" && paren > 0) paren -= 1;
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]" && bracket > 0) bracket -= 1;
+    else if (ch === "," && paren === 0 && bracket === 0) {
+      parts.push(selectorText.slice(start, i));
+      start = i + 1;
+    }
+    i += 1;
+  }
+  parts.push(selectorText.slice(start));
+  return parts;
+}
+
+/** Strips CSS comments from a selector while preserving strings and escapes. */
+function stripComments(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      const next = skipString(text, i);
+      out += text.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "*") {
+      i = skipComment(text, i);
+      continue;
+    }
+    if (ch === "\\") {
+      out += text.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+/** Splits a single complex selector into `[firstCompound, rest]` at the first top-level combinator (` `, `>`, `+`, `~`)
+ *  or pseudo-element (`::`, or legacy `:before`/`:after`/`:first-line`/`:first-letter`). */
+function splitFirstCompound(selector: string): {
+  readonly head: string;
+  readonly rest: string;
+  readonly combinator: "" | " " | ">" | "+" | "~" | "::";
+} {
+  let paren = 0;
+  let bracket = 0;
+  let i = 0;
+  while (i < selector.length) {
+    const ch = selector[i];
+    if (ch === '"' || ch === "'") {
+      i = skipString(selector, i);
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "(") {
+      paren += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === ")" && paren > 0) {
+      paren -= 1;
+      i += 1;
+      continue;
+    }
+    if (ch === "[") {
+      bracket += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === "]" && bracket > 0) {
+      bracket -= 1;
+      i += 1;
+      continue;
+    }
+    if (paren === 0 && bracket === 0) {
+      if (ch === ":" && selector[i + 1] === ":") {
+        return { head: selector.slice(0, i), rest: selector.slice(i), combinator: "::" };
+      }
+      if (ch === ":" && /^:(?:before|after|first-line|first-letter)(?=$|[\s.:#\[>+~])/i.test(selector.slice(i))) {
+        return { head: selector.slice(0, i), rest: selector.slice(i), combinator: "::" };
+      }
+      if (ch === ">" || ch === "+" || ch === "~") {
+        return { head: selector.slice(0, i), rest: selector.slice(i), combinator: ch };
+      }
+      if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f") {
+        let j = i;
+        while (j < selector.length && /\s/.test(selector[j]!)) j += 1;
+        const next = selector[j];
+        if (next === ">" || next === "+" || next === "~") {
+          return { head: selector.slice(0, i), rest: selector.slice(i), combinator: next };
+        }
+        return { head: selector.slice(0, i), rest: selector.slice(i), combinator: " " };
+      }
+    }
+    i += 1;
+  }
+  return { head: selector, rest: "", combinator: "" };
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function scopeSingleSelector(rawSelector: string, rootSelector: string, options: ScopeCssOptions): string {
+  const s = stripComments(rawSelector).trim();
+  if (!s) return "";
+  const rootEsc = escapeRegExp(rootSelector);
+
+  // Rewrite `:root` and `:host` (with optional pseudo-classes/attributes/descendants) directly to `rootSelector`.
+  const rootPseudoMatch = /^:(?:root|host)(?=$|[\s.:#\[>+~])([\s\S]*)$/i.exec(s);
+  if (rootPseudoMatch) {
+    const tail = rootPseudoMatch[1] ?? "";
+    const { head: tailHead, rest: tailRest, combinator } = splitFirstCompound(tail);
+    if (combinator === "+" || combinator === "~") {
+      // A sibling of `:root` cannot escape the mount container; restrict to descendants.
+      return `:where(${rootSelector}) ${rootSelector}${tail}`;
+    }
+    return `${rootSelector}${tailHead}${tailRest}`;
+  }
+
+  // For untrusted imported theme CSS, map `html` and `body` document roots onto `rootSelector`.
+  if (options.mapDocumentElements) {
+    const docRootMatch = /^(?:html|body)(?=$|[\s.:#\[>+~])([\s\S]*)$/i.exec(s);
+    if (docRootMatch) {
+      const tail = docRootMatch[1] ?? "";
+      const { head: tailHead, rest: tailRest, combinator } = splitFirstCompound(tail);
+      if (combinator === "+" || combinator === "~") {
+        return `:where(${rootSelector}) ${rootSelector}${tail}`;
+      }
+      return `${rootSelector}${tailHead}${tailRest}`;
+    }
+  }
+
+  // Keep trusted built-in rules that already anchor cleanly on `rootSelector` (optionally preceded by `.dark` or
+  // `[data-theme="..."]` from `index.css`).
+  if (options.trustedRootSelectors) {
+    const trustedRe = new RegExp(
+      `^(?:(?:\\.dark|\\[data-theme=["']?(?:dark|light)["']?\\])\\s+)?${rootEsc}(?=$|[\\s.:#\\[>+~])`,
+    );
+    if (trustedRe.test(s)) return s;
+  }
+
+  const { head, rest, combinator } = splitFirstCompound(s);
+  const descendantForm = `:where(${rootSelector}) ${s}`;
+
+  // Never emit a self-match form when `rest` starts with a sibling combinator (`+` or `~`), because matching
+  // `rootSelector` itself followed by `+ .host-sibling` would escape the mount container.
+  if (combinator === "+" || combinator === "~") {
+    return descendantForm;
+  }
+
+  // Bare pseudo-element (`::before`, `::selection`): attach directly to `:where(.nuocad-root)`.
+  if (!head) {
+    return `:where(${rootSelector})${rest}, ${descendantForm}`;
+  }
+
+  // Bare universal selector (`*`): `:where(.nuocad-root)` + descendants.
+  if (head === "*") {
+    return `:where(${rootSelector})${rest}, ${descendantForm}`;
+  }
+
+  // Standard case: match both when the element IS `rootSelector` (e.g. `<div class="app nuocad-root">` or portal
+  // popups carrying `.nuocad-root`) and when it is a descendant of `rootSelector`, with zero specificity added.
+  return `${head}:where(${rootSelector})${rest}, ${descendantForm}`;
+}
+
+function scopeSelectorList(selectorText: string, rootSelector: string, options: ScopeCssOptions): string {
+  const seen = new Set<string>();
+  const scoped: string[] = [];
+  for (const part of splitSelectorList(selectorText)) {
+    const next = scopeSingleSelector(part, rootSelector, options);
+    if (next && !seen.has(next)) {
+      seen.add(next);
+      scoped.push(next);
+    }
+  }
+  return scoped.join(", ");
+}
+
+/** Scopes every style rule in `css` to `rootSelector` (default `.nuocad-root`). Leaves `@font-face`, `@keyframes`,
+ *  `@property`, and top-level `@layer` order statements intact, and recurses into `@layer`, `@media`, `@supports`,
+ *  `@container`, and `@starting-style` blocks. */
+export function scopeCssToRoot(
+  css: string,
+  rootSelector = ".nuocad-root",
+  options: ScopeCssOptions = {},
+): string {
+  let out = "";
+  let i = 0;
+  const len = css.length;
+
+  while (i < len) {
+    // Copy whitespace and comments verbatim.
+    if (/\s/.test(css[i]!)) {
+      const start = i;
+      while (i < len && /\s/.test(css[i]!)) i += 1;
+      out += css.slice(start, i);
+      continue;
+    }
+    if (css[i] === "/" && css[i + 1] === "*") {
+      const end = skipComment(css, i);
+      out += css.slice(i, end);
+      i = end;
+      continue;
+    }
+
+    // Read prelude up to `{` or `;` (respecting strings, comments, parens, brackets).
+    const preludeStart = i;
+    let paren = 0;
+    let bracket = 0;
+    while (i < len) {
+      const ch = css[i];
+      if (ch === '"' || ch === "'") {
+        i = skipString(css, i);
+        continue;
+      }
+      if (ch === "/" && css[i + 1] === "*") {
+        i = skipComment(css, i);
+        continue;
+      }
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === "(") paren += 1;
+      else if (ch === ")" && paren > 0) paren -= 1;
+      else if (ch === "[") bracket += 1;
+      else if (ch === "]" && bracket > 0) bracket -= 1;
+      else if (paren === 0 && bracket === 0 && (ch === "{" || ch === ";" || ch === "}")) break;
+      i += 1;
+    }
+
+    const prelude = css.slice(preludeStart, i);
+    if (i >= len) {
+      out += prelude;
+      break;
+    }
+
+    const delim = css[i];
+    if (delim === ";" || delim === "}") {
+      out += prelude + delim;
+      i += 1;
+      continue;
+    }
+
+    // Delimiter is `{`: find matching `}`.
+    const closeBrace = findMatchingBrace(css, i);
+    const body = css.slice(i + 1, closeBrace);
+    const trimmedPrelude = stripComments(prelude).trim();
+
+    if (trimmedPrelude.startsWith("@")) {
+      const atName = /^@([a-zA-Z0-9_-]+)/.exec(trimmedPrelude)?.[1]?.toLowerCase() ?? "";
+      if (VERBATIM_AT_RULES.has(atName)) {
+        out += prelude + "{" + body + "}";
+      } else if (TRANSPARENT_AT_RULES.has(atName)) {
+        out += prelude + "{" + scopeCssToRoot(body, rootSelector, options) + "}";
+      } else if (atName === "scope" && !options.trustedRootSelectors) {
+        // Unwrap untrusted `@scope` blocks and constrain their inner rules directly to `rootSelector`.
+        out += scopeCssToRoot(body, rootSelector, options);
+      } else {
+        out += prelude + "{" + scopeCssToRoot(body, rootSelector, options) + "}";
+      }
+    } else {
+      const scopedSelector = scopeSelectorList(prelude, rootSelector, options);
+      if (scopedSelector) {
+        out += scopedSelector + " {" + body + "}";
+      }
+    }
+
+    i = closeBrace + 1;
+  }
+
+  return out;
+}

@@ -51,7 +51,7 @@ export function SBox() {
     useStore.getState().noteRecent(id);
     void start(id);
   };
-  const x = Math.max(4, Math.min(at.x, innerWidth - 344));
+  const x = Math.max(4, Math.min(at.x, innerWidth - 364));
   const y = Math.max(4, Math.min(at.y, innerHeight - 384));
   return (
     <div ref={ref} data-slot="popover-popup" className="sbox" role="dialog" aria-label="Search commands" style={{ left: x, top: y }}>

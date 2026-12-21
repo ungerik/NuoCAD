@@ -1,5 +1,6 @@
 // Shared React hooks and actions for theme consumers (viewport overlays, dialogs, AppBar, ThemeGallery).
 
+import { useMemo } from "react";
 import { setPref, setPrefs, usePrefs, type Prefs } from "../prefs.js";
 import { useStore } from "../store.js";
 import { activeCadTokens, type Tokens } from "../theme.js";
@@ -29,12 +30,14 @@ export function effectiveThemeId(
   return prefs.theme_id;
 }
 
-/** Reactive CAD tokens harmonized with the active UI theme and appearance. */
+/** Reactive CAD tokens harmonized with the active UI theme and appearance, memoized so viewport meshes/grids
+ *  keep stable references across unrelated React renders. */
 export function useCadTokens(): Tokens {
   const theme = useStore((s) => s.theme);
   const themeId = useStore((s) => s.themeId);
-  useThemeRegistry();
-  return activeCadTokens(theme, themeId);
+  const hostThemes = useThemeRegistry((s) => s.hostThemes);
+  const customThemes = useThemeRegistry((s) => s.customThemes);
+  return useMemo(() => activeCadTokens(theme, themeId), [theme, themeId, hostThemes, customThemes]);
 }
 
 /** Selects a theme in Preferences, automatically switching the light/dark appearance mode if the chosen theme only

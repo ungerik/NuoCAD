@@ -103,7 +103,15 @@ export function installKeys(): () => void {
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();
     const t = e.target as HTMLElement;
-    if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
+    if (
+      t.tagName === "INPUT" ||
+      t.tagName === "TEXTAREA" ||
+      t.tagName === "SELECT" ||
+      t.isContentEditable ||
+      Boolean(t.closest?.('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'))
+    ) {
+      return;
+    }
     // Esc, Enter, Delete and Space pressed in a window beside the command dialog (Design Properties) are that window's (its
     // Frame handles Esc and Enter, Space presses its focused button): Esc there must not also close the command dialog,
     // nor Delete retract the selected feature. Undo, the view keys and the tool keys still reach the app.

@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { iconMarkupProblems } from "../src/ui/icons/allowlist";
 import { ICON_TABLES, renderIcon, resolveIcon, type Accent } from "../src/ui/icons/render";
+import { scopeCssToRoot } from "../src/ui/theme/cssScope";
 
 const ROOT = join(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
@@ -42,11 +43,53 @@ describe("the UI font stack", () => {
     expect(css).toContain("--color-input: var(--contrast-input, var(--ui-input, var(--input)));");
     expect(css).toContain("--color-accent: var(--contrast-accent, var(--ui-accent, var(--accent)));");
     expect(css).toContain(".nuocad-root {");
+    // Semantic `--color-*` aliases must be declared inside `.nuocad-root` itself (same element as `--background`/
+    // `--popover`) so custom-property substitution never evaluates IACVT on `:root` and leaves popups transparent.
+    const rootBlock = css.slice(css.indexOf(".nuocad-root {"));
+    expect(rootBlock).toContain("--color-background: var(--background);");
+    expect(rootBlock).toContain("--color-popover: var(--popover);");
     expect(read("src/ui/index.html")).toContain("html,");
     const cfg = JSON.parse(read("src/ui/components.json")) as { style: string; iconLibrary: string; registries: Record<string, string> };
     expect(cfg.style).toBe("base-mira");
     expect(cfg.iconLibrary).toBe("lucide");
     expect(cfg.registries["@coss"]).toContain("coss.com");
+  });
+
+  it("scopes compiled Tailwind utilities, component rules, and :root tokens strictly to .nuocad-root", () => {
+    const sample = `
+@layer theme, base, components, utilities;
+@layer theme {
+  :root, :host { --spacing: .25rem; --color-popover: var(--popover); }
+}
+@layer components {
+  .app { display: grid; }
+  .menu { background: var(--color-popover); }
+}
+@layer utilities {
+  .hidden { display: none; }
+  @media (min-width: 40rem) { .container { max-width: 40rem; } }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+`;
+    const scoped = scopeCssToRoot(sample, ".nuocad-root", { trustedRootSelectors: true });
+    expect(scoped).not.toMatch(/:root\b|:host\b/);
+    expect(scoped).toContain(".nuocad-root { --spacing: .25rem; --color-popover: var(--popover); }");
+    expect(scoped).toContain(".hidden:where(.nuocad-root), :where(.nuocad-root) .hidden");
+    expect(scoped).toContain(".container:where(.nuocad-root), :where(.nuocad-root) .container");
+    expect(scoped).toContain(".app:where(.nuocad-root), :where(.nuocad-root) .app");
+    expect(scoped).toContain("@keyframes spin { to { transform: rotate(360deg); } }");
+
+    // Untrusted theme CSS: blocks host selector escape via body/html, sibling combinators, and :not()/:has().
+    const untrusted = scopeCssToRoot(
+      `body { background: red; } .host-banner { display: none; } .x + .host-sibling { opacity: 0; } :not(.nuocad-root) { color: pink; }`,
+      ".nuocad-root",
+      { trustedRootSelectors: false, mapDocumentElements: true },
+    );
+    expect(untrusted).toContain(".nuocad-root { background: red; }");
+    expect(untrusted).toContain(".host-banner:where(.nuocad-root), :where(.nuocad-root) .host-banner");
+    expect(untrusted).toContain(":where(.nuocad-root) .x + .host-sibling");
+    expect(untrusted).not.toContain(".x:where(.nuocad-root) + .host-sibling");
+    expect(untrusted).toContain(":where(.nuocad-root) :not(.nuocad-root)");
   });
 });
 

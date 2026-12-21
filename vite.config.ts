@@ -6,6 +6,22 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
+import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
+
+/** Scopes every emitted CSS rule (including Tailwind `:root, :host` tokens, utilities, and component selectors) to
+ *  `.nuocad-root` so semantic tokens resolve on `.nuocad-root` and compiled stylesheets never leak global classes. */
+const scopeNuocadCss: Plugin = {
+  name: "nuocad-scope-css",
+  enforce: "post",
+  generateBundle(_options, bundle) {
+    for (const [fileName, chunk] of Object.entries(bundle)) {
+      if (chunk.type === "asset" && fileName.endsWith(".css")) {
+        const text = typeof chunk.source === "string" ? chunk.source : Buffer.from(chunk.source).toString("utf8");
+        chunk.source = scopeCssToRoot(text, ".nuocad-root", { trustedRootSelectors: true });
+      }
+    }
+  },
+};
 
 /** The dev server watches its root (src/ui) only, so a demo recorded into demos/ while it runs never reached the
  *  gallery's import.meta.glob (src/ui/demoCatalog.ts) until a restart. Watching the folder sends the new file's event. */
@@ -75,7 +91,7 @@ const licences: Plugin = {
 
 export default defineConfig({
   root: "src/ui",
-  plugins: [tailwindcss(), react(), watchDemos, licences],
+  plugins: [tailwindcss(), react(), watchDemos, licences, scopeNuocadCss],
   worker: { format: "es" },
   // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them.
   optimizeDeps: { exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },

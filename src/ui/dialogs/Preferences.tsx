@@ -9,7 +9,7 @@ import { Button, Input } from "../components/ui/index.js";
 import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
 import { useCadTokens } from "../theme/hooks";
 import { themeSupportsAppearance } from "../theme/palettes";
-import { listThemes, useThemeRegistry } from "../theme/registry";
+import { findTheme, listThemes, useThemeRegistry } from "../theme/registry";
 import { ComputePage } from "./ComputePage";
 import { ThemeGallery } from "./ThemeGallery";
 import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, wholeTyped, type Row } from "./prefsPages";
@@ -123,6 +123,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
     case "theme_slot": {
       const matching = listThemes().filter((t) => themeSupportsAppearance(t, row.appearance));
       const val = p[row.setting] ?? "";
+      const currentTheme = val && !matching.some((t) => t.id === val) ? findTheme(val) : null;
       return (
         <div ref={ref} className={`${cls}${p.theme !== "system" ? " off" : ""}`} title={row.help}>
           <span className="plabel">{row.label}</span>
@@ -133,6 +134,9 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
             onChange={(e) => setPref(row.setting, e.target.value ? e.target.value : null)}
           >
             <option value="">Follow color palette</option>
+            {val && !matching.some((t) => t.id === val) && (
+              <option value={val}>{currentTheme ? `${currentTheme.label} (${currentTheme.appearance} only)` : val}</option>
+            )}
             {matching.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
@@ -187,6 +191,7 @@ function WholeInput({ label, min, max, value, set }: { label: string; min: numbe
 export function PreferencesWindow() {
   const w = usePrefsWindow();
   const p = usePrefs((s) => s.prefs);
+  useThemeRegistry();
   const search = useRef<HTMLInputElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
   const pending = applyPending(w);

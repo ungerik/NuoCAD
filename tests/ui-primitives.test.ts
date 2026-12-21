@@ -83,12 +83,15 @@ import {
 } from "../src/ui/components/ui/index.js";
 import { PreferencesWindow } from "../src/ui/dialogs/Preferences.js";
 import { openPreferences, pressPrefsButton } from "../src/ui/dialogs/prefsPages.js";
+import { installKeys } from "../src/ui/keys.js";
 import { cn } from "../src/ui/lib/cn.js";
 import { configurePrefsStorage, setPrefs, usePrefs, type PrefsStorage } from "../src/ui/prefs.js";
 import { AppBar } from "../src/ui/shell/AppBar.js";
 import { SideDock, useSideDock } from "../src/ui/shell/SideDock.js";
+import { useStore } from "../src/ui/store.js";
+import { createVividThemeColors } from "../src/ui/theme/colors.js";
 import { DEFAULT_THEME_ID } from "../src/ui/theme/palettes.js";
-import { configureThemes, findTheme } from "../src/ui/theme/registry.js";
+import { configureThemes, findTheme, installCustomTheme } from "../src/ui/theme/registry.js";
 
 function freshPrefsStorage(): PrefsStorage {
   const map = new Map<string, string>();
@@ -536,22 +539,36 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
       expect(findTheme("cobalt-studio")?.label).toBe("Cobalt Studio");
       expect(usePrefs.getState().prefs.theme_id).toBe("cobalt-studio");
 
-      // Export triggers a blob download and revokes the URL.
-      const exportBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Export Cobalt Studio theme"]')!;
-      act(() => exportBtn.click());
-      expect(createUrl).toHaveBeenCalledTimes(1);
-      expect(anchorClick).toHaveBeenCalledTimes(1);
-      expect(revokeUrl).toHaveBeenCalledWith("blob:nuocad-test");
+      // Export triggers a blob download and revokes the URL asynchronously so browsers finish reading the blob.
+      vi.useFakeTimers();
+      try {
+        const exportBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Export Cobalt Studio theme"]')!;
+        act(() => exportBtn.click());
+        expect(createUrl).toHaveBeenCalledTimes(1);
+        expect(anchorClick).toHaveBeenCalledTimes(1);
+        expect(revokeUrl).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(10_000);
+        expect(revokeUrl).toHaveBeenCalledWith("blob:nuocad-test");
+      } finally {
+        vi.useRealTimers();
+      }
 
-      // Delete removes the custom theme, falls back theme_id to DEFAULT_THEME_ID, and clears matching system slots.
+      // Commit the imported theme into the Preferences snapshot via Apply, then delete it and verify Cancel restores it.
       act(() => setPrefs({ theme_id_light: "cobalt-studio", theme_id_dark: "cobalt-studio" }));
+      act(() => pressPrefsButton("apply"));
       const deleteBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Delete Cobalt Studio theme"]')!;
       act(() => deleteBtn.click());
       expect(findTheme("cobalt-studio")).toBeNull();
       expect(usePrefs.getState().prefs.theme_id).toBe(DEFAULT_THEME_ID);
       expect(usePrefs.getState().prefs.theme_id_light).toBeNull();
       expect(usePrefs.getState().prefs.theme_id_dark).toBeNull();
-      act(() => pressPrefsButton("ok"));
+
+      // Cancel restores the deleted custom theme and its active preference instead of leaving a dangling selection.
+      act(() => pressPrefsButton("cancel"));
+      expect(findTheme("cobalt-studio")?.label).toBe("Cobalt Studio");
+      expect(usePrefs.getState().prefs.theme_id).toBe("cobalt-studio");
+      expect(usePrefs.getState().prefs.theme_id_light).toBe("cobalt-studio");
+      expect(usePrefs.getState().prefs.theme_id_dark).toBe("cobalt-studio");
     } finally {
       createUrl.mockRestore();
       revokeUrl.mockRestore();
@@ -590,9 +607,99 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
       });
       expect(usePrefs.getState().prefs.theme_id_light).toBe("grove");
       expect(usePrefs.getState().prefs.theme_id_dark).toBe("ocean");
+
+      // Opposing single-mode override in a system slot stays visible in the <select> so the user can see and clear it.
+      const stopThemes = configureThemes({ storage: null });
+      try {
+        const darkOnly = installCustomTheme({
+          id: "night-only",
+          label: "Night Only",
+          appearance: "dark",
+          colors: createVividThemeColors("dark", "#0b0e14", "#38bdf8"),
+        });
+        act(() => setPrefs({ theme_id_light: darkOnly.id }));
+        expect(lightSel().value).toBe("night-only");
+        expect([...lightSel().options].some((o) => o.value === "night-only")).toBe(true);
+        act(() => {
+          lightSel().value = "";
+          lightSel().dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        expect(usePrefs.getState().prefs.theme_id_light).toBeNull();
+      } finally {
+        stopThemes();
+      }
       act(() => pressPrefsButton("ok"));
     } finally {
       stopPrefs();
+    }
+  });
+
+  it("aborts in-flight ThemeGallery file imports after unmount/session end so memory-only imports never write to browser storage", async () => {
+    const browserBacking = freshPrefsStorage();
+    const stopPrefs = configurePrefsStorage({ storage: null });
+    const stopThemes = configureThemes({ storage: null });
+    let resolveFile!: (value: string) => void;
+    const deferredText = new Promise<string>((r) => {
+      resolveFile = r;
+    });
+    try {
+      const el = render(createElement(PreferencesWindow));
+      act(() => openPreferences("Appearance"));
+      const fileInput = el.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const deferredFile = new File(["{}"], "deferred.json", { type: "application/json" });
+      Object.defineProperty(deferredFile, "text", { value: () => deferredText });
+      Object.defineProperty(fileInput, "files", { value: [deferredFile], configurable: true });
+      act(() => {
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      // End the memory-only session and switch to persistent storage BEFORE the file read resolves.
+      act(() => pressPrefsButton("cancel"));
+      stopThemes();
+      stopPrefs();
+      const stopPersistent = configureThemes({ storage: browserBacking });
+      try {
+        await act(async () => {
+          resolveFile(
+            JSON.stringify({
+              version: 1,
+              id: "late-import",
+              name: "Late Import",
+              appearance: "dark",
+              colors: { canvas: "#111827", accent: "#38bdf8" },
+            }),
+          );
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        expect(browserBacking.getItem("nuocad.themes")).toBeNull();
+        expect(findTheme("late-import")).toBeNull();
+      } finally {
+        stopPersistent();
+      }
+    } finally {
+      // Safe idempotent cleanup if an assertion threw early.
+      stopThemes();
+      stopPrefs();
+    }
+  });
+
+  it("ignores global CAD shortcuts when typing inside a contenteditable element in SideDock", () => {
+    const uninstall = installKeys();
+    const prevSBox = useStore.getState().sbox;
+    useStore.getState().openSBox(null);
+    const editor = document.createElement("div");
+    editor.setAttribute("contenteditable", "true");
+    const child = document.createElement("span");
+    editor.appendChild(child);
+    document.body.appendChild(editor);
+    try {
+      // Pressing 's' inside a contenteditable host (or its child node) must not open Command Search (SBox).
+      child.dispatchEvent(new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true }));
+      expect(useStore.getState().sbox).toBeNull();
+    } finally {
+      editor.remove();
+      useStore.getState().openSBox(prevSBox);
+      uninstall();
     }
   });
 });
