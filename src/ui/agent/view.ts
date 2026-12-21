@@ -40,7 +40,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
         cameras.set(r.session, c);
         return { target: "agent", camera: viewCamera(c), ...(framed ? { framed } : {}) };
       }
-      if (!useCompute.getState().settings.agentMovesView) throw new ViewRefused("Disabled", "the user does not let the agent move their view (Preferences › Compute › Agent access)", "move your own camera (target \"agent\") and take a screenshot, or tell the user where to look");
+      if (!useCompute.getState().settings.agentMovesView) throw new ViewRefused("Disabled", "the user does not let the agent move their view (Preferences › Compute & MCP › MCP & Agent access)", "move your own camera (target \"agent\") and take a screenshot, or tell the user where to look");
       if (userGesture()) throw new ViewRefused("Busy", "the user is moving the view right now", "call again in a moment");
       const { camera: c, framed } = destination(camera.goal(), r.to, view.width / Math.max(1, view.height), useStore.getState(), view.bounds);
       camera.animateTo(c);

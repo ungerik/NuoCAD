@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Transport } from "../runtime/client.js";
 import { App } from "./App.js";
 import { attachAgentAccess } from "./agent/agent.js";
+import { configureMcpTutorial, type McpTutorialOptions } from "./mcpTutorial.js";
 import { pressPrefsButton } from "./dialogs/prefsPages.js";
 import { chosenPrefs, configurePrefsStorage, prefs, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
@@ -30,6 +31,9 @@ export interface MountOptions {
    *  `nuocad.prefs`; a host may give its own storage (the Web Storage shape) and key, or `storage: null` to keep them
    *  for the page's life only, and defaults of its own for settings the user has not chosen. */
   readonly preferences?: PrefsOptions;
+  /** Optional overrides for Help › MCP Tutorial (edition detection, app name, endpoint URL, or a custom opener for
+   *  Electron / embedding hosts). */
+  readonly mcpTutorial?: McpTutorialOptions;
 }
 
 export interface MountedNuoCAD {
@@ -97,6 +101,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   }
   const stopTheme = followThemePreference();
   const stopAgent = attachAgentAccess(options.runtime);
+  const stopTutorial = configureMcpTutorial(options.mcpTutorial);
 
   const ready = useStore
     .getState()
@@ -118,6 +123,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       // An open Preferences window ends with the session, keeping its changes: its Cancel snapshot belongs to this
       // mount's storage and would otherwise be written into the storage of a later mount.
       pressPrefsButton("ok");
+      stopTutorial();
       stopAgent();
       stopTheme();
       stopPrefs();

@@ -9,6 +9,7 @@ export { mountNuoCAD, type MountedNuoCAD, type MountOptions } from "../ui/mount.
 export { createVividThemeColors } from "../ui/theme/colors.js";
 export { importThemeJson, parseThemeFile, parseVsCodeThemeFile, serializeThemeFile } from "../ui/theme/importers.js";
 export { BUILT_IN_THEMES } from "../ui/theme/palettes.js";
+export type { McpEdition, McpTutorialOptions } from "../ui/mcpTutorial.js";
 export type { ThemeName } from "../ui/themeName.js";
 export type { CadTokenOverrides, ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeFile } from "../ui/theme/types.js";
 export type { Prefs, PrefsOptions, PrefsStorage } from "../ui/prefs.js";

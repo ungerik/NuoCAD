@@ -1,4 +1,4 @@
-// Agent access (docs/plans/2026-12-18-agent-views.md, step V0): with Preferences › Compute › Agent access on and the
+// Agent access (docs/plans/2026-12-18-agent-views.md, step V0): with Preferences › Compute & MCP › MCP & Agent access on and the
 // tab paired with nuocad-bridge, a local agent (Claude Code, Codex) works in this tab over MCP. The tab runs NuoCAD's
 // own tools on a runtime session of its own: a MessagePort `connect`ed to the app's worker (runtime/serve.ts), so what
 // the agent changes reaches the user's view as any other client's change does (a pushed revision), and its undo

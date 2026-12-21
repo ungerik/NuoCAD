@@ -29,6 +29,7 @@ import { openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 import { desktop, desktopDownload } from "../desktop";
 import { updateMenuItems, useUpdates } from "../updates";
+import { openMcpTutorial } from "../mcpTutorial";
 
 /** NuoCAD's logo (src/ui/assets/brand/logo.svg, the favicon too): an extruded N on the accent tile. */
 function Brand() {
@@ -55,7 +56,7 @@ function AgentChip() {
     const heard = desktopServerText(server);
     const label = server.state === "starting" ? "Agent…" : server.state === "taken" ? "Agent: port in use" : "Agent: not listening";
     return (
-      <button className={`agentchip ${server.state === "starting" ? "" : "bad"}`} title={`${heard.text} (Preferences › Compute › Agent access)`} onClick={() => openPreferences("Compute")}>
+      <button className={`agentchip ${server.state === "starting" ? "" : "bad"}`} title={`${heard.text} (Preferences › Compute & MCP)`} onClick={() => openPreferences("Compute")}>
         <span className="dot" />
         <span className="what">{label}</span>
       </button>
@@ -69,7 +70,7 @@ function AgentChip() {
       variant="unstyled"
       size="unstyled"
       className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`}
-      title={`${said.text} (Preferences › Compute › Agent access)`}
+      title={`${said.text} (Preferences › Compute & MCP)`}
       onClick={() => openPreferences("Compute")}
     >
       <span className="dot" />
@@ -142,6 +143,7 @@ export function AppBar() {
     ...(SHOW_UNPORTED ? [{ label: "Keyboard Shortcuts", unported: unported().control }] : []),
     // The app's demo gallery: an embedding app without demos shows no such item.
     ...(demos ? [{ label: "Demos…", tip: "Watch how a part is built with each group of features, step by step; your design stays as it is", run: () => openDemos() }] : []),
+    { label: "MCP Tutorial", tip: "Step-by-step guide to connecting Claude Code, Codex, Antigravity or another MCP agent to this edition of NuoCAD", run: () => void openMcpTutorial() },
     ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
       ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
       : []),

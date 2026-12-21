@@ -150,10 +150,20 @@ describe("compute in the desktop edition", () => {
       expect(host.textContent).toContain("Let a local agent work in this window");
       expect(host.textContent).toContain("Port 8765 is in use by nuocad-bridge");
       expect(host.textContent).not.toContain("Pairing");
+      // The pill beside the checkbox follows the listener first: a taken port reads as such even while the window's
+      // link still says linked, as the Agent chip does.
+      const pill = () => host.querySelector<HTMLElement>(".mcp-pill")!;
+      act(() => useAgent.setState({ link: { state: "linked" } }));
+      expect([pill().textContent, pill().className]).toEqual(["Port in use", "mcp-pill bad"]);
       const use = [...host.querySelectorAll("button")].find((b) => b.textContent === "Use Port 8766")!;
       act(() => use.click());
       expect(m.useCompute.getState().settings.agentPort).toBe(8766);
+      act(() => useAgent.setState({ server: { state: "starting", port: 8766 } }));
+      expect([pill().textContent, pill().className]).toEqual(["Starting…", "mcp-pill warn"]);
+      act(() => useAgent.setState({ server: { state: "failed", port: 8766, message: "EACCES" } }));
+      expect([pill().textContent, pill().className]).toEqual(["Not listening", "mcp-pill bad"]);
       act(() => useAgent.setState({ server: { state: "listening", port: 8766, linked: true, sessions: 1 }, link: { state: "linked" } }));
+      expect([pill().textContent, pill().className]).toEqual(["Linked", "mcp-pill ok"]);
       expect(host.textContent).toContain("Listening at http://127.0.0.1:8766/mcp · 1 agent session.");
       expect(host.textContent).toContain("works in this window");
       const copy = [...host.querySelectorAll("button")].find((b) => b.textContent === "Copy Setup Commands")!;
@@ -163,6 +173,40 @@ describe("compute in the desktop edition", () => {
       // Switching to another port or leaving the listening state clears the stale setup preview.
       act(() => m.setComputeSettings({ agentPort: 8767 }));
       expect(host.querySelector("pre")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  // Enter in the Port field commits the port inside the Preferences window too, whose capture-phase key handler lets
+  // Enter through to text fields; a port the listener cannot take puts the field back to the one in use.
+  it("commits the agent port on Enter inside the Preferences window and reverts an invalid one", async () => {
+    const { PreferencesWindow } = await import("../src/ui/dialogs/Preferences");
+    const { openPreferences } = await import("../src/ui/dialogs/prefsPages");
+    const { useAgent } = await import("../src/ui/agent/agent");
+    m.setComputeSettings({ agentAccess: true, agentPort: 8765 });
+    useAgent.setState({ server: { state: "listening", port: 8765, linked: false, sessions: 0 } });
+    openPreferences("Compute");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(PreferencesWindow)));
+    try {
+      const input = host.querySelector<HTMLInputElement>('input[aria-label="Port"]')!;
+      const typeAndEnter = (value: string) => {
+        input.focus();
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        act(() => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+      };
+      typeAndEnter("8799");
+      expect(m.useCompute.getState().settings.agentPort).toBe(8799);
+      typeAndEnter("abc");
+      expect(m.useCompute.getState().settings.agentPort).toBe(8799);
+      expect(input.value).toBe("8799");
     } finally {
       act(() => root.unmount());
       host.remove();

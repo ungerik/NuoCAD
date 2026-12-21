@@ -6,7 +6,7 @@
 // open sketch ({sketch: [x, y]}). `ui.intent` starts a command as its toolbar button does, rather than at a pixel.
 //
 // Who may send input is decided (the plan, "Who may send UI input"): off unless the app runs in development mode or
-// Preferences › Compute › Agent access › "Let the agent use the mouse and keyboard" is on. The tab's endpoint
+// Preferences › Compute & MCP › MCP & Agent access › "Let the agent use the mouse and keyboard" is on. The tab's endpoint
 // (src/ui/agent/input.ts) checks; without a tab (nuocad-mcp, the bridge with none linked) the tool is listed and
 // answers Unavailable, so the tool list is the same everywhere.
 
@@ -162,7 +162,7 @@ export function uiTools(endpoint: UiEndpoint | null): Tool[] {
       name: "ui",
       title: "Mouse and keyboard",
       description:
-        "A person's input in the open NuoCAD tab, for tests and debugging: ui.click {at, button?, double?, shift?, ctrl?, alt?, meta?}, ui.drag {from, to, via?, steps?, button?, modifiers}, ui.key {key, modifiers}, ui.text {text} (typed into what has focus), ui.intent {command} (starts a command as its toolbar button does). A point is {x, y} (CSS pixels of the window), {world: [x, y, z]} (mm, through the user's camera) or {sketch: [x, y]} (mm on the open sketch). Off unless the user lets the agent use the mouse and keyboard (Preferences › Compute › Agent access) or the app runs in development mode. Prefer execute: input is for checking what a person's clicks and keys do.",
+        "A person's input in the open NuoCAD tab, for tests and debugging: ui.click {at, button?, double?, shift?, ctrl?, alt?, meta?}, ui.drag {from, to, via?, steps?, button?, modifiers}, ui.key {key, modifiers}, ui.text {text} (typed into what has focus), ui.intent {command} (starts a command as its toolbar button does). A point is {x, y} (CSS pixels of the window), {world: [x, y, z]} (mm, through the user's camera) or {sketch: [x, y]} (mm on the open sketch). Off unless the user lets the agent use the mouse and keyboard (Preferences › Compute & MCP › MCP & Agent access) or the app runs in development mode. Prefer execute: input is for checking what a person's clicks and keys do.",
       inputSchema: {
         type: "object",
         properties: { id: { type: "string", enum: [...UI_INPUTS], description: "The input" }, params: { type: "object", description: "Its params" } },

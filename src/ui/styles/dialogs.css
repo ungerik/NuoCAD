@@ -1275,6 +1275,437 @@
     height: auto;
   }
 
+  /* Help › MCP Tutorial in-app viewer (dialogs/McpTutorialWindow.tsx): CSP-safe (no iframe/inline script) fallback
+     used when pop-ups or Electron's setWindowOpenHandler block opening a new browser tab. The code blocks keep
+     their own dark colours under every theme. */
+  .prefs-backdrop.tutorial-backdrop {
+    z-index: 70;
+  }
+
+  .prefs.tutorial {
+    width: min(1040px, calc(100vw - 32px));
+    height: min(820px, calc(100vh - 36px));
+  }
+
+  .tutorial-badge {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: color-mix(in oklch, var(--color-primary) 14%, transparent);
+    color: var(--color-primary);
+    vertical-align: middle;
+  }
+
+  .tutorial-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    background: var(--color-popover);
+    user-select: text;
+  }
+
+  .tutorial-toc {
+    width: 204px;
+    flex: none;
+    padding: 14px 12px;
+    border-right: 1px solid var(--color-border);
+    background: var(--color-card);
+    overflow-y: auto;
+  }
+
+  .tutorial-toc-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--color-muted-foreground);
+    margin-bottom: 8px;
+  }
+
+  .tutorial-toc ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .tutorial-toc-link {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 5px 8px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--color-muted-foreground);
+    font-size: 12.5px;
+    line-height: 1.35;
+    cursor: pointer;
+  }
+
+  .tutorial-toc-link:hover {
+    background: var(--color-accent);
+    color: var(--color-primary);
+  }
+
+  .tutorial-scroll {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 20px 26px 32px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .tutorial-h1 {
+    margin: 0 0 12px;
+    font-size: 24px;
+    line-height: 1.25;
+  }
+
+  .tutorial-scroll a {
+    color: var(--color-primary);
+  }
+
+  .tutorial-scroll .status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+    margin: 14px 0;
+  }
+
+  .tutorial-scroll .stat {
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tutorial-scroll .stat-wide {
+    grid-column: 1 / -1;
+  }
+
+  .tutorial-scroll .stat-k {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--color-muted-foreground);
+  }
+
+  .tutorial-scroll .stat-v {
+    font-size: 12.5px;
+    word-break: break-word;
+  }
+
+  .tutorial-scroll .pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--color-muted);
+    color: var(--color-muted-foreground);
+  }
+
+  .tutorial-scroll .pill.ok {
+    background: color-mix(in oklch, var(--color-primary) 14%, transparent);
+    color: var(--color-primary);
+  }
+
+  .tutorial-scroll .pill.warn {
+    color: var(--color-foreground);
+    border: 1px solid var(--color-border);
+  }
+
+  .tutorial-scroll .arch {
+    margin: 16px 0 20px;
+    padding: 12px 14px;
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+  }
+
+  .tutorial-scroll .arch-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--color-muted-foreground);
+    margin-bottom: 10px;
+  }
+
+  .tutorial-scroll .arch-flow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .tutorial-scroll .arch-node {
+    flex: 1 1 150px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    background: var(--color-muted);
+  }
+
+  .tutorial-scroll .arch-node.accent {
+    border-color: var(--color-primary);
+    background: color-mix(in oklch, var(--color-primary) 14%, transparent);
+  }
+
+  .tutorial-scroll .arch-title {
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .tutorial-scroll .arch-sub {
+    font-size: 11.5px;
+    color: var(--color-muted-foreground);
+    word-break: break-word;
+  }
+
+  .tutorial-scroll .arch-arrow {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 14px;
+    color: var(--color-muted-foreground);
+    line-height: 1.1;
+  }
+
+  .tutorial-scroll .arch-arrow span {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .tutorial-prose h2 {
+    margin: 26px 0 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border);
+    font-size: 18px;
+  }
+
+  .tutorial-prose h3 {
+    margin: 18px 0 6px;
+    font-size: 15px;
+  }
+
+  .tutorial-prose p {
+    margin: 0 0 10px;
+  }
+
+  .tutorial-prose ul,
+  .tutorial-prose ol {
+    margin: 0 0 12px;
+    padding-left: 20px;
+  }
+
+  .tutorial-prose li {
+    margin: 3px 0;
+  }
+
+  .tutorial-prose :not(pre) > code,
+  .tutorial-scroll .stat code,
+  .tutorial-scroll .arch code {
+    font-size: 0.88em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--color-muted);
+    border: 1px solid var(--color-border);
+  }
+
+  .tutorial-prose .code-block {
+    margin: 10px 0 14px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    background: #141820;
+    color: #e6ebf3;
+  }
+
+  .tutorial-prose .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    border-bottom: 1px solid #2b3240;
+    font-size: 11px;
+    color: #9aa5b8;
+  }
+
+  .tutorial-prose .code-lang {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 600;
+  }
+
+  .tutorial-prose .copy-btn {
+    padding: 2px 8px;
+    border-radius: 4px;
+    border: 1px solid #3c4658;
+    background: #232a36;
+    color: #d6deeb;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .tutorial-prose .copy-btn:hover {
+    border-color: #63a7ff;
+    color: #fff;
+  }
+
+  .tutorial-prose .copy-btn.copied {
+    border-color: #5ac373;
+    color: #5ac373;
+  }
+
+  .tutorial-prose .code-block pre {
+    margin: 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .tutorial-prose .callout {
+    margin: 14px 0;
+    padding: 10px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    border-left: 3px solid var(--color-primary);
+    background: var(--color-card);
+  }
+
+  .tutorial-prose .callout-tip {
+    border-left-color: #2da44e;
+  }
+
+  .tutorial-prose .callout-warning {
+    border-left-color: #d29922;
+  }
+
+  .tutorial-prose .callout-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--color-primary);
+    margin-bottom: 4px;
+  }
+
+  .tutorial-prose .callout-tip .callout-title {
+    color: #2da44e;
+  }
+
+  .tutorial-prose .callout-warning .callout-title {
+    color: #d29922;
+  }
+
+  .tutorial-prose .callout-body p:last-child {
+    margin-bottom: 0;
+  }
+
+  .tutorial-prose .prompt-quote {
+    margin: 12px 0 14px;
+    padding: 12px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--color-primary);
+    background: color-mix(in oklch, var(--color-primary) 14%, transparent);
+  }
+
+  .tutorial-prose .prompt-quote p:last-child {
+    margin-bottom: 0;
+  }
+
+  .tutorial-prose .tabs {
+    margin: 14px 0 18px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--color-card);
+  }
+
+  .tutorial-prose .tab-list {
+    display: flex;
+    gap: 2px;
+    padding: 5px 8px 0;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-muted);
+    overflow-x: auto;
+  }
+
+  .tutorial-prose .tab-btn {
+    padding: 6px 12px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--color-muted-foreground);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .tutorial-prose .tab-btn:hover {
+    color: var(--color-foreground);
+  }
+
+  .tutorial-prose .tab-btn.active {
+    color: var(--color-primary);
+    border-bottom-color: var(--color-primary);
+    background: var(--color-card);
+    border-radius: 5px 5px 0 0;
+  }
+
+  .tutorial-prose .tab-panel {
+    padding: 14px 16px 6px;
+  }
+
+  .tutorial-prose .tab-panel[hidden] {
+    display: none;
+  }
+
+  .tutorial-prose .table-wrap {
+    overflow-x: auto;
+    margin: 12px 0 16px;
+  }
+
+  .tutorial-prose table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    font-size: 13px;
+  }
+
+  .tutorial-prose th,
+  .tutorial-prose td {
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: top;
+  }
+
+  .tutorial-prose th {
+    background: var(--color-muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-muted-foreground);
+  }
+
+  .tutorial-prose tr:last-child td {
+    border-bottom: none;
+  }
+
   .prefs-title {
     display: flex;
     align-items: center;
@@ -1632,6 +2063,50 @@
 
   .prow.pnote.bad {
     color: var(--color-error-foreground);
+  }
+
+  .prow.pnote.full {
+    padding-left: 4px;
+  }
+
+  .prow.pnote.under-check {
+    padding-left: 27px;
+  }
+
+  .mcp-head-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .mcp-spacer {
+    flex: 1;
+  }
+
+  .mcp-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--color-muted);
+    color: var(--color-muted-foreground);
+    border: 1px solid var(--color-border);
+  }
+
+  .mcp-pill.ok {
+    background: color-mix(in oklch, var(--color-primary) 14%, transparent);
+    color: var(--color-primary);
+    border-color: transparent;
+  }
+
+  .mcp-pill.warn {
+    color: var(--color-foreground);
+  }
+
+  .mcp-pill.bad {
+    color: var(--color-error-foreground);
+    border-color: var(--color-error-foreground);
   }
 
   .prefs-footer {

@@ -229,7 +229,7 @@ export function createDebug(o: DebugOptions): Debug {
         const body = await readSmall(req);
         const code = typeof body?.["code"] === "string" ? body["code"] : null;
         const token = code === null ? null : access.trade(code);
-        if (!token) return refuse(res, 401, "This debug link was used already or expired: open the debug window again from NuoCAD (Preferences › Compute › Agent access) or from the link the bridge printed last.");
+        if (!token) return refuse(res, 401, "This debug link was used already or expired: open the debug window again from NuoCAD (Preferences › Compute & MCP › MCP & Agent access) or from the link the bridge printed last.");
         o.log("MCP debug window opened");
         return json(res, 200, { token });
       }

@@ -184,7 +184,7 @@ export function createAgentServer(o: AgentServerOptions): AgentServer {
       const route = `${req.method} ${url.pathname}`;
       if (route === "GET /v1/health") return json(res, 200, { ok: true, name: DESKTOP_NAME, version: o.version });
       if (route === "GET /mcp/status" || url.pathname === "/mcp") {
-        if (!isMcpToken(auth)) return refuse(res, 401, "NuoCAD's MCP endpoint needs the client credential: Preferences › Compute › Agent access › Copy Setup Commands gives the commands that add it to Claude Code and Codex");
+        if (!isMcpToken(auth)) return refuse(res, 401, "NuoCAD's MCP endpoint needs the client credential: Preferences › Compute & MCP › MCP & Agent access › Copy Setup Commands gives the commands that add it to Claude Code and Codex");
         if (route === "GET /mcp/status") return json(res, 200, { name: DESKTOP_NAME, ...relay.status() });
         return await relay.mcp(req, res);
       }

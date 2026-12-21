@@ -9,9 +9,8 @@
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS, IMPLEMENTED } from "./commands";
 import { SHOW_UNPORTED } from "./unported";
-import { openPreferences, usePrefsWindow } from "./dialogs/prefsPages";
-import { useDemos } from "./dialogs/demosState";
-import { useAbout } from "./about";
+import { openPreferences } from "./dialogs/prefsPages";
+import { anyModalOpen } from "./modals";
 import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
@@ -96,9 +95,9 @@ export function installKeys(): () => void {
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
     if (!run) return;
     e.preventDefault();
-    // Not behind the Preferences window, the demo gallery or the About window, which are modal (Ctrl+, there would start
-    // Preferences over at its first page). This listener runs before the windows' own, so they cannot stop it.
-    if (!e.repeat && !usePrefsWindow.getState().open && !useDemos.getState().open && !useAbout.getState().open) void run();
+    // Not behind any modal window (Preferences, Demos, About, MCP Tutorial): Ctrl+, there would start Preferences over
+    // at its first page. This listener runs before the windows' own, so they cannot stop it.
+    if (!e.repeat && !anyModalOpen()) void run();
   };
   const WINDOW_KEYS = new Set(["Escape", "Enter", "Delete", "Backspace", " "]);
   const key = (e: KeyboardEvent) => {

@@ -19,6 +19,7 @@ import { VoicePanel } from "./shell/VoicePanel";
 import { PreferencesWindow } from "./dialogs/Preferences";
 import { AboutWindow } from "./dialogs/AboutWindow";
 import { DemosWindow } from "./dialogs/DemosWindow";
+import { McpTutorialWindow } from "./dialogs/McpTutorialWindow";
 import { VectorizeDialog } from "./dialogs/VectorizeDialog";
 import "./styles/index.css";
 import { ChoiceMenu } from "./shell/ChoiceMenu";
@@ -50,6 +51,7 @@ export function App() {
         <VectorizeDialog />
         <PreferencesWindow />
         <DemosWindow />
+        <McpTutorialWindow />
         <AboutWindow />
       </PortalContainerProvider>
     </div>
