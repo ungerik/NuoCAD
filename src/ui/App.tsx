@@ -21,6 +21,8 @@ import { AboutWindow } from "./dialogs/AboutWindow";
 import { DemosWindow } from "./dialogs/DemosWindow";
 import { McpTutorialWindow } from "./dialogs/McpTutorialWindow";
 import { VectorizeDialog } from "./dialogs/VectorizeDialog";
+import { SaveDialog } from "./dialogs/SaveDialog";
+import { LoadDialog } from "./dialogs/LoadDialog";
 import "./styles/index.css";
 import { ChoiceMenu } from "./shell/ChoiceMenu";
 import { installVoice } from "./voice";
@@ -53,6 +55,8 @@ export function App() {
         <DemosWindow />
         <McpTutorialWindow />
         <AboutWindow />
+        <SaveDialog />
+        <LoadDialog />
       </PortalContainerProvider>
     </div>
   );
