@@ -264,7 +264,7 @@ headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do 
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
-| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source (the desktop app's `licences.txt` links them too), the legal pages, the visitor wording, rollback |
+| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release and the written offer of source (the desktop app's `licences.txt` links them too), the legal pages, the unported placeholders (shown in `bun run dev`, compiled out of production builds) and the visitor wording, rollback |
 | [plugins/nuocad/README.md](plugins/nuocad/README.md) | NuoCAD as a plugin for Claude Code, Codex and Antigravity: install, the launcher, what it fetches, where files go |
 | [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |

@@ -476,12 +476,12 @@ describe("the navigation bar's menus", () => {
   it("offers the four styles with the current one checked", () => {
     const set: Partial<ViewSettings>[] = [];
     const items = styleMenuItems({ ...DEFAULT_VIEW_SETTINGS, visualStyle: 2 }, (p) => set.push(p));
-    expect(rows(items).map((r) => [r.label, r.checked ?? false, r.disabled ?? null])).toEqual([
+    expect(rows(items).map((r) => [r.label, r.checked ?? false, r.unported ?? r.disabled ?? null])).toEqual([
       ["Shaded with edges", false, null],
       ["Shaded", false, null],
       ["Wireframe", true, null],
       ["Shaded with hidden edges", false, null],
-      ["Translucent", false, "Later"],
+      ["Translucent", false, "Translucent visual style is not ported to NuoCAD yet"],
     ]);
     rows(items)[3]!.run!();
     expect(set).toEqual([{ visualStyle: 3 }]);
@@ -504,7 +504,7 @@ describe("the navigation bar's menus", () => {
     row("Perspective while orbiting, ortho on faces").run!();
     expect(set).toEqual([{ perspective: false }, { showGrid: false }, { autoOrthoFaces: true }]);
     expect(["Orthographic", "Perspective", "Grid", "Perspective while orbiting, ortho on faces"].every((l) => row(l).stay)).toBe(true);
-    expect(["Preset", "Ground shadow", "Ambient occlusion", "Show agent cursor"].every((l) => Boolean(row(l).disabled))).toBe(true);
+    expect(["Preset", "Ground shadow", "Ambient occlusion", "Show agent cursor"].every((l) => Boolean(row(l).unported ?? row(l).disabled))).toBe(true);
     const sketching = rows(displayMenuItems(s, true, (p) => set.push(p)));
     expect(sketching.find((r) => r.label === "Perspective")!.disabled).toBe(PROJECTION_LOCKED);
     set.length = 0;

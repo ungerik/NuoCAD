@@ -191,6 +191,10 @@
     justify-content: center;
     opacity: 0.55;
     cursor: default;
+    border: none;
+    background: none;
+    padding: 0;
+    color: inherit;
   }
 
   .appbar .doctab .close:hover {
@@ -512,6 +516,10 @@
     color: var(--color-border);
     font-size: 14px;
     line-height: 38px;
+    border: none;
+    background: none;
+    padding: 0;
+    cursor: inherit;
   }
 
   .tbmore {
@@ -956,12 +964,16 @@
     transition: background-color 100ms ease;
   }
 
-  .timeline .play:hover:not(:disabled) {
+  .timeline .play:hover:not(:disabled):not(.unported) {
     background: var(--color-sidebar-row-hover);
   }
 
   .timeline .play:disabled {
     opacity: 0.4;
+  }
+
+  .timeline .play.unported {
+    opacity: 0.55;
   }
 
   .timeline .strip {
@@ -1124,5 +1136,73 @@
   .tip .weak {
     margin-top: 3px;
     color: var(--color-muted-foreground);
+  }
+
+  /* ---- dev-only unported placeholder highlight (compiled out in production via SHOW_UNPORTED) ---- */
+  .unported,
+  .menu .row.unported,
+  .navbar button.unported,
+  .timeline .play.unported,
+  .appbar .doctab .close.unported {
+    outline: 1px dashed #e5a910;
+    outline-offset: -1px;
+    background-color: rgba(245, 180, 0, 0.12);
+    cursor: not-allowed;
+  }
+
+  .nuocad-root:not(.dark) .unported,
+  .nuocad-root:not(.dark) .menu .row.unported,
+  .nuocad-root:not(.dark) .navbar button.unported,
+  .nuocad-root:not(.dark) .timeline .play.unported {
+    outline-color: #b87a00;
+    background-color: rgba(217, 155, 0, 0.14);
+  }
+
+  .appbar .unported {
+    outline-color: #e5a910;
+    background-color: rgba(245, 180, 0, 0.16);
+  }
+
+  .appbar .doctab .close.unported {
+    border-radius: 3px;
+    opacity: 0.85;
+  }
+
+  .nuocad-root:not(.dark) .appbar .doctab.active .close.unported {
+    outline-color: #b87a00;
+    background-color: rgba(217, 155, 0, 0.14);
+  }
+
+  .brow.unported:hover {
+    background-color: rgba(245, 180, 0, 0.18);
+  }
+
+  .nuocad-root:not(.dark) .brow.unported:hover {
+    background-color: rgba(217, 155, 0, 0.2);
+  }
+
+  .tbbtn.unported {
+    outline-offset: -2px;
+  }
+
+  .panel.unported {
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+
+  .workspace .unported {
+    padding: 0 2px;
+    border-radius: 2px;
+  }
+
+  .unported-field {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 2px;
+    width: fit-content;
+  }
+
+  .unported-field > * {
+    pointer-events: none;
   }
 }

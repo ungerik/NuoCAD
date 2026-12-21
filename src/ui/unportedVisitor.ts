@@ -10,6 +10,8 @@ export const VISITOR_WORDING: UnportedWording = {
   option: "(coming later)",
   startPage: "Coming later: a start page",
   closeDesign: "Coming later: closing a design",
+  workspaces: "Coming later: other workspaces",
+  translucent: "Coming later: translucent view",
   rollHistory: "Coming later: rolling back the history",
   renameFeature: "Coming later: renaming a feature",
   suppressFeatures: "Coming later: suppressing features",

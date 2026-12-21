@@ -15,7 +15,7 @@ import { ROOT_COMPONENT } from "../../log/document";
 import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
-import { unported } from "../unported";
+import { SHOW_UNPORTED, unported } from "../unported";
 import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
@@ -164,6 +164,18 @@ export function Chip({ text, filled, active, onClear, onActivate, title }: { tex
   );
 }
 
+/** Dev-only wrapper for disabled unported dialog fields so hover tooltips and click feedback work despite native `disabled`. */
+function UnportedField({ label, why, alignStart, children }: { label: string; why: string; alignStart?: boolean; children: React.ReactNode }) {
+  return (
+    <>
+      <span className="lbl">{label}</span>
+      <span className="unported-field unported" aria-disabled="true" title={why} style={alignStart ? { justifySelf: "start" } : undefined} onClick={() => useStore.getState().say(why)}>
+        {children}
+      </span>
+    </>
+  );
+}
+
 // ---- CREATE SKETCH (dialogs.rs:527, 3245-3258): no OK, the first plane picked starts the sketch ----------------------
 
 function CreateSketchDialog() {
@@ -225,10 +237,13 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
         onClear={() => s.patchDialog({ profiles: [] })}
         onActivate={() => s.patchDialog({ pickTargets: false })}
       />
-      <span className="lbl">Start</span>
-      <select disabled value="profile" title={unported().startOffsets}>
-        <option value="profile">Profile Plane</option>
-      </select>
+      {SHOW_UNPORTED && (
+        <UnportedField label="Start" why={unported().startOffsets}>
+          <select disabled tabIndex={-1} value="profile">
+            <option value="profile">Profile Plane</option>
+          </select>
+        </UnportedField>
+      )}
       <span className="lbl">Direction</span>
       <select value={d.direction} onChange={(e) => s.patchDialog({ direction: e.target.value as "one" | "two" | "symmetric" })}>
         <option value="one">One Side</option>
@@ -246,9 +261,11 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
         <option value="distance">Distance</option>
         <option value="to">To Object</option>
         <option value="all">All</option>
-        <option value="next" disabled>
-          {`To Next ${unported().option}`}
-        </option>
+        {SHOW_UNPORTED && (
+          <option value="next" disabled>
+            {`To Next ${unported().option}`}
+          </option>
+        )}
       </select>
       {extent === "distance" && (
         <>
@@ -276,9 +293,11 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
           <span className="lbl">Extent Type 2</span>
           <select value={d.extent2 ?? "distance"} onChange={(e) => s.patchDialog({ extent2: e.target.value as "distance" | "all" })}>
             <option value="distance">Distance</option>
-            <option value="to" disabled>
-              {`To Object ${unported().option}`}
-            </option>
+            {SHOW_UNPORTED && (
+              <option value="to" disabled>
+                {`To Object ${unported().option}`}
+              </option>
+            )}
             <option value="all">All</option>
           </select>
           {(d.extent2 ?? "distance") === "distance" && (
@@ -358,8 +377,11 @@ function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
       </select>
       <span className="lbl">Keep Tools</span>
       <input type="checkbox" checked={d.keepTools} onChange={(e) => s.patchDialog({ keepTools: e.target.checked })} style={{ justifySelf: "start" }} />
-      <span className="lbl">New Component</span>
-      <input type="checkbox" disabled checked={false} title={unported().combineNewComponent} style={{ justifySelf: "start" }} />
+      {SHOW_UNPORTED && (
+        <UnportedField label="New Component" why={unported().combineNewComponent} alignStart>
+          <input type="checkbox" disabled tabIndex={-1} checked={false} />
+        </UnportedField>
+      )}
     </Frame>
   );
 }
@@ -665,9 +687,11 @@ function SweepDialog({ d }: { d: Extract<Dialog, { kind: "sweep" }> }) {
       <select value={d.orientation} aria-label="Orientation" onChange={(e) => s.patchDialog({ orientation: e.target.value as typeof d.orientation })}>
         <option value="perpendicular">Turn with Path</option>
         <option value="parallel">Keep as Drawn</option>
-        <option value="direction" disabled={!d.direction}>
-          {d.direction ? `Follow Direction (${d.direction.map((v) => Number(v.toFixed(4))).join(", ")})` : `Follow Direction ${unported().option}`}
-        </option>
+        {(SHOW_UNPORTED || d.direction) && (
+          <option value="direction" disabled={!d.direction}>
+            {d.direction ? `Follow Direction (${d.direction.map((v) => Number(v.toFixed(4))).join(", ")})` : `Follow Direction ${unported().option}`}
+          </option>
+        )}
       </select>
       <OperationRows d={d} what="sweep" />
     </Frame>
@@ -702,14 +726,20 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
         title={d.all !== undefined ? "every edge of the body as it stands when the fillet runs (clear to pick edges instead)" : "click edges in the viewport (click again to remove)"}
         onClear={() => s.patchDialog({ edges: [] })}
       />
-      <span className="lbl">Radius Type</span>
-      <select disabled value="constant" title={unported().radiusTypes}>
-        <option value="constant">Constant</option>
-      </select>
+      {SHOW_UNPORTED && (
+        <UnportedField label="Radius Type" why={unported().radiusTypes}>
+          <select disabled tabIndex={-1} value="constant">
+            <option value="constant">Constant</option>
+          </select>
+        </UnportedField>
+      )}
       <span className="lbl">Radius</span>
       <Input unstyled numeric type="text" autoFocus value={d.radius} onChange={(e) => s.patchDialog({ radius: e.target.value })} onFocus={(e) => e.target.select()} />
-      <span className="lbl">Tangent Chain</span>
-      <input type="checkbox" disabled checked={false} title={unported().tangentChains} style={{ justifySelf: "start" }} />
+      {SHOW_UNPORTED && (
+        <UnportedField label="Tangent Chain" why={unported().tangentChains} alignStart>
+          <input type="checkbox" disabled tabIndex={-1} checked={false} />
+        </UnportedField>
+      )}
     </Frame>
   );
 }
@@ -756,8 +786,11 @@ function OffsetDialog({ d }: { d: Extract<Dialog, { kind: "offset" }> }) {
           <Input unstyled numeric type="text" value={d.distance2} onChange={(e) => s.patchDialog({ distance2: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
-      <span className="lbl">Instances</span>
-      <Input unstyled numeric type="text" disabled value="1" title={unported().stackedOffsets} />
+      {SHOW_UNPORTED && (
+        <UnportedField label="Instances" why={unported().stackedOffsets}>
+          <Input unstyled numeric type="text" disabled tabIndex={-1} value="1" />
+        </UnportedField>
+      )}
       {d.mode !== "symmetric" && (
         <>
           <span className="lbl">Flip</span>
@@ -974,7 +1007,9 @@ function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
   const ids = new Set(selection.flatMap((x) => (x.kind === "skcurve" || x.kind === "skmid" ? [x.id] : [])));
   const picked = (sketch?.curves ?? []).filter((c) => ids.has(c.id));
   const on = (i: number) => (picked.length ? picked.some((c) => (i === 1 ? c.construction : i === 0 ? !c.construction : false)) : mode === i);
-  const types = [["normal", "Normal"], ["construction", "Construction"], ["centerline", "Centerline"], ["infinite", "Infinite"]] as const;
+  const types = (SHOW_UNPORTED
+    ? [["normal", "Normal"], ["construction", "Construction"], ["centerline", "Centerline"], ["infinite", "Infinite"]]
+    : [["normal", "Normal"], ["construction", "Construction"]]) as readonly (readonly [string, string])[];
   return (
     <div className="linetype">
       <span>Linetype</span>
@@ -983,7 +1018,17 @@ function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
           const ported = i < 2;
           const tip = !ported ? `${name}\n${unported().control}` : picked.length ? `Make the selection ${name}` : `Draw ${name} curves`;
           return (
-            <Button key={icon} variant="unstyled" size="unstyled" className={`btn ${on(i) ? "active" : ""}`} title={tip} aria-label={name} aria-pressed={on(i)} disabled={!ported} onClick={() => void chooseLineType(i as 0 | 1)}>
+            <Button
+              key={icon}
+              variant="unstyled"
+              size="unstyled"
+              className={`btn ${on(i) ? "active" : ""} ${!ported ? "unported" : ""}`.trim()}
+              title={tip}
+              aria-label={name}
+              aria-pressed={on(i)}
+              aria-disabled={!ported || undefined}
+              onClick={() => (ported ? void chooseLineType(i as 0 | 1) : useStore.getState().say(`${name}: ${unported().control}`))}
+            >
               <Icon id={icon} size={20} opacity={ported ? 1 : 0.4} {...(i ? { accent: "construction" as const } : {})} />
             </Button>
           );

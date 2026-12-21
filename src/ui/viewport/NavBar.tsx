@@ -8,7 +8,7 @@ import { create } from "zustand";
 import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { Menu } from "../shell/Menu";
-import { unported } from "../unported";
+import { SHOW_UNPORTED, unported } from "../unported";
 import { useStore } from "../store";
 import { camera, HOME } from "./camera";
 import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "./navMenus";
@@ -31,20 +31,19 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
   const [open, setOpen] = useState<OpenMenu | null>(null);
   const toggle = (m: StickyMode) => setMode(mode === m ? null : m);
   const toggleMenu = (which: OpenMenu["which"], anchor: HTMLElement) => setOpen(open?.which === which ? null : { which, anchor });
-  const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null; opens?: OpenMenu["which"] } = {}) => (
+  const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null; opens?: OpenMenu["which"]; unported?: boolean } = {}) => (
     <Button
       key={icon}
       variant="unstyled"
       size="unstyled"
       {...(opts.opens ? { "aria-haspopup": "menu", "aria-expanded": open?.which === opts.opens } : {})}
-      className={opts.active ? "active" : ""}
+      className={`${opts.active ? "active" : ""} ${opts.unported ? "unported" : ""}`.trim()}
       title={opts.disabled ?? (run ? title : `${title}\n${unported().control}`)}
       aria-label={title}
       aria-disabled={Boolean(opts.disabled) || !run}
-      onClick={run && !opts.disabled ? (e) => run(e.currentTarget) : undefined}
-      style={run && !opts.disabled ? undefined : { opacity: 0.45 }}
+      onClick={run && !opts.disabled ? (e) => run(e.currentTarget) : opts.unported ? () => s.say(`${title}: ${unported().control}`) : undefined}
     >
-      <Icon id={icon} size={18} />
+      <Icon id={icon} size={18} opacity={run && !opts.disabled ? 1 : 0.45} />
     </Button>
   );
   const menuAt = (anchor: HTMLElement, width: number) => {
@@ -57,7 +56,7 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
     <>
       <div className="navbar" onPointerDown={(e) => e.stopPropagation()}>
         {btn("orbit", "Orbit (left drag)", () => toggle("orbit"), { active: mode === "orbit" })}
-        {btn("spin", "Continuous orbit", null)}
+        {SHOW_UNPORTED && btn("spin", "Continuous orbit", null, { unported: true })}
         {btn("pan", "Pan (left drag)", () => toggle("pan"), { active: mode === "pan" })}
         {btn("zoom", "Zoom (left drag)", () => toggle("zoom"), { active: mode === "zoom" })}
         {btn("fit", "Fit (F6)", () => s.requestFit())}
@@ -65,7 +64,7 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
         {btn("home", "Home view", () => camera.animateTo({ ...camera.get(), ...HOME }))}
         {btn("perspective", "Perspective / orthographic", () => toggleProjection(settings, sketchOpen), { active: drawnPerspective, disabled: sketchOpen ? PROJECTION_LOCKED : null })}
         {btn("style", styleTip(settings), (el) => toggleMenu("style", el), { active: open?.which === "style", opens: "style" })}
-        {btn("nav_settings", "Display: graphics, grid, ground shadow, projection", (el) => toggleMenu("display", el), { active: open?.which === "display", opens: "display" })}
+        {btn("nav_settings", SHOW_UNPORTED ? "Display: graphics, grid, ground shadow, projection" : "Display: grid, projection", (el) => toggleMenu("display", el), { active: open?.which === "display", opens: "display" })}
       </div>
       {/* Beside the bar, not in it: the bar's transform would place a fixed menu against the bar, not the window. */}
       {open && (

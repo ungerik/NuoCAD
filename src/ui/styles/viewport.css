@@ -115,7 +115,7 @@
     transition: background-color 100ms ease;
   }
 
-  .navbar button:hover,
+  .navbar button:hover:not(.unported),
   .navbar button.active {
     background: var(--color-accent);
   }

@@ -4,7 +4,7 @@
 // does. English labels from upstream's assets/locales/en.json.
 
 import { type MenuItem } from "../shell/Menu";
-import { unported } from "../unported";
+import { SHOW_UNPORTED, unported } from "../unported";
 import { useViewSettings, VISUAL_STYLES, type ViewSettings, type VisualStyle } from "./viewSettings";
 import { useStore } from "../store";
 import { chooseSketchGrid, sketchGridShown } from "../sketch/grid";
@@ -27,17 +27,17 @@ export function styleTip(s: ViewSettings): string {
   return `Visual style · ${VISUAL_STYLES[s.visualStyle].label}`;
 }
 
-/** The visual-style menu: the four styles, the current one checked, then Translucent (later); a pick closes it. */
+/** The visual-style menu: the four styles, the current one checked, then Translucent in local dev; a pick closes it. */
 export function styleMenuItems(s: ViewSettings, set: SetSettings = setStore): MenuItem[] {
   return [
     ...VISUAL_STYLES.map((v, i): MenuItem => ({ label: v.label, checked: s.visualStyle === i, run: () => set({ visualStyle: i as VisualStyle }) })),
-    "sep",
-    { label: "Translucent", disabled: "Later" },
+    ...(SHOW_UNPORTED ? ["sep" as const, { label: "Translucent", unported: unported().translucent }] : []),
   ];
 }
 
 /** The View menu (display_menu): graphics, what the view shows, the projection, view options and the assistant. Rows
- *  stay open on a pick, showing the new state, as upstream's (close_on_pick false). */
+ *  stay open on a pick, showing the new state, as upstream's (close_on_pick false). Unported rows are shown in local
+ *  dev and compiled out in production builds. */
 export function displayMenuItems(s: ViewSettings, sketchOpen: boolean, set: SetSettings = setStore): MenuItem[] {
   const open = sketchOpen ? useStore.getState().snapshot?.state.activeSketch : null;
   const sketchGrid = open ? sketchGridShown(open) : null;
@@ -49,25 +49,37 @@ export function displayMenuItems(s: ViewSettings, sketchOpen: boolean, set: SetS
     run: () => s.perspective !== perspective && toggleProjection(s, sketchOpen, set),
   });
   return [
-    { heading: "Graphics" },
-    { label: "Preset", disabled: `${unported().control} (ambient occlusion, display quality and supersampling)` },
-    "sep",
+    ...(SHOW_UNPORTED
+      ? [
+          { heading: "Graphics" } as MenuItem,
+          { label: "Preset", unported: `${unported().control} (ambient occlusion, display quality and supersampling)` },
+          "sep" as const,
+        ]
+      : []),
     { heading: "Show" },
     // In a sketch, the sketch's own grid, the choice kept for the next new sketch (lib.rs view.grid, upstream be9ecd4d0c).
     sketchGrid !== null ? { label: "Grid", checked: sketchGrid, stay: true, run: () => chooseSketchGrid(!sketchGrid) } : { label: "Grid", checked: s.showGrid, stay: true, run: () => set({ showGrid: !s.showGrid }) },
-    { label: "Ground shadow", disabled: unported().control },
-    { label: "Ambient occlusion", disabled: unported().control },
-    { label: "Origin axes across the whole view", disabled: unported().control },
+    ...(SHOW_UNPORTED
+      ? [
+          { label: "Ground shadow", unported: unported().control },
+          { label: "Ambient occlusion", unported: unported().control },
+          { label: "Origin axes across the whole view", unported: unported().control },
+        ]
+      : []),
     "sep",
     { heading: "Projection" },
     projection(false),
     projection(true),
     "sep",
     { label: "Perspective while orbiting, ortho on faces", checked: s.autoOrthoFaces, stay: true, run: () => set({ autoOrthoFaces: !s.autoOrthoFaces }) },
-    { label: "Show tool at cursor", disabled: unported().control },
-    { label: "View angles", disabled: unported().control },
-    "sep",
-    { heading: "Assistant" },
-    { label: "Show agent cursor", disabled: unported().control },
+    ...(SHOW_UNPORTED
+      ? [
+          { label: "Show tool at cursor", unported: unported().control },
+          { label: "View angles", unported: unported().control },
+          "sep" as const,
+          { heading: "Assistant" } as MenuItem,
+          { label: "Show agent cursor", unported: unported().control },
+        ]
+      : []),
   ];
 }

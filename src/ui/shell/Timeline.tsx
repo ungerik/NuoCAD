@@ -13,13 +13,21 @@ import { Menu, type MenuItem } from "./Menu";
 import { resetToolPending } from "../sketch/tools";
 import { openRedefine } from "../actions";
 import { scrollSideways } from "./scroll";
-import { unported } from "../unported";
+import { SHOW_UNPORTED, unported } from "../unported";
 
 function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; title: string }) {
   // Bars and triangles in the icon ink (assets/icons/ui/source/glyphs.rs:5-23).
   const tri = (dir: 1 | -1, x: number) => (dir === 1 ? `M${x} 6 L${x + 6} 11 L${x} 16 Z` : `M${x + 6} 6 L${x} 11 L${x + 6} 16 Z`);
   return (
-    <Button variant="unstyled" size="unstyled" className="play" title={`${title}\n${unported().rollHistory}`} disabled>
+    <Button
+      variant="unstyled"
+      size="unstyled"
+      className="play unported"
+      aria-label={title}
+      aria-disabled="true"
+      title={`${title}\n${unported().rollHistory}`}
+      onClick={() => useStore.getState().say(`${title}: ${unported().rollHistory}`)}
+    >
       <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">
         {glyph === "first" && <><rect x="6" y="6" width="1.6" height="10" /><path d={tri(-1, 8.5)} /></>}
         {glyph === "back" && <path d={tri(-1, 8)} />}
@@ -49,9 +57,13 @@ export function Timeline() {
     { label: f.command === "sketch.create" ? "Edit Sketch" : "Edit Feature", run: () => void editFeature(f.step) },
     ...(f.command === "sketch.create" ? [{ label: "Redefine Sketch Plane", icon: "plane", run: () => openRedefine(f.step) } as MenuItem] : []),
     ...(f.command === "sketch.create" ? [{ label: "Export DXF…", run: () => void exportSketchDxf(f.step, f.name) } as MenuItem] : []),
-    { label: "Rename", disabled: unported().renameFeature },
-    { label: "Suppress Features", disabled: unported().suppressFeatures },
-    { label: "Roll History Marker Here", disabled: unported().rollHistory },
+    ...(SHOW_UNPORTED
+      ? [
+          { label: "Rename", unported: unported().renameFeature },
+          { label: "Suppress Features", unported: unported().suppressFeatures },
+          { label: "Roll History Marker Here", unported: unported().rollHistory },
+        ]
+      : []),
     "sep",
     ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
     { label: "Delete", key: "Del", run: () => (resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, `delete ${f.name}`)) },
@@ -59,10 +71,14 @@ export function Timeline() {
 
   return (
     <div className="timeline">
-      <Play glyph="first" title="Roll back to the start" />
-      <Play glyph="back" title="Step back one feature" />
-      <Play glyph="forward" title="Step forward one feature" />
-      <Play glyph="last" title="Play to the end" />
+      {SHOW_UNPORTED && (
+        <>
+          <Play glyph="first" title="Roll back to the start" />
+          <Play glyph="back" title="Step back one feature" />
+          <Play glyph="forward" title="Step forward one feature" />
+          <Play glyph="last" title="Play to the end" />
+        </>
+      )}
       <div className="strip" onWheel={scrollSideways}>
         {features.map((f) => {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
@@ -86,7 +102,14 @@ export function Timeline() {
             </Button>
           );
         })}
-        <div className="tlmarker" title={`History marker\n${unported().rollHistory}`} />
+        {SHOW_UNPORTED && (
+          <div
+            className="tlmarker unported"
+            aria-disabled="true"
+            title={`History marker\n${unported().rollHistory}`}
+            onClick={() => s.say(`History marker: ${unported().rollHistory}`)}
+          />
+        )}
       </div>
       {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.f)} onClose={() => setMenu(null)} />}
     </div>

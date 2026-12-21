@@ -17,7 +17,7 @@
     transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
   }
 
-  .btn:hover:not(:disabled) {
+  .btn:hover:not(:disabled):not(.unported) {
     background: var(--color-accent);
     color: var(--color-accent-foreground);
   }
