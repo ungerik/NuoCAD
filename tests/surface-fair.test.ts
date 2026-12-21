@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { expectClose, gaussKronrod, kernel, meta, must, solver } from "./support.js";
 
 type P2 = [number, number];
 
@@ -134,6 +134,11 @@ describe("surface.fair", () => {
     // The ends do not move: the height is the same, the wall bends less (the thin-plate energy pulls the ring in).
     expectClose([after.bbox.min[2], after.bbox.max[2]], [before.bbox.min[2], before.bbox.max[2]], 1e-6);
     expect(after.volume_mm3!).toBeLessThan(before.volume_mm3!);
+    // The faired wall is a patch of degree 14, past what fixed order integrates to rounding (8e-10 of the volume off):
+    // its body keeps Gauss–Kronrod (untrimmedPatch, PATCH_MAX_DEGREE).
+    const gk = gaussKronrod(ops, "Vase");
+    expectClose(after.volume_mm3!, gk.volume, 1e-12 * gk.volume);
+    expectClose(after.center_of_mass!, gk.centre, 1e-10);
     expect(stepOf(ops, r.feature).topology!.faces.map((f) => f.role)).toEqual(["side:c1", "start", "end"]);
   });
 

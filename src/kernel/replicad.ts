@@ -357,10 +357,12 @@ const MEASURE_EPS = 1e-9;
  *  its natural bounds: Gauss–Kronrod takes about 10 s a face to integrate it, and fixed order matches it to 1e-7 of the
  *  volume (measured 2026-12-20), so a body with a rational B-spline face is integrated by fixed order. A wrapped
  *  emboss's faces are non-rational B-splines trimmed by their outline, where fixed order is off by 1e-2 of the face's
- *  share: they keep Gauss–Kronrod. */
+ *  share: they keep Gauss–Kronrod. A smooth loft's walls are non-rational B-splines of one knot span each way with
+ *  their natural bounds: Gauss–Kronrod takes one to several seconds for such a body, and fixed order matches it to
+ *  rounding (untrimmedPatch), so a body whose free-form faces are all such patches is integrated by fixed order. */
 function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
   const faces = shape.faces;
-  const fixed = faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType)) || faces.some(rationalSpline);
+  const fixed = faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType) || untrimmedPatch(f)) || faces.some(rationalSpline);
   free(...faces);
   if (fixed) {
     const props = measureShapeVolumeProperties(shape);
@@ -394,6 +396,71 @@ function rationalSpline(f: ReplicadFace): boolean {
   } finally {
     adaptor.delete();
   }
+}
+
+/** The highest degree, each way, of a patch untrimmedPatch hands to fixed order: OCCT's loft (ThruSections) builds walls
+ *  of at most this degree. A faired patch of degree 14 was off by 8e-10 of its volume and 5e-6 mm in its centre. */
+const PATCH_MAX_DEGREE = 8;
+
+/** Whether OCCT's fixed-order integration measures a face to rounding: a single polynomial patch, a non-rational,
+ *  non-periodic B-spline of one knot span each way and degree PATCH_MAX_DEGREE or less, bounded by its own four sides
+ *  (one wire, every edge on a side of the parameter rectangle). Measured 2026-12-21 over the test suite's 52 bodies of
+ *  such patches (smooth lofts, their amends and joins, sheets lofted and thickened): fixed order agrees with
+ *  Gauss–Kronrod to 3e-15 of the volume and 2e-14 mm in the centre, in a thousandth of the time. Over several spans or
+ *  a trimmed range it is off (a spline's extrusion, a wrapped emboss), and those faces keep Gauss–Kronrod. */
+function untrimmedPatch(f: ReplicadFace): boolean {
+  if (f.geomType !== "BSPLINE_SURFACE") return false;
+  const o = getOC() as unknown as OcPatch;
+  const temps: { delete(): void }[] = [];
+  try {
+    const face = o.TopoDS.Face(f.wrapped);
+    const loc = new o.TopLoc_Location();
+    temps.push(face, loc);
+    const s = o.BRep_Tool.Surface(face, loc);
+    temps.push(s);
+    if (s.IsURational() || s.IsVRational() || s.IsUPeriodic() || s.IsVPeriodic() || s.NbUKnots() !== 2 || s.NbVKnots() !== 2) return false;
+    if (s.UDegree() > PATCH_MAX_DEGREE || s.VDegree() > PATCH_MAX_DEGREE) return false;
+    const { U1, U2, V1, V2 } = s.Bounds(0, 0, 0, 0);
+    const wires = explore(face as unknown as Occ, "TopAbs_WIRE");
+    temps.push(...(wires as unknown as { delete(): void }[]));
+    if (wires.length !== 1) return false;
+    const edges = explore(face as unknown as Occ, "TopAbs_EDGE");
+    temps.push(...(edges as unknown as { delete(): void }[]));
+    const tol = 1e-9 * Math.max(U2 - U1, V2 - V1);
+    for (const e of edges) {
+      const edge = o.TopoDS.Edge(e);
+      const curve = new o.BRepAdaptor_Curve2d(edge, face);
+      temps.push(edge, curve);
+      const first = curve.FirstParameter(), last = curve.LastParameter();
+      // The sides every sample of the edge's curve in the face's parameters lies on: an edge inside the rectangle, or
+      // one that leaves a side, has none in common.
+      let sides = 0b1111;
+      for (let k = 0; k <= 4; k++) {
+        const q = curve.Value(first + ((last - first) * k) / 4);
+        const u = q.X(), v = q.Y();
+        q.delete();
+        sides &= (Math.abs(u - U1) <= tol ? 1 : 0) | (Math.abs(u - U2) <= tol ? 2 : 0) | (Math.abs(v - V1) <= tol ? 4 : 0) | (Math.abs(v - V2) <= tol ? 8 : 0);
+      }
+      if (sides === 0) return false;
+    }
+    return true;
+  } finally {
+    for (const t of temps.reverse()) t.delete();
+  }
+}
+
+/** The OCCT classes untrimmedPatch reads (replicad wraps only the surface type). */
+interface OcPatch {
+  TopoDS: { Face(s: unknown): { delete(): void }; Edge(s: unknown): { delete(): void } };
+  TopLoc_Location: new () => { delete(): void };
+  BRep_Tool: {
+    Surface(face: unknown, loc: unknown): {
+      IsURational(): boolean; IsVRational(): boolean; IsUPeriodic(): boolean; IsVPeriodic(): boolean; NbUKnots(): number; NbVKnots(): number; UDegree(): number; VDegree(): number;
+      Bounds(u1: number, u2: number, v1: number, v2: number): { U1: number; U2: number; V1: number; V2: number };
+      delete(): void;
+    };
+  };
+  BRepAdaptor_Curve2d: new (edge: unknown, face: unknown) => { FirstParameter(): number; LastParameter(): number; Value(t: number): { X(): number; Y(): number; delete(): void }; delete(): void };
 }
 
 /** The OCCT surface adaptor rationalSpline reads (replicad wraps only the surface type). */

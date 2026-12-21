@@ -44,6 +44,13 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
   They are now split by kind over `tests/sessions-golden`, `-backwards`, `-undo-runtime` and `-rerecord.test.ts` (about
   50 s each, from `tests/sessions-recorded.ts`); `tests/sessions.test.ts` keeps the demos' checks, the coverage gates
   and the player's, and checks that every kind runs in exactly one part.
+- **A smooth loft is measured in milliseconds (`src/kernel/replicad.ts` volumeProperties, untrimmedPatch):** a body
+  whose free-form faces are all single polynomial patches (non-rational B-splines of one knot span each way, degree 8
+  or less, with their natural bounds: every wall OCCT's loft builds) is integrated by fixed order instead of
+  Gauss–Kronrod, which took one to several seconds a loft and about a fifth of the test suite's time. Over the 52 such
+  bodies the tests measure, the two agree to 3e-15 of the volume and 2e-14 mm in the centre, so no recording moved. A
+  faired patch of degree 14 (8e-10 off), a trimmed face (an emboss) and a face of several spans keep Gauss–Kronrod;
+  `tests/sweep-loft.test.ts` and `tests/surface-fair.test.ts` check both against Gauss–Kronrod.
 
 ## Unreleased: surfaces slice T4 (ruled, blend, boundary, surface fillet and chamfer), ported from b01cd951 (2026-12-20)
 

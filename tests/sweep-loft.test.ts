@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { replayLog } from "../src/ops/player.js";
 import type { Result } from "../src/ops/errors.js";
-import { expectClose, kernel, meta, must, solver } from "./support.js";
+import { expectClose, gaussKronrod, kernel, meta, must, solver } from "./support.js";
 
 type P2 = [number, number];
 
@@ -234,6 +234,22 @@ describe("solid.loft", () => {
     const h1 = holed(10, 2.5, 1, "Holed top");
     must(ops.solid.loft({ sections: [{ sketch: h0.id }, { sketch: h1.id }], name: "Sleeve" }, meta(ops, "a sleeve")));
     expectClose(volume(ops, "Sleeve"), (10 / 3) * (175) - (π * 10 / 3) * (4 + 2 + 1), 1e-6);
+  });
+
+  // Value: protects=a smooth loft's measures are integrated by fixed order (untrimmedPatch: its walls are single
+  // polynomial patches) and still agree with Gauss–Kronrod to rounding; fails_when=fixed order is chosen for a face it
+  // does not integrate exactly, or the patch test passes a trimmed or many-span face; why_new=fixed order for loft walls
+  // (2026-12-21: Gauss–Kronrod took seconds a loft and a fifth of the test suite's time); seam=volumeProperties,
+  // untrimmedPatch; no_claim=how fast it is.
+  it("measures a smooth loft as Gauss–Kronrod does", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const foot = sketch(ops, "Foot", at(0), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(o, "the foot"))));
+    const shoulder = sketch(ops, "Shoulder", at(50), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 18 }, meta(o, "the shoulder"))));
+    const neck = sketch(ops, "Neck", at(75), (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 8 }, meta(o, "the neck"))));
+    must(ops.solid.loft({ sections: [{ sketch: foot.id }, { sketch: shoulder.id }, { sketch: neck.id }], name: "Jug" }, meta(ops, "the jug")));
+    const m = measures(ops, "Jug"), gk = gaussKronrod(ops, "Jug");
+    expectClose(m.volume_mm3!, gk.volume, 1e-12 * gk.volume);
+    expectClose(m.center_of_mass!, gk.centre, 1e-10);
   });
 
   // Value: protects=what is not ported is refused by name, a section of several profiles or a point between the ends
