@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
+import { useMcpTutorial } from "../mcpTutorial";
 import { ComputePage } from "./ComputePage";
 import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, wholeTyped, type Row } from "./prefsPages";
 
@@ -17,7 +18,7 @@ const rgb = (h: string): Rgb | null => {
   return m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : null;
 };
 
-function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: boolean; current: boolean }) {
+function Setting({ row, p, outlined, current, computeProviderShown }: { row: Row; p: Prefs; outlined: boolean; current: boolean; computeProviderShown: boolean }) {
   const enabled = rowEnabled(row, p);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -112,7 +113,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
     case "compute":
       return (
         <div ref={ref} className={cls}>
-          <ComputePage />
+          <ComputePage section={row.section ?? "all"} providerShown={computeProviderShown} />
         </div>
       );
     case "action":
@@ -176,14 +177,20 @@ export function PreferencesWindow() {
     // The window's own keys, before the app's other keys (capture): those do not run behind it. The file keys and the
     // voice note key listen ahead of this one and step aside themselves while the window is open.
     const key = (e: KeyboardEvent) => {
+      // Yield completely while MCP Tutorial is stacked above Preferences so Esc/keys act on the tutorial alone.
+      if (useMcpTutorial.getState().open) return;
       const t = e.target as HTMLElement | null;
-      const inField = t !== search.current && (t?.tagName === "INPUT" || t?.tagName === "SELECT" || t?.tagName === "TEXTAREA");
+      const isCheckbox = t?.tagName === "INPUT" && (t as HTMLInputElement).type === "checkbox";
+      const inField = t !== search.current && ((t?.tagName === "INPUT" && !isCheckbox) || t?.tagName === "SELECT" || t?.tagName === "TEXTAREA");
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") return e.preventDefault(), e.stopPropagation(), search.current?.focus();
       if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key) && !inField && searchKey(e.key)) return e.preventDefault(), e.stopPropagation();
       if (e.key === "Escape") return e.preventDefault(), e.stopPropagation(), pressPrefsButton("cancel");
-      // Typing anywhere goes to the search (prefs_window.rs drive_search); Space on a button presses it.
-      const pressing = e.key === " " && t?.tagName === "BUTTON";
-      if (!inField && !pressing && t !== search.current && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Inside a text/select field (e.g. Pairing code, Port), let keys like Enter reach React's onKeyDown instead of
+      // stopping propagation on window in capture phase (keys.ts already ignores INPUT/SELECT/TEXTAREA).
+      if (inField) return;
+      // Typing anywhere goes to the search (prefs_window.rs drive_search); Space on a button or checkbox activates it.
+      const pressing = e.key === " " && (t?.tagName === "BUTTON" || isCheckbox);
+      if (!pressing && t !== search.current && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setSearch(usePrefsWindow.getState().filter + e.key);
         search.current?.focus();
@@ -201,6 +208,9 @@ export function PreferencesWindow() {
   const body = querying
     ? PAGES.map((pg, i) => ({ pg, i, sections: pg.sections.map((s) => ({ ...s, rows: s.rows.filter((r) => rowMatches(r, w.filter)) })).filter((s) => s.rows.length) })).filter((x) => x.sections.length)
     : [{ pg: page, i: w.page, sections: page.sections }];
+  // The bridge's address and pairing belong to whichever Compute & MCP row is on screen: the provider row draws them
+  // for the Local bridge provider, so the MCP row draws them too only when a search left the provider row out.
+  const computeProviderShown = body.some((b) => b.sections.some((s) => s.rows.some((r) => r.kind === "compute" && r.section === "provider")));
   return (
     <div ref={backdrop} className="prefs-backdrop">
       <div className="prefs" role="dialog" aria-modal="true" aria-label="Preferences">
@@ -235,7 +245,7 @@ export function PreferencesWindow() {
                   <section key={s.title} className="prefs-section">
                     <h3>{s.title}</h3>
                     {s.rows.map((r) => (
-                      <Setting key={r.label} row={r} p={p} outlined={!querying && w.reveal?.page === i && w.reveal.label === r.label} current={querying && current?.page === i && current.label === r.label} />
+                      <Setting key={r.label} row={r} p={p} outlined={!querying && w.reveal?.page === i && w.reveal.label === r.label} current={querying && current?.page === i && current.label === r.label} computeProviderShown={computeProviderShown} />
                     ))}
                   </section>
                 ))}

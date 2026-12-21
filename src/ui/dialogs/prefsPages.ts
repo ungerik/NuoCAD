@@ -25,8 +25,8 @@ export type Row =
   | { readonly kind: "scale"; readonly setting: "dimension_text_scale" | "arcball_sensitivity"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number; readonly enabledBy?: BoolKey; readonly format?: (v: number) => string }
   | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
   | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void }
-  /** NuoCAD's Compute page (ComputePage.tsx), drawn whole; `keywords` are what a search finds it by. */
-  | { readonly kind: "compute"; readonly label: string; readonly keywords: readonly string[] };
+  /** NuoCAD's Compute & MCP page (ComputePage.tsx), drawn by section; `keywords` are what a search finds it by. */
+  | { readonly kind: "compute"; readonly section?: "mcp" | "provider"; readonly label: string; readonly keywords: readonly string[] };
 
 export interface Section {
   readonly title: string;
@@ -253,13 +253,36 @@ export const PAGES: readonly Page[] = [
       },
     ],
   },
-  // NuoCAD's own page (docs/compute-bridge.md): where heavy work runs.
+  // NuoCAD's own page (docs/compute-bridge.md, docs/mcp-tutorial.md): MCP agent access and compute providers.
   {
     id: "Compute",
-    label: "Compute",
+    label: "Compute & MCP",
     group: "Services",
-    subtitle: "Where heavy work runs: Unlimited-SVG for plan scans.",
-    sections: [{ title: "Provider", rows: [{ kind: "compute", label: "Compute provider", keywords: ["Unlimited-SVG", "Hugging Face", "HF Endpoint", "HF Space", "token", "Local bridge", "pairing", "Test connection", "Agent access", "MCP", "Claude Code", "Codex", "agent", "debug window", "MCP debug"] }] }],
+    subtitle: "AI agents over MCP and compute providers for Unlimited-SVG.",
+    sections: [
+      {
+        title: "MCP & Agent access",
+        rows: [
+          {
+            kind: "compute",
+            section: "mcp",
+            label: "MCP & Agent access",
+            keywords: ["MCP", "Model Context Protocol", "Agent access", "Claude Code", "Codex", "Antigravity", "nuocad-bridge", "Local bridge", "pairing", "agent", "debug window", "MCP debug", "tutorial"],
+          },
+        ],
+      },
+      {
+        title: "Compute provider",
+        rows: [
+          {
+            kind: "compute",
+            section: "provider",
+            label: "Compute provider",
+            keywords: ["Unlimited-SVG", "Hugging Face", "HF Endpoint", "HF Space", "token", "Local bridge", "pairing", "Test connection"],
+          },
+        ],
+      },
+    ],
   },
 ];
 

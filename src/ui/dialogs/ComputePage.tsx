@@ -1,7 +1,7 @@
-// Preferences › Compute (src/ui/compute.ts): the provider Unlimited-SVG runs on and its fields, pairing with the local
-// bridge, Test connection, and Agent access (src/ui/agent/agent.ts: a local agent working in this tab through the
-// bridge, or in the desktop app's window through the app's own listener, EL6). Tokens are typed into password fields
-// and kept in this browser's storage only; the desktop app keeps its own outside the page.
+// Preferences › Compute & MCP (src/ui/compute.ts): MCP agent access (src/ui/agent/agent.ts: a local agent working in
+// this tab through nuocad-bridge, or in the desktop app's window through the app's own listener, EL6), pairing with the
+// local bridge, the provider Unlimited-SVG runs on, and Test connection. Tokens are typed into password fields and kept
+// in this browser's storage only; the desktop app keeps its own outside the page.
 
 import { useEffect, useState } from "react";
 import { DEFAULT_BRIDGE_URL, isValidPort } from "../../compute/bridgeProtocol";
@@ -9,6 +9,7 @@ import { DEFAULT_SPACE } from "../../compute/hfSpace";
 import { agentLinkText, desktopServerText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
 import { desktopProviders, forgetToken, pairWithBridge, setComputeSettings, setDesktopToken, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
 import { desktop } from "../desktop";
+import { openMcpTutorial } from "../mcpTutorial";
 
 const CHOICES: readonly { value: ProviderChoice; label: string; sub?: string }[] = [
   { value: "none", label: "None" },
@@ -79,84 +80,96 @@ function Answer({ c }: { c: Check }) {
   );
 }
 
-export function ComputePage() {
+/** `providerShown`: whether the Compute provider row is on screen too (a search can show the MCP row alone); the MCP
+ * row then leaves the Local bridge's address and pairing to it. */
+export function ComputePage({ section = "all", providerShown = true }: { readonly section?: "all" | "mcp" | "provider"; readonly providerShown?: boolean }) {
   const { settings: s, check } = useCompute();
   const set = setComputeSettings;
+  const showProvider = section === "all" || section === "provider";
+  const showMcp = section === "all" || section === "mcp";
   return (
     <div className="compute-page">
-      <div className="prow">
-        <span className="plabel">Run Unlimited-SVG on</span>
-        <div className="pseg" role="radiogroup" aria-label="Compute provider">
-          {choices().map((o) => (
-            <button key={o.value} role="radio" aria-checked={s.provider === o.value} className={s.provider === o.value ? "on" : ""} onClick={() => set({ provider: o.value })}>
-              {o.label}
-              {o.sub && <small>{o.sub}</small>}
-            </button>
-          ))}
-        </div>
-      </div>
-      {s.provider === "hfEndpoint" && (
+      {showMcp && <AgentAccess heading={section === "all"} forceBridgeRows={section === "mcp" && !providerShown} />}
+      {showProvider && (
         <>
-          <Field label="Endpoint URL" value={s.endpointUrl} placeholder="https://….endpoints.huggingface.cloud" help="A dedicated Inference Endpoint running vLLM with baidu/Unlimited-SVG (docs/compute-bridge.md says how to deploy one)." set={(v) => set({ endpointUrl: v })} />
-          <Field label="Model name" value={s.endpointModel} placeholder="baidu/Unlimited-SVG" help="The name the server serves the model under (vLLM's --served-model-name)." set={(v) => set({ endpointModel: v })} />
-          {desktop() ? <DesktopToken help="Sent as the bearer token. Kept by this app, never in the page." /> : <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_…" help="Sent as the bearer token. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />}
-        </>
-      )}
-      {s.provider === "hfSpace" && (
-        <>
-          <Field label="Space" value={s.space} placeholder={DEFAULT_SPACE} help="The Space's id (owner/name) or its URL. The default is the demo Space the model's README links." set={(v) => set({ space: v })} />
-          {desktop() ? (
-            <DesktopToken help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept by this app, never in the page." />
-          ) : (
-            <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_… (optional)" help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />
-          )}
-          <div className="prow pnote">The Space is a free public demo: calls queue, a long drawing takes several GPU windows, and its API may change.</div>
-        </>
-      )}
-      {s.provider === "bridge" && !desktop() && <BridgeRows />}
-      {s.provider === "local" && desktop() && (
-        <div className="prow pnote">
-          <span>
-            NuoCAD runs the programs of nuocad-bridge's config file itself (<code>~/.config/nuocad/bridge.json</code>; without one, a local <code>vllm serve</code> on port 10000). No bridge
-            needs to run. docs/compute-bridge.md says how to write the file.
-          </span>
-        </div>
-      )}
-      {s.provider !== "none" && (
-        <>
-          <div className="prow" title="0 follows the drawing most exactly (the model card: 0 to 0.3 for CAD and diagrams).">
-            <span className="plabel">Temperature</span>
-            <input type="number" aria-label="Temperature" min={0} max={1} step={0.1} value={s.temperature} onChange={(e) => Number.isFinite(Number(e.target.value)) && e.target.value !== "" && set({ temperature: Math.min(1, Math.max(0, Number(e.target.value))) })} />
-          </div>
           <div className="prow">
-            <span className="plabel">Connection</span>
-            <button className="btn" disabled={check.state === "busy"} onClick={() => void testConnection()}>
-              Test Connection
-            </button>
-            {s.hfToken && s.provider !== "bridge" && !desktop() && (
-              <button className="btn" title="Remove the Hugging Face token from this browser" onClick={() => forgetToken("hfToken")}>
-                Forget Token
-              </button>
-            )}
+            <span className="plabel">Run Unlimited-SVG on</span>
+            <div className="pseg" role="radiogroup" aria-label="Compute provider">
+              {choices().map((o) => (
+                <button key={o.value} role="radio" aria-checked={s.provider === o.value} className={s.provider === o.value ? "on" : ""} onClick={() => set({ provider: o.value })}>
+                  {o.label}
+                  {o.sub && <small>{o.sub}</small>}
+                </button>
+              ))}
+            </div>
           </div>
-          <Answer c={check} />
+          {s.provider === "hfEndpoint" && (
+            <>
+              <Field label="Endpoint URL" value={s.endpointUrl} placeholder="https://….endpoints.huggingface.cloud" help="A dedicated Inference Endpoint running vLLM with baidu/Unlimited-SVG (docs/compute-bridge.md says how to deploy one)." set={(v) => set({ endpointUrl: v })} />
+              <Field label="Model name" value={s.endpointModel} placeholder="baidu/Unlimited-SVG" help="The name the server serves the model under (vLLM's --served-model-name)." set={(v) => set({ endpointModel: v })} />
+              {desktop() ? <DesktopToken help="Sent as the bearer token. Kept by this app, never in the page." /> : <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_…" help="Sent as the bearer token. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />}
+            </>
+          )}
+          {s.provider === "hfSpace" && (
+            <>
+              <Field label="Space" value={s.space} placeholder={DEFAULT_SPACE} help="The Space's id (owner/name) or its URL. The default is the demo Space the model's README links." set={(v) => set({ space: v })} />
+              {desktop() ? (
+                <DesktopToken help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept by this app, never in the page." />
+              ) : (
+                <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_… (optional)" help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />
+              )}
+              <div className="prow pnote">The Space is a free public demo: calls queue, a long drawing takes several GPU windows, and its API may change.</div>
+            </>
+          )}
+          {s.provider === "bridge" && !desktop() && <BridgeRows />}
+          {s.provider === "local" && desktop() && (
+            <div className="prow pnote">
+              <span>
+                NuoCAD runs the programs of nuocad-bridge's config file itself (<code>~/.config/nuocad/bridge.json</code>; without one, a local <code>vllm serve</code> on port 10000). No bridge
+                needs to run. docs/compute-bridge.md says how to write the file.
+              </span>
+            </div>
+          )}
+          {s.provider !== "none" && (
+            <>
+              <div className="prow" title="0 follows the drawing most exactly (the model card: 0 to 0.3 for CAD and diagrams).">
+                <span className="plabel">Temperature</span>
+                <input type="number" aria-label="Temperature" min={0} max={1} step={0.1} value={s.temperature} onChange={(e) => Number.isFinite(Number(e.target.value)) && e.target.value !== "" && set({ temperature: Math.min(1, Math.max(0, Number(e.target.value))) })} />
+              </div>
+              <div className="prow">
+                <span className="plabel">Connection</span>
+                <button className="btn" disabled={check.state === "busy"} onClick={() => void testConnection()}>
+                  Test Connection
+                </button>
+                {s.hfToken && s.provider !== "bridge" && !desktop() && (
+                  <button className="btn" title="Remove the Hugging Face token from this browser" onClick={() => forgetToken("hfToken")}>
+                    Forget Token
+                  </button>
+                )}
+              </div>
+              <Answer c={check} />
+            </>
+          )}
+          <div className="prow pnote full">
+            {desktop()
+              ? "The Hugging Face token stays with this app, outside the page: never in a design file, the log, a recorded session or a session track."
+              : "Tokens stay in this browser's storage: never in a design file, the log, a recorded session or a session track."}
+          </div>
         </>
       )}
-      <AgentAccess />
-      <div className="prow pnote">
-        {desktop()
-          ? "The Hugging Face token stays with this app, outside the page: never in a design file, the log, a recorded session or a session track."
-          : "Tokens stay in this browser's storage: never in a design file, the log, a recorded session or a session track."}
-      </div>
     </div>
   );
 }
 
-/** The bridge's address and the pairing with it: under the bridge provider, or under Agent access when another provider
- *  (or none) is chosen. */
+/** The bridge's address and the pairing with it: under the bridge provider, or under MCP & Agent access when another
+ *  provider (or none) is chosen, or during an MCP-only Preferences search. */
 function BridgeRows() {
   const { settings: s, pairing } = useCompute();
   const [code, setCode] = useState("");
+  const submitPair = () => {
+    if (pairing.state === "busy") return;
+    void pairWithBridge(code).then((ok) => ok && setCode(""));
+  };
   return (
     <>
       <Field label="Bridge address" value={s.bridgeUrl} placeholder={DEFAULT_BRIDGE_URL} help="Where nuocad-bridge listens (127.0.0.1 only)." set={(v) => setComputeSettings({ bridgeUrl: v })} />
@@ -171,8 +184,24 @@ function BridgeRows() {
           </>
         ) : (
           <>
-            <input className="pcode" type="text" aria-label="Pairing code" placeholder="ABCD-EFGH" spellCheck={false} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-            <button className="btn" disabled={pairing.state === "busy"} onClick={() => void pairWithBridge(code).then((ok) => ok && setCode(""))}>
+            <input
+              className="pcode"
+              type="text"
+              aria-label="Pairing code"
+              placeholder="ABCD-EFGH"
+              spellCheck={false}
+              autoComplete="off"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  submitPair();
+                }
+              }}
+            />
+            <button className="btn" disabled={pairing.state === "busy"} onClick={submitPair}>
               Pair
             </button>
           </>
@@ -211,17 +240,42 @@ function AgentPermissionRows({ target }: { target: "window" | "tab" }) {
   );
 }
 
-function DebugProblem({ message }: { message: string | null }) {
+function DebugProblem({ message, full = false }: { message: string | null; full?: boolean }) {
   if (!message) return null;
   return (
-    <div className="prow pnote bad" role="alert">
+    <div className={`prow pnote bad${full ? " under-check" : ""}`} role="alert">
       {message}
     </div>
   );
 }
 
+function mcpBadge(
+  enabled: boolean,
+  linkState: ReturnType<typeof useAgent.getState>["link"]["state"],
+  serverState: ReturnType<typeof useAgent.getState>["server"],
+): { readonly text: string; readonly cls: string } {
+  if (!enabled) return { text: "Off", cls: "dim" };
+  if (serverState && serverState.state !== "listening") {
+    if (serverState.state === "starting") return { text: "Starting…", cls: "warn" };
+    if (serverState.state === "taken") return { text: "Port in use", cls: "bad" };
+    return { text: "Not listening", cls: "bad" };
+  }
+  switch (linkState) {
+    case "linked":
+      return { text: "Linked", cls: "ok" };
+    case "connecting":
+      return { text: "Connecting…", cls: "warn" };
+    case "unpaired":
+      return { text: "Pairing needed", cls: "warn" };
+    case "taken":
+      return { text: "Held by another tab", cls: "warn" };
+    default:
+      return { text: "Not linked", cls: "bad" };
+  }
+}
+
 /** Agent access in the desktop app (EL6): the app listens for agents itself, no bridge, no pairing. */
-function DesktopAgentAccess() {
+function DesktopAgentAccess({ heading }: { readonly heading: boolean }) {
   const { settings: s } = useCompute();
   const link = useAgent((a) => a.link);
   const server = useAgent((a) => a.server);
@@ -236,24 +290,33 @@ function DesktopAgentAccess() {
   useEffect(() => setSetup(null), [s.agentAccess, s.agentPort, server?.state, listeningPort]);
   const said = agentLinkText(link);
   const heard = server ? desktopServerText(server) : null;
+  const badge = mcpBadge(s.agentAccess, link.state, server);
   const usePort = (p: number) => (setPort(String(p)), setComputeSettings({ agentPort: p }));
+  const commitPort = () => {
+    const p = Number(port);
+    if (isValidPort(p)) setComputeSettings({ agentPort: p });
+    else setPort(String(s.agentPort));
+  };
   const copy = async () => {
     const text = await desktop()?.agent.setup();
     setSetup(text ?? null);
   };
-  return (
-    <section className="prefs-section">
-      <h3>Agent access</h3>
-      <div className="prow" title="An agent on this computer (Claude Code, Codex) reads and changes the design open in this window. Its changes land in the history like yours, and Undo undoes them.">
+  const body = (
+    <>
+      <div className="prow mcp-head-row" title="An AI agent on this computer (Claude Code, Codex, Antigravity) reads and changes the design open in this window over MCP. Its changes land in the history like yours, and Undo undoes them.">
         <label className="pcheck">
           <input type="checkbox" checked={s.agentAccess} onChange={(e) => setComputeSettings({ agentAccess: e.target.checked })} />
-          <span>Let a local agent work in this window</span>
+          <span>Let a local agent work in this window (MCP)</span>
         </label>
+        <span className={`mcp-pill ${badge.cls}`}>{badge.text}</span>
+        <span className="mcp-spacer" />
+        <button type="button" className="btn" title="Open the step-by-step MCP setup tutorial customized for NuoCAD Desktop" onClick={() => openMcpTutorial()}>
+          Open MCP Tutorial…
+        </button>
       </div>
-      <div className="prow pnote">
+      <div className="prow pnote under-check">
         <span>
-          An agent on this computer (Claude Code, Codex) connects to NuoCAD itself, on this computer only: no bridge to install. Copy Setup Commands gives the commands that add NuoCAD to Claude Code
-          and Codex, with the credential they need; <code>nuocad-bridge</code>, if you use it too, takes the same ones.
+          An AI agent on this computer (Claude Code, Codex, Antigravity) connects to NuoCAD Desktop over MCP directly, on this computer only — no separate <code>nuocad-bridge</code> or browser pairing needed. Copy Setup Commands gives the commands with the credential they need; <code>nuocad-bridge</code>, if you use it too, shares the same token.
         </span>
       </div>
       <AgentPermissionRows target="window" />
@@ -268,10 +331,13 @@ function DesktopAgentAccess() {
             spellCheck={false}
             value={port}
             onChange={(e) => setPort(e.target.value)}
-            onBlur={() => {
-              const p = Number(port);
-              if (isValidPort(p)) setComputeSettings({ agentPort: p });
-              else setPort(String(s.agentPort));
+            onBlur={commitPort}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.stopPropagation();
+                commitPort();
+              }
             }}
           />
         </div>
@@ -311,41 +377,47 @@ function DesktopAgentAccess() {
         </div>
       )}
       <DebugProblem message={debugProblem} />
-    </section>
+    </>
   );
+  return heading ? <section className="prefs-section"><h3>MCP &amp; Agent access</h3>{body}</section> : <>{body}</>;
 }
 
-function AgentAccess() {
-  if (desktop()) return <DesktopAgentAccess />;
-  return <BrowserAgentAccess />;
+function AgentAccess({ heading, forceBridgeRows }: { readonly heading: boolean; readonly forceBridgeRows: boolean }) {
+  if (desktop()) return <DesktopAgentAccess heading={heading} />;
+  return <BrowserAgentAccess heading={heading} forceBridgeRows={forceBridgeRows} />;
 }
 
-function BrowserAgentAccess() {
+function BrowserAgentAccess({ heading, forceBridgeRows }: { readonly heading: boolean; readonly forceBridgeRows: boolean }) {
   const { settings: s } = useCompute();
   const link = useAgent((a) => a.link);
   const debugProblem = useAgent((a) => a.debugProblem);
   const found = useAgent((a) => a.found);
   const said = agentLinkText(link);
-  return (
-    <section className="prefs-section">
-      <h3>Agent access</h3>
-      <div className="prow" title="An agent on this computer (Claude Code, Codex) reads and changes the design open in this tab, through nuocad-bridge. Its changes land in the history like yours, and Undo undoes them.">
+  const badge = mcpBadge(s.agentAccess, link.state, null);
+  const showBridgeRows = s.agentAccess && (s.provider !== "bridge" || forceBridgeRows);
+  const noteIndent = showBridgeRows ? "" : " under-check";
+  const body = (
+    <>
+      <div className="prow mcp-head-row" title="An AI agent on this computer (Claude Code, Codex, Antigravity) reads and changes the design open in this tab over MCP, through nuocad-bridge. Its changes land in the history like yours, and Undo undoes them.">
         <label className="pcheck">
           <input type="checkbox" checked={s.agentAccess} onChange={(e) => setComputeSettings({ agentAccess: e.target.checked })} />
-          <span>Let a local agent work in this tab</span>
+          <span>Let a local agent work in this tab (MCP)</span>
         </label>
+        <span className={`mcp-pill ${badge.cls}`}>{badge.text}</span>
+        <span className="mcp-spacer" />
+        <button type="button" className="btn" title="Open the step-by-step MCP setup tutorial customized for the web app" onClick={() => openMcpTutorial()}>
+          Open MCP Tutorial…
+        </button>
       </div>
-      <div className="prow pnote">
+      <div className="prow pnote under-check">
         <span>
-          An agent on this computer (Claude Code, Codex) works in this tab through <code>nuocad-bridge</code>, which must be running. Chrome asks once whether this
-          site may reach devices on your local network: allow it, since the bridge listens on this computer only. <code>nuocad-bridge --mcp-setup</code> prints the
-          commands that add the bridge to Claude Code and Codex.
+          An AI agent on this computer (Claude Code, Codex, Antigravity) works in this tab over MCP through <code>nuocad-bridge</code>. Chrome asks once whether this site may reach devices on your local network: allow it, since the bridge listens on this computer only. Run <code>nuocad-bridge --mcp-setup</code> to print client setup commands.
         </span>
       </div>
       <AgentPermissionRows target="tab" />
-      {s.agentAccess && s.provider !== "bridge" && <BridgeRows />}
+      {showBridgeRows && <BridgeRows />}
       {s.agentAccess && (
-        <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
+        <div className={`prow pnote${noteIndent} ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
           {said.text}
           {link.state === "taken" && (
             <button className="btn" onClick={() => takeOverAgentLink()}>
@@ -355,7 +427,7 @@ function BrowserAgentAccess() {
         </div>
       )}
       {s.agentAccess && found && link.state !== "linked" && (
-        <div className="prow pnote" role="status">
+        <div className={`prow pnote${noteIndent}`} role="status">
           <span>
             <code>nuocad-bridge</code> answers at {found}: it took another port because {s.bridgeUrl}'s was taken.
           </span>
@@ -372,7 +444,8 @@ function BrowserAgentAccess() {
           </button>
         </div>
       )}
-      <DebugProblem message={debugProblem} />
-    </section>
+      <DebugProblem message={debugProblem} full={!showBridgeRows} />
+    </>
   );
+  return heading ? <section className="prefs-section"><h3>MCP &amp; Agent access</h3>{body}</section> : <>{body}</>;
 }

@@ -15,9 +15,7 @@ import { pause, replayAudio, shownRevision } from "./replay";
 import { useStore } from "./store";
 import { useExporting } from "./exporting";
 import { appStorage, onStorageChanged } from "./prefs";
-import { usePrefsWindow } from "./dialogs/prefsPages";
-import { useDemos } from "./dialogs/demosState";
-import { useAbout } from "./about";
+import { anyModalOpen } from "./modals";
 import { errorText } from "../util/error";
 
 export type VoiceMode = "hold" | "toggle";
@@ -400,10 +398,9 @@ export function installVoice(): () => void {
     if (down && e.key === "Meta" && r?.by === "key" && r.mode === "hold") return void stopVoice();
     // A release always counts, with or without a modifier held; a press with one is a shortcut (Ctrl+V), not a note.
     if (down && (e.ctrlKey || e.metaKey || e.altKey || typing(e.target))) return;
-    // The Preferences window is modal and takes what is typed into its search: V there is a letter, not a note; nor is a
-    // note recorded behind the demo gallery or the About window. This listener runs before the windows' own, so they
-    // cannot stop it.
-    if (down && (usePrefsWindow.getState().open || useDemos.getState().open || useAbout.getState().open)) return;
+    // Modal windows (Preferences, Demos, About, MCP Tutorial) take the keyboard: V there is a letter or ignored, not a
+    // voice note. This listener runs before the windows' own, so they cannot stop it.
+    if (down && anyModalOpen()) return;
     if (down && e.repeat) {
       if (useVoice.getState().settings.key.code === e.code) e.preventDefault(), e.stopPropagation();
       return;
@@ -414,6 +411,13 @@ export function installVoice(): () => void {
   // Mouse events, not pointer events: a pointer's down and up come only for its first button pressed and its last
   // released, so a button pressed while another is held (the left one, to orbit while speaking) would be missed.
   const button = (down: boolean) => (e: MouseEvent) => {
+    // A modal window takes the bound button's press as it takes the key's: no note starts behind it (the browser's
+    // own action for the button, Back for a side button, stays suppressed). A note already running still ends: by its
+    // release (hold) or by the next press (toggle), so a window opened while speaking cannot leave the microphone on.
+    if (down && anyModalOpen() && !useVoice.getState().recording) {
+      if (bound(e)) e.preventDefault(), e.stopPropagation();
+      return;
+    }
     if (voiceInput({ kind: "mouse", button: e.button, down })) e.preventDefault(), e.stopPropagation();
     else if (bound(e)) e.preventDefault(), e.stopPropagation();
   };

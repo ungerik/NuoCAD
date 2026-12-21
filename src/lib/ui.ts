@@ -5,5 +5,6 @@
 // of docs/plans/2026-11-18-extensions-mesh-assemblies.md.
 
 export { mountNuoCAD, type MountedNuoCAD, type MountOptions } from "../ui/mount.js";
+export type { McpEdition, McpTutorialOptions } from "../ui/mcpTutorial.js";
 export type { ThemeName } from "../ui/themeName.js";
 export type { Prefs, PrefsOptions, PrefsStorage } from "../ui/prefs.js";

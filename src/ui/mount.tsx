@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { Transport } from "../runtime/client.js";
 import { App } from "./App.js";
 import { attachAgentAccess } from "./agent/agent.js";
+import { configureMcpTutorial, type McpTutorialOptions } from "./mcpTutorial.js";
 import { configurePrefsStorage, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
 import { cssVariables, THEMES } from "./theme.js";
@@ -24,6 +25,9 @@ export interface MountOptions {
    *  `nuocad.prefs`; a host may give its own storage (the Web Storage shape) and key, or `storage: null` to keep them
    *  for the page's life only, and defaults of its own for settings the user has not chosen. */
   readonly preferences?: PrefsOptions;
+  /** Optional overrides for Help › MCP Tutorial (edition detection, app name, endpoint URL, or a custom opener for
+   *  Electron / embedding hosts). */
+  readonly mcpTutorial?: McpTutorialOptions;
 }
 
 export interface MountedNuoCAD {
@@ -66,6 +70,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   const stopTheme = followThemePreference();
   // Agent access (Preferences › Compute): a local agent works in this tab through nuocad-bridge, on a session of its own.
   const stopAgent = attachAgentAccess(options.runtime);
+  const stopTutorial = configureMcpTutorial(options.mcpTutorial);
   // The session track records from the first snapshot on (src/ui/track.ts), unless the app was removed meanwhile.
   const ready = useStore
     .getState()
@@ -84,6 +89,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       if (unmounted) return;
       unmounted = true;
       recorder.dispose(); // its store and camera subscriptions would outlive the app
+      stopTutorial();
       stopAgent();
       stopTheme();
       stopPrefs(); // the storage watcher (a host's subscribe, or the window's storage event) goes with the app

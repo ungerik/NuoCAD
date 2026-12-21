@@ -58,7 +58,7 @@ describe("the ui tool", () => {
     const endpoint: UiEndpoint = {
       async input(i) {
         seen.push(i);
-        if (i.id === "ui.text") throw new UiRefused("Disabled", "the user does not let the agent use the mouse and keyboard", "ask the user", "Preferences › Compute › Agent access");
+        if (i.id === "ui.text") throw new UiRefused("Disabled", "the user does not let the agent use the mouse and keyboard", "ask the user", "Preferences › Compute & MCP › MCP & Agent access");
         return { points: [{ x: 5, y: 6 }], target: "canvas", tool: "sketch.line", dialog: null, selected: 0, revision: 3 };
       },
     };
@@ -66,7 +66,7 @@ describe("the ui tool", () => {
     expect(ok.isError).toBeFalsy();
     expect(ok.text).toBe("ui.click at (5, 6) on canvas.\nNow: tool sketch.line, dialog none, 0 selected, revision 3.");
     const no = await callTool(uiTools(endpoint), "ui", { id: "ui.text", params: { text: "x" } }, ctx());
-    expect(errorOf(no)).toMatchObject({ code: "Disabled", fix: "Preferences › Compute › Agent access" });
+    expect(errorOf(no)).toMatchObject({ code: "Disabled", fix: "Preferences › Compute & MCP › MCP & Agent access" });
     expect(seen.map((i) => i.id)).toEqual(["ui.click", "ui.text"]);
   });
 });

@@ -707,7 +707,7 @@ export function debugPage(): void {
       }
     }
     if (!token) {
-      if (!code) notice("Open the debug window from NuoCAD (Preferences › Compute › Agent access › Open MCP debug window) or from the link nuocad-bridge printed when it started: each link opens it once.");
+      if (!code) notice("Open the debug window from NuoCAD (Preferences › Compute & MCP › MCP & Agent access › Open MCP debug window) or from the link nuocad-bridge printed when it started: each link opens it once.");
       return showStatus();
     }
     showStatus();

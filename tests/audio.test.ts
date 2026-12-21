@@ -13,7 +13,8 @@ import { UNTITLED, unsaved, useStore } from "../src/ui/store.js";
 import { endTool } from "../src/ui/sketch/tools.js";
 import { holdForAudio } from "../src/ui/pacing.js";
 import { clearReplayAudio, clipsAt, setAudioBackend, setReplayAudio, useNarration, type AudioBackend } from "../src/ui/narration.js";
-import { DEFAULT_VOICE, installVoice, MIC_IDLE_MS, MIN_CLIP_MS, parseVoiceSettings, setMicDeps, startVoice, stopVoice, useVoice, voiceAction, type MicDeps } from "../src/ui/voice.js";
+import { useMcpTutorial } from "../src/ui/mcpTutorial.js";
+import { DEFAULT_VOICE, installVoice, MIC_IDLE_MS, MIN_CLIP_MS, parseVoiceSettings, setMicDeps, setVoiceSettings, startVoice, stopVoice, useVoice, voiceAction, type MicDeps } from "../src/ui/voice.js";
 import { kernel, solver } from "./support.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -504,6 +505,15 @@ describe("recording voice notes", () => {
     handlers.get("blur")!({});
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800]));
     expect(useVoice.getState().recording).toBeNull();
+    // Behind the in-app MCP Tutorial window (a modal like Preferences) the voice key is not a note: this listener runs
+    // before the window's own, so only its modal check (modals.ts anyModalOpen) keeps V from recording there.
+    useMcpTutorial.setState({ open: true });
+    try {
+      key("keydown");
+      expect(useVoice.getState().recording).toBeNull();
+    } finally {
+      useMcpTutorial.setState({ open: false });
+    }
     // Value (extension): protects=a held note ends when Cmd goes down (macOS sends no keyup for a key released while Cmd
     // is held), and a release with a modifier held still ends it; fails_when=the handler drops every event with a
     // modifier, so the note runs on for up to 15 minutes; why_new=/ship review pass 1 (red team); seam=none;
@@ -544,6 +554,50 @@ describe("recording voice notes", () => {
     mouse("mouseup", 0);
     expect(mStopped).toBe(before + 1); // only the bound button's release is kept from the app
     await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800, 500, 600, 700]));
+    // Behind a modal window (here the in-app MCP Tutorial) the bound button starts no note, as the voice key does not;
+    // its press stays away from the page all the same, so a side button does not go Back behind the window.
+    useMcpTutorial.setState({ open: true });
+    try {
+      const prevented = mPrevented;
+      mouse("mousedown", 4);
+      expect(useVoice.getState().recording).toBeNull();
+      expect(mPrevented).toBe(prevented + 1);
+      mouse("mouseup", 4);
+      // Any other button passes through untouched: the window's own clicks keep working.
+      const afterBound = mPrevented;
+      mouse("mousedown", 0);
+      mouse("mouseup", 0);
+      expect(mPrevented).toBe(afterBound);
+    } finally {
+      useMcpTutorial.setState({ open: false });
+    }
+    // A note running when a modal window opens still ends there: a held one by its release, a toggled one by the next
+    // press, which the modal check must let through, or the microphone stays on for up to 15 minutes.
+    mouse("mousedown", 4);
+    await vi.waitFor(() => expect(useVoice.getState().recording).toMatchObject({ by: "mouse", mode: "hold" }));
+    useMcpTutorial.setState({ open: true });
+    try {
+      clock.now += 300;
+      mouse("mouseup", 4);
+      await vi.waitFor(() => expect(useVoice.getState().recording).toBeNull());
+    } finally {
+      useMcpTutorial.setState({ open: false });
+    }
+    setVoiceSettings({ ...DEFAULT_VOICE, mouse: { button: 4, mode: "toggle" } });
+    try {
+      mouse("mousedown", 4);
+      mouse("mouseup", 4);
+      await vi.waitFor(() => expect(useVoice.getState().recording).toMatchObject({ by: "mouse", mode: "toggle" }));
+      useMcpTutorial.setState({ open: true });
+      clock.now += 400;
+      mouse("mousedown", 4);
+      mouse("mouseup", 4);
+      await vi.waitFor(() => expect(useVoice.getState().recording).toBeNull());
+      await vi.waitFor(() => expect(audioOf(useStore.getState().doc.project).clips.map((c) => c.durationMs)).toEqual([1200, 800, 500, 600, 700, 300, 400]));
+    } finally {
+      useMcpTutorial.setState({ open: false });
+      setVoiceSettings(DEFAULT_VOICE);
+    }
   });
 
   // Value: protects=a note added after the design was built: replaying the open design, the slider moved to a step and
