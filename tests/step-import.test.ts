@@ -36,11 +36,15 @@ afterEach(() => {
   for (const c of cleanups.splice(0).reverse()) c();
 });
 
+/** The revised file the matching of a changed file cannot vouch for (decision 55): Box 25 mm tall rather than 20, so its
+ *  top and sides moved past the moved tier's reach, and its faces listed the other way round. */
+const revisedStep = (): string => twoBoxesStep("Fixture", 25).replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+
 /** A STEP file of two boxes, Box (40 × 30 × 20, 24000 mm³) and Peg (10 × 10 × 20, 2000 mm³), as NuoCAD exports it: made
  *  at a fixed time, so the header's time stamp (the head's log time) and the file's hash are the same on every call. */
-function twoBoxesStep(product = "Fixture"): string {
+function twoBoxesStep(product = "Fixture", height = 20): string {
   const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
-  box(src);
+  box(src, { distance: height });
   box(src, { p0: [50, 0], p1: [60, 10], name: "Peg" });
   return must(src.file.exportStep({ name: product })).data;
 }
@@ -401,7 +405,8 @@ describe("file.insert_step", () => {
   // no_claim=matching faces by their shape.
   it("asks again for a face look picked on another file the import now reads", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
-    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    // A revision the matching cannot vouch for: the box grew (decision 55 rebinds only what it matched).
+    const turned = revisedStep();
     const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
     const block = r.generated!["body-1"]!;
@@ -441,7 +446,8 @@ describe("file.insert_step", () => {
   it("asks again for a face picked on another file the import now reads", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     // The same solids, the box's faces listed the other way round.
-    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    // A revision the matching cannot vouch for: the box grew (decision 55 rebinds only what it matched).
+    const turned = revisedStep();
     const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
     expect(other).not.toBe(asset);
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
@@ -463,11 +469,11 @@ describe("file.insert_step", () => {
     const conflict = ops.getState().conflicts.find((c) => c.ownerStep === sketch.feature)!;
     expect(conflict).toMatchObject({ ref: { step: block, role: top }, reason: "orphan" });
     expect(conflict.candidates).toContain(newTop);
-    expect(bodies(ops)).toEqual([["Box", 24000], ["Peg", 2000]]);
+    expect(bodies(ops)).toEqual([["Box", 30000], ["Peg", 2000]]);
 
     must(ops.resolve(conflict.conflictKey, { rebind: { step: block, role: newTop } }, meta(ops, "the top face, in the new file")));
     expect(ops.getState().conflicts).toEqual([]);
-    expect(bodies(ops)).toEqual([["Box", cut], ["Peg", 2000]]);
+    expect(bodies(ops)).toEqual([["Box", Math.round(30000 - Math.PI * 25 * 5)], ["Peg", 2000]]);
 
     // The face picked again was picked on the new file: back on the old one, it is asked for again, under the same key.
     must(ops.amend(r.feature, { path: asset }, meta(ops, "the old file after all")));
@@ -485,7 +491,8 @@ describe("file.insert_step", () => {
   // through Replayer.roled's qualified roles and makerOf; no_claim=the faces a boolean makes itself (no import numbered them).
   it("asks again for a face of a later feature that kept the import's numbers", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
-    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    // A revision the matching cannot vouch for: the box grew (decision 55 rebinds only what it matched).
+    const turned = revisedStep();
     const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
     const block = r.generated!["body-1"]!;
@@ -513,7 +520,8 @@ describe("file.insert_step", () => {
 
   it("asks again for a face a fillet of the import kept by its number", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
-    const turned = twoBoxesStep().replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    // A revision the matching cannot vouch for: the box grew (decision 55 rebinds only what it matched).
+    const turned = revisedStep();
     const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
     const block = r.generated!["body-1"]!;
@@ -569,8 +577,8 @@ describe("file.insert_step", () => {
     expect(part()).toMatchObject({ part_number: null, description: null, revision: "E" });
   });
 
-  // Value: protects=an import amended to a revised file whose bodies trade names (Box and Peg listed the other way round)
-  // lands, each body taking its new name; fails_when=the rebuild checks each body's new name against its own sibling,
+  // Value: protects=an import amended to a revised file whose bodies trade places (Box and Peg listed the other way round)
+  // lands, each body keeping its step and name (matched by name, decision 55); fails_when=the rebuild checks each body's new name against its own sibling,
   // which still holds it, and refuses the amend; why_new=finding 1 of the final read-only review (2026-12-20);
   // seam=amendError's file.import_body name check under rebuildExtension; no_claim=a name another import or body holds.
   it("amends an import to a file whose bodies trade names", () => {
@@ -582,7 +590,8 @@ describe("file.insert_step", () => {
     const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the first file")));
     expect(ops.getState().bodies.map((b) => [b.name, b.step])).toEqual([["Box", r.generated!["body-1"]], ["Peg", r.generated!["body-2"]]]);
     must(ops.amend(r.feature, { path: swapped }, meta(ops, "the revised file, its bodies listed the other way round")));
-    expect(ops.getState().bodies.map((b) => [b.name, b.step]).sort()).toEqual([["Box", r.generated!["body-2"]], ["Peg", r.generated!["body-1"]]]);
+    // Matched by their solid names (decision 55), each body keeps its step, so the references into it.
+    expect(ops.getState().bodies.map((b) => [b.name, b.step]).sort()).toEqual([["Box", r.generated!["body-1"]], ["Peg", r.generated!["body-2"]]]);
     expect(bodies(ops).sort()).toEqual([["Box", 24000], ["Peg", 2000]]);
     expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
   });

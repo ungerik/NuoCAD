@@ -18,7 +18,8 @@ import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { toggleConstruction } from "./sketch/lineType";
-import { REPLAYING, useStore, type EdgePick } from "./store";
+import { REPLAYING, useStore, type EdgePick, type Sel } from "./store";
+import { linkKey, openUpdateLinks } from "./links";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
 import { reloadOnHotUpdate } from "./hot";
 
@@ -63,6 +64,18 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   const used = consumedSketches(snap.steps);
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? ROOT_COMPONENT) === active);
   return free.at(-1)?.stepId ?? null;
+}
+
+/** The import (its file.insert_step) of a linked component selected in the browser, or null. */
+function linkedStepOf(selection: readonly Sel[]): string | null {
+  const snap = useStore.getState().snapshot;
+  for (const x of selection) {
+    if (x.kind !== "component" || !snap) continue;
+    const create = snap.steps.find((s) => s.stepId === x.id && s.command === "component.create" && !s.retracted);
+    const step = create?.owner ? snap.steps.find((st) => st.stepId === create.owner) : undefined;
+    if (step?.command === "file.insert_step" && !step.retracted && typeof step.params["link"] === "object" && step.params["link"] !== null) return step.stepId;
+  }
+  return null;
 }
 
 /** Deletes a child component with component.delete. A component an import made (a STEP file's) goes with the import, or
@@ -224,6 +237,12 @@ export function disabledReason(id: string): string | null {
     case "component.list":
     case "component.properties":
       return null;
+    case "component.links":
+      return linkKey(s) ? null : "the design has no linked file (Insert STEP links the file it brings in)";
+    case "component.update_links":
+    case "component.relink":
+    case "component.break_link":
+      return sketching ? "finish the open sketch first" : linkKey(s) ? null : "the design has no linked file (Insert STEP links the file it brings in)";
     case "occurrence.properties":
       return state.occurrences?.length ? null : "there are no component placements yet";
     case "occurrence.copy":
@@ -423,6 +442,15 @@ export async function start(id: string): Promise<void> {
       // File › Export STEP…: a read, so a sketch being edited stays open, as for Save as mesh.
       const { exportStep } = await import("./stepFile");
       return exportStep();
+    }
+    case "component.links":
+    case "component.update_links":
+    case "component.relink":
+    case "component.break_link": {
+      // File › Update Links… (decision 56): every link listed with its state, the Changed ones ticked, Relink… and Break
+      // Link on each row. Relink and Break Link from the S box tick the linked component selected, if one is.
+      const picked = id === "component.relink" || id === "component.break_link" ? linkedStepOf(s.selection) : null;
+      return openUpdateLinks(picked ? [picked] : undefined);
     }
     case "file.insert_step": {
       // Insert STEP: the file picker at once (upstream's), then the import in a component of its own.

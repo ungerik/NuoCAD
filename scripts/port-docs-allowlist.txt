@@ -28,3 +28,4 @@ ui.text # upstream control-channel method; NuoCAD's ui tool input of the same na
 ui.intent # upstream control-channel method; NuoCAD's ui tool input (a command, not a described-UI node): src/mcp/ui.ts (V8)
 ui.move # upstream control-channel method, not built (V8 left it)
 ui.scroll # upstream control-channel method, not built (V8 left it)
+component.apply_link_update # NuoCAD's own step (no upstream id): src/ops/commands/component.links.ts, the matching of a changed linked STEP file, docs/plans/2026-11-18-extensions-mesh-assemblies.md "Linked files (A3)"

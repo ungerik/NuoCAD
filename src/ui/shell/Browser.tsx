@@ -27,6 +27,7 @@ import { focusRequirement, removeRequirement, requirementTitle, statusText } fro
 import { isUnmet } from "../../ops/requirements";
 import { extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { unported } from "../unported";
+import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -146,6 +147,10 @@ export function Browser() {
   const [renamingComp, setRenamingComp] = useState<string | null>(null);
   const renaming = useCanvasRename((r) => r.id);
   const missing = useMissingAssets((m) => m.names);
+  // Linked STEP imports (step A3a): each one's badge, kept current while the tree is shown (links.ts watchLinks).
+  const links = useLinks((l) => l.links);
+  useEffect(() => watchLinks(), []);
+  const linkOf = new Map(links.filter((l) => l.component !== ROOT_COMPONENT).map((l) => [l.component, l]));
   const fold = (k: string, def = false) => setOpen((o) => ({ ...o, [k]: !(o[k] ?? def) }));
   const isOpen = (k: string, def = false) => open[k] ?? def;
   const s = useStore.getState();
@@ -181,6 +186,15 @@ export function Browser() {
     items.push({ label: "New Component", icon: "component", run: () => void s.mutate({ op: "execute", id: "component.create", params: { parent: compId } }, "new component") });
     items.push({ label: "Rename", icon: "rename", run: () => setRenamingComp(compId) });
     items.push({ label: "Properties", icon: "measure", run: () => void showComponentProperties(compId) });
+    // A linked import (decision 56): Update Links… from a Changed or Missing one, Relink… and Break Link from any.
+    const link = linkOf.get(compId);
+    if (link) {
+      items.push("sep");
+      if (link.badge === "changed" || link.badge === "missing") items.push({ label: "Update Links…", icon: "import", tip: "the linked files with their state; the changed ones ticked", run: () => openUpdateLinks(link.badge === "changed" ? [link.step] : undefined) });
+      items.push({ label: "Relink…", icon: "import", tip: "pick the file's new place (or another file): matched as an update is", run: () => void relinkLink(link) });
+      items.push({ label: "Break Link", tip: "keep the bodies, faces and every reference, no longer read again", run: () => void breakLink(link) });
+      items.push("sep");
+    }
     if (compId !== ROOT_COMPONENT) {
       items.push({ label: "Delete", icon: "delete", run: () => void deleteComponent(compId, compLabel) });
     }
@@ -296,6 +310,7 @@ export function Browser() {
     const foldKey = isRoot ? ROOT_COMPONENT : `comp-${compId}`;
     const expanded = isOpen(foldKey, true);
     const compSel: Sel = { kind: "component", id: compId };
+    const link = isRoot ? undefined : linkOf.get(compId);
 
     rows.push(
       <Row
@@ -307,6 +322,7 @@ export function Browser() {
         open={expanded}
         onFold={() => fold(foldKey, true)}
         selected={!isRoot && isSel(compSel)}
+        {...(link ? { title: `linked to ${link.file}: ${link.reason ?? BADGE_TIP[link.badge]}`, badges: <span className={`badge link ${link.badge}`} title={link.reason ?? BADGE_TIP[link.badge]} aria-label={`link ${BADGE_TEXT[link.badge]}`}>{BADGE_TEXT[link.badge]}</span> } : {})}
         onClick={isRoot ? () => s.select(null) : click(compSel)}
         onContextMenu={(e) => {
           e.preventDefault();

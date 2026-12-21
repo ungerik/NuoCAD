@@ -403,6 +403,68 @@ describe("hostile params: sketch.sweep (extensions plan L6, NuoCAD's own read)",
   });
 });
 
+describe("hostile params: component.apply_link_update (extensions plan A3a, NuoCAD's own command)", () => {
+  // Value: protects=a hostile value reaching component.apply_link_update's own checks (a valid linked STEP import in the
+  // design) is a typed refusal or a clean update that undoes; fails_when=a bad step id, unknown asset path, malformed
+  // link record or out-of-range body_index throws or commits a partial refusal; why_new=new own registry command (not in
+  // the upstream overlay loop above); seam=PilotCadOps.execute, component.apply_link_update; no_claim=face matching.
+  const schema = toJsonSchema(REGISTRY.get("component.apply_link_update")!.params) as { properties: Record<string, unknown> };
+  const STEP_A = new TextEncoder().encode("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
+  const STEP_B = new TextEncoder().encode("ISO-10303-21;\nHEADER;\n/* v2 */\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n");
+  const stepBox = (w: number): Uint8Array => {
+    const tmp = new PilotCadOps(kernel, solver);
+    box(tmp, { p0: [0, 0], p1: [w, 10] });
+    return new TextEncoder().encode(must(tmp.file.exportStep({ name: "Part" })).data);
+  };
+  let bytesA: Uint8Array | null = null;
+  let bytesB: Uint8Array | null = null;
+  let stepId = "";
+  let assetB = "";
+  const linked = (): PilotCadOps => {
+    bytesA ??= stepBox(10);
+    bytesB ??= stepBox(12);
+    const ops = new PilotCadOps(kernel, solver);
+    const a = must(ops.addAsset(bytesA)).asset;
+    assetB = must(ops.addAsset(bytesB)).asset;
+    const ins = must(ops.execute("file.insert_step", { path: a, name: "Part", link: { file: "part.step" } }, meta(ops, "insert linked STEP")));
+    stepId = ins.feature!;
+    return ops;
+  };
+  const seed = () => ({ updates: [{ step: stepId, path: assetB, link: { file: "part.step" } }] });
+  it("the seed lands, and fits its schema", () => {
+    const ops = linked();
+    const r = call(ops, "component.apply_link_update", seed());
+    expect(r.ok ? null : r.error.what).toBeNull();
+    const ajv = new Ajv2020({ strict: false });
+    const v = ajv.compile(schema);
+    expect(v(seed()) ? null : ajv.errorsText(v.errors)).toBeNull();
+  });
+  it("component.apply_link_update: every key, item key and bare value, every hostile value: a typed result", () => {
+    const keys = Object.keys(schema.properties);
+    expect(keys).toEqual(["updates"]);
+    const itemKeys = ["step", "path", "link", "body_index"];
+    const problems = sendAll("component.apply_link_update", linked, (send) => {
+      for (const v of HOSTILE) {
+        send({ updates: v });
+        send(v);
+        for (const k of itemKeys) send({ updates: [{ ...seed().updates[0], [k]: v }] });
+        for (const k of ["file", "relative", "handle"]) send({ updates: [{ ...seed().updates[0], link: { file: "part.step", [k]: v } }] });
+      }
+      // Valid schema extremes: empty updates, duplicate step, non-STEP/missing assets, out-of-range body_index.
+      for (const extra of [
+        { updates: [] },
+        { updates: [seed().updates[0], seed().updates[0]] },
+        { updates: [{ step: stepId, path: `assets/${sha256Bytes(STEP_A)}.step` }] },
+        { updates: [{ step: stepId, path: `assets/${sha256Bytes(STEP_B)}.step`, body_index: 999 }] },
+        { updates: [{ ...seed().updates[0], body_index: 5 }] },
+      ]) {
+        send(extra);
+      }
+    });
+    expect(problems).toEqual([]);
+  });
+});
+
 /** Sends each call of `calls` to a session from `fresh` and lists what is not a typed result: a throw, Internal, an
  *  unknown code, or a refusal that committed. A call that lands is undone (or the session started again). */
 function sendAll(id: string, fresh: () => PilotCadOps, calls: (send: (params: unknown) => void) => void): string[] {

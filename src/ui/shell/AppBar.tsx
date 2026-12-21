@@ -78,6 +78,7 @@ export function AppBar() {
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },
     "sep",
+    { label: "Update Links…", disabled: disabledReason("component.update_links"), tip: "The linked STEP files with their state (Linked, Changed, Missing, Unchecked): bring the changed ones in as one undo step, relink a file that moved, or break a link", run: () => void start("component.update_links") },
     { label: "Export STEP…", disabled: disabledReason("file.export_step"), tip: "Save the selected bodies (all when none is selected) as a STEP file, each an exact solid named after its body", run: () => void start("file.export_step") },
     { label: "Save as mesh…", disabled: disabledReason("file.save_mesh"), tip: "Save bodies as an STL (binary or ASCII) or a 3MF file, at a mesh quality and unit you choose", run: () => void start("file.save_mesh") },
     "sep",

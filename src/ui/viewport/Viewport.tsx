@@ -64,6 +64,7 @@ import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
 import { feedWheelHint, sampleOf } from "./wheelHint";
 import { WheelHintNotice } from "./WheelHintNotice";
+import { LinksNotice } from "./LinksNotice";
 import { setLineResolution } from "./lines";
 import { AgentViewHost } from "./agentCanvas";
 import { AgentMarks3D, AgentNote } from "./AgentMarks";
@@ -1082,6 +1083,7 @@ export function Viewport() {
       <DemosLink />
       <DemoBanner />
       <WheelHintNotice />
+      <LinksNotice />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
     </div>

@@ -27,6 +27,7 @@ import { isParameterCommand } from "./parameters.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import { sameCopy, worldBodies, worldState } from "./worldBodies.js";
 import { isContactCommand, type FaceRef, type RequirementCommand } from "./requirement-params.js";
+import { entityRefsIn, recordedSources, sourceText, staleSource } from "./sources.js";
 
 /** The command that makes a requirement with this check (requirement.rationale: none). */
 export function commandOf(check: string | null | undefined): RequirementCommand {
@@ -225,6 +226,7 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
   // Steps that build no geometry (intended contacts, design properties) leave the design as the log says when they fail.
   const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command) && !isMetadataCommand(s.command) && !isParameterCommand(s.command));
   const onPath = new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
+  const steps = new Map(folded.steps.map((s) => [s.stepId, s]));
   // The bodies where the world shows them: a moved part is measured where it stands.
   const placed = worldBodies(state, rp);
   const world = worldState(state, rp, placed);
@@ -260,6 +262,15 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
     const lost = gone("a", a) ?? gone("b", b);
     if (lost) {
       out.push(lost);
+      continue;
+    }
+    // A face picked on a file its import no longer reads names whatever face holds its role now: measuring it would
+    // check another face than the one meant (decision 55). An update of the link moves the faces it matched.
+    const stale = staleSource(recordedSources(req), { step: (id) => steps.get(id) });
+    if (stale) {
+      const same = (r: { step: string; role?: string; index?: number }) => r.step === stale.ref.step && r.role === stale.ref.role && r.index === stale.ref.index;
+      const side = (["a_faces", "b_faces", "along"] as const).find((k) => entityRefsIn(p[k]).some(same)) ?? "a_faces";
+      out.push(verdict({ status: "conflict", why: `${side}: face ${stale.ref.role ?? stale.ref.index} of step ${stale.ref.step} was picked on ${sourceText(stale.was)}, and the import now reads ${sourceText(stale.now)}: amend the requirement to pick the face again` }));
       continue;
     }
     // Between every place of a and every place of b (step A1: a component placed twice holds its bodies twice), within

@@ -16,6 +16,7 @@ import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
 import { grantFolder, inTurn, prepareAlsoSave, type AlsoSaid, type FolderIO } from "./alsoExport";
 import { alsoExportOf } from "../ops/metadata";
+import { markSavedHandles, noticeLinksOnOpen, pruneLinkHandles } from "./links";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -51,6 +52,9 @@ export interface FileIO extends FolderIO {
    *  ProjectBoundsError; without it, Save writes on the page itself. */
   write?(project: Project): Promise<Uint8Array>;
 }
+
+/** The STEP files Insert STEP, Relink… and Export STEP pick and save (ISO 10303-21's media type). */
+export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/step", extensions: [".step", ".stp"] };
 
 let io: FileIO | null = null;
 
@@ -148,6 +152,9 @@ export async function saveDesign(as = false): Promise<boolean> {
   const track = recorder.text(logIdOf(r.log).first);
   if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
   let project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  // The linked files' handles this log names are kept for good from now on (src/ui/links.ts, pruning's rule 2): marked
+  // before the write, as a cancelled Save only keeps more.
+  await markSavedHandles(r.log);
   // Also save as (src/ui/alsoExport.ts): the design's formats, made at the state this Save writes.
   const snap = useStore.getState().snapshot?.state;
   const state = snap && snap.revision === r.revision ? snap : null;
@@ -238,6 +245,7 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
   const files = new Map([...(doc.project?.files ?? [])].filter(([name]) => !name.startsWith("sessions/")));
   for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  await markSavedHandles(r.log);
   let written: { name: string; handle: unknown } | null;
   try {
     written = await fileIO().save(`${doc.name} (without sessions)${PROJECT_EXTENSION}`, await writeOff(project), null);
@@ -287,7 +295,16 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   recorder.start();
   s.say(`Opened ${file.name}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
   useStore.getState().requestFit();
+  linksReplaced(read.project.log);
   return true;
+}
+
+/** Another design in place of the open one (Open, Take over, New Design): its linked files looked at (src/ui/links.ts),
+ *  a notice naming those changed, gone or not checked (none for a design without links); nothing is read in. The
+ *  handles kept for the design that closed and never saved go (pruning's rules 3 and 4). */
+function linksReplaced(log: string): void {
+  void noticeLinksOnOpen();
+  void pruneLinkHandles(log);
 }
 
 
@@ -321,6 +338,7 @@ export async function openHandedOver(project: Project, name: string): Promise<re
   dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();
+  linksReplaced(project.log);
   return r.warnings;
 }
 
@@ -336,6 +354,7 @@ export async function newDesign(): Promise<boolean> {
   dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc(UNTITLED);
   recorder.start();
+  linksReplaced("");
   return true;
 }
 

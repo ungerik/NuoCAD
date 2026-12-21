@@ -29,11 +29,16 @@ export interface StepUse {
   readonly child: number;
   /** Where it stands in its parent's frame, in mm. */
   readonly placement: Placement;
+  /** The usage's name in the file (its name, else its id; `""` when it has neither): what a linked file's revision is
+   *  matched by (component.apply_link_update). */
+  readonly name?: string;
 }
 
 /** A product definition: its product's name, the solids its shape holds (entity numbers) and the products placed in it. */
 export interface StepPart {
   readonly name: string;
+  /** Its product's part number (PRODUCT.id; `""` when it has none). */
+  readonly number?: string;
   readonly solids: readonly number[];
   readonly uses: readonly StepUse[];
 }
@@ -80,9 +85,10 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
   const kind = (id: number) => entities.get(id)?.[0]?.[0];
 
   const products = new Map<number, string>();
+  const productIds = new Map<number, string>();
   const formations = new Map<number, number>();
   const definitions = new Map<number, number>();
-  const nauo = new Map<number, { parent: number; child: number }>();
+  const nauo = new Map<number, { parent: number; child: number; name: string }>();
   const pds = new Map<number, number>();
   const reps = new Map<number, number[]>();
   const repItems = new Map<number, number[]>();
@@ -101,12 +107,12 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
       }
       continue;
     }
-    if (type === "PRODUCT") products.set(id, str(args[1]) || str(args[0]));
+    if (type === "PRODUCT") products.set(id, str(args[1]) || str(args[0])), productIds.set(id, str(args[0]));
     else if (type.startsWith("PRODUCT_DEFINITION_FORMATION")) setRef(formations, id, args[2]);
     else if (type === "PRODUCT_DEFINITION" || type === "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS") setRef(definitions, id, args[2]);
     else if (type === "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
       const [parent, child] = [ref(args[3]), ref(args[4])];
-      if (parent !== null && child !== null) nauo.set(id, { parent, child });
+      if (parent !== null && child !== null) nauo.set(id, { parent, child, name: str(args[1]) || str(args[0]) });
     } else if (type === "PRODUCT_DEFINITION_SHAPE") setRef(pds, id, args[2]);
     else if (type === "SHAPE_DEFINITION_REPRESENTATION") {
       const [of, rep] = [ref(args[0]), ref(args[1])];
@@ -176,7 +182,7 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
   };
 
   // Every placement: the child's frame mapped onto the parent's.
-  const parts = new Map<number, { name: string; solids: number[]; uses: StepUse[] }>();
+  const parts = new Map<number, { name: string; number: string; solids: number[]; uses: StepUse[] }>();
   const part = (pd: number) => {
     let p = parts.get(pd);
     if (!p) {
@@ -188,7 +194,7 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
           if (solidIds.has(item) && !solids.includes(item)) solids.push(item);
         }
       }
-      p = { name: product === undefined ? "" : (products.get(product) ?? ""), solids: solids.sort((a, b) => a - b), uses: [] };
+      p = { name: product === undefined ? "" : (products.get(product) ?? ""), number: product === undefined ? "" : (productIds.get(product) ?? ""), solids: solids.sort((a, b) => a - b), uses: [] };
       parts.set(pd, p);
     }
     return p;
@@ -213,7 +219,7 @@ export function readStepAssembly(bytes: Uint8Array): StepAssembly | { readonly e
     const a = frame(from);
     const b = frame(to);
     if (!a || !b) return { error: `an axis placement of NEXT_ASSEMBLY_USAGE_OCCURRENCE #${id} cannot be read` };
-    parent.uses.push({ id, child: use.child, placement: mulMat(b, invertRigid(a)) });
+    parent.uses.push({ id, child: use.child, placement: mulMat(b, invertRigid(a)), name: use.name });
   }
   const placed = new Set([...nauo.values()].map((u) => u.child));
   const roots = [...parts.keys()].filter((pd) => !placed.has(pd)).sort((a, b) => a - b);
@@ -421,6 +427,8 @@ function unitVec(v: readonly number[] | undefined): Vec3 | null {
  *  of each of its solids), and the parts placed in it. */
 export interface PlanPart {
   readonly name: string;
+  /** Its product's part number (PRODUCT.id), `""` when it has none. */
+  readonly number?: string;
   readonly bodies: readonly number[];
   readonly uses: readonly StepUse[];
 }
@@ -442,8 +450,8 @@ export const PLAN_TOP = -1;
  *  in flat). A part placed once, where its parent stands, with its parent's name and nothing placed in it, is its
  *  parent's own bodies (how an XCAF writer, NuoCAD's included, writes an assembly's own bodies). */
 export function stepAssemblyPlan(assembly: StepAssembly, entities: readonly (number | null)[], locations: readonly (Placement | null)[]): StepPlan | { readonly error: string } {
-  const parts = new Map<number, { name: string; solids: number[]; uses: StepUse[] }>();
-  for (const [pd, p] of assembly.parts) parts.set(pd, { name: p.name, solids: [...p.solids], uses: [...p.uses] });
+  const parts = new Map<number, { name: string; number: string; solids: number[]; uses: StepUse[] }>();
+  for (const [pd, p] of assembly.parts) parts.set(pd, { name: p.name, number: p.number ?? "", solids: [...p.solids], uses: [...p.uses] });
   const usedCount = new Map<number, number>();
   for (const p of parts.values()) for (const u of p.uses) usedCount.set(u.child, (usedCount.get(u.child) ?? 0) + 1);
   for (const p of parts.values()) {
@@ -455,7 +463,7 @@ export function stepAssemblyPlan(assembly: StepAssembly, entities: readonly (num
     });
   }
   const top = assembly.roots.length === 1 ? assembly.roots[0]! : PLAN_TOP;
-  if (top === PLAN_TOP) parts.set(PLAN_TOP, { name: "", solids: [], uses: assembly.roots.map((pd, k) => ({ id: -1 - k, child: pd, placement: IDENTITY_MAT })) });
+  if (top === PLAN_TOP) parts.set(PLAN_TOP, { name: "", number: "", solids: [], uses: assembly.roots.map((pd, k) => ({ id: -1 - k, child: pd, placement: IDENTITY_MAT })) });
   // Where the tree puts each part, from the top down.
   const places = new Map<number, Placement[]>();
   const walk = (pd: number, at: Placement, depth: number): string | null => {
@@ -487,7 +495,7 @@ export function stepAssemblyPlan(assembly: StepAssembly, entities: readonly (num
       }
       bodies.push(mine[0]!);
     }
-    plan.set(pd, { name: p.name, bodies, uses: p.uses });
+    plan.set(pd, { name: p.name, number: p.number, bodies, uses: p.uses });
   }
   const placed = new Set([...plan.values()].flatMap((p) => p.bodies));
   const stray = entities.findIndex((e, k) => !placed.has(k) && !entities.slice(0, k).includes(e) && (e === null || ![...parts.values()].some((p) => p.solids.includes(e))));

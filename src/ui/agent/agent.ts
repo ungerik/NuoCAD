@@ -21,6 +21,7 @@ import { startAgentLink, type AgentCall, type AgentLink, type LinkState } from "
 import { tabViewEndpoint } from "./view.js";
 import { uiTools } from "../../mcp/ui.js";
 import { tabUiEndpoint } from "./input.js";
+import { APP_FILE_TOOL, appLinkHandlers, withAppLinkStates } from "./links.js";
 
 interface AgentState {
   readonly link: LinkState;
@@ -89,6 +90,11 @@ function stop(): void {
   useAgent.setState({ call: null });
 }
 
+/** The tools an agent works with in this tab. */
+function agentTools(endpoint: ReturnType<typeof tabViewEndpoint>, files: ReturnType<typeof appLinkHandlers>) {
+  return wrapTools([...nuocadTools({ files, override: { file: APP_FILE_TOOL } }), ...viewTools(endpoint), ...uiTools(tabUiEndpoint())], withSelection(endpoint), withUserView(endpoint), withAppLinkStates);
+}
+
 function start(s: ComputeSettings, takeover: boolean): void {
   const session = agentSession();
   if (!session) {
@@ -96,13 +102,16 @@ function start(s: ComputeSettings, takeover: boolean): void {
     return;
   }
   const endpoint = tabViewEndpoint({ onShow: sayShowing });
+  const files = appLinkHandlers();
   const link = startAgentLink({
     bridgeUrl: s.bridgeUrl,
     token: s.bridgeToken,
     // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
     // selection while something is selected, and every change's reply whether the user can see what it made (V3).
     // The ui tool sends a person's input, when the user allows it (V8).
-    surface: { tools: wrapTools([...nuocadTools(), ...viewTools(endpoint), ...uiTools(tabUiEndpoint())], withSelection(endpoint), withUserView(endpoint)), resources: [...nuocadResources(), ...viewResources(endpoint)], context: session.ctx },
+    // Linked STEP files (step A3a): the app is their host, as the MCP server is (agent/links.ts): component.links with
+    // what the page finds of each file, and component.update_links through the file tool.
+    surface: { tools: agentTools(endpoint, files), resources: [...nuocadResources({ files }), ...viewResources(endpoint)], context: session.ctx },
     fetch: globalThis.fetch.bind(globalThis),
     takeover,
     onState: (state) => {

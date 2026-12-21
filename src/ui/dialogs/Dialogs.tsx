@@ -22,6 +22,7 @@ import { MoveOccurrenceDialog } from "./MoveOccurrenceDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { InsertMeshDialog } from "./InsertMeshDialog";
 import { InterferenceDialog } from "./InterferenceDialog";
+import { UpdateLinksDialog } from "./UpdateLinksDialog";
 import { AppearanceDialog } from "./AppearanceDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
@@ -1032,5 +1033,6 @@ export function DialogDock() {
     case "interference": return <InterferenceDialog key={gen} d={d} />;
     case "appearance": return <AppearanceDialog key={gen} d={d} />;
     case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
+    case "updateLinks": return <UpdateLinksDialog key={gen} d={d} />;
   }
 }
