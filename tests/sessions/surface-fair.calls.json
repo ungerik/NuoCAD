@@ -1,0 +1,152 @@
+{
+  "description": "surface.fair (docs/plans/2026-12-07-surfaces.md slice T5, upstream at b01cd951): a bridge between two 40 mm lines bowed up by a crown, its B-spline face faired with the edges free to turn (keep_edges false) within 0.5 mm, the tolerance amended to 0.05, undone and redone, then the bridge renamed with the fair keeping it by its maker, and faired again with the defaults (keep_edges holds two rows of control points at each side, the tolerance a thousandth of its size). Refused: a strength above 1. (A lofted solid's wall is faired in tests/surface-fair.test.ts: building and measuring that loft takes seconds, too slow for a session's per-entry checks.)",
+  "calls": [
+    {
+      "intent": "a sketch for the bridge's two sides",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Walls"
+        }
+      }
+    },
+    {
+      "intent": "one side",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              40,
+              0
+            ]
+          ],
+          "infer": false,
+          "connect": false
+        }
+      }
+    },
+    {
+      "intent": "the other, 30 mm across",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.line",
+        "params": {
+          "points": [
+            [
+              0,
+              30
+            ],
+            [
+              40,
+              30
+            ]
+          ],
+          "infer": false,
+          "connect": false
+        }
+      }
+    },
+    {
+      "intent": "done with the sides",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the bridge between them, crowned",
+      "call": {
+        "op": "execute",
+        "id": "surface.boundary",
+        "params": {
+          "curves": [
+            "$1.created.curves.0",
+            "$2.created.curves.0"
+          ],
+          "crown": 0.3,
+          "name": "Dome"
+        }
+      }
+    },
+    {
+      "intent": "fair the bridge's face, its edges free to turn, within half a millimetre",
+      "call": {
+        "op": "execute",
+        "id": "surface.fair",
+        "params": {
+          "body": "Dome",
+          "faces": [
+            {
+              "step": "$4",
+              "role": "boundary"
+            }
+          ],
+          "keep_edges": false,
+          "tolerance": 0.5,
+          "iterations": 10
+        }
+      }
+    },
+    {
+      "intent": "a tighter tolerance",
+      "call": {
+        "op": "amend",
+        "stepId": "$5",
+        "params": {
+          "tolerance": 0.05
+        }
+      }
+    },
+    {
+      "intent": "back to half a millimetre",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "the tighter one again",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "the bridge renamed: the fair keeps it by its maker",
+      "call": {
+        "op": "amend",
+        "stepId": "$4",
+        "params": {
+          "name": "Canopy"
+        }
+      }
+    },
+    {
+      "intent": "fair the canopy again, its two outer rows of control points held so its edges keep their tangents",
+      "call": {
+        "op": "execute",
+        "id": "surface.fair",
+        "params": {
+          "body": "Canopy"
+        }
+      }
+    },
+    {
+      "intent": "a strength above the whole step",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "surface.fair",
+        "params": {
+          "body": "Canopy",
+          "strength": 1.5
+        }
+      }
+    }
+  ]
+}

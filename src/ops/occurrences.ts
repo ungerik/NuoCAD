@@ -174,6 +174,51 @@ export function componentInstances(occurrences: ReadonlyMap<string, Readonly<Occ
   return out;
 }
 
+/** A component's first occurrence (upstream occurrence_of, assembly.rs): the first in the design's order (the log's,
+ *  which State keeps) that places it, whatever its parent. Undefined for the root and a component placed nowhere. */
+export function firstOccurrence(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, component: string): Readonly<OccurrenceState> | undefined {
+  if (component === ROOT_COMPONENT) return undefined;
+  for (const o of occurrences.values()) if (o.component === component) return o;
+  return undefined;
+}
+
+/** W(c), where component `c`'s frame stands in the world (upstream component_transform and transform_through): through
+ *  its first occurrence, then that occurrence's parent's first occurrence, up to the root. The root, and a component
+ *  placed nowhere, stand at the identity. Not componentInstances' first instance, which goes breadth first: a later copy
+ *  into a shallower parent is no component's first placement. */
+export function componentWorld(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, component: string): Mat34 {
+  let m = IDENTITY_MAT;
+  let c = component;
+  for (let k = 0; k <= MAX_PLACEMENT_DEPTH && c !== ROOT_COMPONENT; k++) {
+    const o = firstOccurrence(occurrences, c);
+    if (!o) break;
+    m = mulMat(o.transform, m);
+    c = o.parent;
+  }
+  return m;
+}
+
+/** The world transform of the one placement of `component` that `path` names (upstream EmbossFace::component_frame over
+ *  placement_frame, document.rs): occurrence ids from the design down, each placing its component in the one the id
+ *  before it placed, the last an occurrence of `component`. Upstream's refusals: a path that repeats an id or names an
+ *  occurrence that is not there ("the placement no longer exists"), or ends at another component's. */
+export function pathWorld(occurrences: ReadonlyMap<string, Readonly<OccurrenceState>>, component: string, path: readonly string[]): { readonly world: Mat34 } | { readonly error: string } {
+  if (path.length === 0 || path.length > MAX_PLACEMENT_DEPTH) return { error: `the placement path must list 1 to ${MAX_PLACEMENT_DEPTH} occurrence ids from the design down` };
+  let m = IDENTITY_MAT;
+  let parent: string = ROOT_COMPONENT;
+  const seen = new Set<string>();
+  for (const id of path) {
+    if (seen.has(id)) return { error: `invalid placement path ${clip(JSON.stringify(path))}: it names ${clip(id)} twice` };
+    seen.add(id);
+    const o = occurrences.get(id);
+    if (!o || o.parent !== parent) return { error: `the placement ${clip(JSON.stringify(path))} no longer exists: ${o ? `${clip(id)} is not placed in the component the path reaches before it` : `no occurrence ${clip(id)}`}` };
+    m = mulMat(m, o.transform);
+    parent = o.component;
+  }
+  if (parent !== component) return { error: `the placement path ${clip(JSON.stringify(path))} belongs to another component: it ends at an occurrence of ${clip(parent)}, not of the reference's ${clip(component)}` };
+  return { world: m };
+}
+
 /** The places of `components` inside one place of their ancestor (`anchor`, its occurrence path; `[]` for the design):
  *  each instance whose path runs through the anchor's. */
 export function instancesWithin(instances: ReadonlyMap<string, readonly Instance[]>, components: Iterable<string>, anchor: readonly string[]): Map<string, Instance[]> {
@@ -319,9 +364,11 @@ export function resolveMirroredPlacements(
       failed.set(id, `the occurrence it mirrors (${spec.of}) is not in the design`);
       continue;
     }
-    const instances = componentInstances(occurrences);
-    const parentWorld = instances.get(o.parent)?.[0]?.world;
-    const sourceParent = instances.get(source.parent)?.[0]?.world;
+    // Upstream placed_by: the source's world placement (occurrence_world, through its parent's first placement) and
+    // the mirrored occurrence's parent's frame (component_transform).
+    const placed = (c: string) => c === ROOT_COMPONENT || firstOccurrence(occurrences, c) !== undefined;
+    const parentWorld = placed(o.parent) ? componentWorld(occurrences, o.parent) : undefined;
+    const sourceParent = placed(source.parent) ? componentWorld(occurrences, source.parent) : undefined;
     if (!parentWorld || !sourceParent) {
       failed.set(id, "its parent or its source's parent is placed nowhere");
       continue;

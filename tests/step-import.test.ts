@@ -364,12 +364,12 @@ describe("file.insert_step", () => {
   // its component, the bodies keeping the file's names and what was built on them; a retract takes the import and its
   // bodies away as one change; fails_when=a face role does not resolve, the amend regenerates the bodies (the steps on
   // them conflict), or the retract leaves a body behind; why_new=the STEP port is new; seam=positional roles for
-  // file.import_body (NAMED_STEPS), rebuildExtension, retractExtension; no_claim=cross-component references (A2).
+  // file.import_body (NAMED_STEPS), rebuildExtension, retractExtension; no_claim=a part in another component (A2,
+  // tests/step-cross-component.test.ts).
   it("lets later steps build on imported faces and edges, through an amend of the import", () => {
     const { ops, asset } = withAsset(twoBoxesStep());
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
     const [block, peg] = [r.generated!["body-1"]!, r.generated!["body-2"]!];
-    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
     const top = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[2] === 1)!;
     must(ops.sketch.create({ plane: { face: { step: block, role: top.role } } } as never, meta(ops, "on the box's top")));
     must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 } as never, meta(ops, "a pocket")));
@@ -448,7 +448,6 @@ describe("file.insert_step", () => {
     const block = r.generated!["body-1"]!;
     const topOf = () => ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
     const top = topOf();
-    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
     const sketch = must(ops.sketch.create({ plane: { face: { step: block, role: top } } } as never, meta(ops, "on the box's top")));
     must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 } as never, meta(ops, "a pocket")));
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -490,7 +489,6 @@ describe("file.insert_step", () => {
     const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
     const block = r.generated!["body-1"]!;
-    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
     // A hole through the box from the XY plane: no reference to the import.
     must(ops.sketch.create({ plane: "XY" } as never, meta(ops, "on the ground")));
     must(ops.sketch.circleCenter({ center: [20, 15], radius: 3 } as never, meta(ops, "a hole")));
@@ -519,7 +517,6 @@ describe("file.insert_step", () => {
     const other = must(ops.addAsset(new TextEncoder().encode(turned))).asset;
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
     const block = r.generated!["body-1"]!;
-    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
     const fillet = must(ops.solid.fillet({ edges: [{ step: block, index: 0 }], radius: 1 } as never, meta(ops, "round an edge")));
     const top = ops.getState().steps.find((s) => s.stepId === fillet.feature)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
     expect(top).toMatch(/^f[0-9]+$/u);
@@ -602,7 +599,6 @@ describe("file.insert_step", () => {
     const r = must(ops.execute("file.insert_step", { path: asset, name: "Fixture" }, meta(ops, "bring the fixture in")));
     const block = r.generated!["body-1"]!;
     const top = ops.getState().steps.find((s) => s.stepId === block)!.topology!.faces.find((f) => f.normal?.[2] === 1)!.role;
-    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
     const image = must(ops.addAsset(png(40, 20))).asset;
     const canvas = must(ops.execute("canvas.insert", { path: image, plane: { face: { step: block, role: top } }, name: "Label", width: 20 }, meta(ops, "a label on the top")));
     const logged = () => ops.entries().map((x) => x.entry).filter((e) => (e.kind === "op" || e.kind === "amend") && e.stepId === canvas.feature).at(-1)!;

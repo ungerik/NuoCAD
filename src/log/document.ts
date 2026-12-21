@@ -6,6 +6,17 @@
 
 export type EntityRef = { readonly step: string; readonly index?: number; readonly role?: string };
 
+/** The most occurrence ids a reference's `path` lists (upstream MAX_PLACEMENT_PATH). */
+export const MAX_REF_PATH = 64;
+
+/** Whether `v` is a reference's `path` (upstream FaceAnchor.path, LinkPlacement.source, sent as `path` beside the
+ *  reference: a sketch plane's `{face, path}`, a projection's `{edge, path}`): 1 to
+ *  MAX_REF_PATH occurrence ids, from the design down to an occurrence of the referenced body's component, naming which
+ *  of its placements the reference reads. Whether it names a placement is the document's to say. */
+export function isRefPath(v: unknown): v is readonly string[] {
+  return Array.isArray(v) && v.length > 0 && v.length <= MAX_REF_PATH && v.every((x) => typeof x === "string" && x.length > 0 && x.length <= MAX_ID_CHARS);
+}
+
 /** The root component id (the design itself). Omitted from `op` entries in the log, so logs written before C1 read as
  *  all-root without a migration (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Components (C1)"). */
 export const ROOT_COMPONENT = "root" as const;

@@ -1,0 +1,24 @@
+{
+  "title": "Turning profiles",
+  "group": "Solid modeling",
+  "order": 5.5,
+  "description": "A candle holder turned like a part on a lathe: its half section drawn once beside a construction line and revolved a full turn about it into a solid. A second sketch turns a groove into the foot about the same line, which it names in the first sketch. Surface Revolve turns one line into a thin conical shade above it, and Thicken gives the shade its wall. Last, the holder's Revolve is edited to three quarters of a turn, a cutaway, and the groove follows.",
+  "calls": [
+    {"intent": "an upright sketch for the holder's section", "say": "Create Sketch on the upright plane through the origin, its X along the world's X and its Y up: the holder stands upright, so its half section is drawn there.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Section"}}},
+    {"intent": "the holder's half section", "say": "Line, closed: the half section of the holder, from the axis out along the foot, up the stem to the cup and back to the axis.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [30, 0], [30, 4], [12, 8], [8, 26], [14, 30], [14, 34], [0, 34]], "closed": true}}},
+    {"intent": "the axis, a construction line", "say": "Line as construction geometry: the axis the section turns about, along the sketch's y.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, -5], [0, 40]], "construction": true}}},
+    {"intent": "done with the section", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the holder, a full turn", "say": "Revolve turns the section a full turn about the construction line into a solid, named Holder.", "call": {"op": "execute", "id": "solid.revolve", "params": {"axis": "$2.created.curves.0", "name": "Holder"}}},
+    {"intent": "an upright sketch for the groove", "say": "Create Sketch on the same upright plane again for the groove's section.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Groove"}}},
+    {"intent": "the groove's section on the foot's rim", "say": "2-Point Rectangle across the rim of the foot.", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [27, 1], "p1": [31, 2.5]}}},
+    {"intent": "done with the groove", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the groove cut a full turn", "say": "Revolve with Cut turns the rectangle about the holder's axis, a line of the first sketch, and cuts a groove round the foot.", "call": {"op": "execute", "id": "solid.revolve", "params": {"axis": {"sketch": "$0", "curve": "$2.created.curves.0"}, "operation": "cut"}}},
+    {"intent": "an upright sketch for the shade", "say": "Create Sketch on the upright plane for the shade above the cup.", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Shade section"}}},
+    {"intent": "the shade's line", "say": "Line: the shade flares out from just above the cup.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[16, 40], [26, 64]]}}},
+    {"intent": "the shade's axis", "say": "Line as construction geometry: the shade's axis, the same vertical line.", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 36], [0, 70]], "construction": true}}},
+    {"intent": "done with the shade", "say": "Finish Sketch.", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the shade turned from one line", "say": "Surface Revolve turns the line a full turn into a thin surface with no caps, named Shade.", "call": {"op": "execute", "id": "surface.revolve", "params": {"curves": ["$10.created.curves.0"], "axis": "$11.created.curves.0", "name": "Shade"}}},
+    {"intent": "the shade given a wall", "say": "Thicken gives the shade a 1 mm wall, half a millimetre either side of the surface, as a solid of its own.", "call": {"op": "execute", "id": "surface.thicken", "params": {"bodies": ["Shade"], "thickness": 1, "symmetric": true, "name": "Shade wall"}}},
+    {"intent": "a cutaway of the holder", "say": "Editing the holder's Revolve to 270° shows its inside: the groove follows the cutaway, as it turns about the same line.", "call": {"op": "amend", "stepId": "$4", "params": {"angle": 270}}}
+  ]
+}

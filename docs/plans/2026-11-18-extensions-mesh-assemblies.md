@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components, decisions 61 to 63) built 2026-12-20 with its frame mapping and the STEP case, the rest not built.
 A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57), not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
@@ -288,6 +288,37 @@ recommendation. Numbered in this branch's reserved block, 58 to 60 (the table be
     ("ABS - Red", "Glass - Clear" at 25 % opacity). The `pbr` key, the six PBR finishes and the forty starter recipes
     are refused by name with the reason: NuoCAD's viewport has no PBR renderer.
 
+## Decisions (owner, 2026-12-20): references across components (A2)
+
+Asked when STEP import (X2) landed: an import gets a component of its own, so until A2 a part
+modelled elsewhere cannot use the imported faces. The design is "References across components
+(A2)" under "Assemblies". Numbered 39 to 41 when taken; 61 to 63 is A2's block in "Decision numbers
+reserved for open branches" below.
+
+61. **A2 is built in two parts** (changed 2026-12-20). First answer: A2 waits for A1 and is
+    built whole once occurrences exist. Later the same day the owner asked to build what waits on
+    no other thread: the part that needs no placements (every component sits once at its parent's
+    origin, so a reference across components is already unambiguous) is built, and the STEP case
+    with it once X2 reached `main`; the frame mapping, the occurrence path and the resolved
+    transforms wait for A1. A1 (#80) landed without them; the owner then had them built in #78 as
+    upstream has them ("Frames, as upstream at `b01cd951`" under "References across components
+    (A2)").
+62. **A step may change a body of another component,** as upstream allows when the body is named
+    (a fillet made in the root on an imported motor's edges, a cut through a placed part,
+    upstream #21156). The body stays in its own component and the step in the one it was made in.
+63. **Deleting a component deletes only the steps nothing outside it uses** (reference counting),
+    and warns, naming the components that still use the rest. The kept steps stay in the deleted
+    component in the history before the delete: from the delete onwards the component and its
+    bodies are gone, while what was built on them keeps its shape and still follows a change to
+    them. Neither refused, nor a conflict, nor a cascade into other components (the three
+    alternatives offered).
+68. **Paste New copies moved work as upstream does, whole** (2026-12-21). Asked when A2 was built: A1's Paste New
+    refused a component whose history moved bodies or steps between components, which includes every component made
+    from bodies. Of three scopes offered (upstream's core with frozen snapshots; a narrow one without them, still
+    refusing a body moved in; all of upstream), the owner chose all of upstream, in #78: frozen snapshots, outside
+    changes brought in or frozen, folding, and the check of the copy ("Paste New of moved work, as upstream" under
+    "References across components (A2)").
+
 ## Decision numbers reserved for open branches (2026-12-20)
 
 Decisions are numbered across this whole file, and branches built in parallel kept taking the same next free
@@ -299,6 +330,7 @@ number. Each open branch that adds decisions numbers them in its own block, what
 | `ungerik/linked-designs-step` (A3: linked designs, STEP update links) | #74 | 4 | 54 to 57 |
 | `ungerik/body-appearances` (body colours and appearances, STEP colours) | #77 | 3 | 58 to 60 |
 | `ungerik/cross-component-references` (A2: cross-component references, STEP faces) | #78 | 3 | 61 to 63 |
+| `ungerik/cross-component-references` (A2: Paste New of moved work) | #78 | 1 | 68 |
 
 A branch that needs more takes the next number past 63 that is free on `main` when it merges, and so does every
 new branch. A block a branch leaves unused stays a gap. When the last of these branches has merged, this section
@@ -881,8 +913,9 @@ move's `translate`/`origin` as typed), which old logs simply lack.
 - **An assembly is components placed in their parents:** each component is placed once or several
   times (occurrences), as upstream has it.
 - **A reference across components** names the placement path with the entity:
-  `(path, stepId, role)`. When the component or the step is gone the reference is a conflict, as
-  any reference that stops resolving is today.
+  `(path, stepId, role)`. When the step is gone (retracted) the reference is a conflict, as any
+  reference that stops resolving is today. Deleting the component keeps the steps others use
+  (decision 63, "References across components (A2)" below).
 - **Placement is rigid** (decision 46, which replaced decision 23's mirrored placement). A
   mirror is upstream's `component.mirror`: the same part placed again where its mirror image
   stands, or a new opposite-hand part. A hinge is a joint and comes later.
@@ -893,6 +926,226 @@ move's `translate`/`origin` as typed), which old logs simply lack.
   Python sidecar) sees where every component is. Recommended: the placement entry's `decided`,
   refreshed by an `amend` in the change's unit. Replay checks the stored transform against the one
   it resolves and raises a conflict when they disagree.
+- **References across components (A2)** (decisions 61 to 63, 2026-12-20). C1 refused every
+  reference from a step to a body, face, edge, corner or sketch of another component, about forty
+  checks in `src/ops/cadops.ts` and `src/ops/replay.ts` whose messages named step A2; A2 lifts them
+  as upstream has it at `b01cd951`. **Built 2026-12-20:** reads, writes, `component.move_features`
+  and `component.delete` below, with `tests/cross-component.test.ts` and the recorded session
+  `tests/sessions/cross-component`. **The frame mapping** (the frames below, the occurrence path and
+  the captured frame) was left for A1, which landed (#80) without it; the owner chose on
+  2026-12-20 to build it in A2's PR (#78) rather than refuse references into placed components
+  meanwhile. Until it lands, a reference into a component placed away from its parent's origin
+  reads the geometry where it was modelled. **The STEP case** below was built
+  the same day, after X2 reached `main`. One thing stays refused: `canvas.frame_sketch` into an open sketch of another
+  component, which would write that sketch's steps.
+  - **Reads:** a sketch on another component's face, a projection of its edges, corners or
+    sketches, an extrude or revolve of its sketch, an extent up to its face or corner, its body as
+    a kept tool, a canvas anchored to its sketch, emboss and engrave from its sketch. The geometry
+    is moved into the reading step's frame through both components' placements (upstream
+    `profile_in_frame`, `ReadFrames` in `crates/doc/src/eval.rs`).
+  - **Writes** (decision 62): a fillet, chamfer, hole, emboss, engrave, push or pull, combine or
+    extrude that names a body of another component changes that body, which stays in its
+    component. A join or cut that names no target still takes only its own component's bodies
+    (upstream `apply_traced_with`), so placing parts side by side never merges them.
+  - **The reference** stays `(stepId, index, role)` where the target component has one
+    occurrence; a component placed more than once needs the occurrence path, `(path, stepId,
+    role)` above: a list of occurrence ids from the root down, as upstream's `FaceAnchor.path`
+    and `GeoRef::PlacedEdge.path`; an empty or absent path reads the first placement
+    (`component_transform`). A combine refuses to consume a tool whose component is placed more
+    than once, as upstream does, since that would take it from every placement. A reference written before the second placement has no path; it reads the first
+    occurrence, and placing a component a second time asks nothing of the references into it
+    [recommended, to settle with A1's occurrence ids].
+  - **Frames, as upstream at `b01cd951`** (`crates/doc/src/assembly.rs` `component_transform`,
+    `common_ancestor`, `component_transform_in`; `crates/doc/src/eval.rs`). `W(c)` is a
+    component's world transform through its first placement and its parents' first placements
+    (the root and a component placed nowhere: the identity). The first placement is upstream's
+    `occurrence_of`: the component's first occurrence in the design's order (the log's), then that
+    occurrence's parent's first, not the shallowest placement, so a later copy into the root never
+    becomes the frame of a part made inside another; the common ancestor walks the same chain.
+    Upstream's occurrences are document state, so a step reads the placements as they stand, not
+    as they stood at its place in the history; in NuoCAD a component's first placement is its
+    `component.create`, which always comes before its readers, so the two agree. Bodies stay in their component's own
+    coordinates; what a step reads from another component is moved into the reading step's
+    component. Each kind of read keeps upstream's rule:
+    - **Live** (`profile_in_frame`, `state_in_frame`): `inv(W(reader)) · W(source)` at every
+      replay, so the read follows both placements: every read the rules below do not record. That
+      is every read by a step in the root but an extrude's To pick (a root bracket on a moved
+      part's face moves with the part), a projection of another component's body geometry from
+      any sketch (upstream `LinkPlacement`: `placement_relative` reads the author and source
+      placements at every rebuild, project.rs 3087; its `seen` only matches the curves of a source
+      that moved in the sketch plane, so they keep their ids, 3586 and 3668), and every read of a
+      step that records no frame (one logged before frames were recorded).
+    - **Frozen at the pick** (`FaceAnchor.placement`, `Link.sketch_placements`): a sketch on
+      another component's face, and a projection of another component's sketch, made by a step of
+      any component but the root (upstream `author != 0 && author != source`,
+      `capture_face_anchor` in face_anchor.rs and `capture_link_sketch_placements` in project.rs
+      63; a parent reading its child included), record the whole source-to-reader transform when
+      made and keep it, so moving either part later leaves the sketch where it was in its own
+      part; the face's own shape stays live. A plane of another component
+      (`capture_sketch_plane_placement`) has no NuoCAD counterpart: NuoCAD's planes are a
+      component's own.
+    - **Pinned at the To pick** (`PickedPlacement`, `pin_picked_placements_in` in
+      crates/engine/src/cmd/component.rs 2443): an extrude To another component's face or corner
+      records that component's placement relative to the extrude's own, a step in the root
+      included (upstream has no root exception), and reads the face through it. Upstream pins
+      every other component with bodies; NuoCAD pins the To object's, the only one the pick reads.
+      NuoCAD has no From Object.
+    - **The reader's frame captured** (`Feature::profile_frame`, `ReadFrames`): an extrude,
+      surface extrude or sweep of another component's profile sketch, or a pipe along another
+      component's path sketch (upstream `constructor_profile_sketch`), made below the lowest component holding both
+      (upstream `cross_component_profile_frame_for`: not by that ancestor itself), records its own
+      component's transform relative to the ancestor when made, and again when an amend changes
+      its sketch; replay uses `inv(captured) · live source-in-ancestor`, so the body follows the
+      sketch's component and not its own. Where the step's sources (an extrude's sketch and its To
+      object, a sweep's profile and path sketches) have different ancestors, each is read live. A
+      pipe's or sweep's 3D wires stored in world space are read through `inv(W(reader))`
+      (`path_with_frame`). NuoCAD has no revolve that builds a body.
+    - **Recorded** (`src/ops/frames.ts`): the step's `decided` holds each frame as a placement of
+      12 numbers (row-major 3×4): `placement` on a sketch.create on a face, `placements` on a
+      projection or a constraint on model geometry (by the reference's place in `refs`, null for a
+      reference read live; left out when every one is), `to_placement` on an extrude's To face or
+      corner, `profile_frame` on an extrude, surface extrude, sweep or pipe as above. An
+      amend keeps them unless it picks again (a sketch.create sending `plane`, a new `to` or
+      `refs`, a new `sketch`, or a pipe's new `path_sketch`, for `profile_frame`), which records the placements as they stand
+      then; a step without one reads live.
+    - **Writes:** the tool a step makes (a cut, join, hole, emboss or engrave) and a combine's
+      tool bodies are moved into each target body's component (`ToolFrames::install`,
+      `inv(W(target)) · W(tool)`), live; a hole at sketch points and an emboss with no face build
+      their tool in the sketch's component. A fillet's edges are its body's own, untransformed.
+    - **A placement named by its path** (`FaceAnchor.path`, `LinkPlacement.source`,
+      `EmbossFace::component_frame` over `placement_frame`, document.rs 1119 and 1141): a
+      reference into a part placed more than once may name the placement it reads by `path`, the
+      occurrence ids from the design down, beside the reference as upstream's agent params put it:
+      a sketch plane's `{face: {step, role}, path}` (sketch.create, canvas.insert) and a
+      projection's `{edge|face|vertex|body: …, path}` or `{sketch, curve|point, path}`
+      (sketch.project, .intersect, .include_3d). Without one the reference reads the first
+      placement. The read and a frozen frame use that placement's world transform; a path that
+      names no placement of the reference's part is refused with BadParams naming it (upstream's
+      "the placement no longer exists", "belongs to another component"), and a replay whose path
+      no longer names one fails the step. As upstream's default (`strict_occurrence_references`
+      off), a path into the reader's own part reads it as an ordinary reference. Upstream takes
+      the reader's own placement from the activated occurrence (`author_path`); NuoCAD reads from
+      the reader's first placement and has no `author_path` (TODOS.md). An extrude's To object has
+      no path, as upstream's `PickedPlacement` has none; a constraint's model operand has none.
+    - **Mirrored placements** (`follow_mirrors`, component_mirror.rs 247): upstream re-places a
+      mirrored occurrence after an evaluation and evaluates again while one moved, up to one more
+      time than there are mirrors. NuoCAD replays again with each mirrored placement where the
+      pass before resolved it, when a step of the pass read across components and a mirrored
+      placement moved, so a read of a mirrored part after its mirror sees where the mirror puts it.
+    - **Combine** (eval.rs 34879): a combine that consumes a tool of another part placed more than
+      once is refused with upstream's reason ("`<tool>` is placed more than once, and combining it
+      would remove all of its placements: keep the tools"); `keep_tools` makes it.
+    - **Picks by a point** (an extrude's or a hole's To point): a body of another component is
+      picked where its placement puts it, the point taken from the world into that component's
+      frame; a body of the reading step's own component is picked by the point as it is.
+    - The memo keys of steps that read across components include the transforms (upstream
+      `hash_placement` on a quantised grid), so a move rebuilds what depends on it.
+  - **A feature's own frame:** upstream captures the frame of the reading step's component when
+    the step is made (`Feature::profile_frame`), so a body built from a sketch of another
+    component moves with its own component when the other is moved. A2 takes that rule with the
+    resolved transforms below.
+  - **`component.move_features`** no longer refuses a move that splits a reference across
+    components: step ids, and so references, survive the move. It still refuses moving a join,
+    cut, emboss, engrave or hole away from the bodies it works on when it does not name them,
+    since such a step takes only its own component's bodies.
+  - **`component.delete`** (decision 63): the delete keeps every step of the deleted tree that a
+    live step outside it uses, directly or through other kept steps (a STEP body's `file.insert_step`
+    with its `file.import_body`), and deletes the rest from the whole history as C1 does. The
+    count is taken again on every replay, so retracting the last user lets the next replay delete
+    the kept steps too, and so does deleting the last user's component: a later delete counts what
+    earlier ones kept again with its own tree. Kept steps keep their component and run where they stand; at the delete
+    the component, its bodies and sketches leave the design as in C1. The result carries a
+    warning naming each component that uses a kept step and the kept steps. C1's two refusals
+    (a body moved out of the tree, a body outside consumed by a step inside) become kept steps by
+    the same rule. A step that shaped a used body before its outside reader is kept; one made
+    after the last read is deleted, since nothing outside saw it (a slot cut into the motor after
+    the bracket was sketched on it goes, one before stays). An owner step (an import's
+    `file.insert_step`, an extension step) whose generated steps all lie in the tree goes or stays
+    with all of them, so an import is never half deleted; where an owner also generated steps
+    outside the tree, the delete is refused. A kept owner can be amended through the history, but
+    an amend that would add a generated step is refused, since the new step would land outside
+    every component. Undoing the delete restores everything. Retracting a
+    step another component uses is unchanged: its users become orphan conflicts.
+  - **The STEP case** (built 2026-12-20): a bracket modelled in the root on an imported motor's
+    top face `f6`, the motor's edge `f1|f2` filleted from the root, and the import amended: an
+    amend that keeps the file (`up`, `name`) moves the bracket with the motor; one to a longer
+    motor's file asks for the face and edge again (X2's per-file `sources`, owner decision
+    2026-12-20), and once they are picked the bracket stands on the new top. Deleting the motor's
+    component keeps the import whole while the bracket uses it, and deletes it with the component
+    otherwise; the app's Delete on an import's component sends `component.delete` instead of
+    retracting the import. `tests/step-cross-component.test.ts` and the session
+    `tests/sessions/step-cross-component`; the STEP tests and sessions no longer activate the
+    import's component first.
+  - **Paste New of moved work, as upstream** (decision 68; upstream `crates/engine/src/cmd/component_clone.rs`,
+    `component_clone_external.rs`, `component.rs` 1306 at `b01cd951`). A1's Paste New re-lands every live step of the
+    component's tree under new step ids and refuses a tree holding a `component.move_bodies` or `.move_features` step,
+    so it refuses every component made with `component.from_bodies`. Lifting that refusal by itself is wrong: the copied
+    `move_bodies` names the original body's maker, so the copy takes the original body into itself (the probe of
+    2026-12-20) and the original component is left empty. Upstream's rules, and where NuoCAD maps them:
+    - **What is copied:** the steps of the component and the components inside it, by the component each step is in
+      now (upstream `owned_feats`, cc 816), in log order, as today. Upstream's `move_features` leaves no step behind
+      (it rewrites a feature's component in place), so the copy sees only the current owner; NuoCAD's
+      `component.move_features` steps are not copied, as each copied step lands where it stands now. A
+      `component.move_bodies` between two components of the copy is copied with both ends remapped
+      (`transfer_into_copy`, cc 2177).
+    - **A body made outside and moved in** (`component.from_bodies` is the common case): upstream never copies the
+      outside steps that made it. It freezes the body (`freeze_body_snapshot`, cc 648): a STEP export as an import
+      named `"<body> Base"`, first among the copy's new steps, in the copy of the component it was moved into, the body
+      as it stood right after the move that brought it in, else just before the first copied step that changes it, else
+      as it is now (cc 981-1034); the entering move becomes no move. NuoCAD writes the body with the kernel's
+      `writeStep`, adds the file to the design's assets (`assets/<sha256>.step`, as an imported file) and lands a
+      `file.import_body` step for it; the body it makes takes the copy's ` (n)` name. The copied steps that read the
+      original body's faces, edges or corners are given the snapshot's faces (`f1`, `f2`… in the file's order), each
+      matched to the face it was written from (upstream `step_export_with_face_ids` and the rebinding of anchors on
+      frozen bodies, cc 1847-1921). The result lists such bodies in `frozen_bodies`. A mesh body moved in is refused
+      with upstream's reason ("Paste New of a reassigned mesh body is not supported yet").
+    - **Outside steps that change a copied body** (`plan_external_features`, cce 477-771): a step outside the tree that
+      only changes or removes bodies of the copy, whose kind upstream classifies and whose inputs and helper sketches
+      all lie in the tree, is brought into the copy, into the copied body's component at its place in the history,
+      moved by the frame change between the two components (`frame_delta`, cce 218: refused for a component placed more
+      than once) and narrowed to the copied bodies (`prepare_brought_feature`, cce 826). Any other change is frozen
+      where it happened: the copy removes its body (`"<body> External Update"`) and imports a new snapshot; a removal,
+      or a move out, becomes a removal (`"<body> External Remove"`); a body that comes back is frozen again just before
+      the move that brings it back (cc 1049-1153). Copied or brought steps that only shaped a body before its last
+      snapshot are dropped, with upstream's notice ("`<body>` copied as it was after `<step>`: its earlier features
+      were folded into the copy", cce 738-755). When the copy with brought steps does not build, it is made again with
+      every brought step frozen instead (cc 737-757).
+    - **A body made inside and moved out** is removed in the copy where it left (`"<body> External Remove"`, at the
+      move's place), and a body made by a copied step that is now outside the tree for any other reason is removed
+      after the copy's last step (`"Assigned-out bodies"`, cc 1507-1522).
+    - **Removing a body** needs upstream's `solid.remove` (`features_more.rs` 88, `eval_more.rs` 151: `bodies`, the
+      named bodies leave the design at the step), which NuoCAD lacks; it is ported first as a command of its own, its
+      bodies bound by their makers' step ids so a rename keeps it.
+    - **What the copy still uses outside** stays on the original's steps and bodies, each reported in `notices` in
+      upstream's words ("`<step>` retains external linked body `<body>`", "… retains external exact face attachment to
+      `<body>` (producer `<step>`)", "… retains external feature reference `<step>`", cc 1670-1830). A copied step that
+      would change a body outside the copy is refused, as upstream ("copy would modify a source body; external
+      destructive dependencies are not supported", cc 2004), and so is one that would remove one (cc 2001).
+    - **Frames and paths:** a copied step's recorded `profile_frame` is computed again when its profile sketch was
+      brought into another component, and cleared where it becomes the identity in one component
+      (`rebase_owned_profile_frame`, cce 910; cc 1325-1331); a `path` (the occurrence ids naming one placement) into
+      the copied tree is re-rooted at the copy's placement and each later occurrence mapped, and one through an
+      occurrence outside the copy is refused (`cloned_path`, cc 76).
+    - **The copy is checked:** after the copy is built, each copied body is compared with the one it copies (volume,
+      area, centroid, bounding box and 27 probe points, `material_probe_matches`, cc 41 and 1925-2052), and the copy
+      that does not reproduce one, or that changes an original step's result, is refused whole ("copy did not
+      reproduce body …", "copy geometry differs for body …", "copy would change an original feature's error state").
+    - **Shared with A3b:** Break Link of a linked design (decision 64, planned in #87) copies a history in and keeps bodies as plain
+      imported bodies when the copy does not build them; the snapshot, the face rebinding and the check are written
+      as helpers it can reuse.
+    - **Steps:** PN1 `solid.remove`. PN2 moves inside the copy, `move_features`, bodies moved out, the refusals of a
+      copy that changes the original, `notices`. PN3 frozen snapshots of bodies moved in, the face rebinding,
+      `frozen_bodies`. PN4 outside changes frozen where they happened, a body moved back, folding. PN5 outside changes
+      brought in, the frame change, the frozen retry, `profile_frame` and `path` in the copy. PN6 the check of the copy.
+      Each lands with its tests (upstream's `component_clone_tests.rs` cases where NuoCAD has the features) and a
+      recorded session. **PN1 to PN6 are built (2026-12-21):** `src/ops/pastenew.ts`, `src/ops/copycheck.ts` (the
+      check, with `bodyDiffers` for Break Link), `tests/paste-new-moved.test.ts`, `tests/copycheck.test.ts`. The check
+      probes the kernel's print mesh with upstream's ray-parity containment (the kernel has no point-in-solid test),
+      compares surface bodies by their measures only, and needs no certified prism (NuoCAD's volumes are exact). Left,
+      as `TODOS.md` says: an extrude up to a face or corner is brought only within one frame (upstream moves its To
+      pick by the frame change); upstream's `solid.move` (NuoCAD has none) and the cases that use it. Outside this
+      plan, upstream's Paste New also pastes from another design and into an existing component, which NuoCAD's
+      `component.paste_new` does not take.
 - **A design linked into another** (`component.insert_design`) is how one part kept in a file of
   its own is used in several designs; a part from a library is not a link ("Part libraries").
   With parameters (P1) the link carries values for the linked design's parameters, which is how
@@ -1609,9 +1862,9 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | Step | What | Waits for | Size |
 |---|---|---|---|
 | **S1** | Spline curves in the sketcher: `sketch.spline.fit_point`, `sketch.spline.control_point`, in the model, the solver, the profile finder and the kernel's profile segments. **Done** 2026-11-18: the solver holds a spline's points, not a fit spline's curve (planegcs has no natural cubic) | nothing | M |
-| **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
+| **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft. The kernel operation and upstream's `solid.loft` are **done** 2026-12-20 with slice T3 of `docs/plans/2026-12-07-surfaces.md` (ruled between two sections, smooth through three or more, a sketch point as an apex; `surface.loft` beside it); the point-list loft is open | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
-| **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes. The combine is **done** 2026-12-13 (#45), with `solid.extrude`'s join, cut and intersect; `solid.revolve` is open | milestone 1 | M |
+| **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes. The combine is **done** 2026-12-13 (#45), with `solid.extrude`'s join, cut and intersect; `solid.revolve` is **done** 2026-12-20 with slice T3 of `docs/plans/2026-12-07-surfaces.md` | milestone 1 | M |
 | **K4** | `solid.hole`: simple, counterbore and countersink; a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole with the tap maker's tabulated drill, its thread listed and not modelled — **built 2026-12-18** (`reconciled` at `b01cd951`; simple/drilled/counterbore/countersink, ISO 273 M1.6–M64 + ISO 4762/7380-1/10642 heads, cosmetic tapped threads, sketch-point placement, Hole dialog & toolbar, oracle cases 18 & 57 + 55 analytic) | milestone 1 | M |
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; the first release, `v0.1.0`, was tagged 2026-12-20; between releases a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
@@ -1630,7 +1883,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M5** | Mesh bodies in STEP: a STEP file's tessellated bodies (AP242 `TESSELLATED_SOLID`, `TESSELLATED_SHELL`, `TRIANGULATED_FACE`, read by OCCT with `read.step.tessellated`) imported as mesh bodies by `file.insert_step`; a mesh body exported by `file.export_step` as tessellated geometry beside the B-rep solids (upstream skips mesh bodies); `mesh.convert` as far as the faceted solid and `file.stl_to_step` (decision 44). Checked 2026-12-20 in replicad-opencascadejs 1.2.1: both `read.step.tessellated` and `write.step.tessellated` work, and a mesh reaches the writer as a solid of faces that hold only triangles, read back from a small tessellated STEP that NuoCAD writes (`BRep_Builder`, which makes such a face directly, is not bound). Both statics are on by default (`read.step.tessellated` 1, `write.step.tessellated` 2), so a STEP file's tessellated bodies already reach `readStep` as faces with no surface: M5 must turn them into mesh bodies rather than name their faces. The mesh to shape and back (`meshShape`, `triangulatedMesh` in `src/kernel/replicad.ts`, `src/mesh/step.ts`) is built and tested. **Done** 2026-12-20 (`CHANGELOG.md`): `readStep` turns a tessellated solid or shell into a mesh body or surface named from the file, `writeStep` writes a mesh body as `TESSELLATED_SOLID` (a mesh surface as `TESSELLATED_SHELL`) beside the B-rep solids, and `file.stl_to_step` is a read as `file.export_step` is (the STL an asset, the STEP text returned; `units` required, decision 45). Open: an app command for `file.stl_to_step` (`TODOS.md`) | M3, the STEP import and export (X1, X2) | M |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree. **Done** 2026-12-20 ("Occurrences (A1)", `CHANGELOG.md`): `occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`, `component.paste_new` and `component.mirror` ported at `b01cd9515700`, mirroring as upstream's `component.mirror` (decision 46), moves as amends (decision 47), placements drawn and exported in the world, a Placements folder and Move dialog in the browser | C1 | L |
-| **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
+| **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log. Built 2026-12-20 in #78 (decision 61): reads, named writes, `component.move_features`, `component.delete` by reference counting and the STEP case first, then the frame mapping, the occurrence path and the frames recorded at the pick, as upstream ("Frames, as upstream at `b01cd951`"; what it leaves: `TODOS.md`). Designed 2026-12-20 ("References across components (A2)", decisions 61 to 63): C1's refusals lifted for reads and named writes; the occurrence path where a component is placed twice; the reading step's captured frame; `component.move_features` no longer refused for a split reference; `component.delete` by reference counting with a warning; the STEP bracket case with its test and session, and the "activate the import's component" workaround removed | A1 | M |
 | **A3a** | Linked STEP files ("Linked files (A3)"): `file.insert_step` `link` (the record the MCP server and the app write), `component.links`, `component.update_links`, `component.relink` for a STEP link, `component.break_link`; parts, placements, bodies (mesh bodies too) and faces matched whenever an import's file changes, a placement the user moved kept where it is, the stale references rebound by `resolution` entries and requirements amended in one unit by `component.apply_link_update` (decision 55; `TODOS.md` "STEP: carry references across a changed file"); the badges, the notice on open, the Update Links dialog and its report (decision 56); the copy kept when the file is gone (decision 57); part properties read again from the new file; file handles in the browser. Planned 2026-12-20, built after A1 and P1 are merged (decision 54); A1 merged 2026-12-20 (#80), so assemblies are planned for | X2, A1; P1 by decision 54 | M |
 | **A3b** | Linked designs with parameter values: `component.insert_design` of a `.nuocad`, replayed from its copy with the link's values and written to nothing, placed as an occurrence; `component.set_link_parameters`; Update Links, Relink and Break Link for a design. Planned in outline 2026-12-20 | A1, P1, A2, A3a | M |
 | **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, materials (colours: AP3), the provenance stamp (waits for `file.verify_export`) | nothing | S |
@@ -1686,6 +1939,10 @@ external commands in the one registry, and the change report of its steps.
   leaves those steps alone.
 - An STL file imported with a unit and a gap becomes a `MeshBody`, measures a volume and exports
   again; one with a hole becomes a `MeshSurface` and says where it is open.
+- A bracket modelled in the root on the faces of a motor imported from STEP follows an amend of
+  the import, and an amend to another file once its faces are picked again. Deleting the motor's
+  component keeps the import steps the bracket uses, warns naming the root, and the bracket keeps
+  its shape (A2, met 2026-12-20).
 - An aircraft is an assembly of components, each placed in its parent, and a part attached to a
   face of another component follows it. A reader without the kernel finds the attached part's new
   transform in the log.

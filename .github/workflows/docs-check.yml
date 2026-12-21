@@ -12,7 +12,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The job takes 12 to 13 minutes on a slow runner since the surfaces slices' recordings came in (vitest 450 to 600 s,
+    # the fixtures 150 s); 20 leaves room for the runner's variance and still stops a hung run.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

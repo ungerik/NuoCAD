@@ -4,8 +4,10 @@
 import { beforeAll, expect } from "vitest";
 import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
+import { getOC } from "replicad";
 import type { Meta, OpResult, PilotCadOps } from "../src/ops/cadops.js";
 import type { ErrorBase, ErrorCode, Result } from "../src/ops/errors.js";
+import type { ReplayState } from "../src/ops/replay.js";
 
 export let kernel: Awaited<ReturnType<typeof initReplicadKernel>>;
 export let solver: Awaited<ReturnType<typeof initPlanegcsSolver>>;
@@ -89,6 +91,27 @@ export function kernelReads(k: typeof kernel): Pick<
   | "meshToSolid"
   | "writeStepAssembly"
   | "transform"
+  | "stitch"
+  | "unstitch"
+  | "reverseFaces"
+  | "offsetFaces"
+  | "patchRegions"
+  | "patchEdges"
+  | "trim"
+  | "untrim"
+  | "extend"
+  | "revolveProfiles"
+  | "revolveSheet"
+  | "sweepSheet"
+  | "loftProfiles"
+  | "loftSheet"
+  | "ruled"
+  | "blend"
+  | "boundaryLoop"
+  | "boundaryNetwork"
+  | "surfaceCorner"
+  | "fairFaces"
+  | "matchSurface"
 > {
   return {
     edgeCurve: k.edgeCurve.bind(k),
@@ -114,6 +137,27 @@ export function kernelReads(k: typeof kernel): Pick<
     meshToSolid: k.meshToSolid.bind(k),
     writeStepAssembly: k.writeStepAssembly.bind(k),
     transform: k.transform.bind(k),
+    stitch: k.stitch.bind(k),
+    unstitch: k.unstitch.bind(k),
+    reverseFaces: k.reverseFaces.bind(k),
+    offsetFaces: k.offsetFaces.bind(k),
+    patchRegions: k.patchRegions.bind(k),
+    patchEdges: k.patchEdges.bind(k),
+    trim: k.trim.bind(k),
+    untrim: k.untrim.bind(k),
+    revolveProfiles: k.revolveProfiles.bind(k),
+    revolveSheet: k.revolveSheet.bind(k),
+    sweepSheet: k.sweepSheet.bind(k),
+    loftProfiles: k.loftProfiles.bind(k),
+    loftSheet: k.loftSheet.bind(k),
+    ruled: k.ruled.bind(k),
+    blend: k.blend.bind(k),
+    boundaryLoop: k.boundaryLoop.bind(k),
+    boundaryNetwork: k.boundaryNetwork.bind(k),
+    surfaceCorner: k.surfaceCorner.bind(k),
+    fairFaces: k.fairFaces.bind(k),
+    matchSurface: k.matchSurface.bind(k),
+    extend: k.extend.bind(k),
   };
 }
 
@@ -138,4 +182,26 @@ export function bracket(ops: PilotCadOps, o: { circle?: boolean } = {}): { sketc
   must(ops.sketch.dimension({ entities: ["l5"], value: 10 }, meta(ops, "the short leg's end is 10")));
   if (o.circle !== false) must(ops.sketch.circleCenter({ center: [45, 5], radius: 2.5 }, meta(ops, "a bolt hole")));
   return { sketch };
+}
+
+/** Body `name`'s volume and centre of mass by OCCT's Gauss–Kronrod integration run to 1e-12, apart from the kernel's
+ *  own choice of integration (volumeProperties): the reference a body's measures are checked against. */
+export function gaussKronrod(ops: PilotCadOps, name: string): { volume: number; centre: [number, number, number] } {
+  const body = (ops as unknown as { state: ReplayState }).state.bodies.get(name)!.body as unknown as { shape: { wrapped: unknown } };
+  const o = getOC() as unknown as {
+    GProp_GProps: new () => { Mass(): number; CentreOfMass(): { X(): number; Y(): number; Z(): number; delete(): void }; delete(): void };
+    BRepGProp: { VolumePropertiesGK(s: unknown, p: unknown, eps: number, onlyClosed: boolean, isUseSpan: boolean, cgFlag: boolean, iFlag: boolean, skipShared: boolean): number };
+  };
+  const props = new o.GProp_GProps();
+  try {
+    o.BRepGProp.VolumePropertiesGK(body.shape.wrapped, props, 1e-12, false, true, true, false, false);
+    const c = props.CentreOfMass();
+    try {
+      return { volume: props.Mass(), centre: [c.X(), c.Y(), c.Z()] };
+    } finally {
+      c.delete();
+    }
+  } finally {
+    props.delete();
+  }
 }

@@ -1,0 +1,36 @@
+{
+  "description": "solid.remove (step PN1 of \"Paste New of moved work, as upstream\" in docs/plans/2026-11-18-extensions-mesh-assemblies.md; upstream features_more.rs 88, eval_more.rs 151 at b01cd951): a housing in component Motor, and a plate, a spare block and a scrap block in the root; the spare block removed, then renamed by an amend of its extrude, the remove keeping it (bound by its maker); an empty list, an unknown body and a new combine naming the removed block refused; the housing (of Motor) and the scrap block removed in one step from the root; that remove amended to the housing alone, the scrap block back; the remove retracted, undone and redone.",
+  "calls": [
+    { "intent": "a component for the motor", "call": { "op": "execute", "id": "component.create", "params": { "name": "Motor" } } },
+    { "intent": "the housing's footprint", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "HousingSketch" } } },
+    { "intent": "a 40 mm square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the housing, 30 mm tall", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 30, "name": "Housing" } } },
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+
+    { "intent": "the plate's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PlateSketch" } } },
+    { "intent": "a plate beside the motor", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [50, 0], "p1": [90, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 4 mm thick", "call": { "op": "solid.extrude", "params": { "sketch": "$6", "distance": 4, "name": "Plate" } } },
+    { "intent": "the spare block's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "SpareSketch" } } },
+    { "intent": "a small square on the plate", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [55, 5], "p1": [65, 15] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the spare block", "call": { "op": "solid.extrude", "params": { "sketch": "$10", "distance": 10, "name": "Spare" } } },
+    { "intent": "the scrap block's outline", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "ScrapSketch" } } },
+    { "intent": "another small square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [75, 25], "p1": [85, 35] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the scrap block", "call": { "op": "solid.extrude", "params": { "sketch": "$14", "distance": 6, "name": "Scrap" } } },
+
+    { "intent": "remove the spare block from here on", "call": { "op": "execute", "id": "solid.remove", "params": { "bodies": ["Spare"] } } },
+    { "intent": "rename the spare block after its removal: the remove keeps it by its maker", "call": { "op": "amend", "stepId": "$13", "params": { "name": "Leftover" } } },
+    { "intent": "a remove of no bodies is refused", "refused": "BadParams", "call": { "op": "execute", "id": "solid.remove", "params": { "bodies": [] } } },
+    { "intent": "a remove of a body the design lacks is refused", "refused": "BadParams", "call": { "op": "execute", "id": "solid.remove", "params": { "bodies": ["Nope"] } } },
+    { "intent": "a new step naming the removed block is refused", "refused": "BadParams", "call": { "op": "solid.combine", "params": { "target": "Plate", "tools": ["Leftover"] } } },
+
+    { "intent": "remove the motor's housing and the scrap block from the root in one step", "call": { "op": "execute", "id": "solid.remove", "params": { "bodies": ["Housing", "Scrap"] } } },
+    { "intent": "keep the scrap block: remove the housing alone", "call": { "op": "amend", "stepId": "$23", "params": { "bodies": ["Housing"] } } },
+    { "intent": "take the remove back: the housing returns to Motor", "call": { "op": "retract", "stepId": "$23" } },
+    { "intent": "undo the retract", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } }
+  ]
+}

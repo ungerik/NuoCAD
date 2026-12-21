@@ -1,5 +1,5 @@
 {
-  "description": "Components (step C1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): a design with a root base plate and two components (LeftBracket, RightBracket), nested subcomponents, default component naming, activate and activate.parent as session state (no log entries), rename on root and child, component.list (normal, compact, compact+bodies), component.properties (with and without descendants, and refused about), component.move_features (together, and refused split reference), component.move_bodies (surviving body rename, and refused delete of source), component.from_bodies (single undo unit), component.delete (subtree + active reset, and refused on root), cross-component reference refusals until A2, unported A1/L5 keys refused, undo and redo.",
+  "description": "Components (step C1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): a design with a root base plate and two components (LeftBracket, RightBracket), nested subcomponents, default component naming, activate and activate.parent as session state (no log entries), rename on root and child, component.list (normal, compact, compact+bodies), component.properties (with and without descendants, and refused about), component.move_features (together), component.move_bodies (surviving body rename), component.from_bodies (single undo unit), component.delete (subtree + active reset, and refused on root), unported A1/L5 keys refused, undo and redo.",
   "calls": [
     { "intent": "a sketch on XY for the root base plate", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "BaseSketch" } } },
     { "intent": "the base plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-30, -15], "p1": [30, 15] } } },
@@ -12,13 +12,10 @@
     { "intent": "finish LeftBracket sketch", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "extrude LeftBody in LeftBracket", "call": { "op": "solid.extrude", "params": { "distance": 24, "name": "LeftBody" } } },
 
-    { "intent": "refuse extruding root's sketch while LeftBracket is active (waits for A2)", "refused": "BadParams", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 5 } } },
-    { "intent": "refuse combining across components (waits for A2)", "refused": "BadParams", "call": { "op": "solid.combine", "params": { "target": "LeftBody", "tools": ["BasePlate"], "operation": "join" } } },
-    { "intent": "refuse filleting root's body while LeftBracket is active (waits for A2)", "refused": "BadParams", "call": { "op": "solid.fillet", "params": { "edges": { "all": "$3" }, "radius": 1 } } },
     { "intent": "refuse a grounded key that is not true or false", "refused": "BadParams", "call": { "op": "execute", "id": "component.create", "params": { "name": "Bad", "grounded": "yes" } } },
 
     { "intent": "create a nested subcomponent with default name under LeftBracket", "call": { "op": "execute", "id": "component.create", "params": { "activate": false } } },
-    { "intent": "rename the nested subcomponent", "call": { "op": "execute", "id": "component.rename", "params": { "component": "$13.component", "name": "LeftTab" } } },
+    { "intent": "rename the nested subcomponent", "call": { "op": "execute", "id": "component.rename", "params": { "component": "$10.component", "name": "LeftTab" } } },
     { "intent": "activate LeftTab by name", "call": { "op": "execute", "id": "component.activate", "params": { "component": "LeftTab" } } },
     { "intent": "sketch in LeftTab", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "TabSketch" } } },
     { "intent": "tab outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-24, -6], "p1": [-16, 6] } } },
@@ -48,8 +45,7 @@
     { "intent": "finish spacer sketch", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "extrude Spacer in root", "call": { "op": "solid.extrude", "params": { "distance": 12, "name": "Spacer" } } },
 
-    { "intent": "refuse moving only the Spacer extrude without its sketch", "refused": "BadParams", "call": { "op": "execute", "id": "component.move_features", "params": { "features": ["$38"], "component": "RightBracket" } } },
-    { "intent": "move Spacer sketch and extrude together into RightBracket", "call": { "op": "execute", "id": "component.move_features", "params": { "features": ["$35", "$38"], "component": "RightBracket" } } },
+    { "intent": "move Spacer sketch and extrude together into RightBracket", "call": { "op": "execute", "id": "component.move_features", "params": { "features": ["$32", "$35"], "component": "RightBracket" } } },
 
     { "intent": "sketch a pin in root", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "PinSketch" } } },
     { "intent": "pin circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 10], "radius": 2 } } },

@@ -1,0 +1,20 @@
+{
+  "description": "Pipes and sweeps across components (step A2's frame mapping, upstream at b01cd951, its ReadFrames for a pipe's path and a sweep's profile and path): a route line and a round section drawn in component Motor; Motor's placement lifted 20 mm; in the root, a cable piped along Motor's route and a rod swept of Motor's section along it, both standing where Motor stands; Motor moved 10 mm along x, the cable and the rod following (a root read is live); undo and redo of the move.",
+  "calls": [
+    { "intent": "a component for the motor", "call": { "op": "execute", "id": "component.create", "params": { "name": "Motor" } } },
+    { "intent": "the motor's cable route", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Route" } } },
+    { "intent": "a line along x", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 10], [40, 10]] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a section at the route's start", "call": { "op": "sketch.create", "params": { "plane": "YZ", "name": "Section" } } },
+    { "intent": "a 2 mm round section on the route", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 0], "radius": 2 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "the motor lifted 20 mm", "call": { "op": "execute", "id": "occurrence.move", "params": { "occurrence": "Motor:1", "translate": [0, 0, 20], "move_grounded": true } } },
+    { "intent": "a 6 mm cable piped in the root along the motor's route, at z 20", "call": { "op": "execute", "id": "solid.pipe", "params": { "path_sketch": "$1", "path": ["$2.created.curves.0"], "diameter": 6, "name": "Cable" } } },
+    { "intent": "a rod swept in the root of the motor's section along its route", "call": { "op": "execute", "id": "solid.sweep", "params": { "sketch": "$4", "path_sketch": "$1", "path": ["$2.created.curves.0"], "name": "Rod" } } },
+    { "intent": "the motor moved 10 mm along x: the cable and the rod follow", "call": { "op": "execute", "id": "occurrence.move", "params": { "occurrence": "Motor:1", "translate": [10, 0, 0], "move_grounded": true } } },
+    { "intent": "undo the move", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } }
+  ]
+}
