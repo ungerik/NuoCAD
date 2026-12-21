@@ -39,7 +39,7 @@ input, select, textarea { font: inherit; }
 .icon svg { width: 100%; height: 100%; display: block; }
 
 /* ---- window layout (ui-egui lib.rs:1434-1503) ---------------------------------------------------------------- */
-.app { display: grid; grid-template-rows: 34px 92px 1fr 28px 40px; height: 100%; }
+.app { display: grid; grid-template-rows: 34px 92px 1fr 28px 40px; height: 100%; color: var(--text); }
 .main { display: flex; min-height: 0; }
 
 /* ---- app bar, 34 h (toolbar.rs:285-440) ---------------------------------------------------------------------- */
@@ -113,7 +113,7 @@ input, select, textarea { font: inherit; }
 
 /* ---- menus (context_menu.rs:1553,1772-1837) ------------------------------------------------------------------- */
 /* A menu longer than the window (SKETCH › CREATE lists 52 commands) scrolls inside it: menuPosition keeps it on screen. */
-.menu { position: fixed; z-index: 50; min-width: 200px; max-height: calc(100vh - 8px); overflow-y: auto; box-sizing: border-box; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.43); }
+.menu { position: fixed; z-index: 50; min-width: 200px; max-height: calc(100vh - 8px); overflow-y: auto; box-sizing: border-box; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.43); }
 [data-theme="light"] .menu { box-shadow: 0 3px 12px rgba(0,0,0,0.2); }
 /* A menu or dialog holds the focus itself only to hand it on (shell/focus.ts): its lit row or fields show where it is. */
 .menu:focus, .dialog:focus { outline: none; }
@@ -152,7 +152,7 @@ input, select, textarea { font: inherit; }
 .viewport { flex: 1; position: relative; min-width: 0; background: linear-gradient(var(--viewport_top), var(--viewport_bottom)); overflow: hidden; }
 .viewport.busy { cursor: progress; } /* an edit is in flight: the tools take no clicks until it answers */
 .viewport canvas { display: block; outline: none; }
-.overlay-chip { position: absolute; left: 12px; bottom: 46px; padding: 4px 8px; border-radius: 4px; background: var(--overlay); font-size: 12.5px; max-width: 70%; cursor: default; }
+.overlay-chip { position: absolute; left: 12px; bottom: 46px; padding: 4px 8px; border-radius: 4px; background: var(--overlay); color: var(--text); font-size: 12.5px; max-width: 70%; cursor: default; }
 .overlay-chip.error { color: var(--error); }
 .dof { position: absolute; left: 12px; top: 12px; font-size: 13px; color: var(--sketch_accent); pointer-events: none; }
 .navbar { position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%); height: 30px; display: flex; padding: 2px 5px; gap: 4px; background: var(--overlay); border: 1px solid var(--border); border-radius: 6px; }
@@ -165,7 +165,7 @@ input, select, textarea { font: inherit; }
 .valuebox { position: absolute; width: 76px; height: 24px; font-size: 12px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel); color: var(--text); padding: 0 4px; }
 .valuebox.locked { background: var(--accent_soft); }
 .valuebox:focus { outline: 1px solid var(--accent); }
-.canvas-value { position: absolute; display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.18); z-index: 5; white-space: nowrap; }
+.canvas-value { position: absolute; display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,0.18); z-index: 5; white-space: nowrap; }
 .canvas-value .lbl { color: var(--text_dim); font-size: 11.5px; }
 .canvas-value input { width: 72px; height: 20px; font-size: 12px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel); color: var(--text); padding: 0 4px; }
 .canvas-value input:focus { outline: 1px solid var(--accent); }
@@ -183,7 +183,7 @@ input, select, textarea { font: inherit; }
 .dimeditor { position: absolute; width: 90px; max-width: 220px; height: 22px; font-size: 12px; border: 1px solid var(--accent); border-radius: 3px; background: var(--field); color: var(--text); padding: 0 4px; z-index: 5; }
 
 /* ---- docked dialog (dialogs.rs:2290-3223, frame.rs:53-150) ---------------------------------------------------- */
-.dialog { position: absolute; right: 0; top: 168px; min-width: 260px; max-width: 380px; background: var(--dialog_bg); border: 1px solid var(--dialog_border); border-right: none; border-radius: 4px 0 0 4px; box-shadow: -2px 2px 8px rgba(0,0,0,0.16); z-index: 20; display: flex; flex-direction: column; max-height: calc(100% - 176px); }
+.dialog { position: absolute; right: 0; top: 168px; min-width: 260px; max-width: 380px; background: var(--dialog_bg); color: var(--text); border: 1px solid var(--dialog_border); border-right: none; border-radius: 4px 0 0 4px; box-shadow: -2px 2px 8px rgba(0,0,0,0.16); z-index: 20; display: flex; flex-direction: column; max-height: calc(100% - 176px); }
 .dialog.left { right: auto; left: 0; border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
 .dialog .title { margin: 4px 4px 1px; background: var(--heading_bg); border-radius: 3px; height: 22px; display: flex; align-items: center; padding: 0 4px; gap: 6px; font-size: 12.5px; cursor: default; }
 .dialog .title .fold { width: 14px; height: 14px; border: none; background: none; padding: 0; color: var(--text); display: flex; align-items: center; justify-content: center; }
@@ -212,7 +212,7 @@ input, select, textarea { font: inherit; }
 .dialog .measures .k { color: var(--text_dim); display: inline-block; width: 110px; }
 
 /* ---- sketch palette (sketch_palette.rs) ------------------------------------------------------------------------ */
-.palette { position: absolute; right: 0; top: 168px; width: 236px; background: var(--dialog_bg); border: 1px solid var(--dialog_border); border-right: none; border-radius: 4px 0 0 4px; z-index: 19; display: flex; flex-direction: column; font-size: 13px; }
+.palette { position: absolute; right: 0; top: 168px; width: 236px; background: var(--dialog_bg); color: var(--text); border: 1px solid var(--dialog_border); border-right: none; border-radius: 4px 0 0 4px; z-index: 19; display: flex; flex-direction: column; font-size: 13px; }
 .palette .section { margin: 4px 4px 0; background: var(--heading_bg); border-radius: 3px; height: 22px; display: flex; align-items: center; padding: 0 6px; font-size: 12.5px; }
 .palette .opts { padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
 .palette label { display: flex; align-items: center; justify-content: space-between; }
@@ -268,7 +268,7 @@ input, select, textarea { font: inherit; }
 .tlmarker { width: 6px; height: 30px; border-radius: 1px; background: var(--timeline_marker); flex: none; margin: 0 2px; }
 
 /* ---- S box (shortcut_box.rs) ---------------------------------------------------------------------------------- */
-.sbox { position: fixed; z-index: 60; width: 340px; max-height: 380px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.43); display: flex; flex-direction: column; }
+.sbox { position: fixed; z-index: 60; width: 340px; max-height: 380px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.43); display: flex; flex-direction: column; }
 .sbox input { height: 24px; background: var(--field); border: 1px solid var(--border); border-radius: 3px; color: var(--text); padding: 0 6px; margin-bottom: 4px; outline: none; }
 .sbox .caption { font-size: 10px; color: var(--text_dim); padding: 2px 6px; }
 .sbox .list { overflow-y: auto; max-height: 290px; }
@@ -281,7 +281,7 @@ input, select, textarea { font: inherit; }
 /* egui's popup frame (Frame::popup, style.rs): the panel fill, a 1 px border, menu radius 6, menu margin 6 and the popup
    shadow ([6, 10] offset, blur 8, black at 96/255 dark and 25/255 light). Wraps at tooltip_width 500, a tool's help
    at 300 (command_help.rs), in the weak colour 2 px below the tip. */
-.tip { position: fixed; z-index: 70; max-width: 500px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; font-size: 13px; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; box-shadow: 6px 10px 8px rgba(0,0,0,0.376); }
+.tip { position: fixed; z-index: 70; max-width: 500px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px; font-size: 13px; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; box-shadow: 6px 10px 8px rgba(0,0,0,0.376); }
 [data-theme="light"] .tip { box-shadow: 6px 10px 8px rgba(0,0,0,0.098); }
 .tip.help { max-width: 300px; }
 .tip .weak { margin-top: 2px; color: var(--text_dim); }

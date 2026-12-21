@@ -441,6 +441,19 @@ describe("the navigation bar's menus", () => {
     expect(menuPosition(500, 90, 200, 992, 1200, 1000)).toEqual({ x: 500, y: 4 });
   });
 
+  // Value: protects=menus opened from the always-dark .appbar (File and Help) and every other floating surface paint
+  // their own foreground colour (--text) instead of inheriting .appbar's light --app_bar_text onto a light --panel;
+  // fails_when=.menu or another popup surface drops color: var(--text) and enabled items fade to near-white in light
+  // theme; why_new=regression for light-theme File menu text contrast; seam=none; no_claim=computed cascade in browser.
+  it("sets text colour explicitly on menus and floating surfaces so .appbar never washes them out", () => {
+    const css = fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8");
+    for (const selector of [".app", ".menu", ".sbox", ".tip", ".dialog", ".palette", ".overlay-chip", ".canvas-value"]) {
+      const rule = new RegExp(`^${selector.replace(".", "\\.")} \\{([^}]*)\\}`, "m").exec(css)?.[1];
+      expect(rule, `${selector} rule`).toBeDefined();
+      expect(rule, `${selector} foreground colour`).toContain("color: var(--text)");
+    }
+  });
+
   const rows = (items: MenuItem[]) => items.filter((i): i is Extract<MenuItem, { label: string }> => typeof i === "object" && "label" in i);
 
   // Value: protects=navigation_bar_view.rs style_menu and the slot's tip: the four styles in upstream's order with the
