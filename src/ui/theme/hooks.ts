@@ -8,13 +8,22 @@ import { themeSupportsAppearance } from "./palettes.js";
 import { useThemeRegistry } from "./registry.js";
 import type { ThemeDefinition } from "./types.js";
 
-/** Effective theme ID for the current preferences and active appearance (honoring system light/dark overrides). */
+/** Reads the OS light/dark preference using the exact same `matchMedia` query and fallback as
+ *  `followThemePreference()` / `resolvedTheme("system", ...)` in `src/ui/mount.tsx`. */
+export function systemAppearance(): ThemeName {
+  const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+  return media && media.matches === false ? "light" : "dark";
+}
+
+/** Effective theme ID for the current preferences and appearance (honoring system light/dark overrides based on OS
+ *  appearance rather than a single-mode theme's forced resolved appearance). */
 export function effectiveThemeId(
   prefs: Pick<Prefs, "theme" | "theme_id" | "theme_id_light" | "theme_id_dark">,
-  appearance: ThemeName,
+  _appearance?: ThemeName,
 ): string {
   if (prefs.theme === "system") {
-    const slot = appearance === "light" ? prefs.theme_id_light : prefs.theme_id_dark;
+    const os = systemAppearance();
+    const slot = os === "light" ? prefs.theme_id_light : prefs.theme_id_dark;
     if (slot) return slot;
   }
   return prefs.theme_id;
@@ -29,14 +38,14 @@ export function useCadTokens(): Tokens {
 }
 
 /** Selects a theme in Preferences, automatically switching the light/dark appearance mode if the chosen theme only
- *  supports a single appearance (e.g. a dark-only VS Code theme), and updating the active system slot when one is set
- *  so picking a palette always takes effect immediately. */
+ *  supports a single appearance (e.g. a dark-only VS Code theme), and updating the active OS system slot when one is
+ *  set so picking a palette always takes effect immediately and can always be switched away from. */
 export function selectTheme(theme: ThemeDefinition): void {
   const { theme: prefAppearance, theme_id_light, theme_id_dark } = usePrefs.getState().prefs;
   if (prefAppearance === "system") {
-    const activeAppearance = useStore.getState().theme;
-    const slotKey = activeAppearance === "light" ? "theme_id_light" : "theme_id_dark";
-    const slotVal = activeAppearance === "light" ? theme_id_light : theme_id_dark;
+    const os = systemAppearance();
+    const slotKey = os === "light" ? "theme_id_light" : "theme_id_dark";
+    const slotVal = os === "light" ? theme_id_light : theme_id_dark;
     if (slotVal !== null) {
       setPrefs({ [slotKey]: theme.id, theme_id: theme.id });
       return;

@@ -188,22 +188,26 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
       expect(removeCustomTheme("solar-cad")).toBe(true);
       expect(findTheme("solar-cad")).toBeNull();
 
-      // Custom theme with the same ID as an active host theme must never shadow the host theme.
-      installCustomTheme({
+      // Custom theme imported with the same ID as an active host theme is disambiguated to *-custom rather than
+      // shadowing the host theme or leaving an undeletable ghost entry.
+      const installed = installCustomTheme({
         id: "com.wingwright.studio",
-        label: "Spoofed",
+        label: "Modified Studio",
         appearance: "dark",
         colors: createVividThemeColors("dark", "#000000", "#ffffff"),
       });
+      expect(installed.id).toBe("com.wingwright.studio-custom");
       expect(findTheme("com.wingwright.studio")?.source).toBe("host");
       expect(findTheme("com.wingwright.studio")?.label).toBe("Wingwright Studio");
+      expect(findTheme("com.wingwright.studio-custom")?.source).toBe("custom");
+      expect(findTheme("com.wingwright.studio-custom")?.label).toBe("Modified Studio");
     } finally {
       stop();
     }
     expect(findTheme("com.wingwright.studio")).toBeNull();
   });
 
-  it("handles corrupt storage, browser StorageEvent fallback, and never touches localStorage on storage:null unmount", () => {
+  it("handles corrupt storage, browser StorageEvent fallback, and never touches localStorage on custom/null storage unmount", () => {
     // 1. Corrupt / non-array storage and throwing setItem/getItem do not crash.
     const corrupt: PrefsStorage = {
       getItem: () => "{not-json",
@@ -248,7 +252,7 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
       stopPlain();
     }
 
-    // 3. Unmounting a storage:null session does not call localStorage.getItem.
+    // 3. Unmounting either a storage:null session or a custom PrefsStorage session never calls localStorage.getItem.
     const spy = vi.spyOn(Storage.prototype, "getItem");
     const stopNull = configureThemes({ storage: null });
     try {
@@ -262,6 +266,8 @@ describe("built-in themes, registry, host IDs, and cross-tab sync", () => {
     } finally {
       stopNull();
     }
+    const stopCustom = configureThemes({ storage: memoryStorage() });
+    stopCustom();
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
     // Clean up held in-memory custom theme for subsequent tests.
@@ -496,13 +502,30 @@ describe("two-tier CAD token bridge and DOM application", () => {
       expect(usePrefs.getState().prefs.theme_id).toBe("paper-only");
       expect(usePrefs.getState().prefs.theme).toBe("light");
 
-      // In system mode, selectTheme preserves system mode and updates an active slot override so selection takes effect.
-      setPrefs({ theme: "system", theme_id_dark: "ocean" });
-      useStore.setState({ theme: "dark" });
-      selectTheme(lightOnly);
+      // In system mode, picking a single-mode theme whose appearance opposes OS appearance flips resolved
+      // useStore.theme via setTheme(), yet effectiveThemeId() and subsequent selectTheme() calls still target the
+      // active OS slot so users see the right checkmark and can always switch away.
+      const osMedia = matchMedia("(prefers-color-scheme: dark)");
+      const osAppearance = osMedia.matches === false ? "light" : "dark";
+      const opposingTheme = installCustomTheme({
+        id: "opposing-only",
+        label: "Opposing Only",
+        appearance: osAppearance === "light" ? "dark" : "light",
+        colors: createVividThemeColors(osAppearance === "light" ? "dark" : "light", "#111827", "#38bdf8"),
+      });
+      setPrefs({ theme: "system", theme_id_light: "grove", theme_id_dark: "ocean" });
+      useStore.getState().setTheme(osAppearance, resolvedThemeId(usePrefs.getState().prefs, osAppearance));
+      selectTheme(opposingTheme);
+      useStore.getState().setTheme(osAppearance, resolvedThemeId(usePrefs.getState().prefs, osAppearance));
+      expect(useStore.getState().theme).toBe(opposingTheme.appearance);
       expect(usePrefs.getState().prefs.theme).toBe("system");
-      expect(usePrefs.getState().prefs.theme_id_dark).toBe("paper-only");
-      expect(effectiveThemeId(usePrefs.getState().prefs, "dark")).toBe("paper-only");
+      const activeSlot = osAppearance === "light" ? "theme_id_light" : "theme_id_dark";
+      const otherSlot = osAppearance === "light" ? "theme_id_dark" : "theme_id_light";
+      expect(usePrefs.getState().prefs[activeSlot]).toBe("opposing-only");
+      expect(effectiveThemeId(usePrefs.getState().prefs, useStore.getState().theme)).toBe("opposing-only");
+      selectTheme(BUILT_IN_THEMES.find((t) => t.id === "ember")!);
+      expect(usePrefs.getState().prefs[activeSlot]).toBe("ember");
+      expect(usePrefs.getState().prefs[otherSlot]).toBe(osAppearance === "light" ? "ocean" : "grove");
 
       // useCadTokens reacts to store themeId changes.
       let seenAccent = "";

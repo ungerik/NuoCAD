@@ -109,9 +109,9 @@ export function configureThemes(options: {
   const prevStorage = activeStorage;
   const prevConfigured = storageConfigured;
   const prevHostThemes = useThemeRegistry.getState().hostThemes;
-  const optedOutStorage = options.storage === null;
-  if (options.storage !== undefined) {
-    activeStorage = options.storage;
+  const explicitStorage = options.storage !== undefined;
+  if (explicitStorage) {
+    activeStorage = options.storage ?? null;
     storageConfigured = true;
   }
   const currentStorage = storage();
@@ -126,8 +126,13 @@ export function configureThemes(options: {
     unwatch();
     activeStorage = prevStorage;
     storageConfigured = prevConfigured;
-    // Never touch browser localStorage when unmounting a host session that explicitly opted out via storage: null.
-    const nextCustom = optedOutStorage && !prevConfigured ? [] : prevConfigured && prevStorage === null ? [...heldCustomThemes] : loadCustomThemesFromStorage(storage());
+    // Never touch browser localStorage when unmounting a host session that supplied its own storage (null or custom).
+    const nextCustom =
+      explicitStorage && !prevConfigured
+        ? []
+        : prevConfigured && prevStorage === null
+          ? [...heldCustomThemes]
+          : loadCustomThemesFromStorage(storage());
     useThemeRegistry.setState({ hostThemes: prevHostThemes, customThemes: nextCustom });
   };
 }
@@ -153,10 +158,23 @@ export function findTheme(id: string): ThemeDefinition | null {
   return listThemes().find((t) => t.id === id) ?? null;
 }
 
-/** Installs or replaces a custom theme and persists it. */
+/** Installs or replaces a custom theme and persists it. Disambiguates IDs colliding with built-in or active host
+ *  themes (e.g. exporting, editing, and re-importing a host theme) so the imported theme is immediately visible and
+ *  deletable without shadowing the host theme or persisting a hidden ghost entry. */
 export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
-  const normalized: ThemeDefinition = { ...theme, source: "custom" };
-  const current = useThemeRegistry.getState().customThemes;
+  const { hostThemes, customThemes: current } = useThemeRegistry.getState();
+  const blocked = new Set<string>([...RESERVED_THEME_IDS, ...hostThemes.map((t) => t.id)]);
+  let id = theme.id;
+  if (blocked.has(id)) {
+    const withSuffix = (suffix: string) => `${id.slice(0, Math.max(1, 64 - suffix.length))}${suffix}`;
+    let candidate = withSuffix("-custom");
+    let n = 2;
+    while (blocked.has(candidate)) {
+      candidate = withSuffix(`-custom-${n++}`);
+    }
+    id = candidate;
+  }
+  const normalized: ThemeDefinition = { ...theme, id, source: "custom" };
   const next = [...current.filter((t) => t.id !== normalized.id), normalized];
   useThemeRegistry.setState({ customThemes: next });
   saveCustomThemesToStorage(next);

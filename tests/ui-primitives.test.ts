@@ -84,7 +84,7 @@ import {
 import { PreferencesWindow } from "../src/ui/dialogs/Preferences.js";
 import { openPreferences, pressPrefsButton } from "../src/ui/dialogs/prefsPages.js";
 import { cn } from "../src/ui/lib/cn.js";
-import { configurePrefsStorage, usePrefs, type PrefsStorage } from "../src/ui/prefs.js";
+import { configurePrefsStorage, setPrefs, usePrefs, type PrefsStorage } from "../src/ui/prefs.js";
 import { AppBar } from "../src/ui/shell/AppBar.js";
 import { SideDock, useSideDock } from "../src/ui/shell/SideDock.js";
 import { DEFAULT_THEME_ID } from "../src/ui/theme/palettes.js";
@@ -543,11 +543,14 @@ describe("SideDock, ThemeGallery, and AppBar interactions", () => {
       expect(anchorClick).toHaveBeenCalledTimes(1);
       expect(revokeUrl).toHaveBeenCalledWith("blob:nuocad-test");
 
-      // Delete removes the custom theme and falls back to DEFAULT_THEME_ID.
+      // Delete removes the custom theme, falls back theme_id to DEFAULT_THEME_ID, and clears matching system slots.
+      act(() => setPrefs({ theme_id_light: "cobalt-studio", theme_id_dark: "cobalt-studio" }));
       const deleteBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Delete Cobalt Studio theme"]')!;
       act(() => deleteBtn.click());
       expect(findTheme("cobalt-studio")).toBeNull();
       expect(usePrefs.getState().prefs.theme_id).toBe(DEFAULT_THEME_ID);
+      expect(usePrefs.getState().prefs.theme_id_light).toBeNull();
+      expect(usePrefs.getState().prefs.theme_id_dark).toBeNull();
       act(() => pressPrefsButton("ok"));
     } finally {
       createUrl.mockRestore();
