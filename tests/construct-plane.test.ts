@@ -1,0 +1,398 @@
+// construct.plane.offset and construct.plane.at_angle (src/ops/constructplane.ts), ported from solidcraft at b01cd951
+// (crates/engine/src/cmd/features.rs plane_offset and plane_angle, crates/doc/src/document.rs resolve_plane_in and its
+// tests): the frames they come to, and that a sketch on a plane follows whatever the plane is measured from.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps, type OpResult, type PlaneView } from "../src/ops/cadops.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+type P2 = [number, number];
+type P3 = readonly [number, number, number];
+const S = Math.SQRT1_2;
+
+const fresh = () => new PilotCadOps(kernel, solver);
+const planeOf = (ops: PilotCadOps, id: string): PlaneView => ops.getState().planes!.find((p) => p.id === id)!;
+const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>): OpResult => must(ops.execute(id, params, meta(ops, id)));
+const offset = (ops: PilotCadOps, params: Record<string, unknown>) => run(ops, "construct.plane.offset", params);
+const atAngle = (ops: PilotCadOps, params: Record<string, unknown>) => run(ops, "construct.plane.at_angle", params);
+const amend = (ops: PilotCadOps, step: string, params: Record<string, unknown>) => must(ops.amend(step, params, meta(ops, "amend")));
+const sketchOf = (ops: PilotCadOps, id: string) => ops.sketches().find((s) => s.stepId === id)!;
+const status = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.status;
+const refusal = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => {
+  const before = ops.getState().revision;
+  const r = ops.execute(id, params, meta(ops, "refused"));
+  if (r.ok) throw new Error(`expected a refusal of ${JSON.stringify(params)}`);
+  expect(ops.getState().revision).toBe(before);
+  return `${r.error.what} ${JSON.stringify(r.error.context)}`;
+};
+const face = (step: string, role: string) => ({ face: { step, role } });
+const parallel = (a: P3, b: P3) => {
+  const l = Math.hypot(...b);
+  expect(Math.abs((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / l)).toBeCloseTo(1, 9);
+};
+
+/** The box's extrude, its rectangle's sketch, and the role of the side that faces +x. */
+function solid(ops: PilotCadOps, p1: P2, distance: number) {
+  const { sketch, extrude, rect } = box(ops, { p1, distance });
+  const topo = ops.getState().steps.find((s) => s.stepId === extrude.feature)!.topology!;
+  const right = topo.faces.find((f) => f.normal[0] > 0.9)!.role;
+  return { sketch: sketch.feature, rect: rect.feature, body: extrude.feature, right, topo };
+}
+
+/** A finished sketch on `plane` with a rectangle, extruded 10 into a new body; the sketch's step id. */
+function pad(ops: PilotCadOps, plane: string, p0: P2 = [-5, -5], p1: P2 = [5, 5]) {
+  const sketch = run(ops, "sketch.create", { plane }).feature;
+  run(ops, "sketch.rectangle.two_point", { p0, p1 });
+  run(ops, "sketch.finish", {});
+  const body = run(ops, "solid.extrude", { sketch, distance: 10, name: "Pad" }).feature;
+  return { sketch, body };
+}
+const boxOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
+
+describe("construct.plane.offset", () => {
+  it("puts a plane at a distance from an origin plane and from another plane", () => {
+    const ops = fresh();
+    const a = offset(ops, { base: "XY", offset: 12 });
+    expect(a.name).toBe("Plane1");
+    const b = offset(ops, { base: "Plane1", offset: -2.5, name: "Lower" });
+    expect(planeOf(ops, b.feature).frame).toEqual({ origin: [0, 0, 9.5], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
+    amend(ops, a.feature, { offset: 20 });
+    expectClose(planeOf(ops, b.feature).frame.origin, [0, 0, 17.5]);
+    expect(offset(ops, { base: "XZ", offset: 3 }).name).toBe("Plane2");
+  });
+
+  it("takes a face's plane at the face's centre, and follows the face (upstream plane_offset_from_face)", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 20], 10);
+    const top = offset(ops, { base: face(s.body, "top"), offset: 5 }).feature;
+    const side = offset(ops, { base: face(s.body, s.right), offset: 3 }).feature;
+    const laid = offset(ops, { base: face(s.body, "top"), offset: 5, centred: false }).feature;
+    expectClose(planeOf(ops, top).frame.origin, [20, 10, 15]);
+    expectClose(planeOf(ops, side).frame.origin, [43, 10, 5]);
+    expectClose(planeOf(ops, laid).frame.origin, [0, 0, 15]);
+    amend(ops, s.rect, { p1: [60, 30] });
+    amend(ops, s.body, { distance: 12 });
+    expectClose(planeOf(ops, top).frame.origin, [30, 15, 17]);
+    expectClose(planeOf(ops, side).frame.origin, [63, 15, 6]);
+  });
+
+  it("centres on the face's area, not its corners", () => {
+    const ops = fresh();
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+    run(ops, "sketch.line", { points: [[20, 0], [60, 0], [60, 30], [0, 30], [0, 20], [20, 20]], closed: true });
+    run(ops, "sketch.finish", {});
+    const body = run(ops, "solid.extrude", { sketch, distance: 12, name: "L" }).feature;
+    const p = offset(ops, { base: face(body, "top"), offset: 5 }).feature;
+    expectClose(planeOf(ops, p).frame.origin, [50000 / 1400, 23000 / 1400, 17]);
+  });
+
+  it("takes a sketch's plane at the middle of what is drawn (upstream sketch_centre_plane)", () => {
+    const ops = fresh();
+    const sketch = run(ops, "sketch.create", { plane: "XY", name: "Base" }).feature;
+    run(ops, "sketch.rectangle.two_point", { p0: [100, 100], p1: [140, 120] });
+    run(ops, "sketch.finish", {});
+    const p = offset(ops, { base: { sketch: "Base" }, offset: 5 }).feature;
+    expect(planeOf(ops, p).frame).toEqual({ origin: [120, 110, 5], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
+    expect(ops.foldedSteps().find((s) => s.stepId === p)!.params["base"]).toEqual({ sketch });
+    run(ops, "sketch.edit", { sketch });
+    run(ops, "sketch.line", { points: [[140, 110], [200, 110]] });
+    run(ops, "sketch.finish", {});
+    expectClose(planeOf(ops, p).frame.origin, [150, 110, 5]);
+  });
+
+  it("bounds an arc by what it sweeps", () => {
+    const ops = fresh();
+    run(ops, "sketch.create", { plane: "XY", name: "Arc" });
+    run(ops, "sketch.arc.three_point", { start: [10, 0], through: [0, 10], end: [-10, 0] });
+    run(ops, "sketch.finish", {});
+    expectClose(planeOf(ops, offset(ops, { base: { sketch: "Arc" }, offset: 0 }).feature).frame.origin, [0, 5, 0]);
+  });
+
+  it("goes through a corner or a sketch point, and follows it", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const corner = s.topo.vertices!.find((v) => v.point[2] > 19 && v.point[0] > 39)!.role;
+    const p = offset(ops, { base: "XY", through: { vertex: { step: s.body, role: corner } } }).feature;
+    const q = offset(ops, { base: "YZ", through: { sketch: s.sketch, point: "l2.start" } }).feature;
+    expectClose(planeOf(ops, p).frame.origin, [0, 0, 20]);
+    expectClose(planeOf(ops, q).frame.origin, [40, 0, 0]);
+    amend(ops, s.body, { distance: 33 });
+    amend(ops, s.rect, { p1: [50, 30] });
+    expectClose(planeOf(ops, p).frame.origin, [0, 0, 33]);
+    expectClose(planeOf(ops, q).frame.origin, [50, 0, 0]);
+  });
+
+  it("refuses what it cannot measure from, and logs nothing", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ base: "XY" }, /\/offset/],
+      [{ offset: 5 }, /\/base/],
+      [{ base: "XY", offset: 5, through: { sketch: s.sketch, point: "l1.start" } }, /give `offset` or `through`, not both/],
+      [{ base: "Nowhere", offset: 5 }, /construction plane by its step id or name/],
+      [{ base: { sketch: s.sketch, curve: "l1" }, offset: 5 }, /\/base/],
+      [{ base: { face: [0, 0, 20] }, offset: 5 }, /\/base/],
+      [{ base: face(s.body, "nope"), offset: 5 }, /nope/],
+      [{ base: "XY", offset: 5, centred: true }, /centred/],
+      [{ base: "XY", through: [0, 0, 5] }, /construction points are not ported/],
+      [{ base: "XY", through: { sketch: s.sketch, point: "l9.start" } }, /l9\.start/],
+      [{ base: "XY", offset: 5, name: "Top" }, /reserved/],
+      [{ base: "XY", offset: 1e9 }, /\/offset/],
+      [{ base: "XY", offset: 5, colour: 1 }, /colour/],
+    ];
+    for (const [params, words] of cases) expect(refusal(ops, "construct.plane.offset", params)).toMatch(words);
+    const cylinder = run(ops, "sketch.create", { plane: "XY" }).feature;
+    run(ops, "sketch.circle.center", { center: [100, 0], radius: 5 });
+    expect(refusal(ops, "construct.plane.offset", { base: "XY", offset: 5 })).toMatch(/being edited/);
+    run(ops, "sketch.finish", {});
+    const round = run(ops, "solid.extrude", { sketch: cylinder, distance: 10, name: "Rod" }).feature;
+    const wall = ops.getState().steps.find((x) => x.stepId === round)!.topology!.faces.find((f) => f.role.startsWith("side"))!.role;
+    expect(refusal(ops, "construct.plane.offset", { base: face(round, wall), offset: 5 })).toMatch(/curved/);
+  });
+});
+
+describe("construct.plane.at_angle", () => {
+  const cases: [string, Record<string, unknown>, { origin?: P3; normal: P3; holds?: P3 }][] = [
+    ["XY about X", { base: "XY", axis: "X", angle: 45 }, { origin: [0, 0, 0], normal: [0, -S, S] }],
+    ["X alone", { axis: "X", angle: 90 }, { normal: [0, -1, 0] }],
+    ["Y alone", { axis: "Y", angle: -90 }, { normal: [-1, 0, 0] }],
+    ["Z alone at 0", { axis: "Z", angle: 0 }, { normal: [0, 1, 0] }],
+    ["Z alone at 90", { axis: "Z", angle: 90 }, { normal: [-1, 0, 0] }],
+    ["an axis a degree off upright", { axis: { origin: [0, 0, 0], dir: [Math.sin(Math.PI / 180), 0, Math.cos(Math.PI / 180)] }, angle: 0 }, { normal: [-Math.cos(Math.PI / 180), 0, Math.sin(Math.PI / 180)] }],
+    ["XY about a line above it", { base: "XY", axis: { origin: [12, 0, 5], dir: [0, 1, 0] }, angle: 30 }, { origin: [-0.8923048, 0, 6.669873], normal: [0.5, 0, Math.sqrt(3) / 2] }],
+    ["XY spun about Z", { base: "XY", axis: "Z", angle: 90 }, { origin: [0, 0, 0], normal: [0, 0, 1] }],
+    ["direction_only", { base: "XY", axis: { origin: [10, 0, 5], dir: [0, 1, 1] }, angle: 90, direction_only: true }, { origin: [0, 0, 0], normal: [1, 0, 0] }],
+    ["through_axis", { base: "XY", axis: { origin: [0, 0, 10], dir: [1, 0, 1] }, angle: 0, through_axis: true }, { normal: [-S, 0, S], holds: [0, 0, 10] }],
+    ["whole turns", { base: "XY", axis: "X", angle: 1000001 }, { normal: [0, -Math.sin((281 * Math.PI) / 180), Math.cos((281 * Math.PI) / 180)] }],
+  ];
+  it.each(cases)("%s", (_what, params, want) => {
+    const ops = fresh();
+    const { frame } = planeOf(ops, atAngle(ops, params).feature);
+    expectClose(frame.normal, want.normal, 1e-9);
+    if (want.origin) expectClose(frame.origin, want.origin, 1e-6);
+    if (want.holds) expectClose(frame.normal.reduce((s, n, i) => s + n * (want.holds![i]! - frame.origin[i]!), 0), 0, 1e-9);
+    // The axes stay square and of unit length.
+    const { xDir: x, yDir: y, normal: n } = frame;
+    expectClose([Math.hypot(...x), Math.hypot(...y), x[0] * y[0] + x[1] * y[1] + x[2] * y[2]], [1, 1, 0], 1e-12);
+    expectClose([x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], n, 1e-12);
+  });
+
+  it("goes through an oblique axis at any angle", () => {
+    for (const dir of [[1, 0, 1], [1e-7, 0, 1]] as P3[]) {
+      const ops = fresh();
+      const { frame } = planeOf(ops, atAngle(ops, { axis: { origin: [3, 5, 7], dir }, angle: 32 }).feature);
+      for (const k of [0, 10]) expectClose(frame.normal.reduce((s, n, i) => s + n * ([3, 5, 7][i]! + k * dir[i]! - frame.origin[i]!), 0), 0, 1e-9);
+    }
+  });
+
+  it("turns a face about an axis and follows the face", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const p = atAngle(ops, { base: face(s.body, "top"), axis: "X", angle: 45 }).feature;
+    expectClose(planeOf(ops, p).frame.origin, [0, -20 * S, 20 * S]);
+    expectClose(planeOf(ops, p).frame.normal, [0, -S, S]);
+    amend(ops, s.body, { distance: 30 });
+    expectClose(planeOf(ops, p).frame.origin, [0, -30 * S, 30 * S]);
+  });
+
+  it("turns about a line of a sketch, whichever way it was drawn", () => {
+    for (const points of [[[0, 0], [30, 0]], [[30, 0], [0, 0]]]) {
+      const ops = fresh();
+      const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+      const line = run(ops, "sketch.line", { points }).created!.curves[0]!;
+      run(ops, "sketch.finish", {});
+      const flat = atAngle(ops, { axis: { sketch, curve: line }, angle: 0 }).feature;
+      const p = atAngle(ops, { axis: { sketch, curve: line }, angle: 30 }).feature;
+      parallel(planeOf(ops, flat).frame.normal, [0, 1, 0]);
+      parallel(planeOf(ops, p).frame.normal, [0, Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)]);
+      run(ops, "sketch.redefine", { sketch, plane: "XZ" });
+      parallel(planeOf(ops, flat).frame.normal, [0, 0, 1]);
+    }
+  });
+
+  it("turns about a model edge from the flat face along it, and records which", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const edge = s.topo.edges.find((e) => e.role.includes("top") && e.midpoint[0] > 39)!.role;
+    const p = atAngle(ops, { axis: { edge: { step: s.body, role: edge } }, angle: 0 }).feature;
+    const was = planeOf(ops, p).frame;
+    // One of the two faces the edge bounds.
+    expect([Math.abs(was.normal[0]), Math.abs(was.normal[2])].sort()).toEqual([0, 1]);
+    amend(ops, s.body, { distance: 25 });
+    const now = planeOf(ops, p).frame;
+    expectClose(now.normal, was.normal);
+    expectClose(now.normal[0] * (40 - now.origin[0]) + now.normal[2] * (25 - now.origin[2]), 0);
+  });
+
+  it("turns about a cylinder's axis, with a base to measure from", () => {
+    const ops = fresh();
+    const sketch = run(ops, "sketch.create", { plane: "XZ" }).feature;
+    run(ops, "sketch.circle.center", { center: [10, 0], radius: 4 });
+    run(ops, "sketch.finish", {});
+    const body = run(ops, "solid.extrude", { sketch, distance: 20, name: "Rod" }).feature;
+    const wall = ops.getState().steps.find((x) => x.stepId === body)!.topology!.faces.find((f) => f.role.startsWith("side"))!.role;
+    const axis = face(body, wall);
+    expect(refusal(ops, "construct.plane.at_angle", { axis, angle: 30 })).toMatch(/\/base/);
+    const { frame } = planeOf(ops, atAngle(ops, { base: "XY", axis, angle: 90 }).feature);
+    expectClose(frame.origin, [10, 0, 10]);
+    expectClose(frame.normal, [1, 0, 0]);
+  });
+
+  it("refuses modes that exclude each other and an axis square to the plane", () => {
+    const ops = fresh();
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ axis: "Q", angle: 5 }, /\/axis/],
+      [{ base: "XY", axis: "X" }, /\/angle/],
+      [{ base: "XY", axis: "Z", angle: 5, through_axis: true }, /square to the plane, so no plane/],
+      [{ base: "XY", axis: "Z", angle: 5, direction_only: true }, /square to the plane, so it has no direction/],
+      [{ base: "XY", axis: "X", angle: 5, direction_only: true, through_axis: true }, /pick one/],
+      [{ axis: "X", angle: 5, direction_only: true }, /without `base`/],
+      [{ base: "XY", axis: "X", angle: 5, pivot: { sketch: "S", point: "p1" } }, /`pivot` needs `direction_only`/],
+      [{ base: { sketch: "S" }, axis: "X", angle: 5 }, /\/base/],
+    ];
+    for (const [params, words] of cases) expect(refusal(ops, "construct.plane.at_angle", params)).toMatch(words);
+  });
+});
+
+describe("a sketch on a construction plane", () => {
+  it("moves when the plane's distance, angle or parent face changes", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const p = offset(ops, { base: face(s.body, "top"), offset: 5 }).feature;
+    const t = atAngle(ops, { base: p, axis: { origin: [0, 0, 0], dir: [1, 0, 0] }, angle: 0 }).feature;
+    const made = pad(ops, p);
+    const tilted = run(ops, "sketch.create", { plane: t }).feature;
+    run(ops, "sketch.circle.center", { center: [0, 0], radius: 2 });
+    run(ops, "sketch.finish", {});
+    expectClose(boxOf(ops, "Pad").min, [15, 10, 25]);
+    amend(ops, p, { offset: 9 });
+    expectClose(boxOf(ops, "Pad").min[2], 29);
+    amend(ops, s.body, { distance: 30 });
+    expectClose(boxOf(ops, "Pad").min[2], 39);
+    amend(ops, s.rect, { p1: [60, 30] });
+    expectClose(boxOf(ops, "Pad").min, [25, 10, 39]);
+    amend(ops, t, { angle: 90 });
+    expectClose(sketchOf(ops, tilted).frame.normal, [0, -1, 0]);
+    expect(ops.getState().steps.every((x) => x.status === "ok")).toBe(true);
+    expect(ops.foldedSteps().find((x) => x.stepId === made.sketch)!.params["plane"]).toBe(p);
+  });
+
+  it("names the plane by its step, so a rename leaves it alone", () => {
+    const ops = fresh();
+    const p = offset(ops, { base: "XY", offset: 10, name: "Shelf" }).feature;
+    const { sketch } = pad(ops, "Shelf");
+    amend(ops, p, { name: "Ledge" });
+    offset(ops, { base: "XY", offset: 50, name: "Shelf" });
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 10]);
+    expect(refusal(ops, "construct.plane.offset", { base: "XY", offset: 1, name: "LEDGE" })).toMatch(/ledge/i);
+    refused(ops.amend(p, { name: "Shelf" }, meta(ops, "taken")), "BadParams");
+    refused(ops.amend(p, { name: null }, meta(ops, "no name")), "BadParams");
+    refused(ops.amend(p, { name: "Front" }, meta(ops, "reserved")), "BadParams");
+  });
+
+  it("is redefined onto a plane before it, flipped to keep facing its way, never onto one after it", () => {
+    const ops = fresh();
+    const down = atAngle(ops, { base: "XY", axis: "X", angle: 180 }).feature;
+    const { sketch } = pad(ops, "XY");
+    const late = offset(ops, { base: "XY", offset: 3 }).feature;
+    run(ops, "sketch.redefine", { sketch, plane: down });
+    expectClose(sketchOf(ops, sketch).frame.normal, [0, 0, 1]);
+    expect(refusal(ops, "sketch.redefine", { sketch, plane: late })).toMatch(/made before sketch/);
+  });
+
+  it("takes an expression for the distance and the angle", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "rise", expression: "12 mm" });
+    const p = offset(ops, { base: "XY", offset: "rise * 2" }).feature;
+    const t = atAngle(ops, { base: "XY", axis: "X", angle: "tilt = 30 deg" }).feature;
+    const { sketch } = pad(ops, p);
+    run(ops, "parameters.change", { name: "rise", expression: "20 mm" });
+    run(ops, "parameters.change", { name: "tilt", expression: "90 deg" });
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 40]);
+    expectClose(planeOf(ops, t).frame.normal, [0, -1, 0]);
+  });
+});
+
+describe("a construction plane whose source is gone", () => {
+  it("leaves the sketch in conflict, answered by another plane or a flat face", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const other = offset(ops, { base: "XY", offset: 50, name: "Other" }).feature;
+    const p = offset(ops, { base: "XY", offset: 10 }).feature;
+    const { sketch } = pad(ops, p);
+    must(ops.retract(p, meta(ops, "drop the plane")));
+    const c = ops.getState().conflicts;
+    expect(c).toHaveLength(1);
+    expect(c[0]).toMatchObject({ ownerStep: sketch, ref: { step: p, role: "plane" } });
+    refused(ops.resolve(c[0]!.conflictKey, { rebind: { step: s.sketch, role: "plane" } }, meta(ops, "no plane")), "UnresolvedReference");
+    must(ops.resolve(c[0]!.conflictKey, { rebind: { step: "Other", role: "plane" } }, meta(ops, "the other plane")));
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 50]);
+    amend(ops, other, { offset: 60 });
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 60]);
+    must(ops.undo(meta(ops, "undo")));
+    must(ops.undo(meta(ops, "undo")));
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: s.body, role: "top" } }, meta(ops, "the box's top")));
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 20]);
+  });
+
+  it("is in conflict itself, and a plane may not wait for what comes after it", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const p = offset(ops, { base: face(s.body, "top"), offset: 5 }).feature;
+    const { sketch, body } = pad(ops, p);
+    refused(ops.amend(p, { base: face(body, "top") }, meta(ops, "a circle")), "BadParams");
+    refused(ops.amend(p, { base: p }, meta(ops, "itself")), "BadParams");
+    must(ops.retract(s.body, meta(ops, "drop the box")));
+    const c = ops.getState().conflicts;
+    expect(c.map((x) => x.ownerStep)).toEqual([p]);
+    expect(status(ops, sketch)).toBe("skipped");
+    refused(ops.resolve(c[0]!.conflictKey, { rebind: { step: body, role: "top" } }, meta(ops, "later")), "BadParams");
+    must(ops.resolve(c[0]!.conflictKey, { retract: true }, meta(ops, "let it go")));
+    expect(ops.getState().planes).toBeUndefined();
+  });
+});
+
+describe("construction planes in a design with components", () => {
+  it("belong to the component they are made in, and go with it", () => {
+    const ops = fresh();
+    const s = solid(ops, [40, 30], 20);
+    const part = run(ops, "component.create", { name: "Part", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 100] }).feature;
+    const p = offset(ops, { base: "XY", offset: 7, name: "Shelf" });
+    expect(planeOf(ops, p.feature)).toMatchObject({ component: part, name: "Shelf" });
+    expect(refusal(ops, "construct.plane.offset", { base: face(s.body, "top"), offset: 1 })).toMatch(/own component/);
+    const list = must(ops.component.list({})).components;
+    expect(list.map((c) => c.construction)).toEqual([[], ["Shelf"]]);
+    // A sketch of the design on the part's plane is where the part stands.
+    run(ops, "component.activate", { component: "root" });
+    const { sketch } = pad(ops, p.feature);
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 107]);
+    amend(ops, p.feature, { offset: 9 });
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 109]);
+  });
+
+  it("are copied with their component, keeping their names and what is built on them", () => {
+    const ops = fresh();
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    const p = offset(ops, { base: "XY", offset: 7, name: "Shelf" });
+    pad(ops, p.feature);
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: part });
+    const planes = ops.getState().planes!;
+    expect(planes.map((x) => x.name)).toEqual(["Shelf", "Shelf"]);
+    const copy = planes.find((x) => x.id !== p.feature)!;
+    amend(ops, copy.id, { offset: 30 });
+    expect(ops.getState().bodies.map((b) => b.measures.bbox.min[2]).sort((a, b) => a - b)).toEqual([7, 30]);
+  });
+});
+
+describe("how much of a construction plane is shown", () => {
+  it("covers the face or sketch it came from, else its component's bodies", () => {
+    const ops = fresh();
+    const alone = offset(ops, { base: "XY", offset: 1 }).feature;
+    expect(planeOf(ops, alone).extent).toEqual([-50, -50, 50, 50]);
+    const s = solid(ops, [40, 30], 20);
+    expectClose(planeOf(ops, alone).extent, [-4, -4, 44, 34]);
+    const top = offset(ops, { base: face(s.body, "top"), offset: 5 }).feature;
+    expectClose(planeOf(ops, top).extent, [-24, -19, 24, 19]);
+  });
+});

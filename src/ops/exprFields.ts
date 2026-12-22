@@ -28,6 +28,8 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.move": { translate: "length", origin: "length", angle: "angle" },
   "surface.thicken": { thickness: "length" },
   "surface.extrude": { distance: "length" },
+  "construct.plane.offset": { offset: "length" },
+  "construct.plane.at_angle": { angle: "angle" },
   "sketch.dimension": { value: (p) => (p["type"] === "angle" ? "angle" : p["type"] === undefined || p["type"] === "auto" ? "auto" : "length") },
   "sketch.toggle_driven": { value: "auto" },
 };
