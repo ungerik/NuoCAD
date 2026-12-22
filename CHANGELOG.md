@@ -23,8 +23,11 @@ Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d6
 - **Mesh bodies** move, copy and mirror too; the kernel's `transform` could not carry one before.
 - **Not ported, refused by name:** mirroring features, construction planes, construction geometry that goes along with a
   move, and copying component placements (`TODOS.md`, "Moving and mirroring bodies").
-- Upstream's oracle case `54-mirror-body-fillets` passes, and so do three of BenchCAD's edits: a part turned about two axes,
-  one turned about a diagonal, and one copied beside itself and joined to its copy.
+- **With `solid.chamfer` and `solid.fillet`:** an edge picked before the body moved is found where the body now stands, also
+  one a later cut split in two, and the bevel follows when the move is changed.
+- Upstream's oracle case `54-mirror-body-fillets` passes, and so do six of BenchCAD's edits: three parts turned (a
+  quarter turn, about two axes, about a diagonal), two copied beside themselves and joined to the copy, and one joined to
+  its mirror image.
 
 ## CI's checks over five runners, and no rebuild twice (2026-12-22)
 
