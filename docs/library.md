@@ -362,7 +362,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   The app builds into `dist/app`.
 - `scripts/package-check.sh` (network): packs the tarball and refuses one that carries sources, tests, `.wasm` files
   or a source map embedding its sources, installs it into a fresh npm project with only Node, builds the plate of
-  `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, measures the plate
+  `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, checks that
+  `nuocad-mcp --version` and `nuocad-bridge --version` say the `VERSION` file's version, measures the plate
   and takes a labelled screenshot of it (drawn in software) through `nuocad-mcp` with an MCP client, type-checks a host against the declarations under
   `moduleResolution` bundler and nodenext, and bundles a host page with Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the

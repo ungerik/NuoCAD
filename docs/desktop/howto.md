@@ -203,7 +203,7 @@ curl -sI https://github.com/ungerik/NuoCAD/releases/latest/download/NuoCAD-mac-a
 
 ### Troubleshooting
 
-- **`publish` fails with "the source archives' release `lgpl-sources-...` is not published":** Wait for `deploy.yml` on `main` to finish publishing the LGPL archives release, then re-run the `publish` job.
+- **`publish` fails with "the source archives' release `lgpl-sources-...` is not published":** If `deploy.yml` on `main` is still publishing the LGPL archives release, wait for it to finish, then re-run the `publish` job. If the release's branch changed `licenses/sources.txt` itself, waiting does not help: that change belongs on `main`, deployed, before the branch is cut. Do not merge the release for it ([release.md](../release.md), step 1).
 - **`publish` refuses to upload missing desktop files to an already-published release:** Because desktop installers are not byte-reproducible and `latest*.yml` pins exact hashes, delete the partial desktop assets from the release manually and re-run `publish`.
 - **Testing the build without publishing:** Trigger the `release` workflow manually via **Actions › release › Run workflow** (`workflow_dispatch`); it builds unsigned artifacts and skips `publish`.
 
