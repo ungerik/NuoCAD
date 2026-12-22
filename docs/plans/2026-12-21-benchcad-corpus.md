@@ -17,7 +17,7 @@ are in `TODOS.md` (2026-12-21), each with the records it lands with. All four de
   as NuoCAD would make it (an amend, a new step, a retract), and a test holds both results to the reference STEP files
   exactly: a closed solid, volume, area, bounding box, and an IoU computed with booleans, not voxels.
 - **The edit check NuoCAD can make and BenchCAD cannot.** After the edit, every later step's references still resolve,
-  with no orphan or suspect row the case does not expect. BenchCAD grades an edit by the shape alone. NuoCAD's claim
+  with no orphan the case does not expect. BenchCAD grades an edit by the shape alone. NuoCAD's claim
   (P8, ask instead of guess; references bound by step id) is that an edit keeps what it did not touch, and this
   corpus is where that is measured on parts other people chose.
 - **The benchmark next.** The same cases become the task set for the agent-interface plan's eval (stage 4: fixed
@@ -190,9 +190,11 @@ On the edit alone:
    extrude, or retracting the step that made the feature. Never a rebuild from scratch: a case whose edit cannot be
    made that way is a finding, written in `selection.md`. The test holds the part of this a program can see: a
    rebuilt part has new faces, so check 6 fails unless `case.json` lists the old ones as lost.
-6. **Preservation.** Replaying the edited log leaves no orphan and no suspect row, unless `case.json` lists the ones
-   expected (removing a hole a later fillet used is meant to orphan that fillet's edge). Every role a face had before
-   the edit still resolves after it, unless `case.json` lists it as a face the edit takes away (`lost_faces`).
+6. **Preservation.** Replaying the edited log leaves no orphan, unless `case.json` lists the ones expected (removing a
+   hole a later fillet used is meant to orphan that fillet's edge). Every role a face had before the edit still resolves
+   after it, unless `case.json` lists it as a face the edit takes away (`lost_faces`). A reference that resolves but
+   moved is not caught by itself, only by the shape it leaves (checks 2 to 4): the suspect row that would name it is not
+   built (`docs/design.md`, the table of conflict states), and joins this check when it is.
 
 ## Run time: a core set always, the rest on request
 

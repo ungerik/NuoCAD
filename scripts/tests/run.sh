@@ -188,6 +188,12 @@ for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.
   # shellcheck disable=SC2086
   expect "$name: unknown flag exits 2 with usage" 2 "usage" -- $s --no-such-flag
 done
+# Value: protects=what follows test.sh --bench reaches the runner, and its wrong usage exits 2 before a case runs;
+# fails_when=the stage turns a usage error into exit 1, or drops an argument; why_new=the loop above checks test.sh's own
+# flags; seam=none; no_claim=the cases themselves (scripts/test.sh --bench).
+expect "test.sh --bench: unknown flag exits 2 with usage" 2 "unknown argument: --no-such-flag" -- "$S/test.sh" --bench --no-such-flag
+expect "test.sh --bench: unknown record exits 2" 2 "no case no_such_record" -- "$S/test.sh" --bench no_such_record
+expect "test.sh --bench: a limit that is no number exits 2" 2 "takes a positive number" -- "$S/test.sh" --bench --limit soon
 
 # --- D5 sync against the fake repo (renames entry, pending event visible) ----------------------------------
 D=$(scratch sync)

@@ -87,7 +87,7 @@ function runCase(id: string, dir: string): Promise<Outcome> {
   // vitest fails a test over its own timeout (60 s in the config), which would keep a longer --limit from counting.
   const timeouts = [`--testTimeout=${limit * 1000}`, `--hookTimeout=${limit * 1000}`];
   return new Promise((done) => {
-    const child = spawn("bun", ["x", "vitest", "run", "--config", "vitest.bench.config.ts", "--reporter=default", "--reporter=json", `--outputFile.json=${report}`, ...timeouts], {
+    const child = spawn("bun", ["x", "vitest", "run", "--config", "tests/bench/vitest.config.ts", "--reporter=default", "--reporter=json", `--outputFile.json=${report}`, ...timeouts], {
       cwd: ROOT,
       env: { ...process.env, NUOCAD_BENCH_CASE: id },
       detached: true,

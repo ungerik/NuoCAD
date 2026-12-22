@@ -658,7 +658,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `docs/plans/2026-12-21-benchcad-corpus.md`. BenchCAD 1.0's edit records (CC-BY-4.0; an original part, an
   instruction and the edited part, both as STEP) become recorded sessions held exactly to the reference STEP files,
-  with the edit made as an amend or retract and checked for orphan and suspect rows. **Built 2026-12-22:** B0 (the lift
+  with the edit made as an amend or retract and checked for orphans (suspect rows once NuoCAD has them). **Built 2026-12-22:** B0 (the lift
   script, attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits); adding a case is in
   `tests/fixtures/benchcad/README.md`. **Left:** B3 (more records as commands
   are ported, and from the 339 candidates in `selection.md`; `code_gen` parts; QA reads). B4 (the agent-interface eval

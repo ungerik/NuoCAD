@@ -11,7 +11,7 @@ import type { Body, GeometryKernel } from "../src/kernel/types.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { casesIn, CORE, describeCase, describeScorer, FIXTURES, MAX_CORE, OPTIONAL, readCase } from "./bench/checks.js";
-import { benchcadIou, exactIou, gridIou } from "./bench/score.js";
+import { benchcadIou, exactIou, gridIou, readReference } from "./bench/score.js";
 import { box, kernel, solver, type BoxOptions } from "./support.js";
 
 describe("BenchCAD's core cases", () => {
@@ -80,6 +80,45 @@ describe("the BenchCAD scorer", () => {
     const blind = Object.create(kernel) as GeometryKernel;
     blind.boolean = (operation, target) => ({ body: operation === "intersect" ? null : target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 });
     expect(() => exactIou(blind, cube(0), cube(5))).toThrow(/the booleans are wrong/);
+  });
+
+  // Value: protects=booleans that fail or contradict each other are an error, not a score, and two that agree carry the
+  // one that fails; fails_when=a single answer is believed, or a failed intersection counts as an empty one;
+  // why_new=the booleans above agree with each other; seam=exactIou over a kernel with chosen booleans; no_claim=which
+  // parts OCCT fails on.
+  it("believes two booleans that agree, never one alone", () => {
+    const failing = (fails: (operation: string) => boolean) => {
+      const k = Object.create(kernel) as GeometryKernel;
+      k.boolean = (operation, target, tools) => {
+        if (fails(operation)) throw new Error("the kernel failed");
+        return kernel.boolean(operation, target, tools);
+      };
+      return k;
+    };
+    const [a, half] = [cube(0), cube(5)];
+    expect(exactIou(failing((o) => o === "intersect"), a, half).iou).toBeCloseTo(1 / 3, 9);
+    expect(() => exactIou(failing((o) => o === "cut"), a, half)).toThrow(/disagree on the volume in common \([\d.]+ mm³\); by sample points the IoU is 0\.33/);
+    expect(() => exactIou(failing(() => true), a, half)).toThrow(/all failed/);
+  });
+
+  // Value: protects=a reference is one closed solid or no reference: BenchCAD's image records hold some that are not;
+  // fails_when=the count or the closed check goes, and a case passes against half a part; why_new=the corpus's own files
+  // are all valid; seam=readReference over a kernel with a chosen STEP read; no_claim=how the kernel reads a STEP file.
+  it("refuses a file that is not one closed solid", () => {
+    const reading = (count: number, leftOut: number, measured: object = {}) => {
+      const k = Object.create(kernel) as GeometryKernel;
+      const body = cube(0);
+      k.readStep = () => ({ shapes: Array.from({ length: count }, () => ({ body })), leftOut }) as unknown as ReturnType<GeometryKernel["readStep"]>;
+      k.measure = (b) => ({ ...kernel.measure(b), ...measured });
+      return k;
+    };
+    const bytes = new Uint8Array();
+    expect(readReference(reading(1, 0), bytes).measures.volume_mm3).toBeCloseTo(1000, 6);
+    expect(() => readReference(reading(2, 0), bytes)).toThrow(/2 bodies and 0 loose/);
+    expect(() => readReference(reading(0, 3), bytes)).toThrow(/0 bodies and 3 loose/);
+    expect(() => readReference(reading(1, 1), bytes)).toThrow(/1 bodies and 1 loose/);
+    expect(() => readReference(reading(1, 0, { closed: false }), bytes)).toThrow(/no closed solid/);
+    expect(() => readReference(reading(1, 0, { volume_mm3: null }), bytes)).toThrow(/no closed solid/);
   });
 
   // Value: protects=the scorer reads BenchCAD's files as BenchCAD does: its voxel IoU, re-implemented, gives the records'

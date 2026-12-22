@@ -99,6 +99,35 @@ describe("solid.extrude taper", () => {
     }
   });
 
+  // Value: protects=both cones of a disc drafted to two sides are walls of its circle; fails_when=either is taken for a
+  // cap; why_new=the two-sided rows above are squares; seam=extrudeTopology's caps; no_claim=none beyond protects.
+  it("drafts a circle to two sides", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    circle(ops, [0, 0]);
+    const r = must(ops.solid.extrude({ distance: 20, distance2: 10, taper: 20, name: "Spindle" }, meta(ops, "a disc drafted both ways")));
+    expect(r.faces!.map((f) => f.role).sort()).toEqual(["bottom", "side:c1", "side:c1#2", "top"]);
+    const cone = (h: number) => {
+      const end = 5 + h * tan(20);
+      return (Math.PI * h * (25 + 5 * end + end * end)) / 3;
+    };
+    close(body(ops, "Spindle").volume_mm3!, cone(20) + cone(10));
+  });
+
+  // Value: protects=the wall of a tapered round hole keeps the role of its circle; fails_when=the wall is taken for a cap:
+  // nothing refuses the extrude then, since the check for a missing wall leaves out profiles with a hole; why_new=the
+  // disc above has no hole; seam=extrudeTopology's caps; no_claim=a hole of another shape than a circle.
+  it("keeps the role of a round hole's wall", () => {
+    for (const taper of [-20, 20]) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.rectangleTwoPoint({ p0: [-20, -20], p1: [20, 20] }, meta(ops, "the square")));
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 8 }, meta(ops, "the hole")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const r = must(ops.solid.extrude({ distance: 10, taper, name: "Ring" }, meta(ops, "a tapered block with a hole")));
+      expect(r.faces!.map((f) => f.role).sort(), `${taper} degrees`).toEqual(["bottom", "side:c1", "side:l1", "side:l2", "side:l3", "side:l4", "top"]);
+    }
+  });
+
   // Value: protects=upstream's refusals of a taper it cannot build: one that closes the profile before the far end, one on
   // two sides whose ends lie on one side of the plane, one with the second side Through All; NuoCAD's own of a spline or
   // ellipse wall; nothing lands; fails_when=a failed draft lands as a failed step, or OCCT's message leaks without why;

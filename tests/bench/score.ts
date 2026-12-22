@@ -1,7 +1,7 @@
 // How far one solid is from another, for BenchCAD's parts (docs/plans/2026-12-21-benchcad-corpus.md, "The checks"):
 // shared by the corpus's tests (tests/bench/checks.ts) and, later, the agent benchmark (step B4). It asks the kernel for
-// booleans on bodies of its own, so a recorded design never holds a reference body. Test code, not a command: whether
-// NuoCAD gets an `inspect.compare` is the plan's decision 3.
+// booleans on bodies of its own, so a recorded design never holds a reference body. Test code, not a command: the command
+// is a port of upstream's `inspect.compare` (TODOS.md, "Compare Bodies").
 //
 // Three measures, because each alone misleads:
 //   exactIou     the kernel's booleans, the parts where they stand: the tests' measure. OCCT's booleans sometimes answer
