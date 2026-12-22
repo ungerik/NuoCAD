@@ -100,7 +100,8 @@ tests/fixtures/benchcad/
     orig.step, gt.step       BenchCAD's files, unchanged
     orig.py, gt.py           BenchCAD's CadQuery, unchanged, for whoever writes or checks the calls file
 tests/sessions/benchcad-<record_id>.calls.json
-                             builds orig; from call `edit_from` on, the edit
+                             builds orig; from call `edit_from` on, the edit (the core set; the optional cases'
+                             are in tests/bench/sessions/, see "Run time")
 tests/benchcad.test.ts       the checks below, one `describe` per case
 tests/bench/score.ts         the comparison of two solids, shared by the tests and by B4
 scripts/benchcad-lift.py     fetches the records named in selection.md and writes the folders (network; never in
@@ -180,11 +181,39 @@ On the edit alone:
    table gave a face before the edit (`view.render` with `labels: "faces"`) still resolves after it, unless the face
    was the edit's target.
 
+## Run time: a core set always, the rest on request
+
+*(Decided 2026-12-22)* CI's check job takes 12 to 15 minutes of its 20, so the corpus is split:
+
+- **Core:** at most 40 cases, in every run of `scripts/test.sh` and CI; at most 2 s per case and 60 s together,
+  counted over all its checks. Their calls files live in `tests/sessions/`.
+- **Optional:** every other case, run by `scripts/test.sh --bench` only: by hand, nightly, or for a change to the
+  geometry code (`src/kernel/**`, `src/ops/replay.ts`). Their calls files live in a folder of their own
+  (`tests/bench/sessions/`), because everything in `tests/sessions/` runs every time. B0 adds the lane.
+- A port unit's BenchCAD cases go into the core while it has room, else into the optional set.
+
+Measured 2026-12-22 on an Apple M5 Pro, on 348 of the 469 gap-free edit records: reading both STEP files, measuring
+them and the exact IoU of check 3 took 0.13 s per record on average for the 284 that finished and are under 200 kB. A
+second of test work on that machine costs about a second of CI's wall time (687 s against 654 s for the suite). How
+long NuoCAD's own constructions of the parts take is not measured: 0.5 to 1.5 s per case is assumed from the 96
+recorded sessions (median 0.44 s, mean 1.48 s over all their checks). On that assumption ten cases add 6 to 16 s to
+CI, and all 388 records under 200 kB add 4 to 10 minutes. B1 replaces the assumption with measured times.
+
+Two findings for B0 and B1:
+
+- 18 of the 348 records did not finish within 10 s (bevel and helical gears, coil springs, a spline hub, a
+  propeller, a cotter pin). All but the cotter pin (26 kB) are over the 200 kB limit. The kernel cannot be
+  interrupted inside a boolean, so a time limit needs a process of its own.
+- The intersection failed on 14 records (pipe elbows, a venturi, a clevis, a bellows, a cotter pin among them), and
+  the exact IoU of `orig.step` against `gt.step` differed from the record's `iou` by more than 0.02 on 194 of 313.
+  B1 finds out why (how BenchCAD places and scales the two shapes before it compares them is the first thing to
+  check) before check 3's cross-check can hold.
+
 ## Steps
 
 | Step | What | Depends on | State |
 |---|---|---|---|
-| B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | planned; the gap count done once by hand 2026-12-21 (the table above, `TODOS.md`) |
+| B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), the optional lane `scripts/test.sh --bench`, `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | planned; the gap count done once by hand 2026-12-21 (the table above, `TODOS.md`) |
 | B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | planned |
 | B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | planned |
 | B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | planned |
@@ -204,7 +233,7 @@ STEP") is decision 3. If it does, B4 must withhold it from the agent under test,
 
 1. **Where the corpus lives.** *(Decided 2026-12-22)* In this public repository: BenchCAD's files under
    `tests/fixtures/benchcad/` with an attribution notice (`NOTICE.md`), so the tests run offline, and the
-   constructions as `tests/sessions/benchcad-*.calls.json`, so each gets the recorded-session checks and counts for
+   constructions of the core set as `tests/sessions/benchcad-*.calls.json`, so each gets the recorded-session checks and counts for
    the command coverage gate. Not taken: downloading the files when the tests run, or a folder of its own
    (`tests/benchcad/`) with its own replay checks.
 2. **BenchCAD 2.x (B5).** The Public set needs its evaluation-only terms accepted with a Hugging Face account, which
