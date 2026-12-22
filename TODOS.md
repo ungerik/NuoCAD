@@ -552,6 +552,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14); none is fixed yet. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
+## P1 — A pipe's two walls get one name when picked (2026-12-22)
+
+- **What:** `faceRefs` (`src/runtime/runtime.ts`) names a picked face by the first face of the topology whose centre lies
+  within 1e-6 mm. A bore and the outer wall round it have one centre, so both get the reference of whichever comes first:
+  on BenchCAD's pipe elbow the 10.55 mm bore is given as `side:c1`, the 21.1 mm outer wall's role. Tell them apart by the
+  normal too, as the requirements' faces are, and check the callers that match by centre alone.
+- **Why:** a feature put on the bore lands on the outer wall, or the other way round, without a word.
+- **Context:** found by a review of the BenchCAD checks; open `tests/bench/sessions/benchcad-t2med_pipe_elbow.nuocad` and
+  read the snapshot's `faces`. Bodies of every straight pipe should show it; write the session first.
+- **Effort:** CC S. **Priority:** P1. **Depends on:** nothing.
+
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
 
 - **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.

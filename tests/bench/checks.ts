@@ -8,12 +8,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Body } from "../../src/kernel/types.js";
-import { serializeLog } from "../../src/log/file.js";
 import type { State } from "../../src/ops/cadops.js";
 import { LogPlayer } from "../../src/ops/player.js";
 import type { ReplayState } from "../../src/ops/replay.js";
 import type { CallsFile } from "../../src/runtime/record.js";
-import { CadRuntime } from "../../src/runtime/runtime.js";
 import { load } from "../sessions-recorded.js";
 import { kernel, solver } from "../support.js";
 import { benchcadIou, exactIou, gridIou, readReference, SAME_IOU } from "./score.js";
@@ -98,7 +96,7 @@ function faceName(ref: { readonly step: string; readonly role?: string }): strin
 /** The design after the recording's calls before `upTo` (after all of them without it), which steps asked since `from`. */
 function build(file: string, { upTo, from = 0 }: { readonly upTo?: number; readonly from?: number }): Built {
   const { calls } = JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, CALLS), "utf8")) as CallsFile;
-  const { log, entries, assets } = load(file);
+  const { entries, assets } = load(file);
   // A call that lands makes one entry; a read or a refused call makes none.
   const landed = calls.map((c) => "call" in c && c.refused === undefined);
   expect(entries.length, "one entry per call that lands").toBe(landed.filter(Boolean).length);
@@ -112,18 +110,13 @@ function build(file: string, { upTo, from = 0 }: { readonly upTo?: number; reado
   expect(state.bodies.map((b) => b.name), "one body").toHaveLength(1);
   const { body } = [...(ops as unknown as { state: ReplayState }).state.bodies.values()][0]!;
 
-  // The faces' references as the app and the view tools give them for a picked or labelled face.
-  const rt = new CadRuntime(kernel, solver);
-  rt.handle({ kind: "open", log: serializeLog(log.entries.slice(0, count), log.header.saved, log.header.app), assets: {} });
-  const snap = rt.handle({ kind: "snapshot" });
-  if (snap.kind !== "snapshot") throw new Error(`the runtime answered ${snap.kind} to a snapshot`);
   const callOf = new Map<string, number>();
   let next = 0;
   landed.forEach((yes, i) => {
     const entry = yes ? entries[next++]! : null;
     if (entry?.kind === "op") callOf.set(entry.stepId, i);
   });
-  const names = snap.snapshot.bodies.flatMap((b) => b.faces.map((f) => (f.ref ? faceName(f.ref) : null))).filter((n) => n !== null);
+  const names = ops.displayBodies().flatMap((b) => (b.topology?.faces ?? []).map((f) => faceName({ step: b.step, role: f.role }))).filter((n) => n !== null);
   const faces = names.map((n) => n.replace(new RegExp(STEP_ID, "g"), (id) => (callOf.has(id) ? `$${callOf.get(id)}` : id))).sort();
   return { state, body, faces, asked: [...asked].sort() };
 }

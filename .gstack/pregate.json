@@ -13,6 +13,8 @@
     "tests/oracle/**": ["tests/oracle.test.ts", "tests/params-schema.test.ts", "tests/sketch-dof.test.ts"],
     "tests/fixtures/images/**": ["tests/image-decode.test.ts", "tests/image-orientation.test.ts"],
     "tests/fixtures/bridge/**": ["tests/bridge.test.ts"],
+    "tests/bench/**": ["tests/benchcad.test.ts"],
+    "tests/fixtures/benchcad/**": ["tests/benchcad.test.ts"],
     "tests/svg-fuzz/**": ["tests/svg-fuzz.test.ts", "tests/svg-filter.test.ts"],
     "vite.config.ts": [],
     "vite.lib.config.ts": ["tests/library.test.ts", "tests/mount.test.ts"],

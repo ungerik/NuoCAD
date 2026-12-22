@@ -106,9 +106,15 @@ function runCase(id: string, dir: string): Promise<Outcome> {
       if (child.pid !== undefined) running.delete(child.pid);
       let seconds: number | null = null;
       if (!late && fs.existsSync(report)) {
-        const { testResults } = JSON.parse(fs.readFileSync(report, "utf8")) as { testResults: { assertionResults: { ancestorTitles: string[]; duration?: number | null }[] }[] };
-        // The scorer's check of a case is no part of what the core runs for it (tests/benchcad.test.ts), so not of its budget.
-        seconds = testResults.flatMap((f) => f.assertionResults).filter((t) => !core || t.ancestorTitles[0] !== "scorer").reduce((sum, t) => sum + (t.duration ?? 0), 0) / 1000;
+        try {
+          const { testResults } = JSON.parse(fs.readFileSync(report, "utf8")) as { testResults: { assertionResults: { ancestorTitles: string[]; duration?: number | null }[] }[] };
+          // The budget is the case's own checks. The scorer's check runs here for every case, in tests/benchcad.test.ts for two.
+          seconds = testResults.flatMap((f) => f.assertionResults).filter((t) => !core || t.ancestorTitles[0] !== "scorer").reduce((sum, t) => sum + (t.duration ?? 0), 0) / 1000;
+        } catch (e) {
+          // vitest died while it wrote the report. Thrown on, this would end the script and leave the other cases running.
+          text += `\nno readable report: ${(e as Error).message}`;
+          ok = false;
+        }
       }
       done({ id, ok: ok && !late, seconds, text: late ? `stopped after ${limit} s` : text });
     };

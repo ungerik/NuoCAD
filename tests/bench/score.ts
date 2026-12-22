@@ -6,7 +6,7 @@
 // Three measures, because each alone misleads:
 //   exactIou     the kernel's booleans, the parts where they stand: the tests' measure. OCCT's booleans sometimes answer
 //                a valid, wrong solid (an empty intersection of two bolts that differ by a slot), so an answer below 1 is
-//                held to the other two booleans and to gridIou.
+//                held to the other two booleans, and every answer to gridIou.
 //   gridIou      sample points on a grid, in or out by the parts' triangles: coarse, but no boolean is involved.
 //   benchcadIou  BenchCAD's own number: each part scaled to its own bounding box, 64 voxels a side, every voxel the
 //                surface touches counted as solid. It forgives position and size and flatters or punishes thin walls, so
@@ -45,9 +45,12 @@ export const SAME_IOU = 1 - 1e-6;
  *  (2026-12-22). */
 const GRID_ERROR = 0.02;
 
+/** Lines a side for the quick look at an answer of one shape: a tenth of a second for both parts of a case. */
+const QUICK_GRID = 50;
+
 /** The exact IoU of `a` and `b` by the kernel's booleans, or an error when they fail or contradict each other or the
- *  sample points. An answer of one shape (SAME_IOU) needs no second opinion: a wrong intersection loses volume, and it
- *  cannot equal both parts unless they are one. */
+ *  sample points. An answer of one shape (SAME_IOU) is held to a coarse grid of sample points only: an intersection that
+ *  hands back one of its operands says the same of two parts of equal volume. */
 export function exactIou(kernel: GeometryKernel, a: Body, b: Body): Iou {
   const va = kernel.measure(a).volume_mm3!, vb = kernel.measure(b).volume_mm3!;
   const slack = 1e-6 * Math.max(va, vb);
@@ -63,7 +66,7 @@ export function exactIou(kernel: GeometryKernel, a: Body, b: Body): Iou {
   };
   const iouOf = (common: number): Iou => ({ iou: common / (va + vb - common), extra: va - common, missing: vb - common });
   const common = left("intersect", a, b);
-  if (common !== null && common <= Math.min(va, vb) + slack && iouOf(common).iou >= SAME_IOU) return iouOf(common);
+  if (common !== null && common <= Math.min(va, vb) + slack && iouOf(common).iou >= SAME_IOU && gridIou(kernel, a, b, QUICK_GRID) >= 1 - GRID_ERROR) return iouOf(common);
   // The volume in common, said three ways; two that agree, and with the sample points too, are believed.
   const extra = left("cut", a, b), missing = left("cut", b, a);
   const said = [common, extra === null ? null : va - extra, missing === null ? null : vb - missing].filter((v) => v !== null && v >= -slack && v <= Math.min(va, vb) + slack) as number[];

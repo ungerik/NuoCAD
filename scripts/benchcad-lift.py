@@ -9,7 +9,8 @@ Reads BenchCAD's dataset at one pinned revision and writes the chosen records' f
 tests/fixtures/benchcad/. Needs the network once (fetch) and never runs in a test lane.
 BenchCAD's Python is only ever read as text, never run.
 
-  uv run scripts/benchcad-lift.py fetch                 downloads the edit records (114 MB) into the cache
+  uv run scripts/benchcad-lift.py fetch                 downloads the edit records (114 MB) and the families'
+                                                        standards into the cache
   uv run scripts/benchcad-lift.py list [--family F]     the records with their state, one line each
   uv run scripts/benchcad-lift.py show <record_id>      a record's instruction, code and what its edit changed
   uv run scripts/benchcad-lift.py lift <record_id>...   writes the records' folders (--out DIR: elsewhere; --all: every
@@ -92,10 +93,10 @@ def fetch() -> Path:
     file = CACHE / "edit_bench.parquet"
     if not file.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
-        part = file.with_suffix(".part")
+        part = file.with_suffix(f".{os.getpid()}.part")
         print(f"downloading {EDITS} at {REVISION[:8]} (114 MB) to {file}", file=sys.stderr)
         urllib.request.urlretrieve(f"https://huggingface.co/datasets/{DATASET}/resolve/{REVISION}/{EDITS}", part)
-        part.rename(file)
+        part.replace(file)
     with file.open("rb") as f:
         got = hashlib.file_digest(f, "sha256").hexdigest()
     if got != EDITS_SHA256:
@@ -204,9 +205,9 @@ def notes() -> dict[str, str]:
         return {}
     found: dict[str, str] = {}
     for line in SELECTION.read_text().splitlines():
-        m = re.fullmatch(r"\|\s*`(\w+)`\s*\|[^|]*\|[^|]*\|(.*)\|\s*", line)
+        m = re.fullmatch(r"\s*\|\s*`(\w+)`\s*\|[^|]*\|[^|]*\|(.*)\|\s*", line)
         if not m:
-            if re.match(r"\|\s*`", line):
+            if re.match(r"\s*\|?\s*`\w+`\s*\|", line):
                 refuse(f"selection.md has a row that is no `| record | edit | state | note |`: {line}")
             continue
         note = m[2].strip()
@@ -288,6 +289,7 @@ def main() -> None:
     a = p.parse_args()
     if a.cmd == "fetch":
         print(fetch())
+        standards()
     elif a.cmd == "list":
         cmd_list(a.family)
     elif a.cmd == "show":
@@ -302,4 +304,5 @@ def main() -> None:
         cmd_gaps()
 
 
-main()
+if __name__ == "__main__":
+    main()

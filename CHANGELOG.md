@@ -13,11 +13,15 @@ NuoCAD's commands and held exactly to reference STEP files. Not a port iteration
   part, an instruction and the edited part; `selection.md` says of all 748 records whether they are kept, candidates or
   why not; `README.md` says how to add a case. `scripts/benchcad-lift.py` downloads and lifts them.
 - **The checks (`tests/bench/`):** one closed solid; volume and area within 1e-8, the bounding box within 1e-6 mm; an exact
-  IoU by booleans with a second opinion; equal face and edge counts; and after the edit, no named face lost and no step
+  IoU by booleans with a second opinion (by sample points for the pipe elbow, where OCCT's booleans fail); equal face and
+  edge counts; and after the edit, no named face lost and no step
   asking that the case does not expect. All ten pass, originals and edits.
 - **Run time:** nine cases run with every `scripts/test.sh` (8 s together); the rest with `scripts/test.sh --bench`, each in
   a process of its own with a time limit.
-- **Fixed:** extruding a circle with a taper steeper than about 9° was refused, its conical wall taken for a cap.
+- **Fixed:** a tapered circle's conical wall was taken for a cap once its radius × sin(taper) passed about 1 mm (a radius of
+  8 mm at 9°, of 100 mm at 1°). A disc was refused; a larger profile with a round hole was built, the hole's wall named
+  `top` or `bottom`. **Saved designs with such a hole name those faces anew when they open:** a sketch or feature on the
+  extrude's top, its bottom or the hole's wall may ask for its face again, or stand on the cap where it stood on the wall.
 - `scripts/project-node.mjs` runs `scripts/project.ts` on Node, for recordings whose numbers Bun rounds differently.
 
 ## Unreleased: a sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)

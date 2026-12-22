@@ -80,6 +80,10 @@ describe("the BenchCAD scorer", () => {
     const blind = Object.create(kernel) as GeometryKernel;
     blind.boolean = (operation, target) => ({ body: operation === "intersect" ? null : target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 });
     expect(() => exactIou(blind, cube(0), cube(5))).toThrow(/the booleans are wrong/);
+    // The intersection hands back its target, as if the two were one: the sample points send it to the cuts.
+    const same = Object.create(kernel) as GeometryKernel;
+    same.boolean = (operation, target, tools) => (operation === "intersect" ? { body: target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 } : kernel.boolean(operation, target, tools));
+    expect(exactIou(same, cube(0), cube(5)).iou).toBeCloseTo(1 / 3, 9);
   });
 
   // Value: protects=booleans that fail or contradict each other are an error, not a score, and two that agree carry the

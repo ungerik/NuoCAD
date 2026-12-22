@@ -233,13 +233,15 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
 - **OCCT's booleans can be wrong without failing.** On 14 records the intersection throws or answers 0 for parts that
   overlap (pipe elbows, a venturi, clevises, a torus link, bolt slots). Hence check 3's second opinion; on 334 others
   the grid agrees within 0.009. Where the pair is the same shape twice and the booleans still fail, the case compares
-  sample points (`loosened`, only `t2med_pipe_elbow`).
+  sample points (`loosened`, only `t2med_pipe_elbow`). An intersection that hands back one of its operands would score 1,
+  so an answer of one shape is held to a coarser grid too.
 - **36 records whose code NuoCAD could run hold more than one solid** in a STEP file (every `ball_knob`: the shank
   touches the ball in a point), so they fail check 1 and are dropped.
 - **BenchCAD's reference can contradict its instruction.** `mounting_angle_box_x_f130_compute` moves the six holes it
   says it keeps. Read both programs before choosing a record.
-- **A bug in NuoCAD, fixed with this:** a circle extruded with a taper steeper than about 9° was refused, because its
-  conical wall was taken for a cap (`extrudeTopology`).
+- **A bug in NuoCAD, fixed with this:** a circle extruded with a taper was refused once its radius × sin(taper) passed
+  about 1 mm (a radius of 8 mm at 9°, of 100 mm at 1°), because its conical wall was taken for a cap (`extrudeTopology`).
+  A tapered round hole in a larger profile was not refused: its wall got a cap's name.
 - **CadQuery's tapered extrude is `distance · cos(taper)` high:** it measures the distance along the slanted wall.
 - **Record on Node.** The last digit of some cosines differs between Bun and Node, so a polygon recorded by Bun fails its
   re-record check. `scripts/project-node.mjs` records on Node.
