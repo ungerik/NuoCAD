@@ -134,6 +134,22 @@ describe("a demo's generated track", () => {
     expect(r.events.filter((e) => e.kind === "dialog" && e.dialog !== null).length).toBe(calls.length);
   });
 
+  it("keeps a Move/Copy card with an axis of its own, and drops one whose kept axis is no direction", () => {
+    const call = { op: "execute", id: "solid.move", params: { bodies: ["A"], axis: [1, 1, 0], angle: 30 } };
+    const log = '{"kind":"header"}\n{"entry":{"operationId":"op-0"}}\n';
+    const text = demoTrack([{ rev: 0, say: "s", sketch: null, call: call as never }], log);
+    const cards = (t: string) => {
+      const r = parseTrack(t, logIdOf(log));
+      if (!r.ok) throw new Error(r.what);
+      return r.events.flatMap((e) => (e.kind === "dialog" && e.dialog !== null ? [e.dialog] : []));
+    };
+    expect(cards(text)).toMatchObject([{ kind: "moveBodies", axis: "kept", keptAxis: [1, 1, 0] }]);
+    // The dialog lists the kept axis while another is chosen too, so its shape is checked either way.
+    const bad = text.replace('"axis":"kept"', '"axis":"X"').replace('"keptAxis":[1,1,0]', '"keptAxis":"no"');
+    expect(bad).toContain('"keptAxis":"no"');
+    expect(cards(bad)).toEqual([]);
+  });
+
   // Value: protects=a generated step that picks in the model points where a person would: a sketch on a face at the
   // face's centre, an extrude's region picked by a point at that point, a combine's bodies at their middles, and a
   // fillet's edge at its midpoint even after a combine renamed the edge's role; fails_when=picksOf finds no part for a

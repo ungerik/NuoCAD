@@ -3764,7 +3764,7 @@ export class PilotCadOps implements CadOps {
       const snapNow = new Map<string, Snap>();
       const snapsAt = new Map<string, ReadonlyMap<string, Snap>>();
       const holderOf = (maker: string): string | undefined => snapNow.get(maker)?.step ?? (landingIds.has(maker) ? fresh.get(maker) : undefined);
-      const sourceParts = this.state.parts;
+      const sourceParts = this.state.parts, sourceMotions = this.state.motions;
       const makersOf = (t: string) => [t, ...(sourceParts.get(t) ?? []).map((x) => x.maker)];
       // A step `t` a role names whose faces a snapshot had replaced where the copy's producer landed (`at`).
       const superseded = (t: string, at: ReadonlyMap<string, Snap>) => {
@@ -3781,13 +3781,16 @@ export class PilotCadOps implements CadOps {
         target: (producer, role, part) => {
           if (!part) return undefined;
           const now = snapNow.get(part.maker);
-          if (!landingIds.has(producer)) return now ? { step: now.step, maker: now.step } : undefined;
+          // The snapshot holds the body as it stood right after the step at `index`.
+          const frozen = now && { step: now.step, maker: now.step, before: now.index + 1 };
+          if (!landingIds.has(producer)) return frozen;
           const at = snapsAt.get(producer) ?? new Map<string, Snap>();
           const then = at.get(part.maker);
-          if (now && now !== then) return { step: now.step, maker: now.step };
+          if (now !== then && frozen) return frozen;
           if (then || (role !== undefined && (role.match(STEP_IDS_IN) ?? []).some((t) => superseded(t, at)))) return { step: fresh.get(producer)!, maker: then?.step ?? fresh.get(part.maker) ?? part.maker };
           return undefined;
         },
+        placed: (part, before) => this.replayer.partAt(part, sourceMotions, before),
         reads: this.replayer,
         labelOf: sourceLabel,
         rebound: new Set(),
@@ -4419,7 +4422,8 @@ export class PilotCadOps implements CadOps {
         const origComp = this.stepComponentOf(s.stepId);
         for (const prev of liveSteps) {
           if (prev === s) break;
-          if (!BODY_MAKERS.has(prev.command) || moving.has(prev.stepId)) continue;
+          // A move or a mirror that changes its bodies in place makes no body of its own.
+          if (!BODY_MAKERS.has(prev.command) || changesInPlace(prev.command, prev.params) || moving.has(prev.stepId)) continue;
           if (this.stepComponentOf(prev.stepId) === origComp) {
             return componentRefused("component.move_features", "/features", `cannot move implicit-target ${s.command} (${labelOf(s.stepId)}) while another body (${labelOf(prev.stepId)}) stays in its original component; move that body too or set explicit targets`);
           }
@@ -5334,7 +5338,7 @@ export class PilotCadOps implements CadOps {
         if (canonical(named) !== canonical(choice.rebind)) decided = { rebind: named as EntityRef };
       } else if ("rebind" in choice && surfaceKind && owner) {
         // Checked as the tool checks its own faces or edges, built before it; recorded by role.
-        const named = this.surfaceRefs("resolve", "/choice/rebind", surfaceKind, [choice.rebind], motionKind ? this.refComponent(choice.rebind, motionKind === "face" ? "faces" : "edges") : ownerComp);
+        const named = this.surfaceRefs("resolve", "/choice/rebind", surfaceKind, [choice.rebind], motionKind ? this.refComponent(choice.rebind, motionKind === "face" ? "faces" : "edges") : ownerComp, true);
         if (!named.ok) return named;
         const to = named.value.refs[0]!;
         const order = this.folded.steps.map((s) => s.stepId);
@@ -7791,13 +7795,14 @@ export class PilotCadOps implements CadOps {
   /**
    * A surface tool's faces or edges (`kind`): each `{step, role}` (or `{step, index}`, recorded by its role) of a step
    * whose roles are stable, on a body of the active component, each once; with the maker of the body each is on.
+   * `single`: the param holds one reference, not a list, so `pointer` is that reference's own.
    */
-  private surfaceRefs(id: string, pointer: string, kind: "face" | "edge", list: readonly unknown[], comp: string = this._activeComponent): Result<{ refs: EntityRef[]; makers: string[] }> {
+  private surfaceRefs(id: string, pointer: string, kind: "face" | "edge", list: readonly unknown[], comp: string = this._activeComponent, single = false): Result<{ refs: EntityRef[]; makers: string[] }> {
     const refs: EntityRef[] = [];
     const makers: string[] = [];
     for (const [i, raw] of list.entries()) {
       const ref = raw as EntityRef;
-      const at = `${pointer}/${i}`;
+      const at = single ? pointer : `${pointer}/${i}`;
       const producer = this.state.steps.find((s) => s.stepId === ref.step);
       if (!producer?.topology) return fail({ ...this.unknownProducer(ref), context: { pointer: at, ref } });
       const unstable = positionalRoles(id, `${at}/step`, producer, kind, ref.step);
@@ -8875,14 +8880,17 @@ export class PilotCadOps implements CadOps {
     });
     if (copies.length === 1) return this.landTried(id, copies[0]!.params, meta, copies[0]!.decided);
     return this.inUnit(meta, (next) => this.chained(() => {
+      const before = this.state;
       const made: OpResult[] = [];
       for (const c of copies) {
         const r = this.landTried(id, c.params, next(), c.decided);
         if (!r.ok) return r;
         made.push(r.value);
       }
-      const last = made.at(-1)!;
-      return ok({ ...last, operationId: meta.operationId, features: made.map((r) => r.feature), created_bodies: copies.map((c) => c.params.name), warnings: [...new Set(made.flatMap((r) => r.warnings))] });
+      // What the copies changed together, not the last one alone.
+      const { changed: _changed, notices: _notices, ...last } = made.at(-1)!;
+      void _changed, void _notices;
+      return ok({ ...last, ...this.changeReport(before, this.state, this.log.all().at(-1)!.entry), operationId: meta.operationId, features: made.map((r) => r.feature), created_bodies: copies.map((c) => c.params.name), warnings: [...new Set(made.flatMap((r) => r.warnings))] });
     }));
   }
 
@@ -8905,7 +8913,7 @@ export class PilotCadOps implements CadOps {
     for (const { key, path, kind, ref } of motionRefs(command, params)) {
       const held = stepId === undefined ? undefined : this.folded.steps.find((s) => s.stepId === stepId)?.params[key];
       if (canonical(held ?? null) === canonical(params[key])) continue;
-      const named = this.surfaceRefs(id, path, kind, [ref], this.refComponent(ref, kind === "face" ? "faces" : "edges"));
+      const named = this.surfaceRefs(id, path, kind, [ref], this.refComponent(ref, kind === "face" ? "faces" : "edges"), true);
       if (!named.ok) return named;
       if (stepId !== undefined) {
         const order = this.folded.steps.map((s) => s.stepId);

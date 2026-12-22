@@ -307,8 +307,9 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** Three short texts (Move/Copy's 3D Manipulator fields). */
 const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3 && (v as unknown[]).every((t) => str(t) && (t as string).length <= 200);
-/** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
+/** The bodies picked into Move/Copy or Mirror, by name. */
 const bodyNamesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((t) => str(t) && t.length <= 200);
+/** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
 /** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
 const operationOk = (d: Record<string, unknown>): boolean =>
@@ -391,7 +392,7 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["editing"] === undefined || str(d["editing"]));
     case "moveBodies":
       return bodyNamesOk(d["bodies"]) && ["x", "y", "z", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
-        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || (d["axis"] === "kept" && v3(d["keptAxis"])))
+        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || (d["axis"] === "kept" && d["keptAxis"] !== undefined)) && (d["keptAxis"] === undefined || v3(d["keptAxis"]))
         && (d["about"] === null || (obj(d["about"]) && str(d["about"]["label"]) && obj(d["about"]["ref"])))
         && typeof d["copy"] === "boolean" && (d["active"] === "bodies" || d["active"] === "about") && (d["editing"] === undefined || str(d["editing"]));
     case "mirrorBodies":

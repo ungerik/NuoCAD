@@ -284,6 +284,9 @@ describe("solid.move copy", () => {
     expect(c.features).toHaveLength(2);
     expect(c.created_bodies).toEqual(["A (2)", "B (2)"]);
     expectBox(ops, "B (2)", [100, 50, 0], [120, 70, 20]);
+    // The reply reports every copy the call made, not the last one alone.
+    expect(c.changed!.bodies!.map((b) => [b.name, b.change])).toEqual([["A (2)", "created"], ["B (2)", "created"]]);
+    expect(c.changed!.steps).toBeUndefined();
     const again = must(move(ops, { bodies: ["A", "B"], translate: [0, 100, 0], copy: true }));
     expect(again.created_bodies).toEqual(["A (3)", "B (3)"]);
     must(ops.undo(meta(ops, "back")));
@@ -404,6 +407,42 @@ describe("solid.move beside other commands", () => {
     expectReopens(ops);
   });
 
+  it("a pasted copy finds an edge named before a step outside the component moved its body", () => {
+    // Moved by less than its width, by exactly its width (where another face then stands at the old place) and clear of it.
+    for (const dx of [7, 40, 500]) {
+      const ops = fresh();
+      const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+      const { extrude } = box(ops);
+      must(ops.component.activate({ component: "root" }, meta(ops, "the design")));
+      must(move(ops, { bodies: ["Box"], translate: [dx, 0, 0] }));
+      must(ops.component.activate({ component: part }, meta(ops, "the part")));
+      must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l2|top" }], radius: 3 }, meta(ops, "round it")));
+      must(ops.component.pasteNew({ component: part, translate: [0, 200, 0] }, meta(ops, "an independent copy")));
+      expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+      const [box1, copy] = ops.getState().bodies.map((b) => b.measures);
+      expect(copy!.volume_mm3).toBeCloseTo(box1!.volume_mm3!, 6);
+      expectClose(copy!.center_of_mass!, box1!.center_of_mass!, 1e-6); // each in its own component's coordinates
+    }
+  });
+
+  it("component.move_features takes a body and a cut that names no target, and leaves the body's move where it is", () => {
+    const ops = fresh();
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    must(ops.component.activate({ component: "root" }, meta(ops, "the design")));
+    const { sketch, extrude } = box(ops);
+    must(move(ops, { bodies: ["Box"], translate: [5, 0, 0] }));
+    const pocket = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a pocket")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, 5], p1: [15, 10] }, meta(ops, "its outline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const cut = must(ops.solid.extrude({ distance: 4, operation: "cut" }, meta(ops, "cut it")));
+    must(ops.component.moveFeatures({ features: [sketch.feature, extrude.feature, pocket.feature, cut.feature], component: part }, meta(ops, "into the part")));
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    expect(ops.getState().bodies.map((b) => b.component)).toEqual([part]);
+    expectBox(ops, "Box", [5, 0, 0], [45, 30, 20]);
+    expect(measures(ops, "Box").volume_mm3).toBeCloseTo(24000 - 100, 6);
+    expectReopens(ops);
+  });
+
   it("a cut that split a face, and a combine that took a body in, are found through a move", () => {
     const ops = fresh();
     const a = box(ops, { name: "A" }).extrude;
@@ -437,6 +476,8 @@ describe("solid.move refuses", () => {
     no({ bodies: ["Box"], tolerance: 0.1, translate: [1, 0, 0] }, /tolerance/);
     no({ bodies: ["Box"], about: { edge: { step: extrude.feature, role: "nope" } }, angle: 10 }, /axis/);
     no({ bodies: ["Box"], translate: [1, 0, 0], name: "Other" }, /name.*without copy/);
+    // A refusal of the edge or face points at it, not into a list.
+    expect(refused(ops.execute("solid.mirror", { bodies: ["Box"], plane: { face: { step: "x", role: "top" } } }, meta(ops, "bad")), "UnresolvedReference").context["pointer"]).toBe("/plane/face");
     no({ bodies: ["Box"], translate: [1, 0, 0], occurrences: ["o"] }, /occurrence\.copy/);
     no({ bodies: ["Box"], translate: [1, 0, 0], carry: ["p"] }, /construction/);
     no({ bodies: ["Box"], translate: [1, 0, 0], leave: ["p"] }, /construction/);

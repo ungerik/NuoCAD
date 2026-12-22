@@ -6019,9 +6019,9 @@ export class Replayer {
   }
 }
 
-/** Per fold, what each sketch session's projections read (Replayer.sessionReads). */
 /** How near (mm) a body must come to a mirror plane to touch its image: twice the kernel's tolerance, as upstream. */
 const MIRROR_TOUCH = 2e-7;
+/** Per fold, what each sketch session's projections read (Replayer.sessionReads). */
 const SESSION_READS = new WeakMap<Folded, Map<string, string[]>>();
 
 /** Each step's session opener, worked out once per fold (one pass over the log): replay asks for every sketch step and
