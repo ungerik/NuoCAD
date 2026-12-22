@@ -13,6 +13,8 @@ import { offsetDimensionPoints } from "../../sketch/offset";
 import { edgeFrame } from "../../sketch/edgeDimension";
 
 type S = { x: number; y: number };
+/** A line's two ends (sketch coordinates). */
+type Seg = readonly [P2, P2];
 
 export interface Glyph {
   readonly id: string;
@@ -509,57 +511,45 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
         }
         break;
       }
+      // The arc in the sector between the two rays, a ray along each measured line, and arrows at the arc's ends (dims.rs
+      // dim_frame_at and dim_layout_sized, DimFrame::Angular).
       case "angle":
       case "line_angle": {
-        let o: P2, a0: number, sweep: number;
-        if (k.kind === "line_angle") {
-          const l = sk.curves.find((x) => x.id === k.curve);
-          if (l?.type !== "line") return null;
-          const s = P(l.start);
-          if (!s) return null;
-          o = s, a0 = 0, sweep = value;
+        const f = angleFrame(sk, k, value, at);
+        if (!f) return null;
+        const { vertex: o, a0, sweep, reach } = f;
+        const on = (t: number, r: number): P2 => [o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)];
+        const arrowLen = 9 * px, over = 4 * px;
+        at ??= on(a0 + sweep / 2, 48 * px);
+        const d: P2 = [at[0] - o[0], at[1] - o[1]], l = Math.hypot(d[0], d[1]);
+        if (l > 0) away = [d[0] / l, d[1] / l];
+        const r = Math.max(l, arrowLen), a1 = a0 + sweep;
+        // Each ray runs out past the arc, or on to the line it measures: lines that do not meet have their vertex where
+        // their extensions cross, and the rays keep the dimension attached to them (upstream #15610).
+        for (const [t, line] of [[a0, reach[0]], [a1, reach[1]]] as const) {
+          const along = line ? rayReach(o, [Math.cos(t), Math.sin(t)], line) : 0;
+          seg(on(t, along < 0 ? along : Math.min(r * 0.15, 9 * px)), on(t, along > r + over ? along : r + over));
+        }
+        const arc = (from: number, by: number) => {
+          const n = Math.min(200, Math.max(2, Math.ceil(by / 0.08)));
+          const pts = Array.from({ length: n + 1 }, (_, i) => project(on(from + (by * i) / n, r))).filter((x): x is S => x !== null);
+          if (pts.length > 1) arcs.push(pts);
+        };
+        /** An arrow at angle `t` of the arc, pointing counter-clockwise (`way` 1) or clockwise (-1) along it. */
+        const tip = (t: number, way: 1 | -1) => {
+          const q = on(t, r);
+          arrow(q, [q[0] + way * Math.sin(t) * arrowLen, q[1] - way * Math.cos(t) * arrowLen]);
+        };
+        if (r * sweep > 2.5 * arrowLen) {
+          arc(a0, sweep), tip(a0, -1), tip(a1, 1);
         } else {
-          const la = sk.curves.find((x) => x.id === k.a), lb = sk.curves.find((x) => x.id === k.b);
-          if (la?.type !== "line" || lb?.type !== "line") return null;
-          const [a0p, a1p, b0p, b1p] = [P(la.start), P(la.end), P(lb.start), P(lb.end)];
-          if (!a0p || !a1p || !b0p || !b1p) return null;
-          const da: P2 = [a1p[0] - a0p[0], a1p[1] - a0p[1]];
-          let db: P2 = [b1p[0] - b0p[0], b1p[1] - b0p[1]];
-          if (k.flip) db = [-db[0], -db[1]];
-          const den = da[0] * db[1] - da[1] * db[0];
-          // Where the lines cross (parallel: between them).
-          o = Math.abs(den) < 1e-12 ? a0p : (() => {
-            const t = ((b0p[0] - a0p[0]) * db[1] - (b0p[1] - a0p[1]) * db[0]) / den;
-            return [a0p[0] + da[0] * t, a0p[1] + da[1] * t] as P2;
-          })();
-          a0 = Math.atan2(da[1], da[0]);
-          sweep = value;
+          // Too narrow for its arrows: they stand outside the sector, pointing in.
+          const tail = (2 * arrowLen) / r;
+          arc(a0 - tail, sweep + 2 * tail), tip(a0, 1), tip(a1, -1);
         }
-        // A text in the vertically opposite sector draws the arc there, not across from it (#11800, upstream d089302e1).
-        if (at && k.kind === "angle") {
-          const within = (t: number, from: number) => {
-            const tau = 2 * Math.PI, d = (((sweep >= 0 ? t - from : from - t) % tau) + tau) % tau;
-            return d <= Math.abs(sweep) + 1e-12;
-          };
-          const t = Math.atan2(at[1] - o[1], at[0] - o[0]);
-          if (!within(t, a0) && within(t, a0 + Math.PI)) a0 += Math.PI;
-        }
-        const r = at ? Math.hypot(at[0] - o[0], at[1] - o[1]) : 40 * px;
-        at ??= [o[0] + r * Math.cos(a0 + sweep / 2), o[1] + r * Math.sin(a0 + sweep / 2)];
-        {
-          const l = Math.hypot(at[0] - o[0], at[1] - o[1]) || 1;
-          away = [(at[0] - o[0]) / l, (at[1] - o[1]) / l];
-        }
-        const n = Math.max(4, Math.ceil(Math.abs(sweep) / (Math.PI / 36)));
-        const arc: S[] = [];
-        for (let i = 0; i <= n; i++) {
-          const t = a0 + (sweep * i) / n, s = project([o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)]);
-          if (s) arc.push(s);
-        }
-        arcs.push(arc);
-        const end = (t: number, dt: number): [P2, P2] => [[o[0] + r * Math.cos(t), o[1] + r * Math.sin(t)], [o[0] + r * Math.cos(t + dt), o[1] + r * Math.sin(t + dt)]];
-        const e0 = end(a0, 0.05 * Math.sign(sweep || 1)), e1 = end(a0 + sweep, -0.05 * Math.sign(sweep || 1));
-        arrow(e0[0], e0[1]), arrow(e1[0], e1[1]);
+        // A text beyond the sector: the arc reaches round to it, the shorter way.
+        const ta = turn(Math.atan2(d[1], d[0]) - a0);
+        if (l > 0 && ta > sweep) ta - sweep < 2 * Math.PI - ta ? arc(a1, ta - sweep) : arc(a0 + ta, 2 * Math.PI - ta);
         break;
       }
       case "radius_gap": {
@@ -597,6 +587,62 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
     if (!sat || !at) return null;
     return { view: { id: c.id, text, driven: c.driven, at: sat, half, lines, arrows, arcs }, at, away };
   }
+}
+
+/** An angle in [0, 2π). */
+const turn = (t: number): number => ((t % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+
+/** Where an angle is drawn: its vertex, the direction `a0` its arc starts at, counter-clockwise by `sweep`, and the
+ *  measured lines its two rays reach (null: the x direction of a line's own angle). Two lines make the same angle in two
+ *  opposite sectors around their crossing: the arc goes in the one the text at `textAt` sits in (upstream #11800),
+ *  otherwise in the one whose rays point at the lines (dims.rs dim_frame, dim_frame_at, dim_reach). */
+function angleFrame(sk: SketchView, k: Extract<DimensionKind, { kind: "angle" | "line_angle" }>, value: number, textAt: P2 | null): { vertex: P2; a0: number; sweep: number; reach: readonly [Seg | null, Seg | null] } | null {
+  const ends = (id: string): Seg | null => {
+    const l = sk.curves.find((x) => x.id === id);
+    if (l?.type !== "line") return null;
+    const a = pointAt(sk, l.start), b = pointAt(sk, l.end);
+    return a && b ? [a, b] : null;
+  };
+  if (k.kind === "line_angle") {
+    const l = ends(k.curve);
+    if (!l) return null;
+    // Below the x direction for a negative angle.
+    return { vertex: l[0], a0: value < 0 ? value : 0, sweep: turn(Math.abs(value)), reach: [null, null] };
+  }
+  const la = ends(k.a), lb = ends(k.b);
+  if (!la || !lb) return null;
+  const unit = ([a, b]: Seg, or: P2): P2 => {
+    const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]);
+    return l > 0 ? [d[0] / l, d[1] / l] : or;
+  };
+  const mid = ([a, b]: Seg): P2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const da = unit(la, [1, 0]), ub = unit(lb, [0, 1]), db: P2 = k.flip ? [-ub[0], -ub[1]] : ub;
+  const den = da[0] * db[1] - da[1] * db[0], ma = mid(la), mb = mid(lb);
+  let vertex: P2;
+  if (Math.abs(den) < 1e-12) vertex = [(ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2];
+  else {
+    const t = ((lb[0][0] - la[0][0]) * db[1] - (lb[0][1] - la[0][1]) * db[0]) / den;
+    vertex = [la[0][0] + da[0] * t, la[0][1] + da[1] * t];
+  }
+  const toLines = (ma[0] - vertex[0]) * da[0] + (ma[1] - vertex[1]) * da[1] + (mb[0] - vertex[0]) * db[0] + (mb[1] - vertex[1]) * db[1];
+  let a0 = Math.atan2(da[1], da[0]) + (toLines >= 0 ? 0 : Math.PI);
+  const sweep = turn(Math.atan2(den, da[0] * db[0] + da[1] * db[1]));
+  if (textAt) {
+    const t: P2 = [textAt[0] - vertex[0], textAt[1] - vertex[1]];
+    const within = (from: number) => Math.hypot(t[0], t[1]) > 1e-12 && turn(Math.atan2(t[1], t[0]) - from) <= sweep;
+    if (!within(a0) && within(a0 + Math.PI)) a0 += Math.PI;
+  }
+  return { vertex, a0, sweep, reach: [la, lb] };
+}
+
+/** How far the ray from `vertex` along the unit `u` reaches the segment `s`: the distance to its nearest point, negative
+ *  behind the vertex, 0 when the segment is not on the ray's line (dims.rs ray_reach). */
+function rayReach(vertex: P2, u: P2, [a, b]: Seg): number {
+  const d: P2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2;
+  const t = l2 > 1e-24 ? Math.min(1, Math.max(0, ((vertex[0] - a[0]) * d[0] + (vertex[1] - a[1]) * d[1]) / l2)) : 0;
+  const v: P2 = [a[0] + d[0] * t - vertex[0], a[1] + d[1] * t - vertex[1]];
+  const along = v[0] * u[0] + v[1] * u[1];
+  return Math.hypot(v[0] - u[0] * along, v[1] - u[1] * along) > 1e-6 * (1 + Math.abs(along)) ? 0 : along;
 }
 
 /** The arc around `c` from the nearer end of the arc (`start`, counter-clockwise by `sweep`) round to angle `at` and

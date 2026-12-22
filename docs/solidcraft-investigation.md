@@ -513,7 +513,7 @@ refusing stale writes; (2) engineering knowledge as executable, assertion-checke
 *which* part to build (the survey finds no shipping system holding knowledge that way); (3)
 "ask, don't guess": an unresolvable reference is a conflict with a structured resolution path, not
 a nearest-face guess (BenchCAD: ~64% of nominally successful LLM edits silently corrupt unrelated
-features; solidcraft's own fallback marks such hits "unverified" and continues).
+features, a figure not found in the paper on 2026-12-21; solidcraft's own fallback marks such hits "unverified" and continues).
 
 First adopter and the outcome that earns adoption: the owner's own aircraft-rib workflow
 (`docs/design.md`, `parts/aircraft/rib.solid-sheet.md`), and before it, per the gate's uc4c, a
