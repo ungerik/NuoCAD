@@ -53,7 +53,7 @@ import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, 
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
-import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, uniqueBodyName } from "./bodyMotion.js";
+import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, roleParts, uniqueBodyName } from "./bodyMotion.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
@@ -2337,7 +2337,7 @@ export class PilotCadOps implements CadOps {
         if (held.body.kind === "surface") return fail(badParams(id, "/body", `a closed mesh body: ${name} is a mesh surface (${held.body.defects.open} open edges${held.body.defects.overShared ? `, ${held.body.defects.overShared} over-shared` : ""}), which encloses no volume; import it again with a larger gap to close it`, name));
         const p: Record<string, unknown> = { body: name };
         for (const k of ["tolerance", "method", "repair"] as const) if (params[k] !== undefined) p[k] = params[k];
-        return this.appendOp(id, p, meta, this.mintStep(), { body: held.step, ...this.makerOfSeveral(held) });
+        return this.appendOp(id, p, meta, this.mintStep(), { body: held.step, ...this.boundMaker(held) });
       }),
   };
 
@@ -5334,8 +5334,9 @@ export class PilotCadOps implements CadOps {
             ? this.holeTo("resolve", owner.params, { [kind]: choice.rebind }, owner.stepId, ownerComp)
             : this.extrudeTo("resolve", String(owner.params["sketch"]), { [kind]: choice.rebind }, owner.stepId);
         if (!to.ok) return to;
-        const named = to.value[kind];
-        if (canonical(named) !== canonical(choice.rebind)) decided = { rebind: named as EntityRef };
+        const named = to.value[kind] as EntityRef;
+        const placement = owner.command === "solid.extrude" ? toPickFrame(this.state, ownerComp, this.refComponent(named, kind === "face" ? "faces" : "vertices")) : null;
+        if (placement || canonical(named) !== canonical(choice.rebind)) decided = { rebind: named, ...(placement ? { placement: tidyMat(placement) } : {}) };
       } else if ("rebind" in choice && surfaceKind && owner) {
         // Checked as the tool checks its own faces or edges, built before it; recorded by role.
         const named = this.surfaceRefs("resolve", "/choice/rebind", surfaceKind, [choice.rebind], motionKind ? this.refComponent(choice.rebind, motionKind === "face" ? "faces" : "edges") : ownerComp, true);
@@ -5343,7 +5344,9 @@ export class PilotCadOps implements CadOps {
         const to = named.value.refs[0]!;
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(to.step) >= order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a ${surfaceKind} of a body built before step ${owner.stepId}`, choice.rebind));
-        if (canonical(to) !== canonical(choice.rebind)) decided = { rebind: to };
+        // A mirror's plane: the pick's placement too, as withFrames records it for the step.
+        const placement = motionKind === "face" && owner.command === "solid.mirror" ? pickFrame(this.state, ownerComp, this.refComponent(to, "faces")) : null;
+        if (placement || canonical(to) !== canonical(choice.rebind)) decided = { rebind: to, ...(placement ? { placement: tidyMat(placement) } : {}) };
       } else if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind, ownerComp);
@@ -7292,7 +7295,7 @@ export class PilotCadOps implements CadOps {
       }
       case "mesh.convert": {
         const held = changed("body") ? this.state.bodies.get(String(merged["body"])) : undefined;
-        return changed("body") ? (held ? { body: held.step, ...this.makerOfSeveral(held) } : undefined) : step.decided;
+        return changed("body") ? (held ? { body: held.step, ...this.boundMaker(held) } : undefined) : step.decided;
       }
       case "surface.thicken": {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
@@ -7880,13 +7883,14 @@ export class PilotCadOps implements CadOps {
     const source = thickenSource(params);
     const held = source === null ? undefined : this.state.bodies.get(source);
     const targets = this.targetsDecision(params);
-    return held || targets ? { ...(held ? { bodies: [held.step], ...this.makerOfSeveral(held) } : {}), ...(targets ? { targets } : {}) } : undefined;
+    return held || targets ? { ...(held ? { bodies: [held.step], ...this.boundMaker(held) } : {}), ...(targets ? { targets } : {}) } : undefined;
   }
 
-  /** Which body a step that binds one by its last step means, when that step changed several (a move of more than one
-   *  body): the body's maker, beside the step (replay boundPart). */
-  private makerOfSeveral(held: { readonly step: string; readonly maker: string }): { maker?: string } {
-    return (this.state.parts.get(held.step)?.length ?? 0) > 1 ? { maker: held.maker } : {};
+  /** Which body a step that binds one by its last step means, when that step changed the body and did not make it: the
+   *  body's maker, beside the step (replay boundBody). A move of several bodies needs it now, and one of a single body once
+   *  its bodies are edited. */
+  private boundMaker(held: { readonly step: string; readonly maker: string }): { maker?: string } {
+    return held.step === held.maker ? {} : { maker: held.maker };
   }
 
   /** Whether `comp` (default active component) has any body. */
@@ -8916,12 +8920,35 @@ export class PilotCadOps implements CadOps {
       const named = this.surfaceRefs(id, path, kind, [ref], this.refComponent(ref, kind === "face" ? "faces" : "edges"), true);
       if (!named.ok) return named;
       if (stepId !== undefined) {
-        const order = this.folded.steps.map((s) => s.stepId);
-        if (order.indexOf(ref.step) >= order.indexOf(stepId)) return fail(badParams(id, path, `a ${kind} of a body built before step ${stepId}`, ref));
+        const before = this.refBefore(named.value.refs[0]!, kind === "face" ? "faces" : "edges", stepId);
+        if (!before) return fail(badParams(id, path, `a ${kind} of a body built before step ${stepId}`, ref));
+        out = { ...out, [key]: { [kind]: before } };
+        continue;
       }
       out = { ...out, [key]: { [kind]: named.value.refs[0] } };
     }
     return ok(out);
+  }
+
+  /** A face or edge named by role, as a step before `stepId` names it: itself when its step is before it, else the one of
+   *  the same name on the body as the last step before it left it (picked in the view, the geometry of a body `stepId`
+   *  changes is named by `stepId` itself). Null when the body had no such face or edge there. */
+  private refBefore(ref: EntityRef, kind: "faces" | "edges", stepId: string): EntityRef | null {
+    const order = this.folded.steps.map((s) => s.stepId);
+    const at = order.indexOf(stepId);
+    if (order.indexOf(ref.step) < at) return ref;
+    const holds = (step: string) => this.state.parts.get(step) ?? [];
+    const maker = holds(ref.step).find((p) => p.topology[kind].some((x) => x.role === ref.role))?.maker;
+    if (maker === undefined || ref.role === undefined) return null;
+    // A step that changed several bodies has the maker in front of each name.
+    const plain = (role: string) => roleParts(role).map((r) => (r.startsWith(`${maker}:`) ? r.slice(maker.length + 1) : r)).join("|");
+    for (const step of order.slice(0, at).reverse()) {
+      const part = holds(step).find((p) => p.maker === maker);
+      if (!part) continue;
+      const same = part.topology[kind].filter((x) => plain(x.role) === plain(ref.role!));
+      return same.length === 1 ? { step, role: same[0]!.role } : null;
+    }
+    return null;
   }
 
   /** What a move's or a mirror's bodies mean, recorded when it lands: the step that made each (as removeDecision), and for a
@@ -8942,8 +8969,14 @@ export class PilotCadOps implements CadOps {
       return isIdentityMat(w, 1e-12) ? null : tidyMat(w);
     });
     const from = params["copy"] === true ? list[0]! : undefined;
+    // An in-place move of one body names its faces as the body does (`top`), one of several by their makers
+    // (`<maker>:top`). Which it was when it landed holds however its bodies are edited, as later steps name them so:
+    // `bare` is the maker of the body whose names stay plain, null for none, recorded where the bodies now say otherwise.
+    const first = Array.isArray(was?.["bodies"]) ? was["bodies"] : list;
+    const bare: unknown = was?.["bare"] !== undefined ? was["bare"] : first.length === 1 ? first[0] : null;
+    const told = from !== undefined || bare === (list.length === 1 ? list[0] : null);
     const rel = from === undefined ? null : held.has(from) ? was?.["copy_frame"] : toPickFrame(this.state, comp, componentOf(from));
-    return { ...makers, ...(frames.some((f) => f !== null) ? { frames } : {}), ...(Array.isArray(rel) ? { copy_frame: held.has(from!) ? rel : tidyMat(rel) } : {}) };
+    return { ...makers, ...(told ? {} : { bare }), ...(frames.some((f) => f !== null) ? { frames } : {}), ...(Array.isArray(rel) ? { copy_frame: held.has(from!) ? rel : tidyMat(rel) } : {}) };
   }
 
   /** What a combine's bodies mean, recorded when it lands: the step that made each (a rename does not move them). On

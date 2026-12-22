@@ -46,7 +46,7 @@ import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygon
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
-import { changesInPlace, copiedNames, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
+import { changesInPlace, copiedNames, mirrorMotion, mirrorParamsError, MOTION_COMMANDS, motionRefs, motionSince, movedThread, movedTopology, moveMotion, moveParamsError, parseMirrorPlane, parseMoveAbout, sameThread, uniqueBodyName, type BodyMotion } from "./bodyMotion.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
@@ -391,6 +391,13 @@ export type StepFileRead = StepRead & { readonly missing: number; readonly text:
 /** The measures kept per body for its places (measurePlaced): a part placed this often in one design is read in full
  *  without measuring it again; a place moved since falls out last-read first. */
 const PLACED_MEASURES = 1024;
+
+/** The placement recorded for the face or corner a step reads in another component: the step's own (`decided[key]`), or,
+ *  when a rebind answered the reference, the one of that pick, which may be a third component's. */
+function pickedPlacement(folded: Folded, step: FoldedStep, ref: EntityRef, key: "placement" | "to_placement"): unknown {
+  const answer = folded.resolutions.get(conflictKey(step.stepId, ref));
+  return answer && "rebind" in answer ? answer.placement : step.decided?.[key];
+}
 
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
@@ -1250,6 +1257,26 @@ export class Replayer {
     return { body: parts[0]!.body, name: built.name, topology: joinedTopology(parts), hash: hash([built.hash, parts.map((p, i) => motionSince(ctx.motions.get(p.maker), built.parts[i]!.moves, before))]), parts };
   }
 
+  /** The body a thicken or a mesh.convert works on, which it names `name`: the one the step it binds (`bound`) built, of
+   *  several the one of the maker it recorded (cadops boundMaker). When that step no longer changes that body (a move given
+   *  other bodies, or taken back), the body as it stands at the step's place. */
+  private boundBody(ctx: Ctx, bound: string | null, step: FoldedStep, name: unknown): ReturnType<Replayer["builtAt"]> {
+    const maker = step.decided?.["maker"];
+    const built = bound === null ? undefined : this.builtAt(ctx, bound, step.stepId);
+    if (typeof maker !== "string") return built;
+    // A step still there that did not build the body holds this one up, as any step that names it.
+    if (!built && bound !== null && ctx.onPath.has(bound)) return undefined;
+    const of = (b: typeof built) => {
+      const part = b?.parts.find((x) => x.maker === maker);
+      if (!b || !part) return undefined;
+      return b.parts.length === 1 ? b : { body: part.body, name: part.name, topology: part.topology, hash: hash([b.hash, part.maker]), parts: [part] };
+    };
+    const own = of(built);
+    if (own) return own;
+    const now = this.namedBody(ctx, maker, name, step.stepId);
+    return "error" in now ? undefined : of(this.builtAt(ctx, now.step, step.stepId));
+  }
+
   /** One body of a step (StepPart) where its in-place moves before log place `before` carried it; itself for none. */
   partAt(p: StepPart, motions: ReadonlyMap<string, readonly BodyMotion[]>, before = Infinity): StepPart {
     const all = motions.get(p.maker);
@@ -1259,8 +1286,14 @@ export class Replayer {
   }
 
   /** An in-place move of the body `maker` made: what is known of the body by its place goes along (its cosmetic threads,
-   *  the points its face looks and imported face colours were given at). */
+   *  the points its face looks and imported face colours were given at, the pictures on its faces, which upstream places
+   *  where the face is now). */
   private carry(ctx: Ctx, maker: string, motion: BodyMotion): void {
+    for (const c of ctx.canvases.values()) {
+      if (c.on !== maker) continue;
+      const into = relativeFrame(ctx, c.component ?? ROOT_COMPONENT, componentOfBody(ctx, ctx.makers.get(maker) ?? "", motion.step));
+      c.frame = placeFrame(into ? mulMat(into, mulMat(motion.m, invertRigid(into))) : motion.m, c.frame);
+    }
     ctx.motions.set(maker, [...(ctx.motions.get(maker) ?? []), motion]);
     ctx.threads = ctx.threads.map((t) => (t.maker === maker ? movedThread(t, motion.m) : t));
     ctx.appearances.faces.forEach((f, i) => {
@@ -1307,7 +1340,7 @@ export class Replayer {
         if ("result" in located) return located;
         const own = located.geometry.plane;
         if (!own) return fail(`face ${located.info.role} of step ${located.ref.step} is curved: a mirror needs a flat face`);
-        const rel = this.pickedFrame(ctx, step.decided?.["placement"], ownComp, located.component);
+        const rel = this.pickedFrame(ctx, pickedPlacement(folded, step, given.face, "placement"), ownComp, located.component);
         plane = rel ? { origin: applyPoint(rel, own.origin), normal: applyDir(rel, own.normal) } : own;
       } else plane = given;
     } else {
@@ -1362,10 +1395,12 @@ export class Replayer {
       return made;
     }
     if (!mirror) {
-      // Of several bodies, each one's faces are told apart by its maker, as a boolean's operands are.
-      return this.buildBodies(step, ctx, keyOf([]), bodies.map((b) => b.name), () => ({
+      // Of several bodies, each one's faces are told apart by its maker, as a boolean's operands are. A move whose bodies
+      // were edited names them as it did when it landed (cadops motionDecision), or the later steps would lose their faces.
+      const bare = step.decided?.["bare"] === undefined ? (bodies.length === 1 ? bodies[0]!.maker : null) : step.decided["bare"];
+      return this.buildBodies(step, ctx, keyOf(["names", bare]), bodies.map((b) => b.name), () => ({
         changes: bodies.map((b, i) => {
-          const t = bodies.length > 1 ? qualifiedTopology(ctx, b.maker, named(b)) : named(b);
+          const t = b.maker === bare ? named(b) : qualifiedTopology(ctx, b.maker, named(b));
           return { name: b.name, maker: b.maker, body: this.kernel.transform(b.body, motions[i]!), topology: movedTopology(t, motions[i]!), motion: motions[i]! };
         }),
         primary: bodies[0]!.name,
@@ -1384,8 +1419,15 @@ export class Replayer {
       });
       return { changes, primary: bodies[0]!.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
     });
-    // Each body's threads are on its image too, turned the other way (upstream copied_threads).
-    if (made.result.status === "ok") ctx.threads.push(...ctx.threads.flatMap((t) => bodies.flatMap((b, i) => (t.maker === b.maker ? [{ ...movedThread(t, motions[i]!), step: step.stepId }] : []))));
+    // Each body's threads are on its image too, turned the other way (upstream copied_threads), except one that lands on a
+    // thread the body has already, as in a second mirror in one plane (upstream dedup_threads).
+    if (made.result.status === "ok") {
+      for (const t of [...ctx.threads]) {
+        const i = bodies.findIndex((b) => b.maker === t.maker);
+        const image = i < 0 ? null : { ...movedThread(t, motions[i]!), step: step.stepId };
+        if (image && !ctx.threads.some((x) => sameThread(x, image))) ctx.threads.push(image);
+      }
+    }
     return made;
   }
 
@@ -1810,7 +1852,8 @@ export class Replayer {
         // On another component's face: where its placement puts the face, seen from the canvas's component (A2).
         const rel = relativeFrame(ctx, ownComp, located.component, facePlanePath(p["plane"]));
         const own = faceFrame(geometry.plane.origin, geometry.plane.normal);
-        face = rel ? { frame: placeFrame(rel, own), at: applyPoint(rel, at), ref: located.ref } : { frame: own, at, ref: located.ref };
+        const on = { ref: located.ref, maker: located.part.maker };
+        face = rel ? { frame: placeFrame(rel, own), at: applyPoint(rel, at), ...on } : { frame: own, at, ...on };
       }
       const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face, ownComp === ROOT_COMPONENT ? undefined : ownComp, componentFrame(ctx.components, ownComp));
       return "error" in r ? stepFailed(base, r.error) : { result: { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
@@ -2091,8 +2134,7 @@ export class Replayer {
         if (p["method"] !== undefined && p["method"] !== "standard") return stepFailed(base, "method reconstruct is not ported: the standard method (the faceted solid) is");
         if (p["repair"] !== undefined && p["repair"] !== false) return stepFailed(base, "repair is not ported: import the mesh with a larger gap to close it");
         const bound = convertBinding(step) ?? convertMaker(step, folded);
-        const built = bound === null ? undefined : ctx.bodyOfStep.get(bound);
-        const made = built && boundPart(built, step);
+        const made = this.boundBody(ctx, bound, step, p["body"]);
         if (!made) {
           if (bound !== null && ctx.onPath.has(bound)) return stepSkipped(base, `producer step ${bound} did not build body ${String(p["body"])}`);
           return stepFailed(base, bound !== null ? `the mesh body it converts (made by step ${bound}) is not on the path` : `no body ${String(p["body"])} made before it on the path`);
@@ -2103,7 +2145,7 @@ export class Replayer {
         if (!current || current.maker !== maker) return stepFailed(base, `body ${name} is gone (step ${ctx.consumed.get(name) ?? "?"} removed it)`);
         if (current.component !== ownComp) return stepFailed(base, "activate the mesh body's component before converting it");
         if (!isMeshBody(current.body)) return stepFailed(base, `${name} is no mesh body: select a mesh body`);
-        const key = hash([step.stepId, tolerance, ctx.stepHash.get(current.step) ?? made.hash]);
+        const key = hash([step.stepId, tolerance, maker, ctx.stepHash.get(current.step) ?? made.hash]);
         return this.buildBody(step, ctx, key, name, maker, () => this.kernel.meshToSolid(current.body, tolerance));
       }
       case "solid.pipe":
@@ -2164,8 +2206,7 @@ export class Replayer {
         // thicken.
         const recorded = thickenBinding(step);
         const bound = recorded ?? thickenMaker(step, folded);
-        const built = bound !== null ? this.builtAt(ctx, bound, step.stepId) : undefined;
-        const made = built && boundPart(built, step);
+        const made = this.boundBody(ctx, bound, step, source);
         const current = made ? { step: bound!, body: made.body } : undefined;
         if (!made || !current) {
           if (bound !== null && ctx.onPath.has(bound)) return stepSkipped(base, `producer step ${bound} did not build body ${source}`);
@@ -4047,7 +4088,7 @@ export class Replayer {
         }
         if ("result" in located) return located;
         // The placement recorded at the pick (upstream PickedPlacement), for a reader in the root too.
-        const rel = this.pickedFrame(ctx, step.decided?.["to_placement"], reader, located.component);
+        const rel = this.pickedFrame(ctx, pickedPlacement(folded, step, "face" in to ? to.face : to.vertex, "to_placement"), reader, located.component);
         if ("point" in located) toLevel = level(rel ? applyPoint(rel, located.point) : located.point);
         else {
           const own = located.geometry.plane;
@@ -6796,13 +6837,6 @@ function thickenMaker(step: FoldedStep, folded: Folded): string | null {
 export function convertBinding(step: FoldedStep): string | null {
   const b = step.decided?.["body"];
   return typeof b === "string" ? b : null;
-}
-
-/** The body a thicken or a mesh.convert means of the ones the step it binds changed: the one whose maker it recorded
- *  beside the step (cadops makerOfSeveral), else the step's one body. */
-function boundPart<T extends { readonly body: Body; readonly name: string; readonly topology: Topology; readonly hash: string; readonly parts: readonly StepPart[] }>(built: T, step: FoldedStep): { body: Body; name: string; topology: Topology; hash: string; parts: readonly StepPart[] } {
-  const part = built.parts.length > 1 ? built.parts.find((p) => p.maker === step.decided?.["maker"]) : undefined;
-  return part ? { body: part.body, name: part.name, topology: part.topology, hash: hash([built.hash, part.maker]), parts: [part] } : built;
 }
 
 /** For a mesh.convert entry that records no binding: the last step before it in the log, not retracted, that makes a

@@ -13,6 +13,7 @@ import { CHAMFER_TYPES } from "./dialogs/calls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
+import { keptAxisName } from "./dialogs/bodyMotion";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
 import { MAX_TRACK_EVENTS, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
@@ -105,7 +106,7 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [
         ["Bodies", d.bodies.join(", ") || "none"],
         ...([["X Distance", d.x], ["Y Distance", d.y], ["Z Distance", d.z], ["Angle", d.angle]] as [string, string][]),
-        ["Axis", d.axis === "kept" ? (d.keptAxis ?? []).join(", ") : d.axis],
+        ["Axis", d.axis === "kept" ? keptAxisName(d.keptAxis) : d.axis],
         ...(d.about ? ([["Axis Line", d.about.label]] as [string, string][]) : []),
         ...(d.copy ? ([["Create Copy", "yes"]] as [string, string][]) : []),
       ];
@@ -392,7 +393,7 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["editing"] === undefined || str(d["editing"]));
     case "moveBodies":
       return bodyNamesOk(d["bodies"]) && ["x", "y", "z", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
-        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || (d["axis"] === "kept" && d["keptAxis"] !== undefined)) && (d["keptAxis"] === undefined || v3(d["keptAxis"]))
+        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || d["axis"] === "kept") && (d["keptAxis"] === undefined || v3(d["keptAxis"]))
         && (d["about"] === null || (obj(d["about"]) && str(d["about"]["label"]) && obj(d["about"]["ref"])))
         && typeof d["copy"] === "boolean" && (d["active"] === "bodies" || d["active"] === "about") && (d["editing"] === undefined || str(d["editing"]));
     case "mirrorBodies":

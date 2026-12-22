@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
-import { mirrorBodiesCall, mirrorBodiesFromParams, moveBodiesCall, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../src/ui/dialogs/bodyMotion.js";
+import { keptAxisName, mirrorBodiesCall, mirrorBodiesFromParams, moveBodiesCall, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../src/ui/dialogs/bodyMotion.js";
 import { pickBody, pickedBodies, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { COMMAND_HELP, IMPLEMENTED, SOLID_PANELS, panelCommands } from "../src/ui/commands.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -125,6 +125,59 @@ describe("the Move/Copy dialog of bodies", () => {
     const byIndex = moveBodiesFromParams("s", { bodies: ["A"], axis: [0, 0, 1], angle: 30, about: { edge: { step: "x", index: 4 } } }, ["A"]);
     expect(byIndex).toMatchObject({ about: { ref: { edge: { step: "x", index: 4 } }, label: "Edge 4" } });
     expect(moveBodiesFromParams("s", { bodies: ["A"], matrix: [] }, ["A"])).toMatch(/given as a matrix/);
+  });
+
+  it("leaves a turn that names no axis as it is, about its component's Z", async () => {
+    await connected();
+    // A component turned 90° about X: its Z axis is the design's −Y.
+    await mutated({ op: "execute", id: "component.create", params: { name: "Turned", transform: [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0] } }, "a turned part");
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "an outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 20, name: "A" } }, "a box");
+    const m = await mutated({ op: "execute", id: "solid.move", params: { bodies: ["A"], angle: 90 } }, "an agent's turn");
+    const before = box("A");
+    await editFeature(m.feature);
+    expect(dialog("moveBodies")).toMatchObject({ axis: "kept" });
+    expect(keptAxisName(dialog("moveBodies").keptAxis)).toBe("Component Z");
+    await mutated(moveBodiesCall(dialog("moveBodies")) as OpCall, "OK, nothing changed");
+    near(box("A").min, before.min);
+    near(box("A").max, before.max);
+    // An axis chosen in the dialog is the design's.
+    useStore.getState().openDialog({ ...dialog("moveBodies"), axis: "Z" });
+    expect(moveBodiesCall(dialog("moveBodies"))).toMatchObject({ params: { axis: [0, 0, 1] } });
+  });
+
+  it("takes a new axis line picked on the body the edited move changed", async () => {
+    const [a] = await boxes(["A", 0]);
+    const m = await mutated({ op: "execute", id: "solid.move", params: { bodies: ["A"], axis: [0, 0, 1], angle: 180 } }, "turn it");
+    await editFeature(m.feature);
+    const edges = useStore.getState().snapshot!.bodies[0]!.edges;
+    const upright = edges.findIndex((e) => e.ref?.role === "side:l1|side:l2");
+    expect(edges[upright]!.ref!.step).toBe(m.feature); // the pick names the move itself
+    pickMotionRef(dialog("moveBodies"), { kind: "edge", body: "A", index: upright });
+    await mutated(moveBodiesCall(dialog("moveBodies")) as OpCall, "about its own edge");
+    expect(useStore.getState().snapshot!.steps.at(-1)!.params["about"]).toEqual({ edge: { step: a, role: "side:l1|side:l2" } });
+    near(box("A").min, [20, -20, 0]);
+  });
+
+  it("says so when a picked face has no name to be found by again", async () => {
+    await boxes(["A", 0]);
+    const s = useStore.getState().snapshot!;
+    const nameless = s.bodies.map((b) => ({ ...b, faces: b.faces.map(({ ref: _ref, ...f }) => f) }));
+    useStore.setState({ snapshot: { ...s, bodies: nameless } as never });
+    useStore.getState().openDialog(newMirrorBodies(["A"]));
+    pickMotionRef(dialog("mirrorBodies"), { kind: "face", body: "A", index: 0 });
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/^Mirror: this face has no stable reference/) });
+    expect(dialog("mirrorBodies").plane).toBeNull();
+  });
+
+  it("opens from a sketch by finishing it first", async () => {
+    await boxes(["A", 0]);
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch left open");
+    await start("solid.mirror");
+    expect(useStore.getState().snapshot!.state.activeSketch).toBeNull();
+    expect(dialog("mirrorBodies").bodies).toEqual(["A"]);
   });
 });
 

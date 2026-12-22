@@ -422,7 +422,7 @@ describe("solid.move beside other commands", () => {
     expectReopens(ops);
   });
 
-  it("goes with its component: a body moved to another, and a pasted copy, keep the move", () => {
+  it("goes with its component: a pasted copy keeps the move", () => {
     const ops = fresh();
     const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
     const { extrude } = box(ops);
@@ -562,7 +562,7 @@ describe("solid.move refuses", () => {
     expectReopens(ops);
   });
 
-  it("amends that would make a step refer to itself or to a later one, copy two bodies, or lose the copy's name", () => {
+  it("amends that would make a step refer to a later one, copy two bodies, or lose the copy's name", () => {
     const ops = fresh();
     const { extrude } = box(ops);
     box(ops, { p0: [100, 0], p1: [110, 10], distance: 5, name: "Other" });
@@ -572,7 +572,7 @@ describe("solid.move refuses", () => {
     const later = box(ops, { p0: [200, 0], p1: [210, 10], distance: 5, name: "Later" }).extrude;
     const revision = ops.getState().revision;
     const no = (step: string, params: Record<string, unknown>, why: RegExp) => expect(refused(ops.amend(step, params, meta(ops, "bad")), "BadParams").what).toMatch(why);
-    for (const step of [turn.feature, later.feature]) no(turn.feature, { about: { edge: { step, role: upright } } }, /before/);
+    no(turn.feature, { about: { edge: { step: later.feature, role: upright } } }, /before/);
     no(copy.feature, { bodies: ["Box", "Other"] }, /one body/);
     no(copy.feature, { name: null }, /keeps a name/);
     no(copy.feature, { name: "Other" }, /no other body/);

@@ -24,7 +24,8 @@ export interface MoveBodiesState {
   readonly x: string;
   readonly y: string;
   readonly z: string;
-  /** The world axis the turn is about; `kept`: the edited step's own, of another direction (`keptAxis`). */
+  /** The world axis the turn is about; `kept`: the edited step's own, of another direction (`keptAxis`), or none given
+   *  (no `keptAxis`), which is the Z axis of each body's component. */
   readonly axis: "X" | "Y" | "Z" | "kept";
   readonly keptAxis?: Vec3;
   readonly angle: string;
@@ -60,6 +61,9 @@ export function newMirrorBodies(bodies: readonly string[]): MirrorBodiesState {
   return { kind: "mirrorBodies", bodies, plane: null, combine: false, active: bodies.length ? "plane" : "bodies" };
 }
 
+/** How the dialog lists an edited step's own axis: its direction, or whose Z axis it is when the step names none. */
+export const keptAxisName = (axis: Vec3 | undefined): string => (axis ? axis.map((v) => Number(v.toFixed(3))).join(", ") : "Component Z");
+
 /** The solid.move call the fields make (an amend of the edited step), or why they make none yet. */
 export function moveBodiesCall(d: MoveBodiesState): OpCall | string {
   if (!d.bodies.length) return "select the bodies to move";
@@ -72,7 +76,8 @@ export function moveBodiesCall(d: MoveBodiesState): OpCall | string {
   const params: Record<string, unknown> = { bodies: [...d.bodies] };
   if (moves) params["translate"] = [x, y, z];
   if (turns) {
-    params["axis"] = [...(d.axis === "kept" ? (d.keptAxis ?? AXES.Z) : AXES[d.axis])];
+    const axis = d.axis === "kept" ? d.keptAxis : AXES[d.axis];
+    if (axis) params["axis"] = [...axis];
     params["angle"] = angle;
     if (d.about) params["about"] = d.about.ref;
     else if (d.origin) params["origin"] = [...d.origin];
@@ -122,8 +127,10 @@ const refLabel = (kind: string, r: EntityRef): string => r.role ?? `${kind} ${r.
 export function moveBodiesFromParams(step: string, p: Readonly<Record<string, unknown>>, bodies: readonly string[]): MoveBodiesState | string {
   if (p["matrix"] !== undefined) return "Edit Feature: this move was given as a matrix, which has no dialog (an agent amends it)";
   const t = Array.isArray(p["translate"]) ? p["translate"] : [0, 0, 0];
-  const axis = Array.isArray(p["axis"]) && p["axis"].length === 3 ? (p["axis"] as unknown as Vec3) : AXES.Z;
-  const named = (Object.keys(AXES) as ("X" | "Y" | "Z")[]).find((k) => AXES[k].every((v, i) => v === axis[i]));
+  const given = Array.isArray(p["axis"]) && p["axis"].length === 3 ? (p["axis"] as unknown as Vec3) : undefined;
+  // A turn that names no axis is about its component's Z, which is not the design's when the component is turned.
+  const axis = given ?? AXES.Z;
+  const named = given === undefined && p["angle"] !== undefined ? undefined : (Object.keys(AXES) as ("X" | "Y" | "Z")[]).find((k) => AXES[k].every((v, i) => v === axis[i]));
   const about = p["about"] as { edge?: unknown; face?: unknown } | undefined;
   const edge = refOf(about?.edge), face = refOf(about?.face);
   return {
@@ -132,7 +139,7 @@ export function moveBodiesFromParams(step: string, p: Readonly<Record<string, un
     y: fieldText(t[1], "mm"),
     z: fieldText(t[2], "mm"),
     axis: named ?? "kept",
-    ...(named ? {} : { keptAxis: axis }),
+    ...(named || !given ? {} : { keptAxis: given }),
     angle: fieldText(p["angle"], "deg", "0 deg"),
     about: edge ? { ref: { edge }, label: refLabel("Edge", edge) } : face ? { ref: { face }, label: refLabel("Face", face) } : null,
     ...(Array.isArray(p["origin"]) ? { origin: p["origin"] as (number | string)[] } : {}),

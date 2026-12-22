@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import type { OpCall } from "../../runtime/protocol";
 import { Input } from "../components/ui/index.js";
 import { previewKey, useStore } from "../store";
-import { mirrorBodiesCall, moveBodiesCall, operationOpen, withOperation, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
+import { keptAxisName, mirrorBodiesCall, moveBodiesCall, operationOpen, withOperation, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
 import { Chip, Frame, useApply } from "./Dialogs";
 
 /** The preview, the line that says what is missing (once bodies are picked), and what OK runs: the call previewed, or
@@ -57,7 +57,7 @@ export function MoveBodiesDialog({ d }: { d: MoveBodiesState }) {
         <option value="X">X</option>
         <option value="Y">Y</option>
         <option value="Z">Z</option>
-        {d.keptAxis && <option value="kept">{d.keptAxis.map((v) => Number(v.toFixed(3))).join(", ")}</option>}
+        {(d.keptAxis || d.axis === "kept") && <option value="kept">{keptAxisName(d.keptAxis)}</option>}
       </select>
       <span className="lbl">Axis Line</span>
       <Chip

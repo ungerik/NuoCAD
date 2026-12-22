@@ -150,6 +150,20 @@ describe("a demo's generated track", () => {
     expect(cards(bad)).toEqual([]);
   });
 
+  it("gives a mirror its card, and a copy turned about no named axis its own", () => {
+    const mirrored = { op: "execute", id: "solid.mirror", params: { bodies: ["A"], plane: { face: { step: "s", role: "top" } }, combine: true } };
+    const turned = { op: "execute", id: "solid.move", params: { bodies: ["A"], angle: 30, copy: true } };
+    const log = '{"kind":"header"}\n{"entry":{"operationId":"op-0"}}\n{"entry":{"operationId":"op-1"}}\n';
+    const steps: DemoStep[] = [mirrored, turned].map((call, rev) => ({ rev, say: "s", sketch: null, call: call as never }));
+    const r = parseTrack(demoTrack(steps, log), logIdOf(log));
+    if (!r.ok) throw new Error(r.what);
+    const cards = r.events.flatMap((e) => (e.kind === "dialog" && e.dialog !== null ? [dialogFields(e.dialog)] : []));
+    expect(cards).toEqual([
+      [["Bodies", "A"], ["Mirror Plane", "top"], ["Operation", "Join"]],
+      [["Bodies", "A"], ["X Distance", "0 mm"], ["Y Distance", "0 mm"], ["Z Distance", "0 mm"], ["Angle", "30 deg"], ["Axis", "Component Z"], ["Create Copy", "yes"]],
+    ]);
+  });
+
   // Value: protects=a generated step that picks in the model points where a person would: a sketch on a face at the
   // face's centre, an extrude's region picked by a point at that point, a combine's bodies at their middles, and a
   // fillet's edge at its midpoint even after a combine renamed the edge's role; fails_when=picksOf finds no part for a

@@ -12,9 +12,9 @@
 // - A body placed by its component moves in that component's frame. The placement is the one it had when the step was
 //   made (`decided.frames`), so moving the component later carries the moved body along with it.
 
-import type { EntityRef } from "../log/document.js";
+import { MAX_ID_CHARS, type EntityRef } from "../log/document.js";
 import type { Topology, Vec3 } from "../kernel/types.js";
-import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
+import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isPlacement, MAX_PLACEMENT_MM, MAX_ROTATION_TOLERANCE, mulMat, orthogonalityError, orthonormalised, readMat, reflectionMat, rotationMat, ROTATION_TOLERANCE, translationMat, type Mat34 } from "../geom/placement.js";
 import { isEdgeRef } from "./edgeRefs.js";
 import { parseFaceRef, resolveFrame } from "./sketchplane.js";
 import type { ThreadInfo } from "./hole.js";
@@ -101,10 +101,27 @@ export function movedThread(t: ThreadInfo, m: Mat34): ThreadInfo {
   return { ...t, axis_point: applyPoint(m, t.axis_point), axis: applyDir(m, t.axis), ...(determinant(m) < 0 ? { hand: t.hand === "right" ? "left" as const : "right" as const } : {}) };
 }
 
-/** A body's name for a copy (upstream unique_body_name): `base`, else `base (2)`, `base (3)`… */
+/** Whether two cosmetic threads mark the same bore the same way (upstream dedup_threads): on one body, of one size and hand,
+ *  at one place. Which step listed each does not count. */
+export function sameThread(a: ThreadInfo, b: ThreadInfo): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= 1e-8;
+  const at = (x: Vec3, y: Vec3) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) <= 1e-8;
+  return a.maker === b.maker && a.designation === b.designation && a.series === b.series && a.class === b.class && a.hand === b.hand
+    && near(a.major_diameter, b.major_diameter) && near(a.pitch, b.pitch) && near(a.start, b.start) && near(a.end, b.end)
+    && at(a.axis_point, b.axis_point) && at(a.axis, b.axis);
+}
+
+/** A body's name for a copy (upstream unique_body_name): `base`, else `base (2)`, `base (3)`…; a base too long to take the
+ *  number is cut short, as a name longer than MAX_ID_CHARS makes a log no file can hold. */
 export function uniqueBodyName(base: string, taken: (name: string) => boolean): string {
   if (!taken(base)) return base;
-  for (let k = 2; ; k++) if (!taken(`${base} (${k})`)) return `${base} (${k})`;
+  for (let k = 2; ; k++) {
+    const number = ` (${k})`;
+    let kept = base.slice(0, MAX_ID_CHARS - number.length);
+    // Never half of a character stored as two units.
+    if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
+    if (!taken(kept + number)) return kept + number;
+  }
 }
 
 // solid.move's params.
@@ -199,7 +216,8 @@ export function moveMotion(p: Readonly<Record<string, unknown>>, frame: Mat34 | 
   const t = isVec(p["translate"]) ? applyDir(back, p["translate"]) : ([0, 0, 0] as Vec3);
   const axis = isVec(p["axis"]) ? applyDir(back, p["axis"]) : ([0, 0, 1] as Vec3);
   const origin = isVec(p["origin"]) ? applyPoint(back, p["origin"]) : ([0, 0, 0] as Vec3);
-  const angle = typeof p["angle"] === "number" ? p["angle"] : 0;
+  // Whole turns off first: the angle in radians of a great many of them is too coarse for a rotation.
+  const angle = typeof p["angle"] === "number" ? p["angle"] % 360 : 0;
   let turn: Mat34 = IDENTITY_MAT;
   if (angle !== 0) {
     if (line) {
@@ -249,7 +267,9 @@ export function parseMirrorPlane(v: unknown): MirrorPlane | null {
 /** What is wrong with a mirror's params (its bodies apart) by the checks that need no document. */
 export function mirrorParamsError(p: Readonly<Record<string, unknown>>): [string, string, unknown] | null {
   if (p["combine"] !== undefined && typeof p["combine"] !== "boolean") return ["/combine", "true (each image is joined to its own body) or false (each is a body of its own)", p["combine"]];
-  if (!parseMirrorPlane(p["plane"])) return ["/plane", "the plane to mirror in: XY, XZ, YZ, {origin, normal}, {origin, x_dir, y_dir} or {face: {step, role}} (a flat face); construction planes are not ported", p["plane"]];
+  const plane = parseMirrorPlane(p["plane"]);
+  if (!plane) return ["/plane", "the plane to mirror in: XY, XZ, YZ, {origin, normal}, {origin, x_dir, y_dir} or {face: {step, role}} (a flat face); construction planes are not ported", p["plane"]];
+  if ("origin" in plane && plane.origin.some((x) => Math.abs(x) > MAX_PLACEMENT_MM)) return ["/plane", "a plane whose origin is within 1e9 mm", p["plane"]];
   return null;
 }
 

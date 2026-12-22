@@ -223,6 +223,30 @@ describe("solid.mirror", () => {
     expect(ops.getState().revision).toBe(revision);
   });
 
+  it("reads a face it is given instead where that face's component stands, and stays there when the component moves", () => {
+    const ops = fresh();
+    // A part placed at x, with a box in it: the box's step and its left face.
+    const part = (name: string, x: number) => {
+      must(ops.component.create({ name, transform: [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0] }, meta(ops, `part ${name}`)));
+      const { extrude } = box(ops, { name: `${name} box` });
+      const role = stepOf(ops, extrude.feature).topology!.faces.find((f) => f.normal[0] < -0.9)!.role;
+      if (name !== "P") must(ops.component.activate({ component: "root" }, meta(ops, "the design")));
+      return { step: extrude.feature, role };
+    };
+    const a = part("A", 1000), b = part("B", 300);
+    part("P", 100);
+    const image = must(mirror(ops, { bodies: ["P box"], plane: { face: a }, name: "Image" }));
+    // In P's coordinates A's left face stands at x = 900 and B's at x = 200.
+    expectBox(ops, "Image", [1760, 0, 0], [1800, 30, 20]);
+    must(ops.retract(a.step, meta(ops, "A's box is gone")));
+    const c = ops.getState().conflicts.find((x) => x.ownerStep === image.feature)!;
+    must(ops.resolve(c.conflictKey, { rebind: b }, meta(ops, "in B's face")));
+    expectBox(ops, "Image", [360, 0, 0], [400, 30, 20]);
+    must(ops.occurrence.move({ occurrence: "B:1", translate: [50, 0, 0], move_grounded: true }, meta(ops, "B elsewhere")));
+    expectBox(ops, "Image", [360, 0, 0], [400, 30, 20]);
+    expectReopens(ops);
+  });
+
   it("finds its plane again on another face when the one it mirrored in is gone", () => {
     const ops = fresh();
     const { extrude } = box(ops);

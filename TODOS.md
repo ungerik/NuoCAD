@@ -787,6 +787,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   copy's own step (`component_clone_external.rs`, `FeatureKind::Move`): a mode of `bringModeOf` in `src/ops/pastenew.ts`.
 - **Differences to know:** a mirror whose image does not touch its body, joined, stays one body in two pieces with a
   warning, as NuoCAD's booleans do.
+- **As upstream, though it can surprise:** Mirror's Operation starts on Join when the body reaches the mirror plane, also
+  for a body of several detached pieces none of which touches the image; and with an `axis` square to the picked `about`
+  line, the line's own direction decides which way the turn goes.
 - **Where to start:** `src/ops/bodyMotion.ts` (`MOTION_LEFT_OUT`), `src/ui/dialogs/bodyMotion.ts`; upstream
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/dialogs_move.rs`.
 - **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction geometry for `carry`, `leave` and the plane.

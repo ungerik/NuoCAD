@@ -13,10 +13,17 @@ Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d6
   a round face of the model (`about`), or applies a rigid `matrix`. Distances, the point and the angle take expressions.
   With `copy` the bodies stay and each gets a moved copy, taken back together by one undo.
 - **`solid.mirror`** reflects bodies in an origin plane, a plane given by a point and a normal, or a flat face, as new
-  bodies or, with `combine`, joined to the body itself. A tapped hole's thread is left-handed on the image.
+  bodies or, with `combine`, joined to the body itself. A tapped hole's thread is left-handed on the image, and listed
+  once where an image lands on it again.
 - **References hold.** A moved body keeps its name and its faces' names, and a step that names a face by the step that made
   it finds it where it now is. A copy's faces are named by the step that made the copy, so a rename breaks nothing. Looks,
-  threads and imported colours go along with a move and start out the same on a copy.
+  threads and imported colours go along with a move and start out the same on a copy; a picture on a face goes along with
+  a move.
+- **A move can be edited after the steps on it.** Adding a body to it or taking one away leaves the faces later steps name
+  as they were, and a Thicken or Convert Mesh stays on the body it was given, also when the move is taken back. In Edit
+  Feature a new axis line or mirror face can be picked on the body as the step left it.
+- **Fixed for other steps too:** answering a lost face of an extrude's To with a face of a third component raised the
+  extrude to where the first component stood; it now goes to the new face, as a mirror's plane does.
 - **In the app:** Move/Copy (M) and Mirror on SOLID › MODIFY and CREATE and in the browser's body menu, with a live
   preview, and Edit Feature on both. As upstream, Mirror's Operation starts on Join when the image touches or overlaps
   its body and on New Body when it stands apart; a choice made by hand stays until the bodies or the plane change. The demo "Moving, copying and mirroring" shows them.

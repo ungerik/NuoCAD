@@ -786,7 +786,7 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   });
 
   // Value: protects=upstream's paste_new_keeps_reentry_after_external_departure_and_move, with an outside fillet while
-  // the body is out for upstream's solid.move (NuoCAD has none): a body (made in the part, or moved into it) that left,
+  // the body is out for upstream's solid.move: a body (made in the part, or moved into it) that left,
   // was changed outside, came back, and then had a hole made from outside is removed where it left, frozen where it
   // came back, and the hole is brought in after it as the copy's own step (PN5), whose diameter amends the copy alone;
   // the copy measures as the original moved by the paste; undo, redo and a cold replay agree; fails_when=the copy
@@ -1005,7 +1005,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   // hole and (for the plate made in the lid) the plate's length amend on the copy alone; a plate moved into the lid is
   // still its frozen base, with the hole on it; undo, redo and a cold replay agree; fails_when=the hole is frozen into a
   // snapshot (PN4), lands in the root, still names the original's plate, or an amend of the copy changes the original;
-  // why_new=PN5; seam=pastenew.ts bringPlan, cadops pasteNewComponent; no_claim=upstream's solid.move (NuoCAD has none).
+  // why_new=PN5; seam=pastenew.ts bringPlan, cadops pasteNewComponent; no_claim=upstream's solid.move.
   it("brings a hole made from outside into the copy as its own step", () => {
     for (const reassigned of [true, false]) {
       const ops = new PilotCadOps(kernel, solver);
@@ -1098,7 +1098,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   });
 
   // Value: protects=upstream's paste_new_brings_external_edits_in_on_rotated_component_and_sketch_cut, without its
-  // solid.move (NuoCAD has none) and with a cut from a root sketch for its cylinder: a part turned a quarter about Z and
+  // solid.move and with a cut from a root sketch for its cylinder: a part turned a quarter about Z and
   // moved, with a hole drilled from the root, a cut from a root sketch and a cut from a root sketch on a plane above it,
   // is copied with all three brought in as its own steps (their positions and their sketches' planes moved into the
   // part's frame), frozen_bodies and notices both []; the copy's plate length and hole diameter amend the copy alone;
@@ -1256,7 +1256,7 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   });
 
   // Value: protects=upstream's paste_new_ignores_external_sibling_body_in_shared_external_move, with a cut through two
-  // bodies for upstream's move of two (NuoCAD has no solid.move): a step outside that changes the part's body and a body
+  // bodies for upstream's move of two: a step outside that changes the part's body and a body
   // outside it is brought into the copy narrowed to the part's body (upstream prepare_brought_kind), its root sketch
   // with it; the copy holds one body, and the outside body is neither copied nor changed; fails_when=the copy's cut
   // names the outside body (the paste is then refused as changing it), or the cut is frozen; why_new=PN4, PN5;
