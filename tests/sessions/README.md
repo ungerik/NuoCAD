@@ -40,6 +40,9 @@ step ids (a recording's ids come from its clock), and leave out pixels unless th
 bun scripts/project.ts record tests/sessions/<name>.calls.json   # writes <name>.nuocad and <name>.golden.json
 ```
 
+A session with a polygon or another computed angle is recorded on Node, which the tests run on, because Bun rounds the
+last digit of some cosines differently: `node scripts/project-node.mjs record tests/sessions/<name>.calls.json`.
+
 Recording runs on a fixed clock, so the same calls give the same file; the test records every calls file again and
 fails when the log differs, which catches a change in what a step decides when it lands (a snap, an id, a region).
 
@@ -173,3 +176,4 @@ reads it without replaying.
 | `agent-views` | calls | view reads (agent views V4, drawn in software): a plate alone from iso; a pin and a guide line added; the faces from iso (F1 to F5 with their roles), the edges (11, the plate's back corner unseen), the guide line from the top, rays down onto the plate's top and up into nothing, the pin framed and seen alone (the plate covered), both in perspective from a typed camera, the camera kept in `view.state`; the user's view (taking, moving, picking in it), an unknown label kind, a fit of a missing body and `view.highlight` refused |
 | `occurrences` | calls | `occurrence.copy` (translate, outright `transform`), `occurrence.move` (about a point, by a matrix, `to`, in the parent's frame and in world axes, `move_grounded`), `occurrence.ground`, `occurrence.reparent` into a turned and lifted frame, `occurrence.properties`, `component.activate` of a placement, `component.paste_new`, `component.mirror` as instance and as opposite hand (`component.mirror.body`) (A1); a grounded, a pending, a scaling and a self-containing move or copy refused, a mirror placement's move refused; an amend of the bracket that its placements and both mirrors follow; undo, redo |
 | `pictures` | calls | picture reads (agent views V5): a post on a front-plane canvas; `inspect.silhouette` from the front; `inspect.compare_picture` named by the canvas with `overlay: true`, and an unknown reference refused; `sketch.picture` of the front plane with the canvas, a sketched diagonal and their ids, and a scale too fine refused |
+| `benchcad-<record_id>` | calls | the core cases of BenchCAD's parts: a part of its edit records built, then edited as its instruction says; `tests/benchcad.test.ts` holds both to BenchCAD's STEP files. How to add one: `tests/fixtures/benchcad/README.md` |

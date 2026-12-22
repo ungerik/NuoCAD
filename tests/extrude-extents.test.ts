@@ -82,6 +82,23 @@ describe("solid.extrude taper", () => {
     close(one({ distance: 20, distance2: 10, taper: 5 }).volume_mm3!, frustum(40, 20, 5) + frustum(40, 10, 5));
   });
 
+  // Value: protects=a circle tapers at any angle, its cone's wall keeping the role of its circle; fails_when=the wall is
+  // taken for a cap (the normal at the middle of a cone steeper than about 9 degrees came out along the axis, and the
+  // extrude was refused as lacking its wall); why_new=found on BenchCAD's tapered knob, 2026-12-22; seam=extrudeTopology's
+  // caps; no_claim=none beyond protects.
+  it("drafts a circle's wall at any angle", () => {
+    for (const taper of [-9.293, 9.293, -20, 45]) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 8 }, meta(ops, "a circle")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const r = must(ops.solid.extrude({ distance: 10, taper, name: "Cone" }, meta(ops, "a tapered disc")));
+      expect(r.faces!.map((f) => f.role).sort(), `${taper} degrees`).toEqual(["bottom", "side:c1", "top"]);
+      const top = 8 + 10 * tan(taper);
+      close(body(ops, "Cone").volume_mm3!, (Math.PI * 10 * (64 + 8 * top + top * top)) / 3);
+    }
+  });
+
   // Value: protects=upstream's refusals of a taper it cannot build: one that closes the profile before the far end, one on
   // two sides whose ends lie on one side of the plane, one with the second side Through All; NuoCAD's own of a spline or
   // ellipse wall; nothing lands; fails_when=a failed draft lands as a failed step, or OCCT's message leaks without why;

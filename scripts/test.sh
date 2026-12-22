@@ -5,7 +5,10 @@
 # of each stage on stderr. Exit 0 ok · 1 a stage failed · 2 usage · 3 environment.
 #
 #   scripts/test.sh [--unit | --docs | --fixtures | --all] [--integration --repo <path>]
+#   scripts/test.sh --bench [--core | <record_id>...] [--limit <seconds>] [--jobs <n>]
 #
+# --bench runs only the optional BenchCAD cases, which no other lane does: by hand, nightly, or for a change to
+# src/kernel/ or src/ops/replay.ts (tests/bench/run.ts; docs/plans/2026-12-21-benchcad-corpus.md, "Run time").
 # --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout and
 # checks that it reports no change (no cargo: at the pin the sync reads the committed JSON).
 set -eu
@@ -19,10 +22,11 @@ LANE=all INTEGRATION=no REPO=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --unit|--docs|--fixtures|--all) LANE=${1#--}; shift ;;
+    --bench) LANE=bench; shift; break ;;
     --integration) INTEGRATION=yes; shift ;;
-    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
-    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all] [--integration --repo <path>]" "unknown argument: $1" ;;
+    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--bench [args]] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--bench [args]] [--integration --repo <path>]" "unknown argument: $1" ;;
   esac
 done
 
@@ -70,6 +74,12 @@ case "$LANE" in
       { grep -rqF "Coming later: rolling back the history" "$out/assets" || { echo "the desktop release does not bundle the visitor wording (main.tsx)" >&2; false; }; } &&
       { ! grep -rqF "Coming later:" "$dev/assets" || { echo "a local desktop package bundles the visitor wording (main.tsx)" >&2; false; }; } &&
       rm -rf "$out" "$dev"'
+    ;;
+esac
+case "$LANE" in
+  bench)
+    # What follows --bench is the runner's.
+    stage "BenchCAD cases" bun tests/bench/run.ts "$@"
     ;;
 esac
 case "$LANE" in

@@ -658,9 +658,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `docs/plans/2026-12-21-benchcad-corpus.md`. BenchCAD 1.0's edit records (CC-BY-4.0; an original part, an
   instruction and the edited part, both as STEP) become recorded sessions held exactly to the reference STEP files,
-  with the edit made as an amend or retract and checked for orphan and suspect rows. Steps: B0 (the lift script,
-  attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits), B3 (more records as commands
-  are ported; `code_gen` parts; QA reads), B4 (the agent-interface eval on the corpus), B5 (BenchCAD 2.x locally).
+  with the edit made as an amend or retract and checked for orphan and suspect rows. **Built 2026-12-22:** B0 (the lift
+  script, attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits); adding a case is in
+  `tests/fixtures/benchcad/README.md`. **Left:** B3 (more records as commands
+  are ported, and from the 339 candidates in `selection.md`; `code_gen` parts; QA reads), B4 (the agent-interface eval on the corpus), B5 (BenchCAD 2.x locally).
 - **Why:** parts NuoCAD did not design, checked exactly; a measured rate of silent damage by edits, where the figure
   the docs cited (about 64%) could not be found in BenchCAD's paper (2026-12-21); a count of real parts waiting for
   each unported command.
@@ -677,7 +678,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   in the ledger; its port unit lands with its own unit tests as always (porting guide §10) **and** with BenchCAD
   cases from `tests/fixtures/benchcad/` (the plan's corpus) that use it: an original that needs the feature, and the
   edit records of that family that change or add it, held to BenchCAD's STEP files by the plan's checks 1 to 6. The
-  lift script then moves those records from "waiting for `<command>`" to kept in `selection.md`.
+  lift script then moves those records from "waiting for `<command>`" to kept in `selection.md`; the corpus and its scorer
+  are built (2026-12-22), and `tests/fixtures/benchcad/README.md` says how to add a case.
   - **P1 `solid.chamfer`** (upstream `solid.chamfer`; `solid.vertex_chamfer` after it): **5,010 parts in 64
     families**, by far the largest gap, and every part of `clevis_pin`, `dowel_pin`, `handwheel`, `sprocket` and
     `double_simplex_sprocket`; 159 edit records (T4 add or remove a feature 48, T5 rebuild 63). Lands with: one

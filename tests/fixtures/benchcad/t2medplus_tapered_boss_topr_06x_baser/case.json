@@ -1,0 +1,10 @@
+{
+  "record_id": "t2medplus_tapered_boss_topr_06x_baser",
+  "family": "tapered_boss",
+  "standard": null,
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the top radius equal to 0.6 times the base radius; the base radius and total height are unchanged.",
+  "iou": 0.771945,
+  "edit_from": 10
+}

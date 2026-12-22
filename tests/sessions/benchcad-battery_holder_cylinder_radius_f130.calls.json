@@ -1,0 +1,17 @@
+{
+  "description": "BenchCAD's battery_holder_cylinder_radius_f130: a holder with two battery slots cut along X from one sketch, equal in radius; the edit widens both through the one dimension. The reference is tests/fixtures/benchcad/battery_holder_cylinder_radius_f130/; the edit starts at call 11.",
+  "calls": [
+    {"intent": "the block's outline", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -4.4], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "48.5 x 30", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-24.25, -15], "p1": [24.25, 15]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the block", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 8.8, "name": "Holder"}}},
+    {"intent": "the slots' section, across X", "call": {"op": "sketch.create", "params": {"plane": "YZ", "name": "Slots"}}},
+    {"intent": "one slot", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [-7, 1.35], "radius": 5.25}}},
+    {"intent": "the other", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [7, 1.35], "radius": 5.25}}},
+    {"intent": "the slots are alike", "call": {"op": "sketch.edit", "command": "sketch.constraint.equal", "params": {"a": "$5.created.curves.0", "b": "$6.created.curves.0"}}},
+    {"intent": "the slots' radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$5.created.curves.0"], "type": "radius", "value": 5.25}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "both slots, 46.5 long", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 46.5, "extent": "symmetric", "profiles": "all", "operation": "cut"}}},
+    {"intent": "a radius of 6.83", "call": {"op": "amend", "stepId": "$8", "params": {"value": 6.83}}}
+  ]
+}

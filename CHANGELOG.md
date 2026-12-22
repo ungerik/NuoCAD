@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: BenchCAD's parts as test cases (B0 to B2) (2026-12-22)
+
+Steps **B0** to **B2** of `docs/plans/2026-12-21-benchcad-corpus.md`: parts NuoCAD did not design, built and edited with
+NuoCAD's commands and held exactly to reference STEP files. Not a port iteration: no solidcraft commit.
+
+- **The corpus (`tests/fixtures/benchcad/`):** ten edit records of BenchCAD 1.0 (CC BY 4.0, `NOTICE.md`), each an original
+  part, an instruction and the edited part; `selection.md` says of all 748 records whether they are kept, candidates or
+  why not; `README.md` says how to add a case. `scripts/benchcad-lift.py` downloads and lifts them.
+- **The checks (`tests/bench/`):** one closed solid; volume and area within 1e-8, the bounding box within 1e-6 mm; an exact
+  IoU by booleans with a second opinion; equal face and edge counts; and after the edit, no named face lost and no step
+  asking that the case does not expect. All ten pass, originals and edits.
+- **Run time:** nine cases run with every `scripts/test.sh` (8 s together); the rest with `scripts/test.sh --bench`, each in
+  a process of its own with a time limit.
+- **Fixed:** extruding a circle with a taper steeper than about 9° was refused, its conical wall taken for a cap.
+- `scripts/project-node.mjs` runs `scripts/project.ts` on Node, for recordings whose numbers Bun rounds differently.
+
 ## Unreleased: a sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)
 
 Create Sketch on a body's face now brings the face's edges in, so lines snap to its corners, edges and middles. Ported

@@ -1,0 +1,24 @@
+{
+  "record_id": "topup_pcb_standoff_plate_axial_hole_rev_compute",
+  "family": "pcb_standoff_plate",
+  "standard": null,
+  "category": "T4",
+  "edit_type": "remove_feature",
+  "instruction": "Remove the four cylindrical standoff posts from the top of the plate; the plate keeps only its four through-holes.",
+  "iou": 0.027041,
+  "edit_from": 19,
+  "asks": [
+    "the bores' centres, on a post's top"
+  ],
+  "lost_faces": [
+    "$3:$10:side:c1",
+    "$3:$10:side:c2",
+    "$3:$10:side:c3",
+    "$3:$10:side:c4",
+    "$3:$10:top",
+    "$3:$10:top#2",
+    "$3:$10:top#3",
+    "$3:$10:top#4",
+    "$3:$18:bore"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "description": "BenchCAD's slope_rect_frame_f150_rev: a rectangular frame with its four outer corners rounded; the edit retracts the fillet. The reference is tests/fixtures/benchcad/slope_rect_frame_f150_rev/; the edit starts at call 9.",
+  "calls": [
+    {"intent": "the frame", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Frame"}}},
+    {"intent": "60 x 100 outside", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-30, -50], "p1": [30, 50]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 10, "name": "Frame"}}},
+    {"intent": "the opening, on the top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Opening"}}},
+    {"intent": "38.4 x 78.4", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-19.2, -39.2], "p1": [19.2, 39.2]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the opening, through the plate", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 10, "direction": "negative", "operation": "cut"}}},
+    {"intent": "round the outer corners", "call": {"op": "solid.fillet", "params": {"edges": [{"step": "$3", "role": "side:l1|side:l2"}, {"step": "$3", "role": "side:l2|side:l3"}, {"step": "$3", "role": "side:l3|side:l4"}, {"step": "$3", "role": "side:l1|side:l4"}], "radius": 8}}},
+    {"intent": "sharp corners", "call": {"op": "retract", "stepId": "$8"}}
+  ]
+}

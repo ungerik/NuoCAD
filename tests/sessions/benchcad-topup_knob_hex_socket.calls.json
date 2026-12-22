@@ -1,0 +1,13 @@
+{
+  "description": "BenchCAD's topup_knob_hex_socket: a tapered knob; the edit adds a hexagonal blind recess in its top. The reference is tests/fixtures/benchcad/topup_knob_hex_socket/; the edit starts at call 4.",
+  "calls": [
+    {"intent": "the knob's base", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Base"}}},
+    {"intent": "radius 8", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 8}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the knob, leaning in by 9.293 degrees (CadQuery measures its 22 mm along the slanted wall, so it is 22 cos 9.293 high)", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 21.711259958807453, "taper": -9.293, "name": "Knob"}}},
+    {"intent": "the socket, on the knob's top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Socket"}}},
+    {"intent": "a hexagon 4 mm across its corners", "call": {"op": "sketch.edit", "command": "sketch.polygon.inscribed", "params": {"center": [0, 0], "radius": 2, "sides": 6, "angle": 0}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the socket, 5.43 deep", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 5.43, "direction": "negative", "operation": "cut"}}}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "description": "BenchCAD's t2medplus_tapered_boss_topr_06x_baser: a tapered boss lofted between two circles; the edit makes the top's radius 0.6 times the base's. The reference is tests/fixtures/benchcad/t2medplus_tapered_boss_topr_06x_baser/; the edit starts at call 10.",
+  "calls": [
+    {"intent": "the base's radius", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "base", "value": 33.4}}},
+    {"intent": "the base", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Base"}}},
+    {"intent": "radius 33.4", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 33.4}}},
+    {"intent": "the base's radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$2.created.curves.0"], "type": "radius", "value": "base"}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the top", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 73.3], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Top"}}},
+    {"intent": "radius 12.15", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 12.15}}},
+    {"intent": "the top's radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$6.created.curves.0"], "type": "radius", "value": 12.15}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the boss", "call": {"op": "execute", "id": "solid.loft", "params": {"sections": [{"sketch": "$1"}, {"sketch": "$5"}], "name": "Boss"}}},
+    {"intent": "0.6 of the base", "call": {"op": "amend", "stepId": "$7", "params": {"value": "0.6 * base"}}}
+  ]
+}
