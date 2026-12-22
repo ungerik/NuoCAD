@@ -673,6 +673,65 @@ describe("dimension layout", () => {
     expect(mid.x).toBeLessThan(0);
     expect(mid.y).toBeGreaterThan(0); // screen y grows downward
   });
+
+  /** An angle's drawing back in sketch coordinates, on a sketch with a line from each `lines` pair, 0.1 mm to a pixel. */
+  const angleDrawing = (lines: readonly (readonly [P2, P2])[], kind: Record<string, unknown>, textAt?: P2) => {
+    const sk = {
+      ...view([{ id: "k1", kind, driven: false, ...(textAt ? { textAt } : {}) }] as unknown as SketchView["constraints"]),
+      points: lines.flatMap(([a, b], i) => [{ id: `l${i + 1}.start`, pos: a, fixed: false }, { id: `l${i + 1}.end`, pos: b, fixed: false }]),
+      curves: lines.map((_, i) => ({ id: `l${i + 1}`, type: "line", start: `l${i + 1}.start`, end: `l${i + 1}.end`, construction: false })),
+    } as unknown as SketchView;
+    const d = layoutDimensions(sk, project, 0.1)[0]!;
+    const back = (q: { x: number; y: number }): P2 => [q.x / 10, -q.y / 10];
+    return { at: back(d.at), arcs: d.arcs.map((a) => a.map(back)), rays: d.lines.map(([a, b]) => [back(a), back(b)] as const), tips: d.arrows.map((t) => back(t[0])), tails: d.arrows.map((t) => back({ x: (t[1].x + t[2].x) / 2, y: (t[1].y + t[2].y) / 2 })) };
+  };
+  const degrees = ([x, y]: P2) => ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+
+  // Value: protects=a tester's report of 2026-12-22 (an octagon's 135° corners, some arcs outside it) and upstream
+  // dims.rs dim_frame: an angle with no text of its own, or with its text just outside both of its sectors, is drawn
+  // between its two lines whichever way each was drawn, and its arc reaches round to the text; fails_when=the arc lands
+  // in the opposite sector, away from the lines, or stops short of its text; why_new=the sector choice was not ported;
+  // seam=layoutDimensions.
+  it("draws an angle between its lines whichever way they were drawn", () => {
+    // A 135° corner at the origin: one line along +x, one up and to the left.
+    const x: readonly [P2, P2] = [[0, 0], [20, 0]], up: readonly [P2, P2] = [[0, 0], [-14, 14]];
+    const turned = ([a, b]: readonly [P2, P2]) => [b, a] as const;
+    for (const [a, b, flip] of [[x, up, false], [turned(x), turned(up), false], [turned(x), up, true], [x, turned(up), true]] as const) {
+      const kind = { kind: "angle", a: "l1", b: "l2", value: (3 * Math.PI) / 4, ...(flip ? { flip } : {}) };
+      const d = angleDrawing([a, b], kind);
+      expect(d.arcs).toHaveLength(1);
+      expect(degrees(d.at)).toBeCloseTo(67.5, 6);
+      expect(Math.hypot(...d.at)).toBeCloseTo(4.8, 9);
+      expect(d.tips.map(degrees).map((t) => Math.round(t) % 360)).toEqual([0, 135]);
+      // The text 10° below the x line, in neither sector: the arc stays, and a second one reaches from it to the text.
+      const past: P2 = [4 * Math.cos(Math.PI / 18), -4 * Math.sin(Math.PI / 18)];
+      const p = angleDrawing([a, b], kind, past);
+      expect(p.arcs).toHaveLength(2);
+      expect(degrees(p.arcs[0]![Math.floor(p.arcs[0]!.length / 2)]!)).toBeCloseTo(67.5, 0);
+      expect(p.arcs[1]!.map(degrees).every((t) => t > 350 - 1e-6 || t < 1e-6)).toBe(true);
+    }
+  });
+
+  // Value: protects=upstream dims.rs an_angle_dimension_reaches_the_lines_it_measures (#15610) and dim_layout_sized:
+  // lines that do not meet have rays from where they cross out to them, lines that do stop just past the arc; an angle
+  // too narrow for its arrows has them outside, pointing in; a line's own negative angle is drawn below the x direction;
+  // fails_when=the dimension floats away from its lines, the arrows overlap, or the arc is on the wrong side;
+  // why_new=not ported before; seam=layoutDimensions.
+  it("ties an angle to its lines by rays, and puts the arrows of a narrow one outside", () => {
+    const far = angleDrawing([[[0, 0], [100, 0]], [[0, 10], [100, 20]]], { kind: "angle", a: "l1", b: "l2", value: Math.atan(0.1) });
+    for (const [i, end] of ([[0, 0], [0, 10]] as const).entries()) {
+      expect(far.rays[i]![1][0]).toBeCloseTo(end[0], 6);
+      expect(far.rays[i]![1][1]).toBeCloseTo(end[1], 6);
+    }
+    // The narrow arc's arrows (0.1 rad at 4.8 mm, under 2.5 arrows of 0.9 mm): the tail of each is outside the sector.
+    const sector = (q: P2) => Math.atan2(q[1], q[0] + 100);
+    expect(sector(far.tails[0]!)).toBeLessThan(0);
+    expect(sector(far.tails[1]!)).toBeGreaterThan(Math.atan(0.1));
+    const met = angleDrawing([[[0, 0], [20, 0]], [[0, 0], [0, 20]]], { kind: "angle", a: "l1", b: "l2", value: Math.PI / 2 });
+    expect(met.rays.map(([, end]) => Math.hypot(...end))).toEqual([expect.closeTo(5.2, 9), expect.closeTo(5.2, 9)]);
+    const below = angleDrawing([[[0, 0], [10, -10]]], { kind: "line_angle", curve: "l1", value: -Math.PI / 4 });
+    expect(degrees(below.at)).toBeCloseTo(337.5, 6);
+  });
 });
 
 describe("conflicting constraints", () => {
