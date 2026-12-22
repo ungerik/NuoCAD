@@ -208,8 +208,8 @@ site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `c
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
 A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>` (a sketch's curve ids
-when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on; a spline has one for each of
-its Bézier pieces a turn, so its `#2` is still in the first turn). A modelled thread (`solid.thread` with
+when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on; a spline or an ellipse has
+one for each of its Bézier pieces a turn, so with two or more pieces its `#2` is still in the first turn). A modelled thread (`solid.thread` with
 `modeled: true`) cuts its groove as a hole does, so its faces are `<makerStep>:<threadStep>:root`, `:lower` and
 `:upper`, numbered `#n` a turn, with `start<n>:` before them when it has several starts; a hole's own thread has `thread:` before them, after the hole's prefix. The wall
 the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_state`'s `threads` lists it.
