@@ -725,9 +725,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **P2 `solid.move`: ported, with its BenchCAD cases** (2026-12-22, `about` with it; what is left of it is in "Moving
     and mirroring bodies"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
-    and no part does. To add: T2 rotations about an axis, compound and diagonal (`topup_rot_hex_nut_rotate_X90`,
-    `t3medplus_pipe_flange_compound_z45_x30`, `t3medplus_stepped_shaft_rot_diag60`) and two copy-and-unite records
-    (`t3med_gridfinity_bin`, `t3medplus_tee_nut_array_x2_close`).
+    and no part does. In the core since 2026-12-22: a compound and a diagonal rotation
+    (`t3medplus_pipe_flange_compound_z45_x30`, `t3medplus_stepped_shaft_rot_diag60`) and a copy joined to the part
+    (`t3medplus_tee_nut_array_x2_close`), and with a chamfer before the move `topup_rot_hex_nut_rotate_X90` and
+    `t3med_gridfinity_bin`.
   - **P2 a helix: `solid.coil` and `solid.thread`** (and `solid.hole`'s `modeled: true`, which waits for the thread,
     see "Holes: what K4 left"): CadQuery's `makeHelix` swept, in **405 parts of 4 families**, every part of
     `torsion_spring` and `worm_screw`, the threaded ones of `bolt` and `pan_head_screw`; 13 edit records. Lands with:
@@ -747,10 +748,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     guide rails" not ported): CadQuery's `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records.
     Lands with: one `twisted_drill` original, `twisted_drill_circle_radius_f130` (T1) and
     `t2med_twisted_drill` (T3, the twist from the depth).
-  - **P3 `solid.mirror`** (step K2 of the extensions plan; **ported 2026-12-22**, open here: its two BenchCAD records,
-    which wait for the corpus too): only 3 edit records (T2 "Mirror the entire
+  - **P3 `solid.mirror`** (step K2 of the extensions plan; **ported 2026-12-22, with its BenchCAD
+    record**): only 3 edit records (T2 "Mirror the entire
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which
-    `sketch.mirror` covers). To add: `t3med_parallel_key` and `t3medplus_waffle_plate_mirror_pair_yz`.
+    `sketch.mirror` covers). In the core: `t3med_parallel_key`. The other two
+    (`t3medplus_waffle_plate_mirror_pair_yz`, 224 kB, and `t3med_coil_spring`, 2.6 MB) are over the corpus's 200 kB.
   - **P3 the primitives `solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`**: **11,431 parts (64%)** use
     one, but each is a sketch and an extrude or revolve already, so nothing waits. They would shorten an agent's build
     (B4 of the plan counts calls) and the hand-written calls files. Lands with: two originals rebuilt from primitives,
@@ -808,7 +810,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 410 units once each: 370 commands and 40 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 408 units once each: 369 commands and 39 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -830,7 +832,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Construction planes, axes and points | `construct.plane`, `construct.plane.offset`, `construct.plane.at_angle`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `ConstructionPlane` (feature), `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 28 | 8,283 (62) use offset or rotated planes; 301 edits; none blocked (agents pass an explicit sketch frame). Only `.offset` and `.at_angle` are needed | P2 |
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
-| Compare two designs | `inspect.compare` | 1 | none blocked; after `solid.chamfer` and `solid.move` (owner, 2026-12-22; the section "Compare Bodies") | P2 |
+| Compare two designs | `inspect.compare` | 1 | none blocked; next after `solid.chamfer` and `solid.move`, both ported (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
 | Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |

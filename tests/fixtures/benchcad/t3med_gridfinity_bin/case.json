@@ -1,0 +1,11 @@
+{
+  "record_id": "t3med_gridfinity_bin",
+  "family": "gridfinity_bin",
+  "standard": "N/A (open-source)",
+  "category": "T2",
+  "edit_type": "array",
+  "instruction": "Make a side-by-side pair of the part by copying it 50 mm along +X and uniting with the original.",
+  "iou": 0.054542,
+  "edit_from": 9,
+  "pieces": 2
+}

@@ -1,0 +1,10 @@
+{
+  "record_id": "topup_rot_hex_nut_rotate_X90",
+  "family": "hex_nut",
+  "standard": "ISO 4032",
+  "category": "T2",
+  "edit_type": "rotate",
+  "instruction": "Rotate the entire part by 90° about the X axis.",
+  "iou": 0.22145953008025548,
+  "edit_from": 9
+}

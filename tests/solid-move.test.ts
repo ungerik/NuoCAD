@@ -210,6 +210,41 @@ describe("what finds a moved body's faces", () => {
     expectReopens(ops);
   });
 
+  it("a sketch on a moved body's or a copy's face starts with the face's outline there, and follows an amended move", () => {
+    const ops = fresh();
+    const { extrude } = box(ops);
+    const m = must(move(ops, { bodies: ["Box"], translate: [5, 0, 100] }));
+    const copy = must(move(ops, { bodies: ["Box"], translate: [100, 0, 0], copy: true }));
+    const outlined = (step: string) => {
+      const made = must(ops.sketch.create({ plane: { face: { step, role: "top" } }, project_edges: true }, meta(ops, "on the top")));
+      expect(made.projected).toEqual(expect.any(String));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return made.feature;
+    };
+    /** The outline's corners in the world, as [min, max]. */
+    const extent = (id: string): [Vec3, Vec3] => {
+      const { origin: o, xDir: x, normal: n } = ops.sketches().find((s) => s.stepId === id)!.frame;
+      const y: Vec3 = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+      const at = ops.sketches().find((s) => s.stepId === id)!.points.filter((p) => p.link !== undefined).map((p) => o.map((v, i) => v + x[i]! * p.pos[0] + y[i]! * p.pos[1]));
+      expect(at).toHaveLength(4);
+      const each = (f: (...v: number[]) => number): Vec3 => [f(...at.map((p) => p[0]!)), f(...at.map((p) => p[1]!)), f(...at.map((p) => p[2]!))];
+      return [each(Math.min), each(Math.max)];
+    };
+    const expectExtent = (id: string, min: Vec3, max: Vec3) => {
+      const [lo, hi] = extent(id);
+      expectClose(lo, min, 1e-6);
+      expectClose(hi, max, 1e-6);
+    };
+    const onMoved = outlined(extrude.feature);
+    const onCopy = outlined(copy.feature);
+    expectExtent(onMoved, [5, 0, 120], [45, 30, 120]);
+    expectExtent(onCopy, [105, 0, 120], [145, 30, 120]);
+    must(ops.amend(m.feature, { translate: [0, 0, 10], angle: 90 }, meta(ops, "turn it")));
+    expectExtent(onMoved, [-30, 0, 30], [0, 40, 30]);
+    expectExtent(onCopy, [70, 0, 30], [100, 40, 30]);
+    expectReopens(ops);
+  });
+
   it("several bodies move in one step, and each one's faces stay its own", () => {
     const ops = fresh();
     const a = box(ops, { name: "A" }).extrude;
@@ -490,21 +525,69 @@ describe("solid.move refuses", () => {
     expectBox(ops, "Box", [-30, 0, 0], [0, 40, 20]);
   });
 
-  it("a face it turns about that is gone puts the move in conflict, answered by another edge or face", () => {
+  it("a face it turns about that is gone puts the move in conflict, answered by another round face or by dropping the move", () => {
     const ops = fresh();
     const { extrude } = box(ops);
     const edge = extrude.edges!.find((e) => e.role.includes("top"))!.role;
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: edge }], radius: 3 }, meta(ops, "a round")));
     const round = f.faces!.find((x) => x.role.includes("blend("))!.role;
     const m = must(move(ops, { bodies: ["Box"], about: { face: { step: f.feature, role: round } }, axis: [0, 0, 1], angle: 0, translate: [0, 0, 1] }));
-    const upright = extrude.edges!.find((e) => /side:.*\|side:/.test(e.role))!.role;
     must(ops.retract(f.feature, meta(ops, "no round")));
     const c = ops.getState().conflicts.find((x) => x.ownerStep === m.feature)!;
     expect(c.ref).toEqual({ step: f.feature, role: round });
     expect(refused(ops.resolve(c.conflictKey, { rebind: { step: extrude.feature, role: "top" } }, meta(ops, "a flat face")), "BadParams").what).toMatch(/not a cylinder/);
-    expect(upright).toBeTruthy();
     must(ops.resolve(c.conflictKey, { retract: true }, meta(ops, "no move then")));
     expect(stepOf(ops, m.feature).status).toBe("retracted");
     expectBox(ops, "Box", [0, 0, 0], [40, 30, 20]);
+  });
+
+  it("a move whose round face is gone turns about the one it is given instead", () => {
+    const ops = fresh();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a pin's sketch")));
+    must(ops.execute("sketch.circle.center", { center: [100, 0], diameter: 10 }, meta(ops, "a pin")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const pin = must(ops.solid.extrude({ distance: 5, name: "Pin" }, meta(ops, "a pin")));
+    const { extrude } = box(ops);
+    const upright = extrude.edges!.find((e) => /side:.*\|side:/.test(e.role))!.role;
+    const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: upright }], radius: 3 }, meta(ops, "a round")));
+    const round = f.faces!.find((x) => x.role.includes("blend("))!.role;
+    const m = must(move(ops, { bodies: ["Box"], about: { face: { step: f.feature, role: round } }, axis: [0, 0, 1], angle: 90 }));
+    must(ops.retract(f.feature, meta(ops, "no round")));
+    const c = ops.getState().conflicts.find((x) => x.ownerStep === m.feature)!;
+    const wall = pin.faces!.find((x) => x.role.startsWith("side:"))!.role;
+    must(ops.resolve(c.conflictKey, { rebind: { step: pin.feature, role: wall } }, meta(ops, "about the pin")));
+    expect(stepOf(ops, m.feature).status).toBe("ok");
+    // (x, y) goes to (100 - y, x - 100) about the pin's axis.
+    expectBox(ops, "Box", [70, -100, 0], [100, -60, 20]);
+    expectReopens(ops);
+  });
+
+  it("amends that would make a step refer to itself or to a later one, copy two bodies, or lose the copy's name", () => {
+    const ops = fresh();
+    const { extrude } = box(ops);
+    box(ops, { p0: [100, 0], p1: [110, 10], distance: 5, name: "Other" });
+    const upright = extrude.edges!.find((e) => /side:.*\|side:/.test(e.role))!.role;
+    const turn = must(move(ops, { bodies: ["Box"], about: { edge: { step: extrude.feature, role: upright } }, axis: [0, 0, 1], angle: 10 }));
+    const copy = must(move(ops, { bodies: ["Box"], translate: [0, 0, 50], copy: true, name: "Copy" }));
+    const later = box(ops, { p0: [200, 0], p1: [210, 10], distance: 5, name: "Later" }).extrude;
+    const revision = ops.getState().revision;
+    const no = (step: string, params: Record<string, unknown>, why: RegExp) => expect(refused(ops.amend(step, params, meta(ops, "bad")), "BadParams").what).toMatch(why);
+    for (const step of [turn.feature, later.feature]) no(turn.feature, { about: { edge: { step, role: upright } } }, /before/);
+    no(copy.feature, { bodies: ["Box", "Other"] }, /one body/);
+    no(copy.feature, { name: null }, /keeps a name/);
+    no(copy.feature, { name: "Other" }, /no other body/);
+    expect(ops.getState().revision).toBe(revision);
+  });
+
+  it("to run while a sketch is open", () => {
+    const ops = fresh();
+    box(ops);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const revision = ops.getState().revision;
+    for (const r of [move(ops, { bodies: ["Box"], translate: [1, 0, 0] }), ops.solid.mirror({ bodies: ["Box"], plane: "YZ" }, meta(ops, "bad"))]) {
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.what).toMatch(/sketch/i);
+    }
+    expect(ops.getState().revision).toBe(revision);
   });
 });

@@ -205,6 +205,38 @@ describe("solid.mirror", () => {
     no({ bodies: ["Box"], plane: "YZ", placements: [] }, /placements/);
     expect(ops.getState().revision).toBe(revision);
   });
+
+  it("refuses to join a surface body to its image, and a plane of its own step or a later one", () => {
+    const ops = fresh();
+    const { extrude } = box(ops);
+    const image = must(mirror(ops, { bodies: ["Box"], plane: { face: { step: extrude.feature, role: "top" } }, name: "Image" }));
+    const later = box(ops, { p0: [200, 0], p1: [210, 10], distance: 5, name: "Later" }).extrude;
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [300, 0], p1: [310, 10] }, meta(ops, "the outline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ distance: 10, name: "Tube" }, meta(ops, "an open tube")));
+    const revision = ops.getState().revision;
+    for (const step of [image.feature, later.feature]) {
+      expect(refused(ops.amend(image.feature, { plane: { face: { step, role: "top" } } }, meta(ops, "bad")), "BadParams").what).toMatch(/before/);
+    }
+    expect(refused(mirror(ops, { bodies: ["Tube"], plane: "YZ", combine: true }), "BadParams").what).toMatch(/surface/);
+    expect(ops.getState().revision).toBe(revision);
+  });
+
+  it("finds its plane again on another face when the one it mirrored in is gone", () => {
+    const ops = fresh();
+    const { extrude } = box(ops);
+    const other = box(ops, { p0: [100, 0], p1: [110, 10], distance: 5, name: "Other" }).extrude;
+    const image = must(mirror(ops, { bodies: ["Box"], plane: { face: { step: other.feature, role: "top" } }, name: "Image" }));
+    expectBox(ops, "Image", [0, 0, -10], [40, 30, 10]);
+    must(ops.retract(other.feature, meta(ops, "not this one")));
+    const c = ops.getState().conflicts.find((x) => x.ownerStep === image.feature)!;
+    expect(c.ref).toEqual({ step: other.feature, role: "top" });
+    must(ops.resolve(c.conflictKey, { rebind: { step: extrude.feature, role: "top" } }, meta(ops, "in its own top")));
+    expect(stepOf(ops, image.feature).status).toBe("ok");
+    expectBox(ops, "Image", [0, 0, 20], [40, 30, 40]);
+    expectReopens(ops);
+  });
 });
 
 describe("a mesh body", () => {

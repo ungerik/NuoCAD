@@ -2270,7 +2270,7 @@ export class Replayer {
             const on = partOf(maker, "edges", eff);
             if (!sameBody(on, part)) return stepFailed(base, `all edges must belong to one body; the edges name both ${part.name} and ${on.name} (step ${eff.step})`);
             // Each edge once: the API refuses a repeat, and a hand-written log must not make OCCT scan it again.
-            if (!mids.some((m) => m === edge.midpoint)) mids.push(edge.midpoint), namedOn.push(on.body), namedBy.push(ctx.stepHash.get(eff.step) ?? maker.hash);
+            if (!mids.some((m) => m === edge.midpoint)) mids.push(edge.midpoint), namedOn.push(on.body), namedBy.push(maker.hash);
           }
         }
         // The fillet applies to the body as it is now (after earlier fillets on it), located by the producer's roles. A body

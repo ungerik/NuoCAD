@@ -1,0 +1,11 @@
+{
+  "record_id": "t3med_parallel_key",
+  "family": "parallel_key",
+  "standard": "DIN 6885",
+  "category": "T2",
+  "edit_type": "mirror",
+  "instruction": "Mirror the entire part across the YZ plane and union it with the original (offset 30 mm along +X) to make a back-to-back pair.",
+  "iou": 0.091781,
+  "edit_from": 9,
+  "pieces": 2
+}
