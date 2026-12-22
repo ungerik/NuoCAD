@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: angle dimensions drawn at their corner (2026-12-22)
+
+Reported by a tester on an octagon: some angles' arcs stood outside the corner they measure. The drawing of angles is
+now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_reach` and `dim_layout_sized`'s
+`Angular`, read at the ledger pin `b01cd9515700`). Only the drawing changed: values, constraints and files are as before.
+
+- **The arc sits between its two lines**, whichever way each was drawn. The same angle also occurs in the opposite
+  sector, and the arc went there for some corners; it still does when the text is placed there.
+- **The arc reaches round to a text placed beyond it**, and a ray along each line ties the dimension to the corner,
+  also when the two lines do not meet (#15610).
+- **An angle too narrow for its arrows** has them outside, pointing in. An unplaced text sits 48 px out (was 40).
+
 ## Unreleased: the T3 Code UI stack and themes (stages T0 to T5) (2026-12-21)
 
 Stages **T0** to **T5** of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, a new plan with the owner's decisions of
