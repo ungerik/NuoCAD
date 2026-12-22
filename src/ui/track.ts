@@ -465,7 +465,7 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["active"] === null || (Number.isInteger(d["active"]) && (d["active"] as number) >= 0 && (d["active"] as number) < (d["points"] as unknown[]).length));
     case "offsetPlane":
       return planePickOk(d["base"]) && planePickOk(d["through"]) && str(d["distance"]) && (d["distance"] as string).length <= 200
-        && (d["active"] === "base" || d["active"] === "through") && (d["editing"] === undefined || str(d["editing"]));
+        && (d["active"] === "base" || d["active"] === "through") && (d["centredOn"] === undefined || str(d["centredOn"])) && (d["editing"] === undefined || str(d["editing"]));
     case "anglePlane":
       return ["base", "axis", "pivot"].every((k) => planePickOk(d[k])) && str(d["angle"]) && (d["angle"] as string).length <= 200
         && typeof d["directionOnly"] === "boolean" && typeof d["throughAxis"] === "boolean"

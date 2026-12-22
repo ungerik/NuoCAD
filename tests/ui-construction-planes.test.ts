@@ -11,6 +11,7 @@ import { selectionNow } from "../src/ui/agent/selection.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { planeDialogPatch } from "../src/ui/dialogs/planePicks.js";
 import { anglePlaneCall, editPlaneDialog, offsetPlaneCall } from "../src/ui/dialogs/planes.js";
+import { namedPlaneFrame } from "../src/ui/dialogs/insertSvg.js";
 import { planeMenuItems, renamePlane, selectedPlanes, usePlaneRename } from "../src/ui/planeActions.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
@@ -123,7 +124,7 @@ describe("the Plane at Angle dialog", () => {
   });
 
   it("starts with the selected face as the plane, or the selected edge as the axis", async () => {
-    const { top, edge } = await block();
+    const { step, top, edge } = await block();
     state().select(edge);
     await start("construct.plane.at_angle");
     expect(dialog("anglePlane")).toMatchObject({ base: null, active: "axis" });
@@ -133,6 +134,12 @@ describe("the Plane at Angle dialog", () => {
     await start("construct.plane.at_angle");
     expect(dialog("anglePlane")).toMatchObject({ axis: null, active: "axis" });
     expect(dialog("anglePlane").base).not.toBeNull();
+    // Both, the face first: a face may be an axis too, but this one is the plane.
+    state().openDialog(null);
+    state().select(top);
+    state().select(edge, "toggle");
+    await start("construct.plane.at_angle");
+    expect(dialog("anglePlane")).toMatchObject({ base: { ref: { face: { step, role: "top" } } }, axis: { ref: { edge: { step, role: "side:l1|top" } } } });
   });
 });
 
@@ -170,6 +177,33 @@ describe("editing a construction plane", () => {
     const was = plane(t).frame;
     await mutated(sent(anglePlaneCall(d)), "OK unchanged");
     expect(plane(t).frame).toEqual(was);
+  });
+});
+
+describe("editing a construction plane whose base changes", () => {
+  it("drops `centred` with the face it was given for", async () => {
+    const { step } = await block();
+    const p = await offset({ base: { face: { step, role: "top" } }, offset: 5, centred: false });
+    await editFeature(p);
+    // The same face keeps its origin where it was.
+    await mutated(sent(offsetPlaneCall(dialog("offsetPlane"))), "OK unchanged");
+    expectClose(plane(p).frame.origin, [0, 0, 25]);
+    click({ kind: "plane", name: "XY" });
+    await mutated(sent(offsetPlaneCall(dialog("offsetPlane"))), "from XY");
+    expectClose(plane(p).frame.origin, [0, 0, 5]);
+    expect(snap().steps.find((s) => s.stepId === p)!.params).not.toHaveProperty("centred");
+  });
+
+  it("takes a new distance while its base is one a rebind answers", async () => {
+    const { step } = await block();
+    const gone = await offset({ base: "XY", offset: 50 });
+    const p = await offset({ base: gone, offset: 1 });
+    await mutated({ op: "retract", stepId: gone }, "delete the plane it is measured from");
+    await mutated({ op: "resolve", conflictKey: snap().state.conflicts[0]!.conflictKey, choice: { rebind: { step, role: "top" } } }, "from the block's top");
+    await editFeature(p);
+    state().patchDialog({ distance: "9" });
+    await mutated(sent(offsetPlaneCall(dialog("offsetPlane"))), "higher");
+    expectClose(plane(p).frame.origin, [0, 0, 29]);
   });
 });
 
@@ -241,6 +275,37 @@ describe("a construction plane in the view and the lists", () => {
     await expect.poll(() => snap().planes ?? []).toEqual([]);
     // What is gone is no longer selected.
     await expect.poll(() => state().selection).toEqual([]);
+  });
+
+  it("is not deleted from under the open sketch, on it or on a plane measured from it", async () => {
+    await connected();
+    const low = await offset({ base: "XY", offset: 10, name: "Low" });
+    const high = await offset({ base: low, offset: 10, name: "High" });
+    const beside = await offset({ base: "XY", offset: -5, name: "Beside" });
+    await mutated({ op: "sketch.create", params: { plane: high } }, "a sketch");
+    const key = await standInKeys();
+    for (const [step, name] of [[low, "Low"], [high, "High"]] as const) {
+      state().select({ kind: "cplane", step });
+      key("Delete");
+      expect(state().status).toMatchObject({ text: `Delete: the open sketch lies on ${name}. Finish the sketch first` });
+    }
+    state().select({ kind: "cplane", step: beside });
+    key("Delete");
+    await expect.poll(() => snap().planes!.map((x) => x.name)).toEqual(["Low", "High"]);
+    // Finished, it goes as any step does, and the sketch asks for another plane.
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    state().select({ kind: "cplane", step: high });
+    key("Delete");
+    await expect.poll(() => snap().planes!.map((x) => x.name)).toEqual(["Low"]);
+    expect(snap().state.conflicts).toHaveLength(1);
+  });
+
+  it("is where Insert SVG draws its ghost once picked, as an origin plane is", async () => {
+    await block();
+    const p = await offset({ base: "XY", offset: 30 });
+    expect(namedPlaneFrame(p, snap().planes)).toEqual(plane(p).frame);
+    expect(namedPlaneFrame("XZ", snap().planes)!.normal).toEqual([0, 1, 0]);
+    expect(namedPlaneFrame("gone", snap().planes)).toBeNull();
   });
 
   it("follows a preview of its distance", async () => {

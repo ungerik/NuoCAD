@@ -14,7 +14,7 @@
 // crates/doc/src/construct.rs (sketch_centre_plane, flat_face_at_edge).
 
 import type { EdgeCurve, Frame, Vec3 } from "../kernel/types.js";
-import type { EntityRef } from "../log/document.js";
+import { PLANE_ROLE, type EntityRef } from "../log/document.js";
 import { frameDir, framePoint, toWorld } from "../geom/frame.js";
 import { applyDir, applyPoint, placeFrame, type Mat34 } from "../geom/placement.js";
 import { add, cross, dot, sub, unit } from "../geom/vec3.js";
@@ -30,8 +30,7 @@ export const PLANE_COMMANDS: ReadonlySet<string> = new Set(["construct.plane.off
 export type PlaneCommand = "construct.plane.offset" | "construct.plane.at_angle";
 export const isPlaneCommand = (command: string): command is PlaneCommand => PLANE_COMMANDS.has(command);
 
-/** The role a construction plane's step exposes (porting guide §8.3): a conflict about a plane that is gone names it. */
-export const PLANE_ROLE = "plane";
+export { PLANE_ROLE };
 
 export const PLANE_KEYS = {
   "construct.plane.offset": ["base", "offset", "through", "centred", "name"],

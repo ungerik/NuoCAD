@@ -4030,7 +4030,7 @@ export class PilotCadOps implements CadOps {
    * prepare_brought_kind, cce 780-905): a removal's `bodies` and a hole's, extrude's, pipe's or sweep's `targets` narrowed
    * to the tree's bodies it changed (the names and the recorded makers); with a frame change, a hole's `position` and
    * `direction` and an extrude's To point moved by it, and a helper sketch's named or explicit plane made explicit and
-   * moved (its `flip` resolved on the plane it had), a face plane's recorded placement moved with it (upstream
+   * moved (its `flip` resolved on the plane it had), a face's or construction plane's recorded placement moved with it (upstream
    * reframe_plane_placements).
    */
   private broughtStep(s: FoldedStep, b: Brought): FoldedStep {
@@ -4069,7 +4069,7 @@ export class PilotCadOps implements CadOps {
         else if (to !== null && typeof to === "object" && "point" in to) p["to"] = { ...to, point: moved((to as Record<string, unknown>)["point"], applyPoint) };
       }
       if (s.command === "sketch.create") {
-        if (parseFacePlane(p["plane"])) {
+        if (parseFacePlane(p["plane"]) || planeRefOf(p["plane"])) {
           const was = recordedFrame(d?.["placement"]);
           if (was) d = { ...d, placement: tidyMat(mulMat(m, was)) };
         } else {
@@ -4368,21 +4368,23 @@ export class PilotCadOps implements CadOps {
       return fail(componentRefused(id, "/features", `all requested features are already in \`${destName}\``));
     }
     const moving = new Set(toMove.map((s) => s.stepId));
-    // Check sketch name collisions in destination component (ASCII case-insensitive).
+    // Check sketch and construction plane name collisions in destination component (ASCII case-insensitive).
     const foldAscii = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-    const movingSketchNames = new Map<string, string>();
+    const movingNames = new Map<string, string>();
     for (const s of toMove) {
-      if (s.command !== "sketch.create" || typeof s.params["name"] !== "string") continue;
-      const foldedName = foldAscii(s.params["name"]);
-      const prior = movingSketchNames.get(foldedName);
+      const plane = isPlaneCommand(s.command);
+      if ((s.command !== "sketch.create" && !plane) || typeof s.params["name"] !== "string") continue;
+      const what = plane ? "construction plane" : "sketch";
+      const foldedName = `${what} ${foldAscii(s.params["name"])}`;
+      const prior = movingNames.get(foldedName);
       if (prior) {
-        return fail(componentRefused(id, "/features", `two moving sketches share the name \`${s.params["name"]}\` (${prior} and ${s.stepId})`, s.params["name"]));
+        return fail(componentRefused(id, "/features", `two moving ${plane ? "construction planes" : "sketches"} share the name \`${s.params["name"]}\` (${prior} and ${s.stepId})`, s.params["name"]));
       }
-      const clash = this.sketchNamedLike(s.params["name"], s.stepId, dest);
+      const clash = plane ? this.planeNamedLike(s.params["name"], s.stepId, dest) : this.sketchNamedLike(s.params["name"], s.stepId, dest);
       if (clash && !moving.has(clash.stepId)) {
-        return fail(componentRefused(id, "/features", `destination already has a sketch named \`${clash.name}\` (${clash.stepId})`, s.params["name"]));
+        return fail(componentRefused(id, "/features", `destination already has a ${what} named \`${clash.name}\` (${clash.stepId})`, s.params["name"]));
       }
-      movingSketchNames.set(foldedName, s.stepId);
+      movingNames.set(foldedName, s.stepId);
     }
     for (const [bName, b] of this.state.bodies) {
       if (moving.has(b.maker) && b.transferred) {
@@ -5210,9 +5212,11 @@ export class PilotCadOps implements CadOps {
         }
         // What a construction plane is measured from, named and checked as the call does.
         if (isPlaneCommand(target.value.command)) {
-          const refs = this.planeRefs("amend", params, this.stepComponentOf(stepId), stepId);
+          // What is sent back as recorded stays: it may name what is gone, answered by a rebind.
+          const sent = Object.fromEntries(Object.entries(params).filter(([k, v]) => canonical(v ?? null) !== canonical(base[k] ?? null)));
+          const refs = this.planeRefs("amend", sent, this.stepComponentOf(stepId), stepId);
           if (!refs.ok) return refs;
-          params = refs.value;
+          params = { ...params, ...refs.value };
         }
         // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
         // the extrude: it reads the model as it stands at its place.
@@ -6965,7 +6969,7 @@ export class PilotCadOps implements CadOps {
         if (order.indexOf(built.stepId) > order.indexOf(sketch)) return fail(badParams(id, "/plane", `a construction plane made before sketch ${sketch}: a sketch may only sit on geometry before it`, plane));
       }
       plane = built.stepId;
-      // Seen from the sketch's component, whose frame \`now\` is in.
+      // Seen from the sketch's component, whose frame `now` is in.
       frame = built.component === comp ? built.frame : placeFrame(transformIn(this.state.occurrences, built.component, comp), built.frame);
     }
     if (!frame) return fail(badParams(id, "/plane", `XY, XZ, YZ, a construction plane by its step id or name (${this.planeChoices(comp)}), {origin, x_dir, y_dir} or {face: {step, role}}`, plane));

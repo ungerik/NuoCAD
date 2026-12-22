@@ -16,7 +16,7 @@ function usePlaneApply(d: PlaneDialogState, call: OpCall | string, intent: strin
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     // What is left to pick is said by the chips; a field that does not read is said here.
-    s.setDialogError(typeof call === "string" && d.base ? call : null);
+    s.setDialogError(typeof call === "string" && (d.base || (d.kind === "anglePlane" && d.axis)) ? call : null);
   }, [JSON.stringify(call), revision]);
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;

@@ -28,6 +28,24 @@ export async function renamePlane(step: string, name: string): Promise<void> {
   await useStore.getState().mutate({ op: "amend", stepId: step, params: { name: next } }, `rename ${now ?? "the plane"} to ${next}`);
 }
 
+/** Whether the open sketch lies on this plane, or on one measured from it. */
+function carriesOpenSketch(step: string): boolean {
+  const snap = useStore.getState().snapshot;
+  const params = (id: unknown) => snap?.steps.find((x) => x.stepId === id)?.params;
+  // A plane is only ever measured from an earlier step, so the walk ends.
+  for (let on = params(snap?.state.activeSketch)?.["plane"]; typeof on === "string"; on = params(on)?.["base"]) if (on === step) return true;
+  return false;
+}
+
+/** Deletes a construction plane. Not the one under the open sketch, which a click beside the sketch's curves picks:
+ *  upstream asks first when other features would fail (delete.rs `checked`); here the sketch is to be finished first. */
+export async function deletePlane(step: string): Promise<void> {
+  const s = useStore.getState();
+  const name = planeById(step)?.name ?? "the plane";
+  if (carriesOpenSketch(step)) return s.say(`Delete: the open sketch lies on ${name}. Finish the sketch first`, true);
+  await s.mutate({ op: "retract", stepId: step }, `delete ${name}`);
+}
+
 export function planeMenuItems(step: string): MenuItem[] {
   const p = planeById(step);
   if (!p) return [];
@@ -42,6 +60,6 @@ export function planeMenuItems(step: string): MenuItem[] {
     { label: "Rename", icon: "rename", key: "F2", run: () => usePlaneRename.setState({ id: step }) },
     { label: "Show/Hide", key: "V", run: () => s.togglePlane(step) },
     "sep",
-    { label: "Delete", icon: "delete", key: "Del", run: () => void s.mutate({ op: "retract", stepId: step }, `delete ${p.name}`) },
+    { label: "Delete", icon: "delete", key: "Del", run: () => void deletePlane(step) },
   ];
 }

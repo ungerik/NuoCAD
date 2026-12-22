@@ -24,6 +24,8 @@ export interface OffsetPlaneState {
   readonly through: PlanePick | null;
   readonly distance: string;
   readonly active: "base" | "through";
+  /** The base, as JSON, whose origin the edited step's `centred` places (upstream keep_origin): with another base it goes. */
+  readonly centredOn?: string;
   /** The step being edited, else a new plane. */
   readonly editing?: string;
 }
@@ -58,7 +60,8 @@ export function offsetPlaneCall(d: OffsetPlaneState): OpCall | string {
   if (!d.base) return "pick a plane, a flat face or a sketch";
   const offset = d.through ? null : valueOrExpr(d.distance, parseLength);
   if (!d.through && offset === null) return `Distance must be a length such as 10 or 10 mm${OR_EXPR}`;
-  return planeCall("construct.plane.offset", d.editing, { base: d.base.ref, offset, through: d.through?.ref ?? null });
+  const moved = d.centredOn !== undefined && d.centredOn !== JSON.stringify(d.base.ref);
+  return planeCall("construct.plane.offset", d.editing, { base: d.base.ref, offset, through: d.through?.ref ?? null, ...(moved ? { centred: null } : {}) });
 }
 
 export function anglePlaneCall(d: AnglePlaneState): OpCall | string {
@@ -121,7 +124,7 @@ export function editPlaneDialog(step: string, command: string, p: Readonly<Recor
   const base = pick(p["base"], parsePlaneBase);
   if (command === "construct.plane.offset") {
     const through = pick(p["through"], parsePlanePoint);
-    return newOffsetPlane({ base, through, distance: fieldText(p["offset"], "mm", "0 mm"), active: through ? "through" : "base", editing: step });
+    return newOffsetPlane({ base, through, distance: fieldText(p["offset"], "mm", "0 mm"), active: through ? "through" : "base", ...(p["centred"] !== undefined ? { centredOn: JSON.stringify(p["base"]) } : {}), editing: step });
   }
   return newAnglePlane({
     base,

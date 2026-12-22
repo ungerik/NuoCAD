@@ -48,18 +48,19 @@ const isSketchRef = (v: unknown) => typeof v === "object" && v !== null && "sket
 
 /** What is selected when Offset Plane or Plane at Angle starts becomes its inputs (dialogs.rs take_preselection). */
 export function planePreselection(kind: PlaneDialogState["kind"], selection: readonly Sel[]): PlaneDialogState {
-  const first = (input: Input): PlanePick | undefined => {
+  const first = (input: Input, but?: PlanePick): PlanePick | undefined => {
     for (const x of selection) {
       const p = planePickOf(x, input);
-      if (p && !("refused" in p) && !(kind === "anglePlane" && isSketchRef(p.ref))) return p;
+      if (p && !("refused" in p) && !(kind === "anglePlane" && isSketchRef(p.ref)) && JSON.stringify(p.ref) !== JSON.stringify(but?.ref)) return p;
     }
     return undefined;
   };
-  const through = first("through");
-  const axis = kind === "anglePlane" ? first("axis") : undefined;
-  // One face alone is the plane, not the axis: a face is an axis only beside a plane picked before it.
   const base = first("base");
-  const isBase = axis && base && JSON.stringify(axis.ref) === JSON.stringify(base.ref);
-  if (kind === "offsetPlane") return newOffsetPlane({ ...(base ? { base } : {}), ...(through ? { through } : {}) });
-  return newAnglePlane({ ...(base ? { base } : {}), ...(axis && !isBase ? { axis, active: "axis" } : {}) });
+  if (kind === "offsetPlane") {
+    const through = first("through");
+    return newOffsetPlane({ ...(base ? { base } : {}), ...(through ? { through } : {}) });
+  }
+  // The face that is the plane is not the axis too: what else is selected may be (an edge of it, a round face).
+  const axis = first("axis", base);
+  return newAnglePlane({ ...(base ? { base } : {}), ...(axis ? { axis, active: "axis" } : {}) });
 }

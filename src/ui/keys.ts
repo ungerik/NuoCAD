@@ -21,7 +21,7 @@ import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./s
 import { dragCancel } from "./sketch/drag";
 import { canvasDragCancel } from "./viewport/canvasPick";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
-import { selectedPlanes, usePlaneRename } from "./planeActions";
+import { deletePlane, planeById, selectedPlanes, usePlaneRename } from "./planeActions";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
@@ -197,7 +197,7 @@ export function installKeys(): () => void {
         const canvases = selectedCanvases();
         if (canvases.length) return void deleteCanvases(canvases.map((c) => c.id));
         const f = s.selection.find((x) => x.kind === "feature" || x.kind === "cplane");
-        if (f && (f.kind === "feature" || f.kind === "cplane")) resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
+        if (f && (f.kind === "feature" || f.kind === "cplane")) resetToolPending(), void (planeById(f.step) ? deletePlane(f.step) : s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature"));
         return;
       }
       case "F2": {

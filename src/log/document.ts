@@ -141,6 +141,13 @@ export function conflictKey(ownerStepId: string, ref: EntityRef): string {
   return `${ownerStepId}:${ref.step}:${ref.role ?? `#${ref.index ?? "?"}`}`;
 }
 
+/** The role a construction plane's step exposes (porting guide §8.3): a conflict about a plane that is gone names it. */
+export const PLANE_ROLE = "plane";
+
+/** Whether a step's params name the construction plane `ref`: by its bare step id, as a sketch's `plane` or another
+ *  plane's `base`. */
+const holdsPlane = (params: Readonly<Record<string, unknown>>, ref: EntityRef): boolean => ref.role === PLANE_ROLE && (params["plane"] === ref.step || params["base"] === ref.step);
+
 /** Whether `params` name `ref` anywhere: an object whose `step` is the ref's and whose `role` (or `index`) is too. */
 function holdsRef(v: unknown, ref: EntityRef, depth: number): boolean {
   if (depth > 12 || v === null || typeof v !== "object") return false;
@@ -315,7 +322,7 @@ export class DocumentLog {
             // back (a linked file's matching rebinds by the reference's key, step A3a).
             for (const key of [...resolutions.keys()]) {
               const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
-              if (!ref || holdsRef(steps[i]!.params, ref, 0)) continue;
+              if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsPlane(steps[i]!.params, ref)) continue;
               resolutions.delete(key);
               resolutionSources.delete(key);
               resolutionMatch.delete(key);

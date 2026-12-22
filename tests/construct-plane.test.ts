@@ -330,6 +330,11 @@ describe("a construction plane whose source is gone", () => {
     amend(ops, other, { offset: 60 });
     expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 60]);
     must(ops.undo(meta(ops, "undo")));
+    // The answer stays when the sketch is amended otherwise.
+    amend(ops, sketch, { name: "Boss" });
+    expect(ops.getState().conflicts).toEqual([]);
+    expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 50]);
+    must(ops.undo(meta(ops, "undo")));
     must(ops.undo(meta(ops, "undo")));
     must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: s.body, role: "top" } }, meta(ops, "the box's top")));
     expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 20]);
@@ -368,6 +373,18 @@ describe("construction planes in a design with components", () => {
     expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 107]);
     amend(ops, p.feature, { offset: 9 });
     expectClose(sketchOf(ops, sketch).frame.origin, [0, 0, 109]);
+  });
+
+  it("do not move beside one of the same name", () => {
+    const ops = fresh();
+    const mine = offset(ops, { base: "XY", offset: 1, name: "Shelf" }).feature;
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    offset(ops, { base: "XY", offset: 7, name: "shelf" });
+    run(ops, "component.activate", { component: "root" });
+    expect(refusal(ops, "component.move_features", { features: [mine], component: part })).toMatch(/already has a construction plane named `shelf`/);
+    amend(ops, mine, { name: "Ledge" });
+    run(ops, "component.move_features", { features: [mine], component: part });
+    expect(planeOf(ops, mine).component).toBe(part);
   });
 
   it("are copied with their component, keeping their names and what is built on them", () => {
