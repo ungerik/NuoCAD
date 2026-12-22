@@ -27,6 +27,7 @@ import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
+import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
@@ -742,6 +743,14 @@ export async function editFeature(step: string): Promise<void> {
       ...targets,
       editing: step,
     });
+    return;
+  }
+  if (params.command === "solid.coil") {
+    s.openDialog(coilDialogFromParams(step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined));
+    return;
+  }
+  if (params.command === "solid.thread") {
+    s.openDialog(threadDialogFromParams(step, params.params));
     return;
   }
   if (params.command === "solid.hole") {

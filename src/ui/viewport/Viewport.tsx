@@ -14,6 +14,7 @@ import type { BodyView } from "../../runtime/protocol";
 import { breakLinks, cancelSketch, createSketchOn, defaultRegions, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
+import { coilFromWall } from "../dialogs/helixCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -158,6 +159,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
+    : s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
@@ -535,9 +537,9 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "interference") return pickedBodies(dialog);
-    if (dialog?.kind === "emboss" || dialog?.kind === "engrave") {
-      // The Target Face, found again on its body by its reference.
+    if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "interference") return pickedBodies(dialog);
+    if (dialog?.kind === "emboss" || dialog?.kind === "engrave" || dialog?.kind === "thread") {
+      // The Target Face, or a thread's, found again on its body by its reference.
       const f = dialog.face?.ref;
       if (!f) return [];
       return bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref?.step === f.step && x.ref.role === f.role ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
@@ -772,7 +774,7 @@ export function Viewport() {
         if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
         return;
       }
-      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep") && dlg.pickTargets) {
+      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep" || dlg?.kind === "coil") && dlg.pickTargets) {
         // Target Bodies is the active input: a click picks a body (dialogs.rs EXTRUDE_TARGETS).
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
@@ -787,6 +789,20 @@ export function Viewport() {
         const label = dlg.kind === "hole" ? "Hole" : "Extrude";
         if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(meshFaceRefusal(label, p.sel.body) ?? `${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
         if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
+        return;
+      }
+      if (dlg?.kind === "thread" || dlg?.kind === "coil") {
+        // A round wall: the face a thread runs on, near the end it starts from; the axis and the diameter of a coil.
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null;
+        const sel = p?.sel;
+        if (!p || sel?.kind !== "face") return;
+        const wall = s.snapshot?.bodies.find((b) => b.name === sel.body)?.faces[sel.index]?.wall;
+        if (dlg.kind === "coil") return wall ? s.patchDialog(coilFromWall(wall)) : s.say("Coil: this face is not round; pick the wall of a shaft or a hole, or choose an axis", true);
+        const face = faceRef(sel.body, sel.index);
+        if (!wall) return s.say(meshFaceRefusal("Thread", sel.body) ?? "Thread needs the round wall of a hole or shaft; for a threaded hole in this face, use Hole with a thread.", true);
+        if (!face) return s.say("Thread: this face has no stable reference yet (its step does not name it by a role)", true);
+        s.patchDialog({ face, from: [p.point.x, p.point.y, p.point.z] });
         return;
       }
       if (dlg?.kind === "hole") {

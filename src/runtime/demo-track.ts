@@ -16,6 +16,7 @@ import type { SketchView } from "../ops/cadops.js";
 import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
+import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
@@ -107,6 +108,8 @@ export function dialogOf(call: OpCall): Dialog | null {
     }
     case "execute": {
       if (call.id === "solid.pipe" || call.id === "solid.sweep") return pathDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
+      if (call.id === "solid.coil") return coilDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
+      if (call.id === "solid.thread") return threadDialogFromParams(null, (call.params ?? {}) as Record<string, unknown>);
       if (call.id === "solid.chamfer") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const picked = parseFilletEdges(p["edges"]);
@@ -277,6 +280,9 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       if (call.id === "solid.chamfer") for (const e of Array.isArray(p["edges"]) ? p["edges"] : []) out.push(at(e));
       // Thicken's surface body and its targets, picked in the model as Combine's bodies are.
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));
+      // The round wall a thread runs on; the bodies a coil is applied to.
+      if (call.id === "solid.thread") out.push(at({ face: p["face"] }));
+      if (call.id === "solid.coil") for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
       // A pipe's or a sweep's path curves, each at its middle, then its target bodies.
       if (call.id === "solid.pipe" || call.id === "solid.sweep") {
         const home = sketchOf(before, p["path_sketch"]);

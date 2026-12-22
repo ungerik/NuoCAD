@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type { DisplayTessellation } from "../kernel/types";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
+import type { ThreadSeriesKey } from "../ops/threads";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
 import type { Asset } from "../ops/assets";
@@ -212,6 +213,49 @@ export type Dialog =
       readonly editing?: string;
     }
   | {
+      /** Coil (dialogs.rs Kind::Primitive "solid.coil"): Axis and Base (or a round face, which gives both and the
+       *  Diameter), two of Revolutions, Height and Pitch (`sizeBy`), the section, and Operation with Target Bodies. */
+      readonly kind: "coil";
+      readonly axis: "X" | "Y" | "Z" | readonly [number, number, number];
+      readonly base: readonly [string, string, string];
+      readonly reversed: boolean;
+      readonly sizeBy: "pitch" | "height" | "height_pitch";
+      readonly diameter: string;
+      readonly revolutions: string;
+      readonly height: string;
+      readonly pitch: string;
+      readonly section: "circular" | "square" | "triangular";
+      readonly sectionSize: string;
+      readonly position: "inside" | "on_center" | "outside";
+      readonly startAngle: string;
+      readonly clockwise: boolean;
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      readonly targets?: readonly string[];
+      readonly pickTargets?: boolean;
+      /** Round Face is the active input: a click takes the axis, the base and the diameter of a round wall. */
+      readonly pickAxis?: boolean;
+      readonly editing?: string;
+    }
+  | {
+      /** Thread (dialogs.rs Kind::Thread, dialogs_thread.rs): the round wall of a hole or a shaft, cosmetic or modeled, of
+       *  the size chosen or (`size` empty) the one of `series` that fits it. `from`: where the face was clicked, which says
+       *  the end a thread over a Length or with an Offset starts from. */
+      readonly kind: "thread";
+      readonly face: { readonly ref: { readonly step: string; readonly role: string }; readonly label: string } | null;
+      readonly from: readonly [number, number, number] | null;
+      readonly series: ThreadSeriesKey;
+      readonly size: string;
+      readonly threadClass: string;
+      readonly hand: "right" | "left";
+      readonly starts: number;
+      readonly modeled: boolean;
+      readonly toBottom: boolean;
+      readonly extent: "full" | "length";
+      readonly length: string;
+      readonly offset: string;
+      readonly editing?: string;
+    }
+  | {
       /** Hole (dialogs.rs Kind::Hole, dialogs_hole.rs): Placement (Point on Face or From Sketch), Hole Type (Simple,
        *  Counterbore, Countersink), Hole Tap Type (Simple, Clearance with ISO 273 size/fit/screw head, Tapped with
        *  thread size/class/hand/depth), Extents (Distance, To Object, All), and Drill Point (Flat or Angle). */
@@ -248,6 +292,8 @@ export type Dialog =
       readonly headGap: string;
       readonly thread: string;
       readonly threadClass: string;
+      /** The groove is cut into the hole, not only recorded. */
+      readonly modeled: boolean;
       readonly threadFullDepth: boolean;
       readonly threadDepth: string;
       readonly hand: "right" | "left";

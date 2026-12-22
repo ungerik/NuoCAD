@@ -1,6 +1,6 @@
 // Hole dialog, ported from solidcraft crates/ui-egui/src/dialogs_hole.rs and dialogs.rs (Kind::Hole) at b01cd95157:
 // Placement (At Point on a face, or From Sketch), Hole Type (Simple, Counterbore, Countersink), Hole Tap Type
-// (Simple, Clearance by ISO 273 with optional screw-head recess, Tapped cosmetic thread), Extents (Distance,
+// (Simple, Clearance by ISO 273 with optional screw-head recess, Tapped with a cosmetic or modeled thread), Extents (Distance,
 // To Object, All), and Drill Point (Flat or Angle), with live preview.
 
 import { useEffect } from "react";
@@ -231,7 +231,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
       <select aria-label="Hole Tap Type" value={d.tapType} onChange={(e) => setTapType(e.target.value as HoleDialogState["tapType"])}>
         <option value="simple">Simple</option>
         <option value="clearance">Clearance (ISO 273)</option>
-        <option value="tapped">Tapped (Cosmetic)</option>
+        <option value="tapped">Tapped</option>
       </select>
 
       {d.tapType === "clearance" && (
@@ -280,8 +280,17 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
               </option>
             ))}
           </select>
-          <span className="lbl">Class</span>
-          <Input unstyled aria-label="Class" type="text" placeholder="none" value={d.threadClass} onChange={(e) => s.patchDialog({ threadClass: e.target.value })} />
+          <span className="lbl">Thread Type</span>
+          <select aria-label="Thread Type" value={d.modeled ? "modeled" : "cosmetic"} onChange={(e) => s.patchDialog({ modeled: e.target.value === "modeled" })}>
+            <option value="cosmetic">Cosmetic</option>
+            <option value="modeled">Modeled</option>
+          </select>
+          {!d.modeled && (
+            <>
+              <span className="lbl">Class</span>
+              <Input unstyled aria-label="Class" type="text" placeholder="none" value={d.threadClass} onChange={(e) => s.patchDialog({ threadClass: e.target.value })} />
+            </>
+          )}
           <span className="lbl">Direction</span>
           <select aria-label="Thread Hand" value={d.hand} onChange={(e) => s.patchDialog({ hand: e.target.value as HoleDialogState["hand"] })}>
             <option value="right">Right Hand</option>

@@ -16,6 +16,7 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
+import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { prefs } from "./prefs";
 import { toggleConstruction } from "./sketch/lineType";
@@ -30,7 +31,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -188,6 +189,8 @@ export function disabledReason(id: string): string | null {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return hasSk || state.activeSketch ? null : id === "solid.pipe" ? "there is no finished sketch with a path for the pipe" : "there is no finished sketch with a profile and a path to sweep";
     }
+    case "solid.thread":
+      return s.snapshot?.bodies.length ? null : "no body to thread yet";
     case "solid.hole":
       return s.snapshot?.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
@@ -401,6 +404,22 @@ export async function start(id: string): Promise<void> {
       const comp = snap.state.activeComponent ?? ROOT_COMPONENT;
       const join = snap.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp);
       s.openDialog({ kind: "sweep", sketch: null, profiles: [], path: [], orientation: "perpendicular", ...(join ? { operation: "join" as const } : {}) });
+      return;
+    }
+    case "solid.coil": {
+      // A new body unless Operation says otherwise (upstream's Coil starts at New Body); a round face selected gives the
+      // axis and the diameter.
+      if (sketching) noteCommandView(), await finishSketch();
+      const face = s.selection.find((x) => x.kind === "face");
+      const wall = face?.kind === "face" ? useStore.getState().snapshot!.bodies.find((b) => b.name === face.body)?.faces[face.index]?.wall : undefined;
+      s.openDialog(newCoilDialog(wall ? coilFromWall(wall) : {}));
+      return;
+    }
+    case "solid.thread": {
+      if (sketching) noteCommandView(), await finishSketch();
+      const face = s.selection.find((x) => x.kind === "face");
+      const f = face?.kind === "face" ? useStore.getState().snapshot!.bodies.find((b) => b.name === face.body)?.faces[face.index] : undefined;
+      s.openDialog(newThreadDialog(f?.wall && f.ref?.role !== undefined ? { face: { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } } : {}));
       return;
     }
     case "solid.hole": {

@@ -25,6 +25,7 @@ import { InsertMeshDialog } from "./InsertMeshDialog";
 import { InterferenceDialog } from "./InterferenceDialog";
 import { UpdateLinksDialog } from "./UpdateLinksDialog";
 import { AppearanceDialog } from "./AppearanceDialog";
+import { CoilDialog, ThreadDialog } from "./HelixDialogs";
 import { ChamferDialog } from "./ChamferDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
@@ -576,11 +577,11 @@ function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
 
 // ---- PIPE and SWEEP (upstream dialogs.rs:312 and :4806, dialogs_sweep.rs, dialogs_targets.rs) ---------------------------
 
-type PathDialog = Extract<Dialog, { kind: "pipe" | "sweep" }>;
+type SolidDialog = Extract<Dialog, { kind: "pipe" | "sweep" | "coil" }>;
 
 /** Operation and, for Join, Cut and Intersect, Target Bodies (none picked: All, dialogs_targets.rs:320-322). Upstream's
  *  New Component and Keep Removed Material are not ported. */
-function OperationRows({ d, what }: { d: PathDialog; what: string }) {
+export function OperationRows({ d, what }: { d: SolidDialog; what: string }) {
   const s = useStore.getState();
   const operation = d.operation ?? "new";
   const targets = d.targets ?? [];
@@ -604,7 +605,7 @@ function OperationRows({ d, what }: { d: PathDialog; what: string }) {
             active={d.pickTargets === true}
             title={`The bodies the ${what} ${verb}: click bodies in the viewport or the browser. Set to All, it ${verb} every body it meets.`}
             onClear={() => s.patchDialog({ targets: [] })}
-            onActivate={() => s.patchDialog({ pickTargets: true })}
+            onActivate={() => s.patchDialog({ pickTargets: true, ...(d.kind === "coil" ? { pickAxis: false } : {}) })}
           />
         </>
       )}
@@ -612,8 +613,8 @@ function OperationRows({ d, what }: { d: PathDialog; what: string }) {
   );
 }
 
-/** Runs a Pipe's or a Sweep's call; the dialog closes when the step built. */
-function usePathApply(d: PathDialog, call: ReturnType<typeof pipeCall>, label: string) {
+/** Runs a Pipe's, a Sweep's, a Coil's or a Thread's call; the dialog closes when the step built. */
+export function useSolidApply(d: { readonly editing?: string }, call: ReturnType<typeof pipeCall>, label: string) {
   const s = useStore.getState();
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
@@ -633,7 +634,7 @@ function usePathApply(d: PathDialog, call: ReturnType<typeof pipeCall>, label: s
 function PipeDialog({ d }: { d: Extract<Dialog, { kind: "pipe" }> }) {
   const s = useStore.getState();
   const call = pipeCall(d);
-  const ok = usePathApply(d, call, `pipe ${d.diameter}`);
+  const ok = useSolidApply(d, call, `pipe ${d.diameter}`);
   return (
     <Frame title={d.editing ? "EDIT PIPE" : "PIPE"} ok={ok}>
       <span className="lbl">Path</span>
@@ -662,7 +663,7 @@ function PipeDialog({ d }: { d: Extract<Dialog, { kind: "pipe" }> }) {
 function SweepDialog({ d }: { d: Extract<Dialog, { kind: "sweep" }> }) {
   const s = useStore.getState();
   const call = sweepCall(d);
-  const ok = usePathApply(d, call, "sweep");
+  const ok = useSolidApply(d, call, "sweep");
   const profileText = d.all && d.editing ? "All profiles" : d.profiles.length ? `${d.profiles.length} selected` : "Select";
   return (
     <Frame title={d.editing ? "EDIT SWEEP" : "SWEEP"} ok={ok}>
@@ -1064,6 +1065,8 @@ export function DialogDock() {
     case "pipe": return <PipeDialog key={gen} d={d} />;
     case "sweep": return <SweepDialog key={gen} d={d} />;
     case "hole": return <HoleDialog key={gen} d={d} />;
+    case "coil": return <CoilDialog key={gen} d={d} />;
+    case "thread": return <ThreadDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;
