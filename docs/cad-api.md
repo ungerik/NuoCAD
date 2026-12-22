@@ -224,6 +224,12 @@ an imported body does, so a sketch or a fillet can take them.
 A mesh file holds at most 5 million triangles and 5 million points (upstream: 20 million; a V8 Map holds 2^24 entries,
 and the import's edge checks keep one per triangle side) and places its objects or nodes at most a million times
 (`src/mesh/read/types.ts`); past these, and on a malformed file, `file.insert_mesh` refuses at `/path` with the reason.
+A construction plane (`construct.plane.offset` and `construct.plane.at_angle`, built 2026-12-22, upstream `b01cd951`;
+`src/ops/constructplane.ts`) is a plane at a distance from, or turned about an axis from, an origin plane, a construction
+plane or a flat face; `construct.plane.offset` also takes a sketch's plane. The step holds those references, so
+`sketch.create`'s and `sketch.redefine`'s `plane: "<step id or name>"` puts a sketch where the plane is now; the plane is recorded by its step id, so a rename leaves it alone. When the plane is gone, what names it
+is a conflict, answered by another construction plane or a flat face. `component.list` names a component's planes
+(`construction`).
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -277,11 +283,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-22 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
 + 6 non-catalogue), 185 params schemas (authored or registry), 380 of 565 fell
-back to a draft from the params doc (590 params were opaque and carry only a description; every draft
-validates as JSON Schema), 730,158 bytes of serialised tool definitions (725,370 on
-2026-12-21, before the schemas of `solid.move`, `solid.mirror` and `solid.chamfer` and the face-outline options of `sketch.create` and
-`sketch.project`; 717,518 on 2026-12-20 with 177 params
-schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
+back to a draft from the params doc (595 params were opaque and carry only a description; every draft
+validates as JSON Schema), 733,455 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
+schemas, before the schemas of `solid.chamfer`, `construct.plane.offset` and `construct.plane.at_angle`; 717,518 on
+2026-12-20 with 177 params schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
 schemas (A1); 657,678 earlier that day before the mesh
@@ -342,11 +347,6 @@ upstream at `b01cd951`):
   first, as `execute` does for `canvas.insert`. With `overlay: true` the overlay comes back as image content: `read`
   sends a read's `images` (PNGs in base64) as images, keeping their type and size in the JSON. Differs: no tool of its
   own (one tool fewer in every client's list); angles in degrees; `bodies` defaults to every body.
-- `construct.plane.offset` and `construct.plane.at_angle` (built 2026-12-22, upstream `b01cd951`): a plane at a distance
-  from, or turned about an axis from, an origin plane, a construction plane, a flat face or a sketch's plane. The step
-  holds those references, so `sketch.create`'s and `sketch.redefine`'s `plane: "<step id or name>"` puts a sketch where
-  the plane is now; the plane is recorded by its step id, so a rename leaves it alone. `component.list` names a
-  component's planes (`construction`). `src/ops/constructplane.ts`.
 - `sketch.picture` (built 2026-12-20, V5; NuoCAD's own registry read, no upstream id): one sketch plane drawn square
   to it at a known mm per pixel, with the canvases on the plane, a mm grid, the curves and points and their ids; the
   picture through `read` as above.

@@ -169,7 +169,7 @@ over the `canvas` of the appearance being shown, so one value suits both variant
 appearances.
 
 These colours never change with a theme, so selections and orientation stay recognisable: the selection and hover
-highlights, the X, Y and Z axes, the origin planes, the sketch origin and the agent's colour.
+highlights, the X, Y and Z axes, the origin and construction planes, the sketch origin and the agent's colour.
 
 ## Preferences
 
