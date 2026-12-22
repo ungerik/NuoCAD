@@ -51,6 +51,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   insertMesh: "file.insert_mesh",
   interference: "inspect.interference",
   moveOccurrence: "occurrence.move",
+  moveBodies: "solid.move",
+  mirrorBodies: "solid.mirror",
   appearance: "appearance.assign",
   updateLinks: "component.update_links",
 };

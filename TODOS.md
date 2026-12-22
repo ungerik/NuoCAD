@@ -96,7 +96,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   commits of "Sketch-tool UI commits triaged at 578451de".
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
-  the extensions plan (`solid.mirror` and the point-list loft; `solid.loft` and `solid.revolve` landed 2026-12-20 with
+  the extensions plan (the point-list loft is left; `solid.mirror` landed 2026-12-22; `solid.loft` and `solid.revolve` landed 2026-12-20 with
   slice T3 of the surfaces plan; extrude, fillet and the booleans exist: `solid.combine` and
   the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); K4 (`solid.hole`, landed
   2026-12-18 with both face-point and sketch-point placement); the extrude extents above; M2 (`MeshBody`,
@@ -141,8 +141,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   which files each group holds keeps the next parallel round from colliding the same way.
 - **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
   commit here, so the next agent reading this file sees it taken. Recommended next round, one from each group: the
-  view settings in the Preferences, box selection with Select Other, projecting ellipses and splines, K2
-  (`solid.mirror`) and incremental replay. Rewrite this entry when a round merges.
+  view settings in the Preferences, box selection with Select Other, projecting ellipses and splines, and
+  incremental replay. Rewrite this entry when a round merges.
 - **Effort:** none itself; per item as named. **Priority:** P1. **Depends on:** nothing.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
@@ -722,10 +722,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
       status ok with the hole gone; 20 mm deep (through), status ok with a null volume. It needs the chamfer's checks (a
       valid shape, the same solids, every input face kept, no new face through another: `chamferedShape`), which makes some saved designs that build
       today fail.
-  - **P2 `solid.move`** (Move/Copy bodies; upstream `solid.move`, with its `about?` and `face` params still to port,
-    see "Upstream changes found at 578451de"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
+  - **P2 `solid.move`: ported, with its BenchCAD cases** (2026-12-22, `about` with it; what is left of it is in "Moving
+    and mirroring bodies"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
-    and no part does. Lands with: T2 rotations about an axis, compound and diagonal (`topup_rot_hex_nut_rotate_X90`,
+    and no part does. To add: T2 rotations about an axis, compound and diagonal (`topup_rot_hex_nut_rotate_X90`,
     `t3medplus_pipe_flange_compound_z45_x30`, `t3medplus_stepped_shaft_rot_diag60`) and two copy-and-unite records
     (`t3med_gridfinity_bin`, `t3medplus_tee_nut_array_x2_close`).
   - **P2 a helix: `solid.coil` and `solid.thread`** (and `solid.hole`'s `modeled: true`, which waits for the thread,
@@ -747,9 +747,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     guide rails" not ported): CadQuery's `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records.
     Lands with: one `twisted_drill` original, `twisted_drill_circle_radius_f130` (T1) and
     `t2med_twisted_drill` (T3, the twist from the depth).
-  - **P3 `solid.mirror`** (already planned: K1 of the extensions plan): only 3 edit records (T2 "Mirror the entire
+  - **P3 `solid.mirror`** (step K2 of the extensions plan; **ported 2026-12-22**, open here: its two BenchCAD records,
+    which wait for the corpus too): only 3 edit records (T2 "Mirror the entire
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which
-    `sketch.mirror` covers). Lands with: `t3med_parallel_key` and `t3medplus_waffle_plate_mirror_pair_yz`.
+    `sketch.mirror` covers). To add: `t3med_parallel_key` and `t3medplus_waffle_plate_mirror_pair_yz`.
   - **P3 the primitives `solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`**: **11,431 parts (64%)** use
     one, but each is a sketch and an extrude or revolve already, so nothing waits. They would shorten an agent's build
     (B4 of the plan counts calls) and the hand-written calls files. Lands with: two originals rebuilt from primitives,
@@ -763,6 +764,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** per feature, its port unit plus about half a day for its BenchCAD cases. **Depends on:** B0 and B1 of
   the plan (the lift script, the corpus and the scorer) for the cases; the ports themselves depend on nothing new.
 
+## P3 — Moving and mirroring bodies: what the 2026-12-22 port left
+
+- **What:** `solid.move` and `solid.mirror` are ported for bodies (CHANGELOG "Move, copy and mirror bodies"). Refused by
+  name, each with what to use instead:
+  - `solid.move`: `occurrences` (copying placements of components: `occurrence.copy`), `carry` and `leave` (construction
+    geometry that goes along or stays; needs construction geometry), `body_name` and `body_names` (`name` names one copy),
+    `origin` beside `about` (upstream keeps it as a fallback for a lost `about`; NuoCAD puts the step in conflict, to be
+    answered by another edge or face), an `about` on a cone or a torus.
+  - `solid.mirror`: `features` (upstream's Mirror of features; waits, as feature patterns do, for replaying a feature's
+    tool elsewhere), `components` (`component.mirror` does that), `placements` (one of several placements of a body), and
+    a construction plane as `plane` (add it when `construct.plane.*` is ported: `parseMirrorPlane` in
+    `src/ops/bodyMotion.ts`).
+  - An amend cannot turn a move into a copy, or a joined mirror into a new body, or back: retract the step and make another.
+- **The dialogs:** upstream's Move/Copy also has the Free Move, Point to Point and Point to Position types, the triad
+  in the view and the switch to moving components. NuoCAD's has typed distances, an angle and a picked axis line. A move
+  given as a matrix has no Edit dialog.
+- **Paste New** (`component.paste_new`): a move made outside the copied component of a body in it is frozen into the copy,
+  so the copy has the right shape but not the earlier features (its notice says so). Upstream brings the move in as the
+  copy's own step (`component_clone_external.rs`, `FeatureKind::Move`): a mode of `bringModeOf` in `src/ops/pastenew.ts`.
+- **Differences to know:** a mirror whose image does not touch its body, joined, stays one body in two pieces with a
+  warning, as NuoCAD's booleans do.
+- **Where to start:** `src/ops/bodyMotion.ts` (`MOTION_LEFT_OUT`), `src/ui/dialogs/bodyMotion.ts`; upstream
+  `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/dialogs_move.rs`.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction geometry for `carry`, `leave` and the plane.
+
 ## P2 — Compare Bodies: `inspect.compare`, after chamfer and move (2026-12-22)
 
 - **What:** port upstream's `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs` at the pin, its tests in
@@ -774,15 +800,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Watch:** OCCT's booleans failed or answered wrongly on 14 of 348 BenchCAD records and cannot be interrupted, so the
   places come from the sampled surfaces, as upstream finds them, and the exact cuts only measure them. Colouring the
   places (`color`, which upstream makes an undo step) may follow separately.
-- **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`
-  first; the move lines up an imported part, since the command does no aligning. Its own pull request.
+- **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`,
+  both ported 2026-12-22; the move lines up an imported part, since the command does no aligning. Its own pull request.
 
 ## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 414 units once each: 372 commands and 42 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 410 units once each: 370 commands and 40 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -798,12 +824,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 |---|---|---|---|---|
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
-| Move, rotate or copy a whole body | `solid.move`, `Move` (feature), `solid.align`, `Align` (feature) | 4 | none blocked; 115 edits (103 of the 104 T2, whole-part transforms) | P2 |
+| Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
 | Helix: coil, modelled thread | `solid.coil`, `Coil` (feature), `solid.thread`, `Thread` (feature), `model.threads` | 5 | 405 (4); 13 edits. Also `solid.hole` `modeled: true` (Hole is ported, the parameter is not) | P2 |
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.offset`, `construct.plane.at_angle`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `ConstructionPlane` (feature), `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 28 | 8,283 (62) use offset or rotated planes; 301 edits; none blocked (agents pass an explicit sketch frame). Only `.offset` and `.at_angle` are needed | P2 |
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
-| Mirror bodies | `solid.mirror`, `Mirror` (feature) | 2 | none blocked; 3 edits | P3 (extensions plan K1) |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
 | Compare two designs | `inspect.compare` | 1 | none blocked; after `solid.chamfer` and `solid.move` (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |
@@ -1105,7 +1130,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Sketcher UI package (7):** the sketch-tool commits among the 1,465 UI commits since `ui.baseline`: triaged and
     ported 2026-11-18 (#28); what remains is in "Sketch-tool UI commits triaged at 578451de" above.
 - **Not ported, outside the sketch work:** type-level params changes on in-scope units nobody has ported yet, read
-  when each is ported: `solid.move` (`about?`, `face`), `solid.rib` and `solid.web` (`extend?`), `solid.split_body`
+  when each is ported: `solid.rib` and `solid.web` (`extend?`), `solid.split_body`
   (`tool_plane?`), `doc.open` (`reader?`), `file.insert_step` (`flatten?`, `reader?`, `rigid_members?`),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
   `construct.plane.at_angle` and `model.faces`.

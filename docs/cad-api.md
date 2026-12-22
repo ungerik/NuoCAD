@@ -207,6 +207,11 @@ A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` w
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
+A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
+face where it now is, and so does `{step: <the move>, role: "top"}`. A copy (`solid.move` with `copy`, `solid.mirror`) is
+a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
+copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
+(`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
 fixed by its hash, so the numbering moves only when the import is amended to another file.
@@ -267,11 +272,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-21 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-22 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 182 params schemas (authored or registry), 383 of 565 fell
-back to a draft from the params doc (600 params were opaque and carry only a description; every draft
-validates as JSON Schema), 725,370 bytes of serialised tool definitions (717,518 on 2026-12-20 with 177 params
++ 6 non-catalogue), 184 params schemas (authored or registry), 381 of 565 fell
+back to a draft from the params doc (592 params were opaque and carry only a description; every draft
+validates as JSON Schema), 727,879 bytes of serialised tool definitions (725,370 on
+2026-12-21, before the schemas of `solid.move` and `solid.mirror`; 717,518 on 2026-12-20 with 177 params
 schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence

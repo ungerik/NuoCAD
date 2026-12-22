@@ -30613,12 +30613,178 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "bodies (body names, at least one, each once, of any component; the step records the step that made each) reflected in plane, each image a new body: one step per image, all in one undo; name names a single image (else Body (2))",
+        "plane: XY, XZ or YZ of the active component, {origin, normal}, {origin, x_dir, y_dir}, or {face: {step, role}} (a flat face, which the mirror follows)",
+        "combine: true joins each image to its own body, which keeps its name and its faces' names; the image's faces are <mirror step>:<face>",
+        "a cosmetic thread is on the image too, of the other hand"
+      ],
+      "rejectedModes": [
+        "features (mirroring features: not ported)",
+        "components (component.mirror), placements (one of several placements of a body)",
+        "construction planes (not ported yet)",
+        "body_name (name names the new body)",
+        "name with combine, or with several bodies",
+        "combine of a surface body or of a mesh body",
+        "bodies as one bare name (upstream also takes a string): give a list",
+        "an amend that changes combine: make a new step"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies",
+          "plane"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies to mirror, by name (each recorded by the step that made it, so a rename keeps it)"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "normal"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a point on the plane, mm (default the origin)"
+                  },
+                  "normal": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "the plane's normal"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "x_dir",
+                  "y_dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a point on the plane, mm"
+                  },
+                  "x_dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "a direction in the plane"
+                  },
+                  "y_dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "another direction in the plane"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "a flat face, by the step that made it"
+                  }
+                }
+              }
+            ],
+            "description": "the plane to mirror in, in the active component's coordinates, or a flat face of the model"
+          },
+          "combine": {
+            "type": "boolean",
+            "description": "true: each image is joined to its own body; false (the default): each is a body of its own"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "of one body without combine: the new body's name (default: Body (2))"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "changed_bodies",
+          "evaluation"
+        ]
+      },
+      "authored": true
     },
     "solid.move": {
       "canonicalId": "solid.move",
@@ -30627,12 +30793,237 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "bodies (body names, at least one, each once, of any component; the step records the step that made each, so a rename keeps it): moved in place, one step for all of them, each keeping its name and its faces' names",
+        "translate ([x, y, z] in mm along the world's axes, each a number or an expression), after the turn",
+        "angle (degrees, or an expression) about axis (a direction in the world, default +Z) through origin (a world point, default the origin of the body's own component)",
+        "about ({edge: {step, role}}, a straight or circular edge, or {face: {step, role}}, a cylindrical face) in place of origin: the turn runs about its axis; axis says which way round and is required",
+        "matrix (a rigid transform in the world: 12 numbers, three rows of four, or a 4x4), alone; tolerance for one that is slightly off a rotation",
+        "copy: true leaves the bodies and makes a new body of each: one step per copy, all in one undo; name names a single copy (else Body (2))"
+      ],
+      "rejectedModes": [
+        "occurrences (copying placements of components: occurrence.copy, or component.paste_new)",
+        "carry, leave (construction geometry that goes along or stays: not ported)",
+        "body_name, body_names (name names a single copy)",
+        "name without copy, or with several bodies",
+        "origin with about (upstream keeps origin as a fallback for a lost about; NuoCAD puts the step in conflict)",
+        "about a cone or a torus (an edge that is a line or a circle, or a cylindrical face)",
+        "a matrix that scales, shears or mirrors (solid.mirror mirrors)",
+        "bodies as one bare name (upstream also takes a string): give a list",
+        "an amend that changes copy: make a new step"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies to move or copy, by name (each recorded by the step that made it, so a rename keeps it)"
+          },
+          "translate": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              ]
+            },
+            "description": "mm along the world's X, Y and Z, after the turn; each a number or an expression"
+          },
+          "axis": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "the direction the turn is about, in the world (default +Z), right-handed; with about, only which way round the turn goes"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            ],
+            "description": "degrees, or an expression"
+          },
+          "origin": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              ]
+            },
+            "description": "a world point in mm the axis runs through (default: the origin of the body's component); not with about"
+          },
+          "about": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "a straight or circular edge, by the step that made it"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "a cylindrical face, by the step that made it"
+                  }
+                }
+              }
+            ],
+            "description": "what the turn runs about, on the model: the line of an edge, the axis of a circular edge or of a cylindrical face; needs axis and angle"
+          },
+          "matrix": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 12,
+                "maxItems": 12,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 16,
+                "maxItems": 16,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 4,
+                "items": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              }
+            ],
+            "description": "a rigid world transform, row-major (3x4, or 4x4 ending 0 0 0 1), instead of translate, axis, angle, origin and about"
+          },
+          "tolerance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "with matrix: how far its rotation may be off orthonormal"
+          },
+          "copy": {
+            "type": "boolean",
+            "description": "true: the bodies stay and each gets a moved copy, a body and a step of its own"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "with copy of one body: the copy's name (default: Body (2))"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "changed_bodies",
+          "evaluation"
+        ]
+      },
+      "authored": true
     },
     "solid.offset_face": {
       "canonicalId": "solid.offset_face",

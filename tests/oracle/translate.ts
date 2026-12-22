@@ -221,6 +221,18 @@ export function toScript(recipe: Json): Step[] {
         out.push({ command: "solid.hole", params: p });
         break;
       }
+      case "fillet": {
+        if (f["type"] !== undefined && f["type"] !== "constant_radius") throw new RecipeUnsupported(`recipe: a ${String(f["type"])} fillet is not in the sketch translator`);
+        out.push({ command: "solid.fillet", params: { edges: arr(f["edges"]).map((e) => obj(e)["point"] ?? obj(e)["mid"] ?? e), radius: f["radius"] ?? null, name: f["name"] ?? null } });
+        break;
+      }
+      case "mirror": {
+        if (f["mirror_of"] !== "bodies") throw new RecipeUnsupported("recipe: a mirror of features is not in the sketch translator");
+        const pl = obj(f["plane"]);
+        const plane = pl["ref"] === "XY" || pl["ref"] === "XZ" || pl["ref"] === "YZ" ? pl["ref"] : { origin: pl["origin"] ?? [0, 0, 0], normal: pl["normal"] ?? null };
+        out.push({ command: "solid.mirror", params: { bodies: f["bodies"] ?? null, combine: f["combine"] ?? false, plane, name: f["name"] ?? null } });
+        break;
+      }
       default: throw new RecipeUnsupported(`recipe: feature op \`${String(f["op"])}\` is not in the sketch translator yet`);
     }
   }
@@ -236,6 +248,7 @@ export const DIALECT = [
   { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the default), join/cut/intersect sent as they are; a new body's first body name as `name`, none for a join, cut or intersect (the body keeps its own)", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.combine `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.hole `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
+  { what: "solid.mirror `name` (a feature name)", how: "dropped (NuoCAD's solid.mirror `name` is the new body's)", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "sketch.constraint.coincident of two points the sketch already ties (a line drawn from the origin is tied to it as it is drawn)", how: "skipped: upstream answers `existing` and adds nothing (CoincidentMade::Existing), NuoCAD refuses it", owner: "the sketch port, if NuoCAD takes upstream's `existing` answer" },
   { what: "solid.fillet and solid.chamfer `edges` as points, and their `name` (a feature name)", how: "each point becomes `{step, role}`: the edge of the newest body step whose middle it is; the name dropped", owner: "nobody: NuoCAD names geometry by reference, and steps carry no feature names" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
@@ -299,7 +312,7 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
       });
     }
   }
-  if (step.command === "solid.combine") delete p["name"];
+  if (step.command === "solid.combine" || step.command === "solid.mirror") delete p["name"];
   if (step.command === "solid.fillet" || step.command === "solid.chamfer") {
     delete p["name"];
     p["edges"] = edgesAt(arr(p["edges"]), ops);

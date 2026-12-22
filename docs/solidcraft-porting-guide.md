@@ -415,6 +415,18 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way, and gives
   every edge of a picked edge's tangent chain a bevel named after that edge. Upstream's `inner:<face>` (a shell's
   inner wall) waits for shell.
+- **Roles a move, a copy and a mirror expose** (2026-12-22; `src/ops/bodyMotion.ts`, `Replayer.runMotion`): a body moved
+  in place keeps its identity (its maker step) and every name, as upstream's does. The step exposes the moved body's
+  roles as they are, and the steps before it are read through the move: replay keeps each body's motions in log order,
+  and a reference to an earlier step (`builtAt`) has its points, planes and axes carried by the motions made since that
+  step and before the reading one, so a sketch on `{step: <extrude>, role: "top"}` lands on the face where it is now,
+  and one made before the move stays where it was. A step that moves several bodies qualifies each one's roles by its
+  maker, as a boolean's operands are. A copy is a body made by the copying step (one step per copy): a role of the
+  body's own stays (`top`), one that already holds a step is prefixed with the copy's (`<copyStep>:<makerStep>:<role>`),
+  so joining a copy to its source never meets two faces of one name. `solid.mirror` with `combine` prefixes every role
+  of the image with the mirror's step and joins the image as a boolean does. Bodies are recorded by maker (`decided.bodies`),
+  a move's component placements as `decided.frames` (and a copy's as `decided.copy_frame`), so neither a rename nor
+  a component moved later changes what the step did.
 - **No geometric fallback, measured.** A reference whose role does not exist on the producer at
   call time is refused with `UnresolvedReference` and the list of roles that do exist (nothing is
   appended). A reference that stops resolving on replay (the producer was retracted, or an
@@ -590,7 +602,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Torus` | `solid.torus` (`features.rs`) | `torus` (`primitive`) | `op solid.torus` |
 | `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {target, tools, operation, keep_tools}` |
 | `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.* {features | bodies, …}`; instances expose `<role>@F<k>.<i>` names (later unit) |
-| `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {features | bodies, plane, combine}` |
+| `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {bodies, plane, combine, name}` (2026-12-22; upstream's `features` refused); each new body is a step of its own |
 | `Hole` | `solid.hole` (`features.rs`, `schema/hole.rs`) | `revolve` tool + `boolean cut` | `op solid.hole {position \| sketch+points, diameter \| clearance+fit+head \| thread, depth \| to, type: simple\|drilled\|counterbore\|countersink, …}`; face roles `bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`, `csink:wall`, `point:<id>:…` |
 | `Thread` | `solid.thread` (`features.rs`) | cosmetic or modelled (`sweep` + `boolean`) | `op solid.thread` |
 | `Loft` | `solid.loft` (`features.rs`) | `loft` (`loftProfiles`: OCCT's `BRepOffsetAPI_ThruSections`, ruled between two sections, smooth through more, a sketch point as an apex) + `boolean` | `op solid.loft {sections, operation, targets, touching, name}` (surfaces plan, slice T3) |
@@ -611,7 +623,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Coil` | `solid.coil` (`features_more.rs`) | `sweep_path` along a helix | `op solid.coil` |
 | `BoundaryFill` | `solid.boundary_fill` (`features_more.rs`) | `boolean` over cells | `op solid.boundary_fill {tools, cells}` |
 | `Remove` | `solid.remove` (`features_more.rs`) | none | `op solid.remove {bodies}`; the body leaves the state, the step stays on the path |
-| `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, translate, axis, angle, copy}` |
+| `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, translate, axis, angle, origin \| about, matrix, tolerance, copy, name}` (2026-12-22); vectors in the world; each copy is a step of its own |
 | `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via replicad) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index}`, owning one `op file.import_body {path, solid, name, up}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); an assembly comes in as nested components, `component.create` per part, `occurrence.copy` per further placement and `file.import_body` with `frame: part` (that plan's "STEP assemblies (after A1)", 2026-12-20; `flatten: true` brings it in flat); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
 | `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body (`src/kernel/meshbody.ts`; no kernel call: the file is read and welded in `src/mesh/`) | `op file.insert_mesh {path: "assets/<sha256>.<ext>", name, units, gap, up}`, owning one `op file.import_mesh {path, mesh, name, units, gap, up}` per mesh (step M3 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); the file is read again on every replay (decision 42); a mesh body names no faces; `op mesh.convert {body, tolerance}` (`meshToSolid`, the faceted solid only, decision 44) makes it a solid, bound in its decision to the step that made the mesh |
 | `Cone` | `solid.cone` (`features.rs`, `edit.rs`, `file.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cone` |

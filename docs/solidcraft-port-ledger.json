@@ -4701,21 +4701,21 @@
       "id": "solid.mirror",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:355",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.mirror",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: mirrors bodies in XY/XZ/YZ, a plane by point and normal or by a sketch frame, or a flat face, as new bodies (a step each, one undo) or with combine joined to the body itself; bodies by maker; the image's faces named <mirror step>:<role> when joined; a cosmetic thread's hand turned. Refused by name: features, components (component.mirror), placements, body_name, construction planes; a mesh or surface body with combine. src/ops/bodyMotion.ts; tests/solid-mirror.test.ts, oracle 54-mirror-body-fillets; Mirror dialog with Join or New Body as a choice (no mirror_meets)"
     },
     {
       "id": "solid.move",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:551",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.move",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: moves, turns or copies bodies: translate, axis+angle through origin (expressions), about (a straight or circular edge, a cylindrical face), matrix+tolerance, copy, name; vectors of the world, a body moves in its component's frame (decided.frames, copy_frame); bodies recorded by maker; an in-place move keeps the body's identity and its faces' names, earlier steps' references are read through it; each copy is a body and a step of its own, in one undo. Refused by name: occurrences, carry, leave, body_name(s) (name names one copy), origin with about, about a cone or torus. A lost about is a conflict (upstream falls back to origin with a warning). src/ops/bodyMotion.ts; tests/solid-move.test.ts; Move/Copy dialog without the triad, Free Move and the point types"
     },
     {
       "id": "solid.offset_face",
@@ -6271,21 +6271,21 @@
       "id": "Mirror",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.mirror",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: see command solid.mirror: bodies, plane, combine; features not ported"
     },
     {
       "id": "Move",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.move",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: see command solid.move: bodies, translate, axis, angle, origin or about, matrix, copy; carry and leave not ported (no construction geometry)"
     },
     {
       "id": "OffsetFace",

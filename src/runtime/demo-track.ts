@@ -15,6 +15,7 @@ import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
 import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
+import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
@@ -107,6 +108,15 @@ export function dialogOf(call: OpCall): Dialog | null {
     }
     case "execute": {
       if (call.id === "solid.pipe" || call.id === "solid.sweep") return pathDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
+      if (call.id === "solid.move" || call.id === "solid.mirror") {
+        const p = (call.params ?? {}) as Record<string, unknown>;
+        const bodies = Array.isArray(p["bodies"]) ? p["bodies"].map(String) : [];
+        const d = call.id === "solid.move" ? moveBodiesFromParams("", p, bodies) : mirrorBodiesFromParams("", p, bodies);
+        if (typeof d === "string") return null;
+        const { editing: _new, ...made } = d;
+        void _new;
+        return made;
+      }
       if (call.id === "solid.chamfer") {
         const p = (call.params ?? {}) as Record<string, unknown>;
         const picked = parseFilletEdges(p["edges"]);
@@ -286,6 +296,11 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
           out.push(sk ? curveMiddle(sk, typeof e === "string" ? e : String(o2(e)["curve"])) : null);
         }
         for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
+      }
+      // A move's or a mirror's bodies, then the edge or face it turns about or mirrors in.
+      if (call.id === "solid.move" || call.id === "solid.mirror") {
+        for (const b of Array.isArray(p["bodies"]) ? p["bodies"] : []) out.push(named(b));
+        out.push(at(p["about"]), at(p["plane"]));
       }
       break;
     case "sketch.edit":

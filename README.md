@@ -112,7 +112,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, cosmetic tapped
   threads, and sketch-point placement), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
-  along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, with their Pipe and Sweep dialogs),
+  along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, with their Pipe and Sweep dialogs), moving, turning and
+  copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs),
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with

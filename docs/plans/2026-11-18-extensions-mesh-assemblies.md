@@ -1144,7 +1144,7 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       probes the kernel's print mesh with upstream's ray-parity containment (the kernel has no point-in-solid test),
       compares surface bodies by their measures only, and needs no certified prism (NuoCAD's volumes are exact). Left,
       as `TODOS.md` says: an extrude up to a face or corner is brought only within one frame (upstream moves its To
-      pick by the frame change); upstream's `solid.move` (NuoCAD has none) and the cases that use it. Outside this
+      pick by the frame change); upstream's cases that use `solid.move` (ported 2026-12-22). Outside this
       plan, upstream's Paste New also pastes from another design and into an existing component, which NuoCAD's
       `component.paste_new` does not take.
 - **A design linked into another** (`component.insert_design`) is how one part kept in a file of
@@ -2033,7 +2033,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 |---|---|---|---|
 | **S1** | Spline curves in the sketcher: `sketch.spline.fit_point`, `sketch.spline.control_point`, in the model, the solver, the profile finder and the kernel's profile segments. **Done** 2026-11-18: the solver holds a spline's points, not a fit spline's curve (planegcs has no natural cubic) | nothing | M |
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft. The kernel operation and upstream's `solid.loft` are **done** 2026-12-20 with slice T3 of `docs/plans/2026-12-07-surfaces.md` (ruled between two sections, smooth through three or more, a sketch point as an apex; `surface.loft` beside it); the point-list loft is open | milestone 1 | M |
-| **K2** | `solid.mirror` | milestone 1 | S |
+| **K2** | `solid.mirror`. **Done** 2026-12-22 for bodies (a new body or joined to its own; origin planes, a typed plane, a flat face), with `solid.move`; mirroring features and construction planes are open (`TODOS.md`, "Moving and mirroring bodies") | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes. The combine is **done** 2026-12-13 (#45), with `solid.extrude`'s join, cut and intersect; `solid.revolve` is **done** 2026-12-20 with slice T3 of `docs/plans/2026-12-07-surfaces.md` | milestone 1 | M |
 | **K4** | `solid.hole`: simple, counterbore and countersink; a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole with the tap maker's tabulated drill, its thread listed and not modelled — **built 2026-12-18** (`reconciled` at `b01cd951`; simple/drilled/counterbore/countersink, ISO 273 M1.6–M64 + ISO 4762/7380-1/10642 heads, cosmetic tapped threads, sketch-point placement, Hole dialog & toolbar, oracle cases 18 & 57 + 55 analytic) | milestone 1 | M |
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; the first release, `v0.1.0`, was tagged 2026-12-20; between releases a host installs a tarball packed from a checkout | nothing | S |

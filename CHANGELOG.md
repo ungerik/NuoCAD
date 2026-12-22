@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Move, copy and mirror bodies (2026-12-22)
+
+Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`crates/engine/src/cmd/features.rs`
+`move_bodies` and `mirror`, `crates/engine/src/frames.rs`, `crates/doc/src/eval.rs` Move and Mirror).
+
+- **`solid.move`** moves whole bodies along the world's axes, turns them about an axis through a point, or about an edge or
+  a round face of the model (`about`), or applies a rigid `matrix`. Distances, the point and the angle take expressions.
+  With `copy` the bodies stay and each gets a moved copy, taken back together by one undo.
+- **`solid.mirror`** reflects bodies in an origin plane, a plane given by a point and a normal, or a flat face, as new
+  bodies or, with `combine`, joined to the body itself. A tapped hole's thread is left-handed on the image.
+- **References hold.** A moved body keeps its name and its faces' names, and a step that names a face by the step that made
+  it finds it where it now is. A copy's faces are named by the step that made the copy, so a rename breaks nothing. Looks,
+  threads and imported colours go along with a move and start out the same on a copy.
+- **In the app:** Move/Copy (M) and Mirror on SOLID › MODIFY and CREATE and in the browser's body menu, with a live
+  preview, and Edit Feature on both. The demo "Moving, copying and mirroring" shows them.
+- **Mesh bodies** move, copy and mirror too; the kernel's `transform` could not carry one before.
+- **Not ported, refused by name:** mirroring features, construction planes, construction geometry that goes along with a
+  move, and copying component placements (`TODOS.md`, "Moving and mirroring bodies").
+- Upstream's oracle case `54-mirror-body-fillets` passes.
+
 ## CI's checks over five runners, and no rebuild twice (2026-12-22)
 
 A pull request's check had grown from 5 to 10 to 16 minutes in five days. This is no port iteration, so it names no

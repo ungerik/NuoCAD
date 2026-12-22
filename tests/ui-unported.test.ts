@@ -288,11 +288,13 @@ describe("the wording for features not ported yet", () => {
       expect(prodCommands.searchCommands("", () => true, []).every((c) => prodCommands.IMPLEMENTED.has(c.id))).toBe(true);
       expect(prodCommands.searchCommands("shell", () => true, []).map((c) => c.id)).not.toContain("solid.shell");
 
-      // Unported keyboard shortcuts are ignored while implemented ones still resolve, and a shortcut shared by an
-      // unported SOLID command (solid.move) and an implemented SKETCH command (sketch.move) never falls through in SOLID mode.
+      // Unported keyboard shortcuts are ignored while implemented ones still resolve, and a shortcut two implemented
+      // commands share (M: solid.move and sketch.move) runs the one of the mode the view is in.
       const unportedWithKey = prodCommands.COMMANDS.find((c) => c.shortcut && !prodCommands.IMPLEMENTED.has(c.id) && !prodCommands.COMMANDS.some((o) => o.shortcut === c.shortcut && prodCommands.IMPLEMENTED.has(o.id)));
       if (unportedWithKey) expect(prodKeys.commandForKey(unportedWithKey.shortcut!, unportedWithKey.tab === "SKETCH", false)).toBeUndefined();
-      expect(prodKeys.commandForKey("m", false, false)).toBeUndefined();
+      expect(prodCommands.IMPLEMENTED.has("solid.press_pull")).toBe(false); // another unported shortcut is needed here once it is ported
+      expect(prodKeys.commandForKey("q", false, false)).toBeUndefined();
+      expect(prodKeys.commandForKey("m", false, false)?.id).toBe("solid.move");
       expect(prodKeys.commandForKey("m", true, false)?.id).toBe("sketch.move");
       expect(prodKeys.commandForKey("e", false, false)?.id).toBe("solid.extrude");
 

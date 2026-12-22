@@ -149,12 +149,12 @@ it is run again after each port and the table moves with it. Every command below
 | Missing | CadQuery | Parts | Families (every part / some) | Edit records | `TODOS.md` priority |
 |---|---|---|---|---|---|
 | `solid.chamfer` | `chamfer` | 5,010 | 64 (5 / 59) | 159 (T4 48, T5 63) | P1 |
-| `solid.move` (whole-part transforms) | `rotate`, `translate` of the result | 0 | – | 115 (T2 103) | P2 |
+| `solid.move` (whole-part transforms; ported 2026-12-22, its records still to add) | `rotate`, `translate` of the result | 0 | – | 115 (T2 103) | P2 |
 | `solid.coil`, `solid.thread` (a helix) | `makeHelix` and `sweep` | 405 | 4 (2 / 2) | 13 | P2 |
 | `solid.shell` | `shell` | 330 | 2 (2 / 0) | 12 | P2 |
 | `construct.plane.offset`, `.at_angle` | `transformed(offset, rotate)` | 8,283 | 62 | (agents use explicit frames; none blocked) | P2 |
 | twist on `solid.sweep` | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
-| `solid.mirror` (K1 of the extensions plan) | `mirror` of the result | 0 | – | 3 | P3 |
+| `solid.mirror` (K2 of the extensions plan; ported 2026-12-22, its records still to add) | `mirror` of the result | 0 | – | 3 | P3 |
 | `solid.box`, `.cylinder`, `.sphere`, `.torus` | `box`, `cylinder`, `sphere`, `makeTorus` | 11,431 | 74 | (a sketch and an extrude or revolve do it; none blocked) | P3 |
 
 A method name says nothing about its arguments. Those checked: `taper=` (311 parts), `both=True` (1,003, symmetric),
