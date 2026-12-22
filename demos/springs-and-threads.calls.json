@@ -1,0 +1,20 @@
+{
+  "title": "Springs and threads",
+  "group": "Solid modeling",
+  "order": 5.7,
+  "description": "A spring-loaded screw: a round head and a 10 mm shank extruded from two sketches; Coil winds a compression spring round the shank as a body of its own, stiffened with Edit Feature; Thread records an M10 thread on the shank's free end as a cosmetic one, then Edit Feature cuts its real groove.",
+  "calls": [
+    { "intent": "a sketch for the head", "say": "The screw stands on its head: a sketch on the XY plane.", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Head" } } },
+    { "intent": "the head's outline", "say": "Center Diameter Circle: the head, 24 mm across.", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 12 } } },
+    { "intent": "done with the head", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the head, 5 mm thick", "say": "Extrude the circle 5 mm: the first body, named Screw.", "call": { "op": "solid.extrude", "params": { "distance": 5, "name": "Screw" } } },
+    { "intent": "a sketch on the head", "say": "Create Sketch on the head's top face, for the shank.", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } }, "name": "Shank" } } },
+    { "intent": "the shank's outline", "say": "Center Diameter Circle: 10 mm across, the outer diameter of an M10 thread.", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 5 } } },
+    { "intent": "done with the shank", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the shank, joined to the head", "say": "Extrude with Join: the shank rises 35 mm out of the head.", "call": { "op": "solid.extrude", "params": { "distance": 35, "operation": "join" } } },
+    { "intent": "a spring round the shank", "say": "Coil winds a round wire about the Z axis: 16 mm across from the middle of the wire to the middle of the wire, a wire of 2 mm, four turns that climb 5 mm each. It is a body of its own, Spring.", "call": { "op": "execute", "id": "solid.coil", "params": { "base": [0, 0, 6], "axis": "Z", "diameter": 16, "section_size": 2, "revolutions": 4, "pitch": 5, "name": "Spring" } } },
+    { "intent": "a stiffer spring", "say": "Edit Feature on the coil: a 2.5 mm wire makes the spring stiffer. The pitch and the turns stay.", "call": { "op": "amend", "stepId": "$8", "params": { "section_size": 2.5 } } },
+    { "intent": "an M10 thread on the free end", "say": "Thread on the shank's round face: M10, the top 9 mm, measured from the end picked. It starts as a cosmetic thread: recorded with its size and class, the shape left round, which keeps a design fast.", "call": { "op": "execute", "id": "solid.thread", "params": { "face": { "step": "$7", "role": "$7.faces.3.role" }, "designation": "M10", "class": "6g", "length": 9, "from": [0, 0, 40] } } },
+    { "intent": "cut the real groove", "say": "Edit Feature on the thread: Modeled cuts the groove itself, with the ISO profile, for a part that is 3D printed. A modeled thread has the basic size, so its class goes.", "call": { "op": "amend", "stepId": "$10", "params": { "modeled": true, "class": null } } }
+  ]
+}
