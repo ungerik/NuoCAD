@@ -25,7 +25,8 @@ import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE, type AgentDelivered } from "./api.
 import { createAgentServer } from "./agentServer.js";
 import { bridgeStateFile } from "../bridge/config.js";
 import { isValidPort } from "../compute/bridgeProtocol.js";
-import { createDesktopCompute, linuxKeychain } from "./compute.js";
+import { createDesktopCompute, linuxKeychain, type SecretBox } from "./compute.js";
+import { createStorageSecrets } from "./secrets.js";
 import { createSmokeDriver } from "./smoke.js";
 import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { errorText } from "../util/error.js";
@@ -291,16 +292,19 @@ ipcMain.on(CHANNELS.document, (e, doc: unknown) => {
   win.setDocumentEdited(edited);
 });
 
+// The system's keychain (safeStorage), for the compute token and the storage credentials.
+const keychainBox: SecretBox = {
+  available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && (process.platform !== "linux" || linuxKeychain(safeStorage.getSelectedStorageBackend())),
+  encrypt: (text) => safeStorage.encryptStringAsync(text),
+  decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
+};
+
 // Compute in the main process (EL3): the page sends tasks; the HF token stays here, encrypted by the system's keychain
 // where there is one.
 const compute = createDesktopCompute({
   userData: app.getPath("userData"),
   fetch: (input, init) => net.fetch(input as string, init),
-  box: {
-    available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && (process.platform !== "linux" || linuxKeychain(safeStorage.getSelectedStorageBackend())),
-    encrypt: (text) => safeStorage.encryptStringAsync(text),
-    decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
-  },
+  box: keychainBox,
 });
 const refused = { ok: false, code: "auth", message: "not the app's own page", retryable: false } as const;
 ipcMain.on(CHANNELS.computeConfig, (e, config: unknown) => fromApp(e) && compute.configure(config));
@@ -312,6 +316,12 @@ ipcMain.handle(CHANNELS.computeRun, (e, job: unknown, task: unknown, provider: u
 });
 ipcMain.on(CHANNELS.computeCancel, (e, job: unknown) => fromApp(e) && typeof job === "string" && compute.cancel(job));
 ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : refused));
+
+// The storage credentials the page remembers (GitHub, Dropbox, Google Drive, OneDrive, S3): in the keychain, not in the
+// page's localStorage.
+const storageSecrets = createStorageSecrets({ userData: app.getPath("userData"), box: keychainBox });
+ipcMain.handle(CHANNELS.secretsLoad, (e) => (fromApp(e) ? storageSecrets.load() : null));
+ipcMain.handle(CHANNELS.secretsSave, (e, text: unknown) => (fromApp(e) ? storageSecrets.save(text) : { kept: false, encrypted: false }));
 
 // Updates (EL5): what this build may do is its build.json's (scripts/electron-package.ts); an unpackaged app and the
 // smoke run never update.

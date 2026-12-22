@@ -49,10 +49,10 @@ NuoCAD is built around three pillars:
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
   (the app asks first), and NuoCAD's core returns the bytes for the app or host to save (`nuocad-mcp`'s `file` tool
-  writes them to a `path`; Also save as writes STL and 3MF beside the design file at every save, in the app into the
-  folder granted with File › Choose Folder for Also Save As…). Each file saved adds a record to
-  `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
-  file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
+  writes them to a `path`; Export on save, ticked in Design Properties, writes STL, 3MF or STEP beside the design
+  file at every save, in the app into the folder granted with File › Choose Folder for Export on Save…).
+  Each file saved adds a record to `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the
+  log revision the file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
   `bun scripts/project.ts evidence design.nuocad part.stl` names the revision a file was made from.
   A new export lands with its evidence record (`recordExport` in `src/ui/file.ts`,
   `src/project/evidence.ts`).
@@ -218,7 +218,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from
-  Help › Demos…; Stop halts one, to resume it or to continue from that step as your own design.
+  Help › Demos…; Stop halts one, to resume it or to continue from that step as your own design. File › Open Demo
+  Design… opens a demo's finished design at once, without playing it.
 - **Mechanical-engineering knowledge library**: authoring the first reference unit
   (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
   milestones are ready ([docs/design.md](docs/design.md)).
@@ -283,7 +284,7 @@ headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and why every contributor agrees to the [CLA](CLA.md) once |
 
-Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
+Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `storage`, `runtime`, `mcp`, `lib`,
 `ui`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`

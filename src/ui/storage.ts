@@ -1,0 +1,811 @@
+// UI storage integration (docs/plans/2026-12-21-file-storage.md, Decisions D1–D5):
+//   - Registers web storage backends in one StorageRegistry with Browser OPFS as the default web backend
+//   - Stores backend config through `appStorage()` / `onStorageChanged()` (`nuocad.storage.v1`), honoring
+//     `mountNuoCAD`'s `storage: null` option and keeping tokens/secrets in memory unless `rememberCredentials` is opted in
+//   - Bridges `load` / `save` / `readPreview` with the Zustand store (`useStore`), session recorder, and screenshots
+
+import { create } from "zustand";
+import { assetsOf, newProject, type Project } from "../project/container";
+import { createIgnoreMatcher, NUOCAD_IGNORE_FILE } from "../project/ignore";
+import {
+  addScreenshot,
+  applyAutoPreview,
+  removeScreenshot,
+  setAutoPreview,
+  setPreviewScreenshot,
+  type ScreenshotCamera,
+} from "../project/screenshots";
+import {
+  entriesToProject,
+  entryDigests,
+  isManagedProjectPath,
+  LOG_FILE,
+  MANIFEST_FILE,
+  MAX_ENTRIES,
+  MAX_PART_BYTES,
+  MAX_TOTAL_BYTES,
+  orderEntriesForWrite,
+  PREVIEW_FILE,
+  projectToEntries,
+} from "../project/tree";
+import {
+  DropboxBackend,
+  DROPBOX_BACKEND_ID,
+  GitHubBackend,
+  GITHUB_BACKEND_ID,
+  GoogleDriveBackend,
+  GDRIVE_BACKEND_ID,
+  OneDriveBackend,
+  ONEDRIVE_BACKEND_ID,
+  OpfsBackend,
+  OPFS_BACKEND_ID,
+  opfsSupported,
+  S3Backend,
+  S3_BACKEND_ID,
+  StorageError,
+  StorageRegistry,
+  type CreateGitHubRepoInput,
+  type ProjectLocator,
+  type SavedState,
+  type SaveOptions,
+  type S3Credentials,
+  type StorageErrorCode,
+} from "../storage/index";
+import { errorText } from "../util/error";
+import { designName, documentGeneration, dropChanges, linksReplaced, markDocumentReplaced } from "./file";
+import { registerStorageHooks, useStorageDialog } from "./dialogs/storageState";
+import type { DesktopSecrets } from "../electron/api.js";
+import { desktop } from "./desktop";
+import { appStorage, onStorageChanged } from "./prefs";
+import { endTool } from "./sketch/tools";
+import { REPLAYING, useStore } from "./store";
+import { logIdOf, recorder } from "./track";
+import { dropVoice, voiceBusy } from "./voice";
+
+export const STORAGE_SETTINGS_KEY = "nuocad.storage.v1";
+
+export interface StorageSettings {
+  /** When false (default), API tokens and S3 secret keys stay in memory only and are NOT written to browser storage. */
+  readonly rememberCredentials: boolean;
+  readonly githubToken: string;
+  readonly dropboxToken: string;
+  readonly gdriveToken: string;
+  readonly onedriveToken: string;
+  readonly s3: S3Credentials;
+}
+
+const DEFAULT_SETTINGS: StorageSettings = {
+  rememberCredentials: false,
+  githubToken: "",
+  dropboxToken: "",
+  gdriveToken: "",
+  onedriveToken: "",
+  s3: { endpoint: "", bucket: "", region: "auto", accessKeyId: "", secretAccessKey: "", prefix: "" },
+};
+
+function readSettings(): StorageSettings {
+  try {
+    const raw = appStorage()?.getItem(STORAGE_SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const p = JSON.parse(raw) as Partial<StorageSettings>;
+    const remember = p.rememberCredentials === true;
+    const s3Raw = (p.s3 ?? {}) as Partial<S3Credentials>;
+    return {
+      rememberCredentials: remember,
+      githubToken: remember && typeof p.githubToken === "string" ? p.githubToken : "",
+      dropboxToken: remember && typeof p.dropboxToken === "string" ? p.dropboxToken : "",
+      gdriveToken: remember && typeof p.gdriveToken === "string" ? p.gdriveToken : "",
+      onedriveToken: remember && typeof p.onedriveToken === "string" ? p.onedriveToken : "",
+      s3: {
+        endpoint: typeof s3Raw.endpoint === "string" ? s3Raw.endpoint : "",
+        bucket: typeof s3Raw.bucket === "string" ? s3Raw.bucket : "",
+        region: typeof s3Raw.region === "string" && s3Raw.region ? s3Raw.region : "auto",
+        accessKeyId: remember && typeof s3Raw.accessKeyId === "string" ? s3Raw.accessKeyId : "",
+        secretAccessKey: remember && typeof s3Raw.secretAccessKey === "string" ? s3Raw.secretAccessKey : "",
+        prefix: typeof s3Raw.prefix === "string" ? s3Raw.prefix : "",
+      },
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+/** The desktop edition's keychain for the remembered credentials (src/electron/secrets.ts), or null in a browser. */
+function keychain(): DesktopSecrets | null {
+  return desktop()?.secrets ?? null;
+}
+
+/** What the Remember checkbox says: where remembered credentials go in this edition. */
+export function rememberLabel(): string {
+  return keychain() ? "Remember tokens in this computer's keychain" : "Remember tokens in browser storage";
+}
+
+/** The credentials of `s` as the keychain keeps them, or null when there are none. */
+function secretsText(s: StorageSettings): string | null {
+  const v = { githubToken: s.githubToken, dropboxToken: s.dropboxToken, gdriveToken: s.gdriveToken, onedriveToken: s.onedriveToken, s3AccessKeyId: s.s3.accessKeyId, s3SecretAccessKey: s.s3.secretAccessKey };
+  return Object.values(v).some(Boolean) ? JSON.stringify(v) : null;
+}
+
+/** `s` with the credentials the keychain kept, where `s` has none of its own (one typed meanwhile wins). */
+function withSecrets(s: StorageSettings, text: string): StorageSettings {
+  let p: Record<string, unknown>;
+  try {
+    p = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return s;
+  }
+  const pick = (own: string, k: string) => own || (typeof p[k] === "string" ? (p[k] as string).slice(0, 4096) : "");
+  return {
+    ...s,
+    githubToken: pick(s.githubToken, "githubToken"),
+    dropboxToken: pick(s.dropboxToken, "dropboxToken"),
+    gdriveToken: pick(s.gdriveToken, "gdriveToken"),
+    onedriveToken: pick(s.onedriveToken, "onedriveToken"),
+    s3: { ...s.s3, accessKeyId: pick(s.s3.accessKeyId, "s3AccessKeyId"), secretAccessKey: pick(s.s3.secretAccessKey, "s3SecretAccessKey") },
+  };
+}
+
+/** The text the keychain was last asked to keep (undefined: not asked yet this session). */
+let keptSecrets: string | null | undefined;
+/** The newest text to keep, while a keep is under way: the ones typed in between are skipped, never written late. */
+let pendingSecrets: { readonly text: string | null } | null = null;
+let keepingSecrets = false;
+
+/** Keeps `text` in the keychain (null: forgets it), one write at a time, the newest last. */
+function keepSecrets(box: DesktopSecrets, text: string | null): void {
+  pendingSecrets = { text };
+  if (keepingSecrets) return;
+  keepingSecrets = true;
+  void (async () => {
+    try {
+      while (pendingSecrets) {
+        const next = pendingSecrets.text;
+        pendingSecrets = null;
+        if (next === keptSecrets) continue;
+        keptSecrets = next;
+        try {
+          const state = await box.save(next);
+          if (state.problem) useStore.getState().say(state.problem, true);
+        } catch (e) {
+          useStore.getState().say(`The credentials could not be kept: ${errorText(e)}`, true);
+        }
+      }
+    } finally {
+      keepingSecrets = false;
+    }
+  })();
+}
+
+function persistSettings(s: StorageSettings): void {
+  const box = keychain();
+  // The desktop edition keeps remembered credentials in the keychain, so its localStorage never holds them.
+  if (box) keepSecrets(box, s.rememberCredentials ? secretsText(s) : null);
+  try {
+    const storage = appStorage();
+    if (!storage) return;
+    // Only persist tokens / secret keys when the user explicitly opted in (`rememberCredentials: true`), and in the
+    // browser only: the desktop edition's are in the keychain.
+    const toStore: StorageSettings =
+      s.rememberCredentials && !box
+        ? s
+        : {
+            rememberCredentials: s.rememberCredentials,
+            githubToken: "",
+            dropboxToken: "",
+            gdriveToken: "",
+            onedriveToken: "",
+            s3: {
+              endpoint: s.s3.endpoint,
+              bucket: s.s3.bucket,
+              region: s.s3.region,
+              accessKeyId: "",
+              secretAccessKey: "",
+              prefix: s.s3.prefix ?? "",
+            },
+          };
+    storage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(toStore));
+  } catch {
+    // Ignore storage quota or disabled storage
+  }
+}
+
+/** The desktop edition, at start and when the preferences storage changes: the credentials the keychain remembers come
+ *  back, and any an earlier build left in localStorage move to the keychain (persistSettings writes both). */
+export async function loadRememberedSecrets(): Promise<void> {
+  const box = keychain();
+  if (!box) return;
+  // Not remembered: nothing stays in the keychain or in localStorage (an earlier build may have left some there).
+  if (!useStorageUI.getState().settings.rememberCredentials) return persistSettings(useStorageUI.getState().settings);
+  let text: string | null = null;
+  try {
+    text = await box.load();
+  } catch {
+    // Nothing kept, or the keychain refused: the tokens are typed again.
+  }
+  const s = useStorageUI.getState().settings;
+  if (!s.rememberCredentials) return; // unticked meanwhile: forgotten
+  const merged = text ? withSecrets(s, text) : s;
+  if (text) keptSecrets = text;
+  useStorageUI.setState({ settings: merged });
+  persistSettings(merged);
+}
+
+export interface StorageUIState {
+  readonly dialog: "save" | "load" | null;
+  readonly activeBackend: string;
+  readonly currentSaved: SavedState | null;
+  readonly settings: StorageSettings;
+  openSaveDialog(backend?: string): void;
+  openLoadDialog(backend?: string): void;
+  closeStorageDialog(): void;
+  setActiveBackend(id: string): void;
+  setCurrentSaved(saved: SavedState | null): void;
+  updateSettings(patch: Partial<StorageSettings>): void;
+}
+
+export const useStorageUI = create<StorageUIState>()((set, get) => ({
+  dialog: null,
+  activeBackend: opfsSupported() ? OPFS_BACKEND_ID : "local-file",
+  currentSaved: null,
+  settings: readSettings(),
+  openSaveDialog(backend) {
+    useStorageDialog.setState({ dialog: "save" });
+    set({ dialog: "save", ...(backend ? { activeBackend: backend } : {}) });
+  },
+  openLoadDialog(backend) {
+    useStorageDialog.setState({ dialog: "load" });
+    set({ dialog: "load", ...(backend ? { activeBackend: backend } : {}) });
+  },
+  closeStorageDialog() {
+    useStorageDialog.setState({ dialog: null });
+    set({ dialog: null });
+  },
+  setActiveBackend(id) {
+    set({ activeBackend: id });
+  },
+  setCurrentSaved(currentSaved) {
+    set({ currentSaved });
+  },
+  updateSettings(patch) {
+    const next: StorageSettings = {
+      ...get().settings,
+      ...patch,
+      s3: { ...get().settings.s3, ...(patch.s3 ?? {}) },
+    };
+    persistSettings(next);
+    set({ settings: next });
+  },
+}));
+
+// Honor `configurePrefsStorage` (including `storage: null` for embedding hosts); the desktop edition's remembered
+// credentials come from its keychain.
+onStorageChanged(() => {
+  useStorageUI.setState({ settings: readSettings() });
+  void loadRememberedSecrets();
+});
+void loadRememberedSecrets();
+
+let registry: StorageRegistry | null = null;
+let githubSingleton: GitHubBackend | null = null;
+
+/** Shared web storage registry (Browser OPFS default + GitHub, Dropbox, Google Drive, OneDrive, S3). */
+export function getStorageRegistry(): StorageRegistry {
+  if (registry) return registry;
+  const r = new StorageRegistry();
+  r.register(new OpfsBackend(), { isDefault: true });
+  githubSingleton = new GitHubBackend({ getToken: () => useStorageUI.getState().settings.githubToken || null });
+  r.register(githubSingleton);
+  r.register(new DropboxBackend({ getToken: () => useStorageUI.getState().settings.dropboxToken || null }));
+  r.register(new GoogleDriveBackend({ getToken: () => useStorageUI.getState().settings.gdriveToken || null }));
+  r.register(new OneDriveBackend({ getToken: () => useStorageUI.getState().settings.onedriveToken || null }));
+  r.register(new S3Backend({ getConfig: () => useStorageUI.getState().settings.s3 }));
+  registry = r;
+  return r;
+}
+
+export function getGitHubBackend(): GitHubBackend {
+  getStorageRegistry();
+  return githubSingleton!;
+}
+
+/** Replaces the registry (used in tests or Electron preload injection). */
+export function setStorageRegistry(next: StorageRegistry | null): void {
+  registry = next;
+  githubSingleton = (next?.get(GITHUB_BACKEND_ID) as GitHubBackend | undefined) ?? null;
+}
+
+/** Builds the current `Project` snapshot from the live runtime log, assets, session track, and optional `preview.png`. */
+export async function buildCurrentProject(options?: {
+  readonly previewPng?: Uint8Array | null | undefined;
+  readonly includeSessions?: boolean | undefined;
+}): Promise<{ readonly ok: true; readonly project: Project; readonly revision: number } | { readonly ok: false; readonly error: string }> {
+  const s = useStore.getState();
+  const r = await s.fetchLog();
+  if (!r.ok) return { ok: false, error: r.error.what };
+  const doc = useStore.getState().doc;
+  const files = new Map(doc.project?.files ?? []);
+  for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
+  if (options?.includeSessions !== false) {
+    const track = recorder.text(logIdOf(r.log).first);
+    if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
+  }
+  let project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  if (options?.previewPng !== undefined) {
+    project = applyAutoPreview(project, options.previewPng);
+  }
+  return { ok: true, project, revision: r.revision };
+}
+
+export type BackendSaveResult =
+  | { readonly ok: true; readonly saved: SavedState }
+  | { readonly ok: false; readonly error: string; readonly code?: StorageErrorCode | undefined };
+
+const MAX_IGNORE_BYTES = 64 * 1024;
+let backendSaveQueue: Promise<unknown> = Promise.resolve();
+
+function serializeBackendSave<T>(fn: () => Promise<T>): Promise<T> {
+  const next = backendSaveQueue.then(fn, fn);
+  backendSaveQueue = next.catch(() => undefined);
+  return next;
+}
+
+function sameLocator(a: ProjectLocator, b: ProjectLocator): boolean {
+  if (a.backend !== b.backend) return false;
+  const aId = a.params["fileId"] ?? a.params["itemId"];
+  const bId = b.params["fileId"] ?? b.params["itemId"];
+  if (typeof aId === "string" && typeof bId === "string" && aId && bId) return aId === bId;
+  return a.displayPath === b.displayPath;
+}
+
+function mergeMeanwhileProject(origProject: Project | null, savedProject: Project): { readonly project: Project; readonly meanwhile: boolean } {
+  const latest = useStore.getState().doc.project;
+  const meanwhile = latest !== origProject && latest !== null;
+  if (!meanwhile) return { project: savedProject, meanwhile: false };
+  // Start from `latest.files` so voice notes, screenshots, or assets deleted mid-save are NEVER resurrected; only
+  // carry over session tracks produced by this save and `preview.png` when untouched meanwhile.
+  const mergedFiles = new Map(latest.files);
+  for (const [name, bytes] of savedProject.files) {
+    if (name.startsWith("sessions/")) mergedFiles.set(name, bytes);
+  }
+  const latestPreview = latest.files.get(PREVIEW_FILE);
+  const origPreview = origProject?.files.get(PREVIEW_FILE);
+  if (latestPreview === origPreview && savedProject.files.has(PREVIEW_FILE)) {
+    mergedFiles.set(PREVIEW_FILE, savedProject.files.get(PREVIEW_FILE)!);
+  }
+  return { project: { ...latest, log: savedProject.log, files: mergedFiles }, meanwhile: true };
+}
+
+/** Saves the open design through a registered StorageBackend (OPFS, GitHub, Dropbox, Google Drive, OneDrive, S3). */
+export function saveDesignToBackend(
+  locator: ProjectLocator,
+  options?: SaveOptions & { readonly previewPng?: Uint8Array | null | undefined },
+): Promise<BackendSaveResult> {
+  return serializeBackendSave(async () => {
+    const s = useStore.getState();
+    const includeSessions = options?.includeSessions ?? locator.backend !== GITHUB_BACKEND_ID;
+    const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions });
+    if (!built.ok) {
+      s.say(`Save: ${built.error}`, true);
+      return built;
+    }
+    const design = documentGeneration();
+    const origProject = useStore.getState().doc.project;
+    const prev = useStorageUI.getState().currentSaved;
+    const sameTarget = prev && sameLocator(prev.locator, locator);
+    try {
+      const saved = await getStorageRegistry().save(locator, built.project, {
+        ...options,
+        includeSessions,
+        previous: options?.previous ?? (sameTarget ? { revisionToken: prev.revisionToken, entryDigests: prev.entryDigests } : undefined),
+      });
+      if (documentGeneration() !== design) {
+        s.say(`Saved ${saved.locator.displayPath}; another design was opened meanwhile and keeps its own file`);
+        return { ok: true, saved };
+      }
+      const { project: kept, meanwhile } = mergeMeanwhileProject(origProject, built.project);
+      useStorageUI.getState().setCurrentSaved(saved);
+      useStore.getState().setDoc({
+        name: designName(saved.locator.displayName),
+        savedRevision: built.revision,
+        project: kept,
+        handle: null,
+        ...(meanwhile ? { changed: true } : {}),
+      });
+      const warn = saved.warnings?.length ? ` (${saved.warnings.join("; ")})` : "";
+      s.say(`Saved ${saved.locator.displayPath}${warn}`);
+      return { ok: true, saved };
+    } catch (e) {
+      const msg = errorText(e);
+      s.say(`Save: ${msg}`, true);
+      return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
+    }
+  });
+}
+
+/** Creates a new GitHub repository with template files and saves the open design into it (Decision D3). */
+export function createGitHubRepoAndSaveDesign(
+  input: CreateGitHubRepoInput,
+  options?: { readonly previewPng?: Uint8Array | null | undefined },
+): Promise<BackendSaveResult> {
+  return serializeBackendSave(async () => {
+    const s = useStore.getState();
+    const built = await buildCurrentProject({ previewPng: options?.previewPng, includeSessions: input.includeSessions ?? false });
+    if (!built.ok) {
+      s.say(`Save: ${built.error}`, true);
+      return built;
+    }
+    const design = documentGeneration();
+    const origProject = useStore.getState().doc.project;
+    try {
+      const saved = await getGitHubBackend().createRepoAndSave(input, built.project);
+      if (documentGeneration() !== design) {
+        s.say(`Created ${saved.locator.displayPath}; another design was opened meanwhile and keeps its own file`);
+        return { ok: true, saved };
+      }
+      const { project: kept, meanwhile } = mergeMeanwhileProject(origProject, built.project);
+      useStorageUI.getState().setCurrentSaved(saved);
+      useStore.getState().setDoc({
+        name: designName(saved.locator.displayName),
+        savedRevision: built.revision,
+        project: kept,
+        handle: null,
+        ...(meanwhile ? { changed: true } : {}),
+      });
+      s.say(`Created ${saved.locator.displayPath}`);
+      return { ok: true, saved };
+    } catch (e) {
+      const msg = errorText(e);
+      s.say(`GitHub: ${msg}`, true);
+      return { ok: false, error: msg, ...(e instanceof StorageError ? { code: e.code } : {}) };
+    }
+  });
+}
+
+/** Loads a design from any registered StorageBackend into the open runtime (confirming before discarding unsaved edits). */
+export async function loadDesignFromBackend(
+  locator: ProjectLocator,
+  options?: { readonly skipConfirm?: boolean | undefined },
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+  const s = useStore.getState();
+  if (s.replay) {
+    s.say(`Load: ${REPLAYING}`, true);
+    return { ok: false, error: REPLAYING };
+  }
+  if (!options?.skipConfirm && !(await dropChanges("Load"))) {
+    return { ok: false, error: "cancelled" };
+  }
+  const revision = useStore.getState().snapshot?.state.revision;
+  const doc = useStore.getState().doc;
+  try {
+    const loaded = await getStorageRegistry().load(locator);
+    // Re-check live page state after async I/O so edits/replays started meanwhile are not silently discarded.
+    await useStore.getState().settled();
+    if (useStore.getState().replay) {
+      s.say(`Load: ${REPLAYING}`, true);
+      return { ok: false, error: REPLAYING };
+    }
+    const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+    if (changed && !options?.skipConfirm && !(await dropChanges("Load"))) {
+      return { ok: false, error: "cancelled" };
+    }
+    endTool();
+    const r = await s.replaceDocument({ kind: "open", log: loaded.project.log, assets: assetsOf(loaded.project) });
+    if (!r.ok) {
+      s.say(`Load ${locator.displayName}: ${r.error.what}`, true);
+      return { ok: false, error: r.error.what };
+    }
+    markDocumentReplaced();
+    dropVoice();
+    useStorageUI.getState().setCurrentSaved({
+      locator: loaded.locator,
+      revisionToken: loaded.revisionToken,
+      entryDigests: loaded.entryDigests,
+    });
+    useStore.getState().setDoc({
+      name: designName(loaded.locator.displayName),
+      savedRevision: useStore.getState().snapshot?.state.revision ?? 0,
+      project: loaded.project,
+      handle: null,
+    });
+    recorder.start();
+    s.say(`Loaded ${loaded.locator.displayPath}${r.warnings.length ? ` (${r.warnings.join("; ")})` : ""}`);
+    useStore.getState().requestFit();
+    linksReplaced(loaded.project.log);
+    return { ok: true };
+  } catch (e) {
+    const msg = errorText(e);
+    s.say(`Load: ${msg}`, true);
+    return { ok: false, error: msg };
+  }
+}
+
+interface BrowserDirHandle {
+  readonly name: string;
+  getDirectoryHandle(name: string, o?: { create?: boolean }): Promise<BrowserDirHandle>;
+  getFileHandle(name: string, o?: { create?: boolean }): Promise<{
+    getFile(): Promise<{ size?: number; arrayBuffer(): Promise<ArrayBuffer> }>;
+    createWritable(): Promise<{ write(b: Uint8Array): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
+  }>;
+  removeEntry?(name: string, o?: { recursive?: boolean }): Promise<void>;
+  entries(): AsyncIterableIterator<
+    [
+      string,
+      {
+        kind: "file" | "directory";
+        name: string;
+        getFile?: () => Promise<{ size?: number; arrayBuffer(): Promise<ArrayBuffer> }>;
+        entries?: () => AsyncIterableIterator<unknown>;
+      },
+    ]
+  >;
+}
+
+/** Loads an unpacked project directory in Chromium via `showDirectoryPicker` (respecting dotfiles, `.nuocad-ignore`,
+ *  unsaved-changes confirmation, and project size/entry bounds). */
+export async function loadLocalDirectoryInBrowser(): Promise<boolean> {
+  const w = globalThis as unknown as {
+    showDirectoryPicker?: (o?: unknown) => Promise<BrowserDirHandle>;
+  };
+  const s = useStore.getState();
+  if (s.replay) return s.say(`Load Folder: ${REPLAYING}`, true), false;
+  if (!w.showDirectoryPicker) {
+    s.say("Load Folder: directory picker is supported in Chromium browsers and the Electron desktop app", true);
+    return false;
+  }
+  if (!(await dropChanges("Load Folder"))) return false;
+  const revision = useStore.getState().snapshot?.state.revision;
+  const doc = useStore.getState().doc;
+  try {
+    const dir = await w.showDirectoryPicker({ id: "nuocad-project-dir", mode: "readwrite" });
+    let ignoreFileText: string | null = null;
+    try {
+      const ih = await dir.getFileHandle(NUOCAD_IGNORE_FILE);
+      const igFile = await ih.getFile();
+      if (typeof igFile.size !== "number" || igFile.size <= MAX_IGNORE_BYTES) {
+        const raw = new Uint8Array(await igFile.arrayBuffer());
+        if (raw.length <= MAX_IGNORE_BYTES) ignoreFileText = new TextDecoder().decode(raw);
+      }
+    } catch {
+      ignoreFileText = null;
+    }
+    const matcher = createIgnoreMatcher({ ignoreFileText });
+    const entries = new Map<string, Uint8Array>();
+    let totalBytes = 0;
+    const walk = async (handle: BrowserDirHandle, prefix: string): Promise<void> => {
+      for await (const [name, child] of handle.entries()) {
+        const rel = prefix ? `${prefix}/${name}` : name;
+        const isDir = child.kind === "directory";
+        if (matcher.ignores(rel, isDir)) continue;
+        if (isDir) {
+          await walk(child as unknown as BrowserDirHandle, rel);
+        } else if (child.getFile) {
+          if (entries.size >= MAX_ENTRIES) {
+            throw new StorageError("TooLarge", `directory has more than the ${MAX_ENTRIES} files a project may hold`);
+          }
+          const file = await child.getFile();
+          if (typeof file.size === "number" && file.size > MAX_PART_BYTES) {
+            throw new StorageError("TooLarge", `${rel} is ${file.size} bytes, more than the ${MAX_PART_BYTES} a part may be`);
+          }
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (bytes.length > MAX_PART_BYTES) {
+            throw new StorageError("TooLarge", `${rel} is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a part may be`);
+          }
+          totalBytes += bytes.length;
+          if (totalBytes > MAX_TOTAL_BYTES) {
+            throw new StorageError("TooLarge", `directory exceeds the ${MAX_TOTAL_BYTES}-byte project limit`);
+          }
+          entries.set(rel, bytes);
+        }
+      }
+    };
+    await walk(dir, "");
+    const read = entriesToProject(entries);
+    if (!read.ok) return s.say(`Load Folder ${dir.name}: ${read.error.code}: ${read.error.what}`, true), false;
+    await useStore.getState().settled();
+    if (useStore.getState().replay) return s.say(`Load Folder: ${REPLAYING}`, true), false;
+    const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
+    if (changed && !(await dropChanges("Load Folder"))) return false;
+    endTool();
+    const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
+    if (!r.ok) return s.say(`Load Folder ${dir.name}: ${r.error.what}`, true), false;
+    markDocumentReplaced();
+    dropVoice();
+    useStorageUI.getState().setCurrentSaved(null);
+    useStore.getState().setDoc({
+      name: designName(dir.name),
+      savedRevision: useStore.getState().snapshot?.state.revision ?? 0,
+      project: read.project,
+      handle: null,
+    });
+    recorder.start();
+    s.say(`Loaded folder ${dir.name}`);
+    useStore.getState().requestFit();
+    linksReplaced(read.project.log);
+    return true;
+  } catch (e) {
+    if (e instanceof Error && e.name === "AbortError") return false;
+    s.say(`Load Folder: ${errorText(e)}`, true);
+    return false;
+  }
+}
+
+/** Saves the open design as an unpacked directory in Chromium via `showDirectoryPicker` (writes `assets/*` first,
+ *  `log.jsonl` and `manifest.json` last, aborts stream on failure, and cleans up stale non-ignored files). */
+export async function saveLocalDirectoryInBrowser(previewPng?: Uint8Array | null): Promise<boolean> {
+  const w = globalThis as unknown as {
+    showDirectoryPicker?: (o?: unknown) => Promise<BrowserDirHandle>;
+  };
+  const s = useStore.getState();
+  if (!w.showDirectoryPicker) {
+    s.say("Save Folder: directory picker is supported in Chromium browsers and the Electron desktop app", true);
+    return false;
+  }
+  const built = await buildCurrentProject({ previewPng });
+  if (!built.ok) return s.say(`Save Folder: ${built.error}`, true), false;
+  const design = documentGeneration();
+  const origProject = useStore.getState().doc.project;
+  try {
+    const dir = await w.showDirectoryPicker({ id: "nuocad-project-dir", mode: "readwrite" });
+    // Confirm before writing into a non-empty folder that isn't already a NuoCAD project directory.
+    if (typeof dir.entries === "function" && typeof globalThis.confirm === "function") {
+      let hasAny = false;
+      let hasManifest = false;
+      let hasLog = false;
+      for await (const [name] of dir.entries()) {
+        hasAny = true;
+        if (name === MANIFEST_FILE) hasManifest = true;
+        if (name === LOG_FILE) hasLog = true;
+      }
+      if (hasAny && !(hasManifest && hasLog)) {
+        const ok = globalThis.confirm(
+          `Save Folder: "${dir.name}" already contains files and is not a NuoCAD project folder. Write project files into it anyway?`,
+        );
+        if (!ok) return false;
+      }
+    }
+    let ignoreFileText: string | null = null;
+    try {
+      const ih = await dir.getFileHandle(NUOCAD_IGNORE_FILE);
+      const igFile = await ih.getFile();
+      if (typeof igFile.size !== "number" || igFile.size <= MAX_IGNORE_BYTES) {
+        const raw = new Uint8Array(await igFile.arrayBuffer());
+        if (raw.length <= MAX_IGNORE_BYTES) ignoreFileText = new TextDecoder().decode(raw);
+      }
+    } catch {
+      ignoreFileText = null;
+    }
+    const matcher = createIgnoreMatcher({ ignoreFileText });
+    const entries = projectToEntries(built.project, undefined, { maxPngCompression: true });
+    const ordered = orderEntriesForWrite(entries.keys());
+    for (const rel of ordered) {
+      const parts = rel.split("/");
+      let cur = dir;
+      for (let i = 0; i < parts.length - 1; i++) cur = await cur.getDirectoryHandle(parts[i]!, { create: true });
+      const fh = await cur.getFileHandle(parts.at(-1)!, { create: true });
+      const wr = await fh.createWritable();
+      try {
+        await wr.write(entries.get(rel)!);
+        await wr.close();
+      } catch (err) {
+        await wr.abort?.().catch(() => undefined);
+        throw err;
+      }
+    }
+    // Remove only stale NuoCAD-managed project files (never delete unrelated user files or ignored files).
+    const pruneStale = async (handle: BrowserDirHandle, prefix: string): Promise<void> => {
+      if (typeof handle.entries !== "function" || typeof handle.removeEntry !== "function") return;
+      for await (const [name, child] of handle.entries()) {
+        const rel = prefix ? `${prefix}/${name}` : name;
+        const isDir = child.kind === "directory";
+        if (matcher.ignores(rel, isDir)) continue;
+        if (isDir) {
+          if (rel === "assets" || rel === "sessions" || rel.startsWith("assets/") || rel.startsWith("sessions/")) {
+            await pruneStale(child as unknown as BrowserDirHandle, rel);
+          }
+        } else if (isManagedProjectPath(rel) && !entries.has(rel)) {
+          await handle.removeEntry(name).catch(() => undefined);
+        }
+      }
+    };
+    await pruneStale(dir, "");
+    if (documentGeneration() !== design) {
+      s.say(`Saved unpacked project to folder ${dir.name}; another design was opened meanwhile and keeps its own file`);
+      return true;
+    }
+    const { project: kept, meanwhile } = mergeMeanwhileProject(origProject, built.project);
+    useStorageUI.getState().setCurrentSaved(null);
+    useStore.getState().setDoc({
+      name: designName(dir.name),
+      savedRevision: built.revision,
+      project: kept,
+      handle: null,
+      ...(meanwhile ? { changed: true } : {}),
+    });
+    s.say(`Saved unpacked project to folder ${dir.name} (${entries.size} files)`);
+    return true;
+  } catch (e) {
+    if (e instanceof Error && e.name === "AbortError") return false;
+    s.say(`Save Folder: ${errorText(e)}`, true);
+    return false;
+  }
+}
+
+/** Adds a screenshot to the open design's in-memory `Project`, marking it unsaved until the next Save. */
+export function addOpenDesignScreenshot(input: {
+  readonly pngBytes: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly title?: string;
+  readonly caption?: string;
+  readonly camera?: ScreenshotCamera;
+  readonly setAsPreview?: boolean;
+  readonly previewPng?: Uint8Array;
+}): { readonly ok: true; readonly id: string } | { readonly ok: false; readonly error: string } {
+  const s = useStore.getState();
+  const doc = s.doc;
+  const rev = s.snapshot?.state.revision ?? 0;
+  const base = doc.project ?? newProject("");
+  const r = addScreenshot(base, {
+    bytes: input.pngBytes,
+    mime: "image/png",
+    width: input.width,
+    height: input.height,
+    rev,
+    ...(input.title ? { title: input.title } : {}),
+    ...(input.caption ? { caption: input.caption } : {}),
+    ...(input.camera ? { camera: input.camera } : {}),
+    source: "viewport",
+    ...(input.setAsPreview ? { setAsPreview: true } : {}),
+    ...(input.previewPng ? { previewPng: input.previewPng } : {}),
+  });
+  if (!r.ok) return { ok: false, error: r.what };
+  s.setDoc({ ...doc, project: r.project, changed: true });
+  return { ok: true, id: r.screenshot.id };
+}
+
+export function removeOpenDesignScreenshot(id: string): boolean {
+  const s = useStore.getState();
+  const doc = s.doc;
+  if (!doc.project) return false;
+  const r = removeScreenshot(doc.project, id);
+  if (!r.ok) return false;
+  s.setDoc({ ...doc, project: r.project, changed: true });
+  return true;
+}
+
+export function pinOpenDesignPreview(id: string): boolean {
+  const s = useStore.getState();
+  const doc = s.doc;
+  if (!doc.project) return false;
+  const r = setPreviewScreenshot(doc.project, id);
+  if (!r.ok) return false;
+  s.setDoc({ ...doc, project: r.project, changed: true });
+  return true;
+}
+
+export function resetOpenDesignAutoPreview(): void {
+  const s = useStore.getState();
+  const doc = s.doc;
+  if (!doc.project) return;
+  s.setDoc({ ...doc, project: setAutoPreview(doc.project), changed: true });
+}
+
+// Wire Ctrl+S / File > Save back to the active StorageBackend (and clear on New Design or a local file loaded), and
+// File > Open… / Save As… to the dialogs.
+registerStorageHooks({
+  openDialog(kind) {
+    if (kind === "save") useStorageUI.getState().openSaveDialog();
+    else useStorageUI.getState().openLoadDialog();
+  },
+  async saveCurrent() {
+    const cur = useStorageUI.getState().currentSaved;
+    if (!cur) return null;
+    const r = await saveDesignToBackend(cur.locator);
+    return r.ok;
+  },
+  clearCurrent() {
+    useStorageUI.getState().setCurrentSaved(null);
+  },
+});
+
+export { DROPBOX_BACKEND_ID, GDRIVE_BACKEND_ID, GITHUB_BACKEND_ID, ONEDRIVE_BACKEND_ID, OPFS_BACKEND_ID, S3_BACKEND_ID, entryDigests };

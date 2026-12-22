@@ -82,6 +82,8 @@ export interface ModelOptions {
   readonly axes: boolean;
   /** Count each entity's visible pixels (the labels' pass), or not. */
   readonly ids: IdKind | null;
+  /** Hide construction chrome (origin, canvases, sketches, tool previews, highlights) so only design bodies draw. */
+  readonly cleanModel?: boolean;
   /** A body's display mesh: the faces' and edges' passes draw from it. */
   readonly meshOf?: (body: string) => DisplayTessellation | undefined;
 }
@@ -96,7 +98,14 @@ export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvas
   const off: THREE.Object3D[] = [];
   scene.traverse((x) => {
     const k = x.userData["agentView"];
-    if (x.visible && ((k === AGENT_VIEW_GRID && !o.grid) || (k === AGENT_VIEW_AXES && !o.axes))) off.push(x);
+    if (
+      x.visible &&
+      ((k === AGENT_VIEW_GRID && !o.grid) ||
+        (k === AGENT_VIEW_AXES && !o.axes) ||
+        (o.cleanModel && x.userData["previewChrome"] === true))
+    ) {
+      off.push(x);
+    }
   });
   for (const x of off) x.visible = false;
   try {

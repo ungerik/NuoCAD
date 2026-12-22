@@ -6925,7 +6925,7 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [
-        "path: a NuoCAD project file (.nuocad) or a bare log (log.jsonl)"
+        "path: a NuoCAD project zip (.nuocad), an unpacked project directory (manifest.json + log.jsonl, respecting .nuocad-ignore and ignoring dotfiles), or a bare log (log.jsonl)"
       ],
       "rejectedModes": [
         "a STEP file as a new design (file.insert_step brings its bodies into the open one)",
@@ -6943,7 +6943,7 @@
             "minLength": 1,
             "maxLength": 1000,
             "x-kind": "text",
-            "description": "the file to open. The host decides which paths it reads"
+            "description": "the file or project directory to open. The host decides which paths it reads"
           }
         },
         "required": [
@@ -8983,11 +8983,11 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [
-        "path (default the design's own file)",
+        "path (default the design's own file or directory)",
+        "format: zip|directory",
         "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"
       ],
       "rejectedModes": [
-        "format: container|json (NuoCAD writes its project container only)",
         "compression",
         "cache",
         "preview",
@@ -9005,7 +9005,15 @@
             "minLength": 1,
             "maxLength": 1000,
             "x-kind": "text",
-            "description": "where to save; default the design's own file. The host decides which paths it writes"
+            "description": "where to save; default the design's own file or directory. The host decides which paths it writes"
+          },
+          "format": {
+            "enum": [
+              "zip",
+              "directory"
+            ],
+            "x-kind": "one-of",
+            "description": "project encoding: zip (.nuocad archive, max compression with uncompressed preview.png) or directory (unpacked project folder); default inferred from path"
           },
           "also_export": {
             "anyOf": [
@@ -9045,12 +9053,21 @@
           "bytes": {
             "type": "integer",
             "x-kind": "integer",
-            "description": "the file's size"
+            "description": "the file's size (or total written bytes for a directory)"
           },
           "revision": {
             "type": "integer",
             "x-kind": "integer",
             "description": "the revision saved"
+          },
+          "format": {
+            "enum": [
+              "zip",
+              "directory",
+              "bare-log"
+            ],
+            "x-kind": "one-of",
+            "description": "the encoding written"
           },
           "also_exported": {
             "type": "array",
@@ -9091,7 +9108,7 @@
               "x-kind": "object"
             },
             "x-kind": "array",
-            "description": "each file Also save as wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)"
+            "description": "each file export on save wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)"
           },
           "warnings": {
             "type": "array",

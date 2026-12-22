@@ -36,12 +36,12 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 
 | Entry | What | Loads a DOM? |
 |---|---|---|
-| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included) and the project zip (`readProject`, `writeProject`, `readDesignFile`) | no |
+| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`; `loadableCommands()` is the command set a log may name, builder steps such as `file.insert_step` included), the project container/tree/ignore/screenshots/PNG helpers (`readProject`, `writeProject`, `readDesignFile`, `readZipPreview`, `projectToEntries`, `entriesToProject`, `diffEntries`, `createIgnoreMatcher`, `screenshotsOf`, `addScreenshot`, `applyAutoPreview`, `encodeMaxPng`, `recompressPngMax`), and the platform-agnostic storage backends (`StorageRegistry`, `OpfsBackend`, `GitHubBackend`, `DropboxBackend`, `GoogleDriveBackend`, `OneDriveBackend`, `S3Backend`) | no |
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); and how an extension defines its commands: `defineCommand` and the schema builder (`object`, `length`, `point2`, `optional`, …) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `headlessViewEndpoint` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
-| `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` (saves/opens `.nuocad` ZIPs, unpacked project directories, and bare `.jsonl` logs, auto-generating `preview.png` headlessly), `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `nodeLinkFiles`, `linkHandlers`, `findLinkFile`, `withLinkStates`, `LocalFsBackend`, `LocalGitBackend`, `headlessViewEndpoint` (and types `LinkEntry`, `LinkFiles`; "An MCP server of your own", "Pictures without a browser"); Node only | no |
+| `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp [design.nuocad | project-dir | log.jsonl]`, or `npx nuocad-mcp` alone, which works in the NuoCAD tab linked to `nuocad-bridge` when there is one ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute & MCP; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, `"light"`, or any built-in/host theme id; the user's choice in Preferences wins), `themes` (host-provided `ThemeDefinition[]`), `preferences` (where the user's settings are kept, below), and `mcpTutorial` (optional `McpTutorialOptions` overriding Web/Electron edition detection, app name, MCP URL, or tutorial opener for Help › MCP Tutorial and Preferences › Compute & MCP); also exports theme helpers (`parseThemeFile`, `parseVsCodeThemeFile`, `importThemeJson`, `serializeThemeFile`, `createVividThemeColors`, `BUILT_IN_THEMES`; [docs/themes.md](themes.md)) | yes |
 | `nuocad/ui/style.css` | The app's compiled Tailwind v4 + component stylesheet, scoped under `.nuocad-root` so it does not reset host elements outside the mount container | — |
@@ -121,13 +121,13 @@ mountNuoCAD(el, {
 });
 ```
 
-The user's settings (Preferences, custom themes, and the voice note keys) are kept in the page's `localStorage` under
-keys that start with `nuocad.` (`nuocad.prefs`, `nuocad.themes`, `nuocad.voice`), so they sit beside the host's own
-keys. A host may keep them elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with
+The user's settings (Preferences, custom themes, the voice note keys, Compute settings, and the storage configuration
+without its credentials) are kept in the page's `localStorage` under keys that start with `nuocad.` (`nuocad.prefs`,
+`nuocad.themes`, `nuocad.voice`, `nuocad.compute`, `nuocad.storage.v1`), so they sit beside the host's own keys. A host may keep them elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with
 `PrefsStorage` and `Prefs`): `storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional
 `subscribe(key, listener)` through which it reports another tab's writes), or `null` to keep them only for the page's
-life; `key`, the key in place of `nuocad.prefs` (custom themes and voice note keys stay under `nuocad.themes` and
-`nuocad.voice` in that storage); and `defaults`, a partial `Prefs` for the settings the user has not chosen. A change is
+life; `key`, the key in place of `nuocad.prefs` (the other `nuocad.*` keys stay under their names in that storage, or in
+memory when `storage` is `null`); and `defaults`, a partial `Prefs` for the settings the user has not chosen. A change is
 written at once, and only the settings the user chose are written, so defaults you change in a later release still reach
 every setting a user left alone. NuoCAD's own storage hears other tabs through the browser's `storage` event;
 `unmount()` stops listening, to that and to your storage's `subscribe`.
@@ -325,12 +325,12 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   or `[::1]` (DNS rebinding: a web page must not drive the user's CAD through their browser); `allowedHosts` changes
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
-- **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
-  [--tools read,execute,…] [--headless]`. It opens the file in a headless runtime (without one it starts an empty
+- **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | project-dir | log.jsonl] [--commands sketch.*,inspect.*]
+  [--tools read,execute,…] [--headless]`. It opens the file or unpacked project directory in a headless runtime (without one it starts an empty
   design; with neither a file nor a flag it runs in auto mode, below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
-  another `.nuocad` or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad`) with its Also save
-  as files (`also_export`) beside it, `doc.open` opens another,
+  another `.nuocad`, unpacked project directory with `format: "directory"`, or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad` or a project directory) with its Export on save
+  files (`also_export`) beside it, `doc.open` opens another,
   and `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
   (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP
   file or a mesh file by its path in that directory too (`nodeImageReader`, `nodeStepReader`, `nodeMeshReader`): the

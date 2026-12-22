@@ -17,22 +17,49 @@ export { COMMAND_IDS, loadableCommands, loadedParamsError, PilotCadOps, type Cad
 export { initReplicadKernel } from "../kernel/replicad.js";
 export { initPlanegcsSolver } from "../sketch/planegcs.js";
 
-// Design files: the log (`log.jsonl`) and the project zip (`.nuocad`) around it.
+// Design files: the log (`log.jsonl`), logical project tree, ignore rules, screenshots/preview, and the `.nuocad` zip.
 export { LOG_SCHEMA, parseLog, serializeLog, type LogHeader, type LogParse, type LogRefusal, type ParsedLog } from "../log/file.js";
 export {
   isZip,
   newProject,
+  partLevel,
+  PREVIEW_FILE,
   PROJECT_CODES,
   PROJECT_EXTENSION,
   PROJECT_FORMAT,
   readDesignFile,
   readProject,
+  readZipEntry,
+  readZipPreview,
   writeProject,
+  ZIP_COMPRESSION_LEVEL,
   type DesignRead,
   type Project,
   type ProjectRead,
   type ProjectRefusal,
 } from "../project/container.js";
+export { diffEntries, entriesToProject, entryDigests, projectToEntries, type EntriesDiff } from "../project/tree.js";
+export { encodeMaxPng, recompressPngMax } from "../project/png.js";
+export { createIgnoreMatcher, DEFAULT_IGNORE_PATTERNS, isHiddenSystemPath, NUOCAD_IGNORE_FILE, parseIgnoreFile, type IgnoreMatcher } from "../project/ignore.js";
+export {
+  addScreenshot,
+  applyAutoPreview,
+  previewOf,
+  removeScreenshot,
+  SCREENSHOTS_INDEX,
+  SCREENSHOTS_SCHEMA,
+  screenshotsOf,
+  setAutoPreview,
+  setPreviewScreenshot,
+  type AddScreenshotInput,
+  type AddScreenshotResult,
+  type PreviewMode,
+  type ProjectScreenshot,
+  type ScreenshotCamera,
+  type ScreenshotSource,
+  type ScreenshotsRead,
+} from "../project/screenshots.js";
+export * from "../storage/index.js";
 
 // Types the protocol and the results speak.
 export type * from "./sdk.js";

@@ -16,6 +16,14 @@ import type { LinkFiles, Looked } from "./links.js";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
 import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { encodeMaxPng } from "../project/png.js";
+import { applyAutoPreview, PREVIEW_HEIGHT, PREVIEW_WIDTH, screenshotsOf } from "../project/screenshots.js";
+import { loadDirectory, localLocator, saveDirectory } from "../storage/localFs.js";
+import { StorageError } from "../storage/types.js";
+import { turned } from "../view/cameras.js";
+import { DEFAULT_CAMERA } from "../view/orbit.js";
+import { renderScene } from "../view/render.js";
+import { sceneBounds, sceneOfSnapshot } from "../view/scene.js";
 import { addEvidence, EVIDENCE_INDEX, evidenceFile } from "../project/evidence.js";
 import { alsoExportFormatsFor, makeAlsoExports, recordAlsoExports, type AlsoExportFile, type ExportReader } from "../project/alsoExport.js";
 import { alsoExportFormats, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
@@ -160,14 +168,31 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   const saveNow = async (params: Record<string, unknown>, ctx: ToolContext, design: number): ReturnType<CommandHandler> => {
     const given = typeof params["path"] === "string" ? params["path"] : current.file;
     if (!given) return refuse("the design has no file yet: give a path", "/path", undefined);
+    // Confine the path BEFORE probing the filesystem so paths outside `root` cannot be probed for existence/type.
+    const target = inside(given, "/path", false);
+    if (typeof target !== "string") return target;
     const ext = path.extname(given).toLowerCase();
-    if (ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad) or a bare log (.jsonl)`, "/path", given);
+    const askedFormat = params["format"] === "directory" || params["format"] === "zip" ? params["format"] : null;
+    let existsAsDir = false;
+    let isLeafSymlink = false;
+    try {
+      const lst = fs.lstatSync(target);
+      isLeafSymlink = lst.isSymbolicLink();
+      existsAsDir = !isLeafSymlink && lst.isDirectory();
+    } catch {
+      existsAsDir = false;
+    }
+    if (isLeafSymlink && askedFormat === "directory") {
+      return refuse(`${given}: refusing to save a project directory through a symbolic link`, "/path", given);
+    }
+    if (askedFormat === "zip" && existsAsDir) {
+      return refuse(`${given}: a directory already exists at that path; pass format: "directory" or choose another path`, "/path", given);
+    }
+    const isDirTarget = askedFormat === "directory" || (askedFormat === null && ext !== ".jsonl" && existsAsDir);
+    if (!isDirTarget && ext !== ".nuocad" && ext !== ".jsonl") return refuse(`${given}: NuoCAD saves a project (.nuocad), a directory (format: "directory"), or a bare log (.jsonl)`, "/path", given);
     if (design !== opened) return { structured: null, error: { code: "Conflict", what: `${given}: another design was opened before this save ran; nothing was written`, recovery: "save again", sideEffects: "none", context: { pointer: "/path" } } };
     const r = await ctx.request({ kind: "log" });
     if (r.kind !== "log") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "none", context: {} } };
-    // Resolved here for the Also save as names, and again right before the write.
-    const target = inside(given, "/path", false);
-    if (typeof target !== "string") return target;
     // The path resolved again after an await: a directory swapped meanwhile (for a link out of the root, say) is refused.
     const moved = () => (inside(given, "/path", false) === target ? null : refuse(`${given}: its directory changed while the design was saved`, "/path", given));
     // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
@@ -194,20 +219,20 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       // The design's own choice, from its properties (a cheap read; the state below measures every body).
       const md = await ctx.read("document.metadata", {});
       if (md.ok) formats = alsoExportFormatsFor(null, (md.value.value as { metadata?: Metadata }).metadata);
-      else warnings.push(`Also save as wrote nothing: the design's properties could not be read (${md.error.what})`);
+      else warnings.push(`Export on save wrote nothing: the design's properties could not be read (${md.error.what})`);
     }
     const state = formats.length ? await ctx.state() : null;
     // A state that cannot be read writes no Also save as file; it never fails the save (upstream).
-    if (state && !state.ok) warnings.push(`Also save as wrote nothing: ${state.error.what}`);
+    if (state && !state.ok) warnings.push(`Export on save wrote nothing: ${state.error.what}`);
     if (state?.ok) {
       const s: State = state.value;
-      if (s.revision !== r.revision) warnings.push("Also save as wrote nothing: the design changed while it was saved; save again");
+      if (s.revision !== r.revision) warnings.push("Export on save wrote nothing: the design changed while it was saved; save again");
       else {
         at = s;
         try {
           made = await makeAlsoExports(formats, path.basename(target), s, reader(ctx));
         } catch (e) {
-          warnings.push(`Also save as wrote nothing: ${errorText(e)}`);
+          warnings.push(`Export on save wrote nothing: ${errorText(e)}`);
         }
         // Past the last await, the directory is resolved again before anything is staged in it: one swapped for a link
         // out of the root while the exports ran gets no file. Nothing below awaits, so it is the one the design goes to.
@@ -231,6 +256,28 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const unstage = () => {
       for (const st of staged) fs.rmSync(st.tmp, { force: true });
     };
+    // Auto-generate `preview.png` for headless saves when preview mode is `"auto"` (no-op if pinned or bare log).
+    let autoPreviewComputed = false;
+    let autoPreviewPng: Uint8Array | null = null;
+    if (isDirTarget || ext === ".nuocad") {
+      const baseProject = current.project ?? newProject(r.log);
+      if (screenshotsOf(baseProject).preview.mode === "auto") {
+        try {
+          const snapRes = await ctx.request({ kind: "snapshot" });
+          if (snapRes.kind === "snapshot" && snapRes.snapshot.state.revision === r.revision) {
+            autoPreviewComputed = true;
+            if (snapRes.snapshot.bodies.length > 0) {
+              const scene = sceneOfSnapshot(snapRes.snapshot);
+              const cam = turned(DEFAULT_CAMERA, "home", PREVIEW_WIDTH / PREVIEW_HEIGHT, sceneBounds(scene));
+              const { img } = renderScene(scene, cam, PREVIEW_WIDTH, PREVIEW_HEIGHT, null, { grid: false, axes: false });
+              autoPreviewPng = encodeMaxPng(img.data, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+            }
+          }
+        } catch {
+          // Best-effort: never fail a save if headless preview rendering fails.
+        }
+      }
+    }
     // Past the last await: the design and its project are taken as they are now, so an export record added meanwhile
     // (exportTo) is kept, and a design opened meanwhile is not written under this one's log.
     if (design !== opened) {
@@ -240,6 +287,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const files = new Map(current.project?.files ?? []);
     for (const [name, bytes] of assets) files.set(name, bytes);
     let saved: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
+    if (autoPreviewComputed) saved = applyAutoPreview(saved, autoPreviewPng);
     const rows: { format: AlsoExportFormat; path: string; error?: string; evidence?: string }[] = [];
     if (at) {
       const recorded = recordAlsoExports(saved, made.filter((f) => !failed.has(f.format)), at, rel, new Date().toISOString());
@@ -254,15 +302,31 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       unstage();
       return swapped;
     }
-    let bytes: Uint8Array;
+    let writtenBytes: number;
     try {
-      bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
-      if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
-      writeAtomic(target, bytes);
+      if (isDirTarget) {
+        // Re-verify right before write that `target` was not swapped for a symlink pointing outside `root`.
+        try {
+          const lst = fs.lstatSync(target);
+          if (lst.isSymbolicLink()) return unstage(), refuse(`${given}: refusing to save a project directory through a symbolic link`, "/path", given);
+          if (!isBelow(path.relative(root, fs.realpathSync(target)))) {
+            return unstage(), refuse(`${given} is outside ${root}, the directory this server reads and writes`, "/path", given);
+          }
+        } catch {
+          // Directory does not exist yet; parent dir was verified by `moved()` above.
+        }
+        const res = saveDirectory(target, localLocator(target, "directory"), saved);
+        writtenBytes = res.totalBytes ?? 0;
+      } else {
+        const bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
+        if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
+        writeAtomic(target, bytes);
+        writtenBytes = bytes.length;
+      }
     } catch (e) {
       unstage();
       // A project past the bounds a reader keeps is refused before anything is written: the old file stays as it was.
-      if (e instanceof ProjectBoundsError) return refuse(`${given}: ${e.message}`, "/path", given);
+      if (e instanceof ProjectBoundsError || (e instanceof StorageError && e.code === "TooLarge")) return refuse(`${given}: ${e.message}`, "/path", given);
       throw e;
     }
     // The design is written: each staged export now replaces the file at its name. One that fails is reported, never
@@ -278,7 +342,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     }
     current = { file: target, project: saved };
     options.onFile?.(target);
-    return { structured: { path: path.relative(root, target), bytes: bytes.length, revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
+    return { structured: { path: path.relative(root, target), bytes: writtenBytes, format: isDirTarget ? "directory" : ext === ".nuocad" ? "zip" : "bare-log", revision: r.revision, ...(rows.length ? { also_exported: rows } : {}), ...(warnings.length ? { warnings } : {}) }, revision: r.revision };
   };
 
   /** An export with a `path` (PATH_EXPORTS): the read run without it, its file written there, and its record kept. */
@@ -337,16 +401,30 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const given = params["path"] as string;
     const target = inside(given, "/path", true);
     if (typeof target !== "string") return target;
-    // Read through one descriptor, at most the bytes a design file may have (readDesignFile's bound): a file swapped or
-    // grown after the check above is refused.
-    const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
-    if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
-    const read = readDesignFile(file.bytes);
-    if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
-    const r = await ctx.request({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
+    let project: Project;
+    let isContainer: boolean;
+    if (fs.statSync(target).isDirectory()) {
+      try {
+        const loaded = loadDirectory(target, localLocator(target, "directory"));
+        project = loaded.project;
+        isContainer = true;
+      } catch (e) {
+        return { structured: null, error: { code: "BadParams", what: `${given}: ${errorText(e)}`, recovery: "open another file or project directory; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path" } } };
+      }
+    } else {
+      // Read through one descriptor, at most the bytes a design file may have (readDesignFile's bound): a file swapped or
+      // grown after the check above is refused.
+      const file = readConfined(root, path.relative(root, target), MAX_PART_BYTES);
+      if ("refused" in file) return refuse(`${given}: ${file.refused === "too large" ? `the file is ${file.size} bytes or more, more than the ${MAX_PART_BYTES} a design file may be` : file.refused}`, "/path", given);
+      const read = readDesignFile(file.bytes);
+      if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
+      project = read.project;
+      isContainer = read.zip;
+    }
+    const r = await ctx.request({ kind: "open", log: project.log, assets: assetsOf(project) });
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
-    current = { file: target, project: read.zip ? read.project : null };
+    current = { file: target, project: isContainer ? project : null };
     options.onFile?.(target);
     opened++;
     const revision = r.snapshot.state.revision;

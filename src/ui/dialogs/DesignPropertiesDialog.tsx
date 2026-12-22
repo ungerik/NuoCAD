@@ -12,7 +12,7 @@
 import { Fragment, useMemo } from "react";
 import { ALSO_EXPORT_FORMATS, COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH, LICENSE } from "../../ops/metadata";
 import { Input, Separator, Textarea } from "../components/ui/index.js";
-import { ALSO_SAVE_LABELS, ALSO_SAVE_TIP, alsoExportChange, applyDesignProperties, otherTools, propertyChanges, withAlso, withField, type DesignPropertiesState } from "../designProperties";
+import { ALSO_SAVE_LABEL, ALSO_SAVE_LABELS, ALSO_SAVE_TIP, alsoExportChange, applyDesignProperties, otherTools, propertyChanges, withAlso, withField, type DesignPropertiesState } from "../designProperties";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 
@@ -77,9 +77,9 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
         ))}
       </datalist>
       <span className={`lbl full ${alsoChanged ? "changed" : ""}`} title={ALSO_SAVE_TIP}>
-        Also save as
+        {ALSO_SAVE_LABEL}
       </span>
-      <div className="full also-save" role="group" aria-label="Also save as">
+      <div className="full also-save" role="group" aria-label={ALSO_SAVE_LABEL}>
         {ALSO_EXPORT_FORMATS.map((f) => (
           <label key={f} title={ALSO_SAVE_TIP}>
             <input type="checkbox" checked={d.also.includes(f)} disabled={busy} onChange={(e) => s.patchProperties(withAlso(d, f, e.target.checked))} />

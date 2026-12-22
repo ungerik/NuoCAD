@@ -25,11 +25,11 @@ export interface DesignPropertiesState {
 }
 
 /** The Also save as row's label: what the applied record and the replay card call it. */
-export const ALSO_SAVE_LABEL = "Also save as";
+export const ALSO_SAVE_LABEL = "Export on save";
 /** Each checkbox's label and tip (upstream ui.design_properties.also_save_*). */
-export const ALSO_SAVE_LABELS: Readonly<Record<AlsoExportFormat, string>> = { stl: "Also save as STL", "3mf": "Also save as 3MF", step: "Also save as STEP" };
+export const ALSO_SAVE_LABELS: Readonly<Record<AlsoExportFormat, string>> = { stl: "STL", "3mf": "3MF", step: "STEP" };
 export const ALSO_SAVE_TIP =
-  "For this design only: every time you save it to its file, also export the whole design in this format to the same folder with the same name (Bracket.nuocad also writes Bracket.stl, Bracket.3mf or Bracket.step). A file already there with that name is replaced. In the browser, File > Choose Folder for Also Save As… grants the design's folder once while the page is open; nothing is written without it, or while the design has no file.";
+  "For this design only: each time you save the design to its file, also export the whole design in this format into the same folder, under the same name (saving Bracket.nuocad also writes Bracket.stl, Bracket.3mf or Bracket.step). An existing file with that name is replaced. In the browser, first choose the design's folder with File > Choose Folder for Export on Save…; the page keeps that access while it is open. Nothing is exported without it, or while the design has not been saved to a file yet.";
 
 /** Longest preview of another tool's value in the list (upstream PREVIEW_CHARS). */
 export const PREVIEW_CHARS = 80;

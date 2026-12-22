@@ -1,75 +1,73 @@
-// The project file (docs/plans/2026-11-18-construction-replay.md, "The project file"): a zip that holds
+// The project ZIP file (docs/plans/2026-11-18-construction-replay.md, "The project file";
+// docs/plans/2026-12-21-file-storage.md, Decision D1): a zip that holds
 //
 //   manifest.json            {"format": "nuocad-project/1"}: the container's own version, apart from the log's schema
 //   log.jsonl                the document's log (src/log/file.ts): line 1 its header, then one record per line
-//   assets/<sha256>.<ext>    binaries named by the SHA-256 of their bytes, referenced from log entries by that name
+//   preview.png              representative preview PNG, stored uncompressed (level 0) for fast thumbnails & OS icons
+//   screenshots.jsonl        saved screenshots index (src/project/screenshots.ts)
+//   assets/<sha256>.<ext>    binaries named by the SHA-256 of their bytes, referenced from log/audio/screenshots
 //   sessions/<id>.jsonl      session tracks for replay
 //   audio.jsonl              the voice notes' index (src/project/audio.ts)
 //   evidence.jsonl           export evidence records: each exported file's SHA-256 and log revision (./evidence.ts)
 //
-// and any other file, which a reader keeps and writes back unchanged. The reader takes hostile input, with upstream's
-// bounds and refusals (docs/design-container.md at 122f1135): at most 10,000 entries, 256 MiB per part and as input,
-// 512 MiB expanded in total; ZIP64, multi-disk archives, encryption, path traversal, duplicate names, a CRC or an asset
-// hash that does not match are refused; everything is read in memory, nothing is extracted to disk. The zip's central
-// directory is read here (fflate only inflates), so every bound is checked before a byte is expanded.
+// and any other file, which a reader keeps and writes back unchanged. Compressible parts use maximum deflate
+// compression (level 9); `preview.png` and already-compressed media assets are stored uncompressed (level 0).
+// Shared bounds, path hygiene, manifest checks and asset hash verification live in `./tree.ts`.
 
 import { deflateSync, Inflate, zipSync, type Zippable } from "fflate";
 import { crc32 } from "../util/crc32.js";
 import { sha256Bytes } from "../util/sha256.js";
+import {
+  ASSET_PATTERN,
+  entriesToProject,
+  fileRefusal,
+  LOG_FILE,
+  MANIFEST_FILE,
+  MAX_ENTRIES,
+  MAX_PART_BYTES,
+  MAX_TOTAL_BYTES,
+  partsRefusal,
+  pathError,
+  PREVIEW_FILE,
+  PROJECT_BOUNDS,
+  PROJECT_CODES,
+  PROJECT_EXTENSION,
+  PROJECT_FORMAT,
+  ProjectBoundsError,
+  projectToEntries,
+  type Project,
+  type ProjectBounds,
+  type ProjectCode,
+  type ProjectRead,
+  type ProjectRefusal,
+} from "./tree.js";
 
-/** The extension a saved project gets. */
-export const PROJECT_EXTENSION = ".nuocad";
-export const PROJECT_FORMAT = "nuocad-project/1";
-const FORMAT_PREFIX = "nuocad-project/";
-const FORMAT_VERSION = 1;
+export {
+  fileRefusal,
+  LOG_FILE,
+  MANIFEST_FILE,
+  MAX_ENTRIES,
+  MAX_PART_BYTES,
+  MAX_TOTAL_BYTES,
+  partsRefusal,
+  pathError,
+  PREVIEW_FILE,
+  PROJECT_BOUNDS,
+  PROJECT_CODES,
+  PROJECT_EXTENSION,
+  PROJECT_FORMAT,
+  ProjectBoundsError,
+  type Project,
+  type ProjectBounds,
+  type ProjectCode,
+  type ProjectRead,
+  type ProjectRefusal,
+};
 
-export const MAX_ENTRIES = 10_000;
-export const MAX_PART_BYTES = 256 * 2 ** 20;
-export const MAX_TOTAL_BYTES = 512 * 2 ** 20;
+/** Maximum deflate level used for compressible parts of a `.nuocad` zip (Decision D1). */
+export const ZIP_COMPRESSION_LEVEL = 9 as const;
 
-export const PROJECT_CODES = {
-  /** Not a zip (no end-of-central-directory record), or a structure that does not add up. */
-  zip: "E_PROJECT_ZIP",
-  /** ZIP64, several disks, encryption or a compression other than stored and deflate. */
-  unsupported: "E_PROJECT_UNSUPPORTED",
-  /** More entries, a larger part or a larger total than the bounds allow. */
-  bounds: "E_PROJECT_BOUNDS",
-  /** An entry name that is absolute, climbs out (`..`), uses a backslash or a drive, or is empty. */
-  path: "E_PROJECT_PATH",
-  /** Two entries with the same name. */
-  duplicate: "E_PROJECT_DUPLICATE",
-  /** A part whose bytes do not match its CRC or declared length. */
-  crc: "E_PROJECT_CRC",
-  /** manifest.json or log.jsonl is missing, or the manifest is not a NuoCAD project's. */
-  format: "E_PROJECT_FORMAT",
-  /** The container is a newer version than this app reads. */
-  newer: "E_PROJECT_NEWER",
-  /** An asset whose name is not `assets/<sha256>.<ext>`, or whose bytes do not hash to its name. */
-  asset: "E_PROJECT_ASSET",
-} as const;
-export type ProjectCode = (typeof PROJECT_CODES)[keyof typeof PROJECT_CODES];
-
-export interface ProjectRefusal {
-  readonly code: ProjectCode;
-  readonly what: string;
-}
-
-export interface Project {
-  /** The manifest as read, keys this app does not know included (they are written back). */
-  readonly manifest: Readonly<Record<string, unknown>>;
-  /** log.jsonl's text. */
-  readonly log: string;
-  /** Every other file by its name: assets (hash-checked), session tracks and files this app does not know. */
-  readonly files: ReadonlyMap<string, Uint8Array>;
-}
-
-export type ProjectRead = { readonly ok: true; readonly project: Project } | { readonly ok: false; readonly error: ProjectRefusal };
-
-const MANIFEST = "manifest.json";
-const LOG = "log.jsonl";
-const ASSET = /^assets\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/;
-
-/** Whether `bytes` start as a zip does (a local file header): Open tells a project from a bare log by it. */
+/** Whether `bytes` start as a zip does (a local file header): Load tells a project from a bare log by it. */
 export function isZip(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 }
@@ -84,11 +82,11 @@ export function assetName(bytes: Uint8Array, ext: string): string {
   return `assets/${sha256Bytes(bytes)}.${ext}`;
 }
 
-/** The assets of a project, by name (`assets/<sha256>.<ext>`, hash-checked when the file was read): what Open hands the
- *  runtime with the log, so the canvases' images come back. */
+/** The assets of a project, by name (`assets/<sha256>.<ext>`, hash-checked when loaded): what Open hands the runtime
+ *  with the log, so the canvases' images and STEP/mesh files come back. */
 export function assetsOf(project: Project): Record<string, Uint8Array> {
   const out: Record<string, Uint8Array> = {};
-  for (const [name, bytes] of project.files) if (ASSET.test(name)) out[name] = bytes;
+  for (const [name, bytes] of project.files) if (ASSET_PATTERN.test(name)) out[name] = bytes;
   return out;
 }
 
@@ -123,16 +121,11 @@ export function readDesignFile(bytes: Uint8Array): DesignRead {
   return { ok: true, project: newProject(text), zip: false };
 }
 
-/** A project writeProject will not write because readProject would refuse it (E_PROJECT_BOUNDS): thrown before any byte
- *  is written anywhere, so a save never replaces a file with one that does not open again. */
-export class ProjectBoundsError extends Error {
-  readonly code = PROJECT_CODES.bounds;
-}
-
-/** How writeProject writes a part: deflated at level 6, or stored as it is (an image asset or a 3MF, compressed already;
- *  a STEP file and a mesh of another format are deflated, DEFLATED_ASSET). */
-export function partLevel(name: string): 0 | 6 {
-  return name.startsWith("assets/") && !DEFLATED_ASSET.test(name) ? 0 : 6;
+/** How writeProject writes a part: `preview.png` and already-compressed media assets are stored uncompressed (level 0);
+ *  every other part (JSON, JSONL, STEP, STL, OBJ, PLY, glTF) is deflated at maximum compression (level 9). */
+export function partLevel(name: string): 0 | 9 {
+  if (name === PREVIEW_FILE) return 0;
+  return name.startsWith("assets/") && !DEFLATED_ASSET.test(name) ? 0 : ZIP_COMPRESSION_LEVEL;
 }
 
 /** The assets a project file deflates: text and uncompressed binary files (a STEP file, an STL, OBJ, PLY or glTF mesh). */
@@ -141,7 +134,8 @@ const DEFLATED_ASSET = /\.(step|stl|obj|ply|gltf|glb)$/;
 /** The bytes a part's data takes in the project file as writeProject writes it (partLevel; fflate's zipSync deflates
  *  each part on its own with the same options), headers apart. Exact, and as costly as the deflate. */
 export function partZipBytes(name: string, bytes: Uint8Array): number {
-  return partLevel(name) === 0 ? bytes.length : deflateSync(bytes, { level: 6 }).length;
+  const level = partLevel(name);
+  return level === 0 ? bytes.length : deflateSync(bytes, { level }).length;
 }
 
 /** The most bytes a part's data can take in the project file: fflate's own bound, the buffer its deflate writes into
@@ -163,65 +157,42 @@ export function zipFramingBytes(names: readonly string[]): number {
 export function baseParts(log: string): [string, Uint8Array][] {
   const enc = new TextEncoder();
   return [
-    [MANIFEST, enc.encode(JSON.stringify({ format: PROJECT_FORMAT }) + "\n")],
-    [LOG, enc.encode(log)],
+    [MANIFEST_FILE, enc.encode(JSON.stringify({ format: PROJECT_FORMAT }) + "\n")],
+    [LOG_FILE, enc.encode(log)],
   ];
 }
 
-/** Bounds a project's parts are checked against (writeProject, and AssetStore.add before a save: one bound for both); a
- *  test gives smaller ones. */
-export interface ProjectBounds {
-  /** The most bytes the parts may hold together, expanded (MAX_TOTAL_BYTES). */
-  readonly total: number;
-  /** The most bytes the project file itself may be (MAX_PART_BYTES). */
-  readonly file: number;
-}
-
-export const PROJECT_BOUNDS: ProjectBounds = { total: MAX_TOTAL_BYTES, file: MAX_PART_BYTES };
-
-/** What a refusal past the total or the file's bound advises: the files a design keeps cannot be let go by a retract. */
-const KEEPS_EVERY_FILE = "a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own";
-
-/** Why parts of these sizes are past the bounds readProject keeps before any is zipped (entries, a part, the parts in
- *  total), or null: writeProject's check, and AssetStore.add's with the parts it knows of. */
-export function partsRefusal(parts: readonly (readonly [string, number])[], bounds: ProjectBounds = PROJECT_BOUNDS): string | null {
-  if (parts.length > MAX_ENTRIES) return `the project would have ${parts.length} parts, more than the ${MAX_ENTRIES} a project may hold`;
-  let total = 0;
-  for (const [name, bytes] of parts) {
-    if (bytes > MAX_PART_BYTES) return `${name} is ${bytes} bytes, more than the ${MAX_PART_BYTES} a part may be`;
-    total += bytes;
-  }
-  return total > bounds.total ? `the project's parts are ${total} bytes together, more than the ${bounds.total} a project may hold: ${KEEPS_EVERY_FILE}` : null;
-}
-
-/** Why a project file of `bytes` (at least, `atLeast`) is past what readProject reads, or null. */
-export function fileRefusal(bytes: number, bounds: ProjectBounds = PROJECT_BOUNDS, atLeast = false): string | null {
-  return bytes > bounds.file ? `the project file would be ${atLeast ? "at least " : ""}${bytes} bytes, more than the ${bounds.file} a project may be: ${KEEPS_EVERY_FILE}` : null;
-}
-
-/** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); the JSON
- *  parts are deflated, assets stored as they are (an image, a 3MF is compressed already) but a STEP file and an STL, OBJ,
- *  PLY or glTF mesh, which deflate well (a binary STL repeats each corner in every triangle it is part of; partLevel).
- *  Throws ProjectBoundsError for a project past the bounds readProject keeps (entries, a part, the parts in total, the
- *  file itself): several large STEP files may each be within them and together not. `bounds`: a test gives smaller
- *  ones. */
-export function writeProject(project: Project, bounds: ProjectBounds = PROJECT_BOUNDS): Uint8Array {
-  const enc = new TextEncoder();
+/** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); compressible
+ *  parts are deflated at max compression (level 9), `preview.png` and already-compressed assets are stored as they are
+ *  (level 0). Throws ProjectBoundsError for a project past the bounds readProject keeps. */
+export function writeProject(project: Project, bounds: ProjectBounds = PROJECT_BOUNDS, options?: { readonly includeSessions?: boolean | undefined }): Uint8Array {
   const mtime = new Date(1980, 0, 1);
+  const entries = projectToEntries(project, bounds, options);
   const parts: Zippable = {};
-  parts[MANIFEST] = [enc.encode(JSON.stringify({ ...project.manifest, format: PROJECT_FORMAT }) + "\n"), { level: 6, mtime }];
-  parts[LOG] = [enc.encode(project.log), { level: 6, mtime }];
-  for (const name of [...project.files.keys()].sort()) {
-    if (name === MANIFEST || name === LOG) continue;
-    parts[name] = [project.files.get(name)!, { level: partLevel(name), mtime }];
+  for (const [name, bytes] of entries) {
+    parts[name] = [bytes, { level: partLevel(name), mtime }];
   }
-  const sizes = (Object.entries(parts) as [string, [Uint8Array, unknown]][]).map(([name, [bytes]]) => [name, bytes.length] as const);
-  const refused = partsRefusal(sizes, bounds);
-  if (refused) throw new ProjectBoundsError(refused);
   const zip = zipSync(parts);
   const tooLarge = fileRefusal(zip.length, bounds);
   if (tooLarge) throw new ProjectBoundsError(tooLarge);
   return zip;
+}
+
+/** Fast-path extraction of a single entry (e.g. `preview.png`) from a `.nuocad` zip by scanning only the central
+ *  directory without expanding any other part. Returns null if the file is not a valid zip or lacks `entryName`. */
+export function readZipEntry(bytes: Uint8Array, entryName: string): Uint8Array | null {
+  if (!isZip(bytes) || bytes.length > MAX_PART_BYTES) return null;
+  const dir = centralDirectory(bytes);
+  if ("code" in dir) return null;
+  const target = dir.find((e) => e.name === entryName);
+  if (!target) return null;
+  const data = expand(bytes, target);
+  return "code" in data ? null : data;
+}
+
+/** Fast-path thumbnail reader for `.nuocad` zips: extracts `preview.png` without unpacking `log.jsonl` or `assets/*`. */
+export function readZipPreview(bytes: Uint8Array): Uint8Array | null {
+  return readZipEntry(bytes, PREVIEW_FILE);
 }
 
 /** Reads a project file, refusing what the bounds and checks above refuse. */
@@ -240,35 +211,7 @@ export function readProject(bytes: Uint8Array): ProjectRead {
     if (e.name.endsWith("/")) continue; // a directory entry: nothing to keep
     files.set(e.name, data);
   }
-  const manifestBytes = files.get(MANIFEST);
-  const logBytes = files.get(LOG);
-  if (!manifestBytes || !logBytes) return refuse(PROJECT_CODES.format, `a NuoCAD project holds ${MANIFEST} and ${LOG}; this zip lacks ${!manifestBytes ? MANIFEST : LOG}`);
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(manifestBytes));
-  } catch {
-    return refuse(PROJECT_CODES.format, `${MANIFEST} is not JSON`);
-  }
-  const format = manifest !== null && typeof manifest === "object" && !Array.isArray(manifest) ? (manifest as Record<string, unknown>)["format"] : undefined;
-  if (typeof format !== "string" || !format.startsWith(FORMAT_PREFIX)) return refuse(PROJECT_CODES.format, `${MANIFEST} names format ${JSON.stringify(format)}, not ${PROJECT_FORMAT}`);
-  const version = Number(format.slice(FORMAT_PREFIX.length));
-  if (!Number.isInteger(version) || version < 1) return refuse(PROJECT_CODES.format, `${MANIFEST} names format ${JSON.stringify(format)}, not ${PROJECT_FORMAT}`);
-  if (version > FORMAT_VERSION) return refuse(PROJECT_CODES.newer, `the project is ${format}, newer than the ${PROJECT_FORMAT} this app reads: open it with a newer NuoCAD`);
-  let log: string;
-  try {
-    log = new TextDecoder("utf-8", { fatal: true }).decode(logBytes);
-  } catch {
-    return refuse(PROJECT_CODES.format, `${LOG} is not UTF-8 text`);
-  }
-  files.delete(MANIFEST);
-  files.delete(LOG);
-  for (const [name, data] of files) {
-    if (!name.startsWith("assets/")) continue;
-    const m = ASSET.exec(name);
-    if (!m) return refuse(PROJECT_CODES.asset, `asset ${JSON.stringify(name)} is not named assets/<sha256>.<ext>`);
-    if (sha256Bytes(data) !== m[1]) return refuse(PROJECT_CODES.asset, `asset ${name} does not hash to its name: the file is damaged or was edited`);
-  }
-  return { ok: true, project: { manifest: manifest as Record<string, unknown>, log, files } };
+  return entriesToProject(files);
 }
 
 interface DirEntry {
@@ -337,19 +280,6 @@ function centralDirectory(bytes: Uint8Array): DirEntry[] | ProjectRefusal {
     p += 46 + nameLen + extraLen + commentLen;
   }
   return out;
-}
-
-/** Why an entry name may not be used, or null: only relative paths that stay inside the archive. */
-function pathError(name: string): string | null {
-  if (name === "" || name.length > 1024) return "has an empty or overlong name";
-  if (name.includes("\\")) return "uses a backslash";
-  if (name.startsWith("/") || /^[A-Za-z]:/.test(name)) return "is an absolute path";
-  if (name.includes("\0")) return "contains a NUL character";
-  const segments = name.replace(/\/$/, "").split("/");
-  if (segments.some((s) => s === ".." || s === "." || s === "")) return "climbs out of the archive or has an empty segment";
-  // Save hands the names to fflate as object keys: "__proto__" would set the object's prototype, not name a file.
-  if (name === "__proto__") return "is named __proto__";
-  return null;
 }
 
 /** An entry's bytes, from its local header, checked against the directory's length and CRC. */

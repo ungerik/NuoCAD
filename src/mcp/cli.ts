@@ -22,6 +22,8 @@ import fs from "node:fs";
 import { version } from "../../package.json";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
+import { loadDirectory, localLocator } from "../storage/localFs.js";
+import { StorageError } from "../storage/types.js";
 import { nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
 import { linkHandlers } from "./links.js";
 import { loadCadRuntime } from "../runtime/load.js";
@@ -99,20 +101,38 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   let log: string | null = null;
   let project: Project | null = null;
   if (file !== null) {
-    let bytes: Uint8Array;
+    let isDir = false;
     try {
-      bytes = new Uint8Array(fs.readFileSync(file));
+      isDir = fs.statSync(file).isDirectory();
     } catch (e) {
       process.stderr.write(`cannot read ${file}: ${errorText(e)}\n`);
       return 1;
     }
-    const read = readDesignFile(bytes);
-    if (!read.ok) {
-      process.stderr.write(`${read.code}: ${read.what}\n`);
-      return 1;
+    if (isDir) {
+      try {
+        const loaded = loadDirectory(file, localLocator(file, "directory"));
+        log = loaded.project.log;
+        project = loaded.project;
+      } catch (e) {
+        process.stderr.write(`${e instanceof StorageError ? e.code : "IO"}: ${errorText(e)}\n`);
+        return 1;
+      }
+    } else {
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(fs.readFileSync(file));
+      } catch (e) {
+        process.stderr.write(`cannot read ${file}: ${errorText(e)}\n`);
+        return 1;
+      }
+      const read = readDesignFile(bytes);
+      if (!read.ok) {
+        process.stderr.write(`${read.code}: ${read.what}\n`);
+        return 1;
+      }
+      log = read.project.log;
+      project = read.zip ? read.project : null;
     }
-    log = read.project.log;
-    project = read.zip ? read.project : null;
   }
   // Auto mode: the bridge's tab when one is linked, else a design of its own that moves there while unchanged.
   const auto = file === null && commands === null && tools === null && !headless;
