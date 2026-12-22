@@ -1,0 +1,13 @@
+{
+  "record_id": "topup_mounting_plate_axial_hole_rev",
+  "family": "mounting_plate",
+  "standard": null,
+  "category": "T4",
+  "edit_type": "remove_hole",
+  "instruction": "Remove a 20 diameter through-hole along the Z axis.",
+  "iou": 0.9825553983969826,
+  "edit_from": 12,
+  "lost_faces": [
+    "$3:$11:bore"
+  ]
+}

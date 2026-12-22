@@ -1,0 +1,10 @@
+{
+  "record_id": "t2med_nozzle",
+  "family": "nozzle",
+  "standard": null,
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the inlet outer radius equal to four times the outlet outer radius; the wall thickness and length stay the same.",
+  "iou": 0.121182,
+  "edit_from": 11
+}

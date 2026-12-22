@@ -1,0 +1,17 @@
+{
+  "description": "BenchCAD's t2med_nozzle: a conical nozzle turned from a four-sided profile; the edit makes the inlet's radius four times the outlet's, the wall kept. The reference is tests/fixtures/benchcad/t2med_nozzle/; the edit starts at call 11.",
+  "calls": [
+    {"intent": "the outlet's outer radius", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "outlet", "value": 7}}},
+    {"intent": "the wall, measured across the axis", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "wall", "value": 2.1}}},
+    {"intent": "the inlet's outer radius", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "inlet", "value": 22.4}}},
+    {"intent": "the wall's section above the X axis", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Wall"}}},
+    {"intent": "outer side, outlet, inner side, inlet", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 22.4], [70.1, 7], [70.1, 4.9], [0, 20.3]], "closed": true}}},
+    {"intent": "the outlet's outer radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$4.created.points.1", "x"], "value": "outlet"}}},
+    {"intent": "the outlet's inner radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$4.created.points.2", "x"], "value": "outlet - wall"}}},
+    {"intent": "the inlet's inner radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$4.created.points.3", "x"], "value": "inlet - wall"}}},
+    {"intent": "the inlet's outer radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$4.created.points.0", "x"], "value": "inlet"}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the nozzle", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$3", "axis": "x", "name": "Nozzle"}}},
+    {"intent": "the inlet is four times the outlet", "call": {"op": "execute", "id": "parameters.change", "params": {"name": "inlet", "expression": "4 * outlet"}}}
+  ]
+}

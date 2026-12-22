@@ -1,0 +1,3 @@
+# BenchCAD files are kept byte for byte.
+*.step -text
+*.py -text

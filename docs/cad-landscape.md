@@ -50,7 +50,7 @@ only where a primary source agreed. Anything that could not be confirmed is list
    P1's "the CAD runtime is table stakes" is now literally true.
 4. **"Ask, don't guess" has external support.** Three findings back it:
    - BenchCAD: about 64% of nominally successful LLM edits silently corrupt unrelated
-     features (the figure is not in the paper (abstract v1 and v2, full text v2) nor on benchcad.com, checked 2026-12-21; `docs/plans/2026-12-21-benchcad-corpus.md` B4 measures the rate itself).
+     features (the figure is not in the paper (abstract v1 and v2, full text v2) nor on benchcad.com, checked 2026-12-21; step B4 of `docs/plans/2026-12-21-benchcad-corpus.md` would measure the rate itself; it is postponed since 2026-12-22).
    - FreeCAD still has about 50 open toponaming issues two years after ElementMap.
    - Chili3d falls back to geometric matching when an ID is lost.
 

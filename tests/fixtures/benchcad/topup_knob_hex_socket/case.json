@@ -1,0 +1,10 @@
+{
+  "record_id": "topup_knob_hex_socket",
+  "family": "knob",
+  "standard": null,
+  "category": "T4",
+  "edit_type": "add_feature",
+  "instruction": "Add a centered hexagonal blind recess on the top face of the tapered knob, with a 4.00 mm size and a 5.43 mm depth.",
+  "iou": 0.9858296651729653,
+  "edit_from": 4
+}

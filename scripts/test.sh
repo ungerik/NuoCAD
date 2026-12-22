@@ -5,7 +5,10 @@
 # of each stage on stderr. Exit 0 ok · 1 a stage failed · 2 usage · 3 environment.
 #
 #   scripts/test.sh [--unit | --docs | --fixtures | --all] [--integration --repo <path>]
+#   scripts/test.sh --bench [--core | <record_id>...] [--limit <seconds>] [--jobs <n>]
 #
+# --bench runs only the optional BenchCAD cases, which no other lane does: by hand, nightly, or for a change to
+# src/kernel/ or src/ops/replay.ts (tests/bench/run.ts; docs/plans/2026-12-21-benchcad-corpus.md, "Run time").
 # --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout and
 # checks that it reports no change (no cargo: at the pin the sync reads the committed JSON).
 set -eu
@@ -19,10 +22,11 @@ LANE=all INTEGRATION=no REPO=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --unit|--docs|--fixtures|--all) LANE=${1#--}; shift ;;
+    --bench) LANE=bench; shift; break ;;
     --integration) INTEGRATION=yes; shift ;;
-    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
-    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all] [--integration --repo <path>]" "unknown argument: $1" ;;
+    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--bench [args]] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--bench [args]] [--integration --repo <path>]" "unknown argument: $1" ;;
   esac
 done
 
@@ -32,13 +36,13 @@ need_tool python3 "brew install python (≥ 3.11)"
 need_tool git "brew install git (≥ 2.40)"
 [ -d "$ROOT/node_modules" ] || fail E_PREREQ "run: bun install --frozen-lockfile (network, once)" "node_modules"
 
-FAILED=0
+FAILED=0 LAST=0 # LAST: the last stage's exit code
 stage() { # name, command...
   local name=$1; shift
   local t0 t1
   t0=$(date +%s)
-  if "$@"; then t1=$(date +%s); printf '✓ %s (%ss)\n' "$name" "$((t1 - t0))" >&2
-  else t1=$(date +%s); printf '✗ %s (%ss)\n' "$name" "$((t1 - t0))" >&2; FAILED=$((FAILED + 1)); fi
+  if "$@"; then LAST=0; t1=$(date +%s); printf '✓ %s (%ss)\n' "$name" "$((t1 - t0))" >&2
+  else LAST=$?; t1=$(date +%s); printf '✗ %s (%ss)\n' "$name" "$((t1 - t0))" >&2; FAILED=$((FAILED + 1)); fi
 }
 
 cd "$ROOT"
@@ -70,6 +74,13 @@ case "$LANE" in
       { grep -rqF "Coming later: rolling back the history" "$out/assets" || { echo "the desktop release does not bundle the visitor wording (main.tsx)" >&2; false; }; } &&
       { ! grep -rqF "Coming later:" "$dev/assets" || { echo "a local desktop package bundles the visitor wording (main.tsx)" >&2; false; }; } &&
       rm -rf "$out" "$dev"'
+    ;;
+esac
+case "$LANE" in
+  bench)
+    # What follows --bench is the runner's.
+    stage "BenchCAD cases" bun tests/bench/run.ts "$@"
+    [ "$LAST" -ne 2 ] || exit 2
     ;;
 esac
 case "$LANE" in
