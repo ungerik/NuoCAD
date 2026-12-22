@@ -194,6 +194,30 @@ describe("solid.chamfer refusals", () => {
     expect(r.evaluation.status).toBe("failed");
     expect(JSON.stringify(r.evaluation)).toContain("does not fit");
   });
+
+  it("refuses a chamfer that runs over a whole hole, which OCCT builds without the hole", () => {
+    const { ops, base } = boxed();
+    must(ops.execute("solid.hole", { position: [20, 8, 20], diameter: 6, depth: 8 }, meta(ops, "a blind hole 5 to 11 mm from the front")));
+    const r = must(chamfer(ops, { edges: [edge(ops, base, "top", "side:l1")], distance: 12 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("does not fit");
+    // Short of the hole it is cut, and the hole stays.
+    const before = 1200 * 20 - Math.PI * 9 * 8;
+    must(ops.amend(r.feature!, { distance: 4 }, meta(ops, "short of the hole")));
+    expectClose(volume(ops), before - (4 * 4 * 40) / 2);
+  });
+
+  it("refuses an edge a later step cut at its middle, instead of cutting every edge that ends there", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a slot")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [20, 0], p1: [30, 5] }, meta(ops, "from the edge's middle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 20, operation: "cut", targets: ["Box"] }, meta(ops, "cut it")));
+    const r = must(chamfer(ops, { edges: [e], distance: 1 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("cut at its middle");
+  });
 });
 
 describe("solid.chamfer in the timeline", () => {

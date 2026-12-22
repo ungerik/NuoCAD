@@ -166,9 +166,13 @@ export function toScript(recipe: Json): Step[] {
         out.push({ command: "solid.fillet", params: { edges: edgePoints(f), radius: f["radius"] ?? null, name: f["name"] ?? null } });
         break;
       }
-      case "chamfer":
+      case "chamfer": {
+        // `tangent_chain` is left out, as recipe.rs leaves it out: the cases that give it have sharp edges only.
+        const other = ["distance2", "angle", "flip"].find((k) => f[k] !== undefined);
+        if (other) throw new RecipeUnsupported(`recipe: a chamfer with \`${other}\` is not in the translator yet`);
         out.push({ command: "solid.chamfer", params: { edges: edgePoints(f), distance: f["distance"] ?? null, name: f["name"] ?? null } });
         break;
+      }
       case "hole": {
         const fc = obj(f["face"]);
         const n = Array.isArray(fc["plane_normal_outward"]) ? fc["plane_normal_outward"] : Array.isArray(fc["normal_at_point_on_face"]) ? fc["normal_at_point_on_face"] : null;

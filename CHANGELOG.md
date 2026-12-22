@@ -32,7 +32,8 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
 - **Names:** a bevel is `<step>:blend(<edge>)` and a corner patch `<step>:blend(<corner>)`, as a fillet's, for every edge
   of a chain, so later steps can use them.
 - **What does not fit** is a committed failure that names the edge, also where OCCT reports success on a body that
-  crosses itself. A seam, or an edge its faces meet smoothly along, is named as taking no chamfer.
+  crosses itself or has lost a hole the bevel ran over. An edge a later step cut at its middle is refused too. A seam,
+  or an edge its faces meet smoothly along, is named as taking no chamfer.
 - **Refused by name:** `tangent_chain: false`, point picks, `body`, `name`, and `distance2` together with `angle`.
 - **UI:** Chamfer in SOLID › MODIFY and an edge's right-click menu opens its dialog (Chamfer Type, its sizes, Flip) with a
   live preview; Edit Feature, the timeline and replays show it.

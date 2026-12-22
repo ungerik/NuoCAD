@@ -5152,6 +5152,9 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
         // The edge as it was, else what a later step left of it (measured only then: the distance is OCCT's to find).
         const whole = mids.findIndex((mid) => dist(mid, m) < EPS);
         const at = whole >= 0 ? [whole] : owners.flatMap((x, k) => (pointDistance(x.edge, m) < EPS ? [k] : []));
+        // A later step that cut the edge right at its middle leaves the point at a corner, where other edges end too:
+        // none of them is known to be the one named, so nothing is cut rather than all of them.
+        if (whole < 0 && at.length > 1) throw new KernelFailure(operation, `reference ${i + 1} of ${edgeMidpoints.length} names an edge that a later step cut at its middle: name what is left of it by the edges of the step that cut it`, `edge at ${JSON.stringify(m)}`);
         if (!at.length) throw new KernelFailure(operation, `reference ${i + 1} of ${edgeMidpoints.length} names an edge the body no longer has (cut away by an earlier fillet or chamfer?)`, `edge at ${JSON.stringify(m)}`);
         for (const k of at) if (!picked.includes(k)) picked.push(k);
       });
@@ -5204,6 +5207,24 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
           size.flip,
           roleOf,
         );
+    /** Whether every face of the input is still on the result, trimmed or as it was: a chamfer only trims faces. */
+    const keepsFaces = (builder: Occ, result: Shape3D): boolean => {
+      const own: Occ[] = [];
+      try {
+        const left = explore(result.wrapped as unknown as Occ, "TopAbs_FACE");
+        own.push(...left);
+        return inputFaces.every((f) => {
+          if (builder.IsDeleted(f)) return false;
+          const list = builder.Modified(f);
+          own.push(list);
+          const items = listItems(list);
+          own.push(...items);
+          return (items.length ? items : [f]).some((x) => left.some((r) => r.IsSame(x)));
+        });
+      } finally {
+        freeAfterFailure(...own);
+      }
+    };
     const build = (which: readonly number[]): { builder: Occ; result: Shape3D } | null => {
       const builder = chamferer();
       for (const c of which) {
@@ -5225,8 +5246,9 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
       }
       if (!builder.IsDone()) return null;
       const result = cast(builder.Shape() as never) as unknown as Shape3D;
-      // An oversized chamfer can come back "done" with faces that cross each other.
-      if (validShape(result) && solidCount(result.wrapped) === solidCount(shape.wrapped)) return { builder, result };
+      // An oversized chamfer can come back "done" with faces that cross each other, or without the hole or boss whose
+      // outline on a face beside the edge it ran over whole.
+      if (validShape(result) && solidCount(result.wrapped) === solidCount(shape.wrapped) && keepsFaces(builder, result)) return { builder, result };
       free(result);
       return null;
     };
@@ -5248,8 +5270,8 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
       };
       const bad = chains.length === 1 ? 0 : every.slice(0, MAX_CHAINS_TRIED).find((c) => !fits(c));
       const amount = distance2 !== null ? `${distance} × ${distance2} mm` : angle !== null ? `${distance} mm at ${Number(((angle * 180) / Math.PI).toFixed(6))}°` : `${distance} mm`;
-      if (bad !== undefined) throw new KernelFailure(operation, `a chamfer of ${amount} does not fit at ${edgeText(chains[bad]!.find((k) => picked.includes(k)) ?? chains[bad]![0]!)}: it needs more room than the faces beside the edge have; make it smaller`, summary);
-      throw new KernelFailure(operation, `the chamfers of ${amount} do not fit together: they run into each other; make them smaller or chamfer fewer edges`, summary);
+      if (bad !== undefined) throw new KernelFailure(operation, `a chamfer of ${amount} does not fit at ${edgeText(chains[bad]!.find((k) => picked.includes(k)) ?? chains[bad]![0]!)}: it needs more room than the faces beside the edge have; make it smaller${angle !== null ? " or its angle less steep" : ""}`, summary);
+      throw new KernelFailure(operation, every.length > MAX_CHAINS_TRIED ? `the chamfers of ${amount} do not fit: one of them needs more room than the faces beside it have, or they run into each other; make them smaller or chamfer fewer edges` : `the chamfers of ${amount} do not fit together: they run into each other; make them smaller or chamfer fewer edges`, summary);
     }
     made = built.result;
     const { builder } = built;
@@ -5299,6 +5321,7 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
     made = null;
     return out;
   } catch (e) {
+    latchTrap(e); // before the free: never on a trapped instance
     if (made) freeAfterFailure(made);
     if (e instanceof KernelFailure) throw e;
     throw explain(operation, e, summary);
