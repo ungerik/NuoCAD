@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: CI's checks over five runners, and no rebuild twice (2026-12-22)
+
+A pull request's check had grown from 5 to 10 to 16 minutes in five days. This is no port iteration, so it names no
+solidcraft commit.
+
+- **CI runs the check lane as five jobs** (`.github/workflows/checks.yml`): four shares of vitest and one for everything
+  else. `scripts/test.sh --vitest --shard <i>/<n>` and `--no-vitest` run the same halves locally; `--all` is unchanged.
+- **Every share runs the recorded sessions' test files, each on its part of the recordings** (`tests/shards.ts`):
+  vitest's own split keeps a file whole, and those are the longest of the suite. They also start first now. On a machine
+  without an earlier run's times vitest starts the largest files first, and these are five lines long, so they ran last.
+- **Three rebuilds of a recording that another check had already made are gone:** the backwards check's cold build at its
+  end, which its own first step is; the final-path check of the recordings that never went back, whose path is the whole
+  log; and `tests/params-schema.test.ts` recording every session again to read the calls the committed log holds.
+- **The doc checks' 31 fixture cases run beside the others** (`scripts/tests/run.sh` expect_later), each on a scratch copy
+  of its own, at most one per processor.
+- **`main` is checked once per push**, by `deploy.yml` before its release; `docs-check.yml` runs on pull requests only,
+  where a new push ends the run of the one before it.
+
 ## Unreleased: BenchCAD's parts as test cases (B0 to B2) (2026-12-22)
 
 Steps **B0** to **B2** of `docs/plans/2026-12-21-benchcad-corpus.md`: parts NuoCAD did not design, built and edited with

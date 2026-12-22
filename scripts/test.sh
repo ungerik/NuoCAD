@@ -5,8 +5,11 @@
 # of each stage on stderr. Exit 0 ok · 1 a stage failed · 2 usage · 3 environment.
 #
 #   scripts/test.sh [--unit | --docs | --fixtures | --all] [--integration --repo <path>]
+#   scripts/test.sh --vitest [--shard <i>/<n>] | --no-vitest
 #   scripts/test.sh --bench [--core | <record_id>...] [--limit <seconds>] [--jobs <n>]
 #
+# --vitest and --no-vitest are the two halves of --all, which CI runs as separate jobs (.github/workflows/checks.yml):
+# the vitest suite, or one of n shares of it (tests/shards.ts), and every other stage.
 # --bench runs only the optional BenchCAD cases, which no other lane does: by hand, nightly, or for a change to
 # src/kernel/ or src/ops/replay.ts (tests/bench/run.ts; docs/plans/2026-12-21-benchcad-corpus.md, "Run time").
 # --integration additionally runs scripts/solidcraft-sync.sh --head <pin> against a real checkout and
@@ -18,17 +21,21 @@ ROOT=$(cd "$HERE/.." && pwd)
 # shellcheck source=lib/errors.sh
 . "$HERE/lib/errors.sh"
 
-LANE=all INTEGRATION=no REPO=""
+LANE=all INTEGRATION=no REPO="" SHARD=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --unit|--docs|--fixtures|--all) LANE=${1#--}; shift ;;
+    --unit|--docs|--fixtures|--all|--vitest|--no-vitest) LANE=${1#--}; shift ;;
+    --shard) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "--shard takes <i>/<n>"; SHARD=$2; shift 2 ;;
     --bench) LANE=bench; shift; break ;;
     --integration) INTEGRATION=yes; shift ;;
-    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--bench [args]] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--bench [args]] [--integration --repo <path>]" "unknown argument: $1" ;;
+    --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]"; REPO=$2; shift 2 ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "unknown argument: $1" ;;
   esac
 done
+
+# A share of the suite is no check of the change: only a job that has the others beside it asks for one.
+[ -z "$SHARD" ] || [ "$LANE" = vitest ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "--shard needs --vitest"
 
 need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
 need_tool jq "brew install jq (≥ 1.7)"
@@ -47,9 +54,13 @@ stage() { # name, command...
 
 cd "$ROOT"
 case "$LANE" in
-  unit|all)
-    stage "type check (tsc)" bun run --silent check
-    stage "vitest" bun run --silent test -- --reporter=dot
+  unit|all|no-vitest) stage "type check (tsc)" bun run --silent check ;;
+esac
+case "$LANE" in
+  unit|all|vitest) stage "vitest${SHARD:+ $SHARD}" bun run --silent test -- --reporter=dot ${SHARD:+--shard="$SHARD"} ;;
+esac
+case "$LANE" in
+  unit|all|no-vitest)
     # The browser app bundles (worker, WASM assets, icons) into a temp dir; nothing is served. Its licences.txt is the
     # notices as they are, then the link to the source archives' GitHub release (vite.config.ts, scripts/lgpl-sources.sh),
     # without nuocad.com's written offer of source; the bundle holds neither that site's legal links nor its visitor
@@ -84,13 +95,13 @@ case "$LANE" in
     ;;
 esac
 case "$LANE" in
-  docs|all)
+  docs|all|no-vitest)
     stage "check-port-docs" scripts/check-port-docs.sh --quiet
     stage "count-tool-tokens --dry-run" sh -c 'bun scripts/count-tool-tokens.ts --dry-run >/dev/null'
     ;;
 esac
 case "$LANE" in
-  fixtures|all)
+  fixtures|all|no-vitest)
     stage "fixtures" scripts/tests/run.sh
     ;;
 esac
