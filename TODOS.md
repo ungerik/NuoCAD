@@ -85,9 +85,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
     Preferences switch and `merge_regions` for several picked regions, M. To Object, All and Two Sides landed
     2026-12-14 (CHANGELOG "Extrude extents"); the taper handle beside the tip and the face stops are left, S-M.
-  - The UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"): picking model
-    edges and corners in the 3D view with the constraint tools and Dimension, Dimension to an axis or edge, Mirror
-    about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
+  - The rest of the UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"; the
+    constraint tools pick model edges and corners since 2026-12-22): Dimension to a model edge, a corner or an axis,
+    Mirror about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
 
   **Sketch core (`src/sketch/**`, `src/ops/sketchops.ts`), one after the other:** projecting ellipses and splines
   ("Reference geometry: what the 2026-11-19 port left"); free-form offsets ("Offset: what is not ported yet");

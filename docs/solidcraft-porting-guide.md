@@ -378,8 +378,9 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   edge away; a live call is refused, saying so) makes the projecting step a `conflict` keyed `owner:producer:role` (a
   sketch curve's role is its curve id), answered by a rebind to the same kind of source or a retract, as a fillet's is.
   An amend of the step gives each link the id of the earlier link with the same source, so a later Break Link by id
-  still finds its link. Geometry that no longer follows its source (made with `projection_link: false`, or whose every
-  link a later Break Link on the path frees) keeps what its step recorded when the source goes, with no conflict; should
+  still finds its link. Geometry that no longer follows its source (made with `projection_link: false`, held by a
+  `sketch.project` with `frozen: true`, or whose every link a later Break Link on the path frees) keeps what its step
+  recorded when the source goes, with no conflict; should
   that Break Link not succeed on replay, the step is the conflict, skip or failure it would have been. A step that reads
   a body reads it as it stood at the step's own place in the log, even when replay runs the step later. A sketch on a
   face is `plane: {face: {step, role}}` on `sketch.create`, the same rule for its conflict: a face picked by index is
