@@ -3,7 +3,8 @@
 // tests): the frames they come to, and that a sketch on a plane follows whatever the plane is measured from.
 
 import { describe, expect, it } from "vitest";
-import { PilotCadOps, type OpResult, type PlaneView } from "../src/ops/cadops.js";
+import { parseLog, serializeLog } from "../src/log/file.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult, type PlaneView } from "../src/ops/cadops.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 type P2 = [number, number];
@@ -32,19 +33,19 @@ const parallel = (a: P3, b: P3) => {
 };
 
 /** The box's extrude, its rectangle's sketch, and the role of the side that faces +x. */
-function solid(ops: PilotCadOps, p1: P2, distance: number) {
-  const { sketch, extrude, rect } = box(ops, { p1, distance });
+function solid(ops: PilotCadOps, p1: P2, distance: number, name = "Box") {
+  const { sketch, extrude, rect } = box(ops, { p1, distance, name });
   const topo = ops.getState().steps.find((s) => s.stepId === extrude.feature)!.topology!;
   const right = topo.faces.find((f) => f.normal[0] > 0.9)!.role;
   return { sketch: sketch.feature, rect: rect.feature, body: extrude.feature, right, topo };
 }
 
 /** A finished sketch on `plane` with a rectangle, extruded 10 into a new body; the sketch's step id. */
-function pad(ops: PilotCadOps, plane: string, p0: P2 = [-5, -5], p1: P2 = [5, 5]) {
+function pad(ops: PilotCadOps, plane: string, p0: P2 = [-5, -5], p1: P2 = [5, 5], name = "Pad") {
   const sketch = run(ops, "sketch.create", { plane }).feature;
   run(ops, "sketch.rectangle.two_point", { p0, p1 });
   run(ops, "sketch.finish", {});
-  const body = run(ops, "solid.extrude", { sketch, distance: 10, name: "Pad" }).feature;
+  const body = run(ops, "solid.extrude", { sketch, distance: 10, name }).feature;
   return { sketch, body };
 }
 const boxOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.bbox;
@@ -333,6 +334,35 @@ describe("a sketch on a construction plane", () => {
 });
 
 describe("a construction plane whose source is gone", () => {
+  // Each kind of reference a plane keeps asks once its step is gone, and the answer is read in its place.
+  it("asks for each kind of reference it names, and takes the answer", () => {
+    type Solid = ReturnType<typeof solid>;
+    const corner = (b: Solid) => ({ step: b.body, role: b.topo.vertices![0]!.role });
+    const edge = (b: Solid) => ({ step: b.body, role: "side:l1|top" });
+    const top = (b: Solid) => ({ step: b.body, role: "top" });
+    const kinds: [string, (b: Solid) => { step: string; role: string }, (b: Solid) => [string, Record<string, unknown>]][] = [
+      ["a face as the base", top, (b) => ["construct.plane.offset", { base: { face: top(b) }, offset: 1 }]],
+      ["a corner to go through", corner, (b) => ["construct.plane.offset", { base: "XY", through: { vertex: corner(b) } }]],
+      ["an edge as the axis", edge, (b) => ["construct.plane.at_angle", { base: "XY", axis: { edge: edge(b) }, angle: 30 }]],
+      ["a corner as the pivot", corner, (b) => ["construct.plane.at_angle", { base: "XY", axis: "X", angle: 30, direction_only: true, pivot: { vertex: corner(b) } }]],
+    ];
+    for (const [what, named, call] of kinds) {
+      const ops = fresh();
+      const kept = solid(ops, [40, 30], 20), lost = solid(ops, [10, 10], 5, "Small");
+      const [id, asked] = call(lost);
+      const p = run(ops, id, asked).feature;
+      const wanted = run(ops, ...call(kept)).feature;
+      must(ops.retract(lost.body, meta(ops, "drop the small box")));
+      const c = ops.getState().conflicts;
+      expect(c.map((x) => x.ownerStep), what).toEqual([p]);
+      must(ops.resolve(c[0]!.conflictKey, { rebind: named(kept) }, meta(ops, "answer")));
+      expect(planeOf(ops, p).frame, what).toEqual(planeOf(ops, wanted).frame);
+      must(ops.undo(meta(ops, "ask again")));
+      must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { retract: true }, meta(ops, "let it go")));
+      expect(ops.getState().planes!.map((x) => x.id), what).toEqual([wanted]);
+    }
+  });
+
   it("leaves the sketch in conflict, answered by another plane or a flat face", () => {
     const ops = fresh();
     const s = solid(ops, [40, 30], 20);
@@ -438,6 +468,141 @@ describe("construction planes in a design with components", () => {
     const copy = planes.find((x) => x.id !== p.feature)!;
     amend(ops, copy.id, { offset: 30 });
     expect(ops.getState().bodies.map((b) => b.measures.bbox.min[2]).sort((a, b) => a - b)).toEqual([7, 30]);
+  });
+});
+
+/** A component at `x` along X with a plane 1 above its XY plane (and a 10 × 10 × 5 block when asked); the active component. */
+function shelf(ops: PilotCadOps, name: string, x: number, block = false) {
+  const component = run(ops, "component.create", { name, parent: "root", transform: [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0] }).feature;
+  const plane = offset(ops, { base: "XY", offset: 1, name: `${name} plane` }).feature;
+  if (!block) return { component, plane };
+  const { extrude } = box(ops, { p1: [10, 10], distance: 5 });
+  return { component, plane, body: extrude.feature };
+}
+
+describe("a sketch rebound to another component", () => {
+  // The rebind keeps no placement of the plane that is gone: the sketch is where one made on the new plane is, and stays
+  // there in its own part when the new plane's part moves later, as that one does.
+  it("lies where a sketch made on the plane or face it was given lies", () => {
+    const ops = fresh();
+    const a = shelf(ops, "A", 100), b = shelf(ops, "B", 200, true);
+    run(ops, "component.create", { name: "C", parent: "root", transform: [1, 0, 0, 0, 0, 1, 0, 7, 0, 0, 1, 0] });
+    const { sketch } = pad(ops, a.plane);
+    expectClose(sketchOf(ops, sketch).frame.origin, [100, -7, 1]);
+    must(ops.retract(a.plane, meta(ops, "drop the plane")));
+    const key = ops.getState().conflicts[0]!.conflictKey;
+    must(ops.resolve(key, { rebind: { step: b.plane, role: "plane" } }, meta(ops, "the other part's plane")));
+    const made = pad(ops, b.plane, [-5, -5], [5, 5], "Second").sketch;
+    expectClose(sketchOf(ops, sketch).frame.origin, [200, -7, 1]);
+    expect(sketchOf(ops, sketch).frame).toEqual(sketchOf(ops, made).frame);
+    run(ops, "occurrence.move", { occurrence: b.component, translate: [0, 0, 50] });
+    expect(sketchOf(ops, sketch).frame).toEqual(sketchOf(ops, made).frame);
+    // The log reads back to the same design.
+    const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    const reopened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+    expect(sketchOf(reopened, sketch).frame).toEqual(sketchOf(ops, sketch).frame);
+  });
+
+  it("lies on the face it was given, where that face's part stands", () => {
+    const ops = fresh();
+    const a = shelf(ops, "A", 100), b = shelf(ops, "B", 200, true);
+    run(ops, "component.create", { name: "C", parent: "root" });
+    const { sketch } = pad(ops, a.plane);
+    must(ops.retract(a.plane, meta(ops, "drop the plane")));
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: b.body!, role: "top" } }, meta(ops, "the other part's block")));
+    expect(sketchOf(ops, sketch).frame.origin[2]).toBeCloseTo(5, 9);
+    expect(sketchOf(ops, sketch).frame.origin[0]).toBeGreaterThan(199);
+  });
+
+  it("is copied with its component as it was answered", () => {
+    const ops = fresh();
+    const a = shelf(ops, "A", 100), b = shelf(ops, "B", 200);
+    const c = run(ops, "component.create", { name: "C", parent: "root" }).feature;
+    pad(ops, a.plane);
+    must(ops.retract(a.plane, meta(ops, "drop the plane")));
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: b.plane, role: "plane" } }, meta(ops, "the other plane")));
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: c });
+    expect(ops.sketches().map((s) => s.frame.origin)).toEqual([[200, 0, 1], [200, 0, 1]]);
+  });
+});
+
+describe("Paste New of a component with answered references", () => {
+  it("copies each answer in the place of the reference that was lost", () => {
+    const ops = fresh();
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    const s = solid(ops, [40, 30], 20);
+    const lost = offset(ops, { base: "XY", offset: 1, name: "Lost" }).feature;
+    offset(ops, { base: "XY", offset: 2, name: "Kept" });
+    const third = offset(ops, { base: lost, offset: 10, name: "Third" }).feature;
+    const onLost = pad(ops, lost).sketch;
+    const onFace = offset(ops, { base: lost, offset: 3, name: "Fourth" }).feature;
+    must(ops.retract(lost, meta(ops, "drop the first")));
+    const answer = (owner: string, rebind: { step: string; role: string }) =>
+      must(ops.resolve(ops.getState().conflicts.find((c) => c.ownerStep === owner)!.conflictKey, { rebind }, meta(ops, "answer")));
+    answer(third, { step: "Kept", role: "plane" });
+    answer(onLost, { step: "Kept", role: "plane" });
+    answer(onFace, { step: s.body, role: "top" });
+    const heights = () => ops.getState().planes!.map((p) => [p.name, p.frame.origin[2]]);
+    const before = heights();
+    expect(before).toEqual([["Kept", 2], ["Third", 12], ["Fourth", 23]]);
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: part });
+    expect(heights()).toEqual([...before, ...before]);
+    // The copy's planes are measured from the copy's: the original's no longer move them.
+    const kept = ops.getState().planes!.filter((p) => p.name === "Kept");
+    amend(ops, kept[1]!.id, { offset: 5 });
+    expect(heights()).toEqual([...before, ["Kept", 5], ["Third", 15], ["Fourth", 23]]);
+    expect(ops.getState().conflicts).toEqual([]);
+  });
+
+  it("copies a fillet whose edge was answered by another", () => {
+    const ops = fresh();
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    const { sketch, extrude } = box(ops, { p1: [40, 30], distance: 20 });
+    void sketch;
+    const edges = ops.getState().steps.find((x) => x.stepId === extrude.feature)!.topology!.edges.map((e) => e.role);
+    const first = run(ops, "solid.fillet", { edges: [{ step: extrude.feature, role: edges[0]! }], radius: 2 }).feature;
+    const top = ops.getState().steps.find((x) => x.stepId === first)!.topology!.edges[0]!.role;
+    const second = run(ops, "solid.fillet", { edges: [{ step: first, role: top }], radius: 1 }).feature;
+    must(ops.retract(first, meta(ops, "drop the first fillet")));
+    const c = ops.getState().conflicts.find((x) => x.ownerStep === second)!;
+    must(ops.resolve(c.conflictKey, { rebind: { step: extrude.feature, role: edges[0]! } }, meta(ops, "the box's edge")));
+    const volume = () => ops.getState().bodies.map((b) => Math.round(b.measures.volume_mm3! * 1e6) / 1e6);
+    const was = volume();
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.paste_new", { component: part });
+    expect(volume()).toEqual([...was, ...was]);
+  });
+});
+
+describe("an axis by a direction", () => {
+  // Such a direction, brought to length 1, comes to nothing, and the plane would lie as if no angle were given.
+  it("is refused when the direction is longer than a number holds", () => {
+    const ops = fresh();
+    expect(refusal(ops, "construct.plane.at_angle", { base: "XY", axis: { origin: [0, 0, 10], dir: [1.4e308, 1.4e308, 0] }, angle: 45 })).toMatch(/\/axis/);
+    const long = atAngle(ops, { base: "XY", axis: { origin: [0, 0, 10], dir: [1e150, 1e150, 0] }, angle: 45 }).feature;
+    expect(planeOf(ops, long).frame.normal[2]).toBeCloseTo(S, 12);
+  });
+});
+
+describe("a sketch turned over on its construction plane", () => {
+  it("keeps the plane it was given, and where that plane was picked", () => {
+    const ops = fresh();
+    const a = shelf(ops, "A", 100), b = shelf(ops, "B", 200);
+    run(ops, "component.create", { name: "C", parent: "root" });
+    const { sketch } = pad(ops, a.plane);
+    must(ops.retract(a.plane, meta(ops, "drop the plane")));
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: b.plane, role: "plane" } }, meta(ops, "the other plane")));
+    run(ops, "occurrence.move", { occurrence: b.component, translate: [0, 0, 50] });
+    for (const [flip, normal] of [[true, -1], [false, 1], ["y", -1], ["x", -1], [null, 1]] as const) {
+      amend(ops, sketch, { flip });
+      expect(ops.getState().conflicts).toEqual([]);
+      expectClose(sketchOf(ops, sketch).frame.origin, [200, 0, 1]);
+      expect(sketchOf(ops, sketch).frame.normal[2]).toBeCloseTo(normal, 12);
+    }
+    refused(ops.amend(sketch, { flip: "z" }, meta(ops, "no axis")), "BadParams");
   });
 });
 

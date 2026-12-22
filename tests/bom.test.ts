@@ -277,6 +277,13 @@ describe("component.metadata and component.metadata.set", () => {
     must(ops.execute("canvas.insert", { path: picture, plane: "XY", width: 40 }, meta(ops, "a picture")));
     must(ops.component.activate({ component: "root" }, meta(ops, "root again")));
     expect(why(ops.component.metadataSet({ component: board, virtual: true }, meta(ops, "v")))).toContain("can't hold bodies");
+    // Nor can one holding only a construction plane, which a sketch could be laid on.
+    const shelf = must(ops.component.create({ name: "Shelf", activate: true }, meta(ops, "shelf"))).component!;
+    const held = must(ops.execute("construct.plane.offset", { base: "XY", offset: 5 }, meta(ops, "a plane"))).feature;
+    must(ops.component.activate({ component: "root" }, meta(ops, "root once more")));
+    expect(why(ops.component.metadataSet({ component: shelf, virtual: true }, meta(ops, "v")))).toContain("construction planes");
+    must(ops.retract(held, meta(ops, "no plane")));
+    must(ops.component.metadataSet({ component: shelf, virtual: true }, meta(ops, "shelf virtual")));
     // What it once held doesn't count, nor do its own rename and property steps: a deleted canvas, a deleted child.
     must(ops.execute("canvas.delete", { canvas: ops.getState().canvases.find((c) => c.component === board)!.id }, meta(ops, "no picture")));
     must(ops.component.metadataSet({ component: board, virtual: true }, meta(ops, "board virtual")));

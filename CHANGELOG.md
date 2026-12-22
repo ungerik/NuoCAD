@@ -66,18 +66,26 @@ its angle or the face it is measured from changes, which an explicit frame could
 - **One step per plane, references only** (`src/ops/constructplane.ts`): nothing it is measured from is stored as a frame.
   A sketch on it names the plane's step, so a rename never breaks it. A deleted plane leaves its sketches in conflict,
   answered by another plane or a flat face. A plane belongs to the active component and is copied with it.
+- **A lost reference that was answered** (planes and faces alike): a sketch rebound to a plane or face of another component
+  now lies where that component stands; it kept the place of the component it had lost and landed wrong without a warning.
+  The rebind records the placement it reads (`placement` on the log's resolution entry; a rebind in an older design keeps
+  its place). Paste New copies each answer in the place of the reference it answered; it used to fail on such a component.
 - **In the app:** both commands on SOLID › CONSTRUCT with their dialogs and live previews; planes drawn as translucent
   squares as upstream draws them: sized by the camera, grown over the face they come from and the bodies they pass
   through, and drawn and picked through bodies while a dialog waits for a plane. For the origin planes this now means
-  that a face lying on the plane takes the click. Home and Fit leave the planes out; Create Sketch and Redefine Sketch Plane on them; a Construction folder in the
-  browser with an eye, rename and menu; their own timeline icons; Edit Feature.
+  that a face lying on the plane takes the click. Home and Fit leave the planes out. Create Sketch and Redefine Sketch
+  Plane on them; a Construction folder in the browser with an eye, rename and menu; their own timeline icons; Edit
+  Feature. The plane under the open sketch, or under a plane that one is measured from, is not deleted until the sketch is
+  finished.
 - **For agents:** the same two commands through `execute`; a plane in the selection, in `view.fit` and `view.highlight`
   (`{plane: step id or name}`) and drawn in pictures.
 - **Tests:** `tests/construct-plane.test.ts`, `tests/ui-construction-planes.test.ts`, hostile values, the recorded session
-  `construction-planes` (both commands, then the planes edited under their sketches), a browser session that makes a plane
+  `construction-planes` (both commands, then the planes edited under their sketches) and `construction-planes-rebound`
+  (lost planes answered across components, and copied), a browser session that makes a plane
   by clicks and typing and one that picks a plane through a block (`tests/sessions/browser/offset-plane-clicks.calls.json`,
-  `plane-through-body.calls.json`), and the demo `construction-planes`, a
-  phone stand. The BenchCAD cases wait for their corpus.
+  `plane-through-body.calls.json`), and the demo `construction-planes`, a phone stand. Three of BenchCAD's parts
+  whose edit moves an offset plane (`tests/fixtures/benchcad/`), each edit one amend: `pan_head_screw_extrude_f130`,
+  `t2med_pan_head_screw` and `t2med_table`. They match BenchCAD's files within the corpus's usual tolerances.
 - **Not ported:** construction axes and points as inputs, faces by a world point, a cone's or torus's axis, geometry of
   another component; the list is in `TODOS.md`, "Construction planes: what the 2026-12-22 port left".
 

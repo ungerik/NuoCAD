@@ -68,7 +68,10 @@ export type Entry =
        *  reference to an imported body with the file it was picked on (src/ops/sources.ts), so a later change of that
        *  import's file asks again. */ readonly sources?: readonly unknown[];
        /** `moved`: the matching of a changed linked file (component.apply_link_update) rebound the reference to a face it
-        *  found moved within tolerance, not an exact one (decision 55), so the timeline can say so. */ readonly match?: "moved" } & EntryMeta)
+        *  found moved within tolerance, not an exact one (decision 55), so the timeline can say so. */ readonly match?: "moved";
+       /** Where the component the rebind reads stood when it was answered, seen from the sketch's own (src/ops/frames.ts
+        *  pickFrame), for the plane or face a sketch lies on: it stands in for the placement the sketch recorded with the
+        *  reference it lost. Null: read where the component stands. Absent: the sketch keeps the placement it recorded. */ readonly placement?: readonly number[] | null } & EntryMeta)
   | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
 
 /** The checks a requirement entry may carry (design.md §Requirements, the typed form). */
@@ -135,6 +138,8 @@ export interface Folded {
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
   /** Per conflict key whose latest resolution the matching of a changed linked file wrote to a moved face: `moved`. */
   readonly resolutionMatch?: ReadonlyMap<string, "moved">;
+  /** Per conflict key, the placement its latest resolution recorded (null: read live); absent: none recorded. */
+  readonly resolutionPlacements?: ReadonlyMap<string, readonly number[] | null>;
 }
 
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
@@ -286,6 +291,7 @@ export class DocumentLog {
     const retracted = new Set<string>();
     const resolutions = new Map<string, ResolutionChoice>();
     const resolutionSources = new Map<string, readonly unknown[]>();
+    const resolutionPlacements = new Map<string, readonly number[] | null>();
     const resolutionMatch = new Map<string, "moved">();
     const requirements: FoldedRequirement[] = [];
     const byRequirement = new Map<string, number>();
@@ -325,6 +331,7 @@ export class DocumentLog {
               if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsPlane(steps[i]!.params, ref)) continue;
               resolutions.delete(key);
               resolutionSources.delete(key);
+              resolutionPlacements.delete(key);
               resolutionMatch.delete(key);
             }
             const { decided, prior, ...s } = steps[i]!;
@@ -352,13 +359,15 @@ export class DocumentLog {
           else if (choice) resolutionSources.delete(e.conflictKey);
           if (choice && e.match === "moved") resolutionMatch.set(e.conflictKey, "moved");
           else if (choice) resolutionMatch.delete(e.conflictKey);
+          if (choice && e.placement !== undefined) resolutionPlacements.set(e.conflictKey, copy(e.placement));
+          else if (choice) resolutionPlacements.delete(e.conflictKey);
           break;
         }
         case "head":
           break;
       }
     }
-    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
+    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(resolutionPlacements.size ? { resolutionPlacements } : {}), ...(requirements.length ? { requirements } : {}) };
   }
 }
 

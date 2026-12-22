@@ -6739,7 +6739,7 @@
                 "description": "a flat face of a body; the plane follows it"
               }
             ],
-            "description": "the plane the angle is measured from. Absent: for a sketch line, the plane through it square to its sketch; for a straight edge, a flat face along it; for any other axis, XY brought onto it (XZ for an upright one)"
+            "description": "the plane the angle is measured from. Absent: for a sketch line, the plane through it square to its sketch; for a straight edge, a flat face along it; for a cylindrical face or a world or explicit axis, XY brought onto it (XZ for an upright one). A circular edge has none: give a base"
           },
           "axis": {
             "oneOf": [

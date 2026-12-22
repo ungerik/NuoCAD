@@ -3598,7 +3598,12 @@ export class Replayer {
       // A sketch of a component other than the root keeps the placement recorded when it was made (frozen at the pick,
       // upstream FaceAnchor.placement): moving either part leaves it where it was in its own part, while the face's own
       // shape stays live. A construction plane of another component is read the same way.
-      const rel = this.pickedFrame(ctx, step.decided?.["placement"], comp, located.component, facePlanePath(p["plane"]));
+      // A rebind to another component's plane or face recorded that component's placement: the one the sketch recorded is
+      // of the reference it lost.
+      const key = conflictKey(step.stepId, face ?? onPlane!);
+      const answered = folded.resolutionPlacements;
+      const placement = answered?.has(key) ? answered.get(key) : step.decided?.["placement"];
+      const rel = this.pickedFrame(ctx, placement, comp, located.component, facePlanePath(p["plane"]));
       frame = rel ? placeFrame(rel, own) : own;
     } else {
       const local = resolveFrame(p["plane"]);
@@ -6490,7 +6495,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
 }
 
 /** The step a reference of `step` names, after the step's resolution. */
-function resolvedStep(step: FoldedStep, folded: Folded, ref: EntityRef): string {
+export function resolvedStep(step: FoldedStep, folded: Folded, ref: EntityRef): string {
   const res = folded.resolutions.get(conflictKey(step.stepId, ref));
   return res && "rebind" in res ? res.rebind.step : ref.step;
 }

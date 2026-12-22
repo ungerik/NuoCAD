@@ -1,0 +1,33 @@
+{
+  "description": "Construction planes whose plane is gone, in an assembly: a sketch in a cover on a base's plane, the plane deleted and the sketch rebound to a lid's plane, so its boss stands where the lid is (not where the lost plane's part stood); the lid moved without it; the sketch turned over on the plane it was given; a plane rebound to another plane and one to a face; the cover copied with Paste New, each answer copied with it; undo, redo.",
+  "calls": [
+    { "intent": "the base, 100 mm along X", "call": { "op": "execute", "id": "component.create", "params": { "name": "Base", "parent": "root", "transform": [1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0] } } },
+    { "intent": "the base's plane", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "XY", "offset": 1, "name": "Base plane" } } },
+    { "intent": "the lid, 200 mm along X", "call": { "op": "execute", "id": "component.create", "params": { "name": "Lid", "parent": "root", "transform": [1, 0, 0, 200, 0, 1, 0, 0, 0, 0, 1, 0] } } },
+    { "intent": "the lid's plane", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "XY", "offset": 2, "name": "Lid plane" } } },
+    { "intent": "the cover, at the origin", "call": { "op": "execute", "id": "component.create", "params": { "name": "Cover", "parent": "root" } } },
+    { "intent": "a block in the cover", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Block outline" } } },
+    { "intent": "40 by 30", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block, 20 high", "call": { "op": "solid.extrude", "params": { "sketch": "$5", "distance": 20, "name": "Block" } } },
+    { "intent": "a sketch on the base's plane", "call": { "op": "sketch.create", "params": { "plane": "$1", "name": "Boss outline" } } },
+    { "intent": "the boss's circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 6 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the boss, 8 mm", "call": { "op": "solid.extrude", "params": { "sketch": "$9", "distance": 8, "name": "Boss" } } },
+    { "intent": "the cover's first plane", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "XY", "offset": 30, "name": "First" } } },
+    { "intent": "its second", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "XY", "offset": 40, "name": "Second" } } },
+    { "intent": "one measured from the first", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "$13", "offset": 5, "name": "Third" } } },
+    { "intent": "another measured from the first", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "$13", "offset": 7, "name": "Fourth" } } },
+    { "intent": "the base's plane goes", "call": { "op": "retract", "stepId": "$1" } },
+    { "intent": "the boss's sketch goes onto the lid's plane", "call": { "op": "resolve", "conflictKey": "01KDVDNZFGXX7N3TA9P3VB8KFH:01KDVDNCXRNXSQ2KF6W2S40PQV:plane", "choice": { "rebind": { "step": "$3", "role": "plane" } } } },
+    { "intent": "the lid moves up; the boss stays in the cover", "call": { "op": "execute", "id": "occurrence.move", "params": { "occurrence": "$2", "translate": [0, 0, 50] } } },
+    { "intent": "the boss's sketch is turned over where it lies", "call": { "op": "amend", "stepId": "$9", "params": { "flip": "x" } } },
+    { "intent": "the first plane goes", "call": { "op": "retract", "stepId": "$13" } },
+    { "intent": "the third is measured from the second", "call": { "op": "resolve", "conflictKey": "01KDVDPE48G4MGGRZKPWAXFWYX:01KDVDP88R03F1ZA46AEGZPK59:plane", "choice": { "rebind": { "step": "$14", "role": "plane" } } } },
+    { "intent": "the fourth is measured from the block's top", "call": { "op": "resolve", "conflictKey": "01KDVDPH20VH1P2K1Y0VT1E3G1:01KDVDP88R03F1ZA46AEGZPK59:plane", "choice": { "rebind": { "step": "$8", "role": "top" } } } },
+    { "intent": "back to the design", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "an independent copy of the cover", "call": { "op": "execute", "id": "component.paste_new", "params": { "component": "$4", "translate": [0, 100, 0] } } },
+    { "intent": "undo", "call": { "op": "undo" } },
+    { "intent": "redo", "call": { "op": "redo" } }
+  ]
+}

@@ -79,6 +79,8 @@ export interface PlaneAtAngleParams {
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 const isVec3 = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x));
+/** A direction's length it can be brought to 1 by: not zero, and not past what a number holds. */
+const isLength = (l: number) => l > 1e-12 && Number.isFinite(l);
 const keysOf = (o: Record<string, unknown>) => Object.keys(o).sort().join(",");
 
 export function parsePlaneBase(v: unknown): PlaneBase | null {
@@ -95,7 +97,7 @@ export function parsePlaneAxis(v: unknown): PlaneAxis | null {
   if (v === "X" || v === "Y" || v === "Z") return { kind: "world", axis: v };
   if (!isObject(v)) return null;
   const keys = keysOf(v);
-  if (keys === "dir,origin" && isVec3(v["origin"]) && isVec3(v["dir"]) && Math.hypot(...v["dir"]) > 1e-12) return { kind: "line3", origin: [...v["origin"]], dir: [...v["dir"]] };
+  if (keys === "dir,origin" && isVec3(v["origin"]) && isVec3(v["dir"]) && isLength(Math.hypot(...v["dir"]))) return { kind: "line3", origin: [...v["origin"]], dir: [...v["dir"]] };
   if (keys === "curve,sketch" && isText(v["sketch"]) && isText(v["curve"])) return { kind: "sketch", sketch: v["sketch"], curve: v["curve"] };
   if (keys === "edge" && isEdgeRef(v["edge"])) return { kind: "edge", ref: v["edge"] };
   if (keys === "face") {

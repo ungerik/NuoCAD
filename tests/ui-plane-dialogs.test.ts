@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Plane at Angle rendered (src/ui/dialogs/PlaneDialogs.tsx): what the window says while its OK is off. The calls its
-// fields send are in tests/ui-construction-planes.test.ts.
+// fields send are in tests/ui-construction-planes.test.ts. And the timeline's own menu, which deletes a plane as the browser
+// and the Delete key do.
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -8,7 +9,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { useStore } from "../src/ui/store.js";
-import { connected } from "./ui-support.js";
+import { Timeline } from "../src/ui/shell/Timeline.js";
+import { connected, mutated } from "./ui-support.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -40,5 +42,22 @@ describe("the Plane at Angle window", () => {
     expect(state().dialogError).toMatch(/^pick a plane/);
     act(() => state().patchDialog({ directionOnly: false }));
     expect([ok(), state().dialogError]).toEqual([false, null]);
+  });
+});
+
+describe("a construction plane's timeline menu", () => {
+  it("does not delete the plane under the open sketch", async () => {
+    await connected();
+    const p = (await mutated({ op: "execute", id: "construct.plane.offset", params: { base: "XY", offset: 5, name: "Shelf" } }, "a plane")).feature;
+    await mutated({ op: "sketch.create", params: { plane: p } }, "a sketch");
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(createElement(Timeline)));
+    act(() => void host.querySelector(".tlitem")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    const del = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((x) => x.textContent?.startsWith("Delete"))!;
+    await act(async () => del.click());
+    expect(state().status).toMatchObject({ text: "Delete: the open sketch lies on Shelf. Finish the sketch first" });
+    expect(state().snapshot!.planes!.map((x) => x.id)).toEqual([p]);
   });
 });

@@ -12,7 +12,7 @@ import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { planeDialogPatch } from "../src/ui/dialogs/planePicks.js";
 import { anglePlaneCall, editPlaneDialog, offsetPlaneCall } from "../src/ui/dialogs/planes.js";
 import { namedPlaneFrame } from "../src/ui/dialogs/insertSvg.js";
-import { planeMenuItems, renamePlane, selectedPlanes, usePlaneRename } from "../src/ui/planeActions.js";
+import { deletePlane, planeMenuItems, renamePlane, selectedPlanes, usePlaneRename } from "../src/ui/planeActions.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog, type Sel } from "../src/ui/store.js";
@@ -283,6 +283,56 @@ describe("a construction plane in the view and the lists", () => {
     const p = await offset({ base: "XY", offset: 7 });
     expectClose(plane(p).frame.origin, [50, 0, 107]);
     expectClose(snap().state.planes!.find((x) => x.id === p)!.frame.origin, [0, 0, 7]);
+  });
+
+  it("is not deleted from under a sketch that was rebound to it, or that lies on a plane measured from a sketch on it", async () => {
+    await connected();
+    const lost = await offset({ base: "XY", offset: 5, name: "Lost" });
+    const low = await offset({ base: "XY", offset: 10, name: "Low" });
+    const on = (await mutated({ op: "sketch.create", params: { plane: lost } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [4, 4] } }, "a rectangle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "retract", stepId: lost }, "drop the plane");
+    await mutated({ op: "resolve", conflictKey: snap().state.conflicts[0]!.conflictKey, choice: { rebind: { step: low, role: "plane" } } }, "the other plane");
+    const high = await offset({ base: { sketch: on }, offset: 10, name: "High" });
+    await mutated({ op: "sketch.create", params: { plane: high } }, "a sketch above");
+    expect([...snap().state.sketchPlanes!].sort()).toEqual([low, high].sort());
+    await deletePlane(low);
+    expect(state().status).toMatchObject({ text: "Delete: the open sketch lies on Low. Finish the sketch first" });
+    expect(snap().planes!.map((x) => x.name)).toEqual(["Low", "High"]);
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    expect(snap().state.sketchPlanes).toBeUndefined();
+  });
+
+  it("takes a sketch's line as the axis and its point to turn about, clicked in the view", async () => {
+    await connected();
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [40, 0]] } }, "a line");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    camera.set({ ...DEFAULT_CAMERA, target: [20, 0, 0], distance: 200 });
+    syncCamera(camera.get());
+    const press = (p: [number, number, number]) => {
+      const at = toScreen(p)!;
+      return planeDialogClick(at.x, at.y, () => null);
+    };
+    await start("construct.plane.at_angle");
+    state().patchDialog({ active: "axis" });
+    expect(press([20, 0, 0])).toBe(true);
+    const line = snap().sketches[0]!.curves.find((c) => c.type === "line")!.id;
+    expect(dialog("anglePlane").axis!.ref).toEqual({ sketch, curve: line });
+    state().openDialog(null);
+    await start("construct.plane.offset");
+    state().patchDialog({ active: "through" });
+    press([40, 0, 0]);
+    const end = snap().sketches[0]!.points.find((x) => x.pos[0] === 40)!.id;
+    expect(dialog("offsetPlane").through!.ref).toEqual({ sketch, point: end });
+  });
+
+  it("refuses a sketch as the plane an angle is measured from, and says so", async () => {
+    const { sketch } = await block();
+    await start("construct.plane.at_angle");
+    expect(click({ kind: "sketch", step: sketch })).toMatchObject({ refused: expect.stringMatching(/^Plane at Angle: pick a plane/) as string });
+    expect(dialog("anglePlane").base).toBeNull();
   });
 
   it("is not deleted from under the open sketch, on it or on a plane measured from it", async () => {
