@@ -651,6 +651,175 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   desktop app (the start message names it; `NUOCAD_WORKSPACE` overrides); G3's MCP roots replace that guess.
 - **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
+## P2 — BenchCAD's parts as test cases and as an agent benchmark (the plan)
+
+- **What:** `docs/plans/2026-12-21-benchcad-corpus.md`. BenchCAD 1.0's edit records (CC-BY-4.0; an original part, an
+  instruction and the edited part, both as STEP) become recorded sessions held exactly to the reference STEP files,
+  with the edit made as an amend or retract and checked for orphan and suspect rows. Steps: B0 (the lift script,
+  attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits), B3 (more records as commands
+  are ported; `code_gen` parts; QA reads), B4 (the agent-interface eval on the corpus), B5 (BenchCAD 2.x locally).
+- **Why:** parts NuoCAD did not design, checked exactly; a measured rate of silent damage by edits, where the figure
+  the docs cited (about 64%) could not be found in BenchCAD's paper (2026-12-21); a count of real parts waiting for
+  each unported command.
+- **Decided 2026-12-22:** the BenchCAD files live in this repository, under `tests/fixtures/benchcad/` with an
+  attribution notice (the plan's decision 1); a core set of at most 40 cases (2 s each, 60 s together) runs every
+  time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"). **Open:** decisions 2 to 4 (BenchCAD 2.x's terms, a comparison command,
+  when the paid runs happen).
+
+## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
+
+- **What:** the CadQuery of all 17,900 BenchCAD 1.0 parts (106 families of industrial parts) and of its 748 edit
+  records, read for the operations NuoCAD's core cannot run yet (the plan's "What BenchCAD says NuoCAD still needs" has
+  the method). 12,206 parts (68%) and 469 edit records (63%) need nothing missing. Each feature below is `not_started`
+  in the ledger; its port unit lands with its own unit tests as always (porting guide §10) **and** with BenchCAD
+  cases from `tests/fixtures/benchcad/` (the plan's corpus) that use it: an original that needs the feature, and the
+  edit records of that family that change or add it, held to BenchCAD's STEP files by the plan's checks 1 to 6. The
+  lift script then moves those records from "waiting for `<command>`" to kept in `selection.md`.
+  - **P1 `solid.chamfer`** (upstream `solid.chamfer`; `solid.vertex_chamfer` after it): **5,010 parts in 64
+    families**, by far the largest gap, and every part of `clevis_pin`, `dowel_pin`, `handwheel`, `sprocket` and
+    `double_simplex_sprocket`; 159 edit records (T4 add or remove a feature 48, T5 rebuild 63). Lands with: one
+    original from each of `clevis_pin`, `hex_nut`, `pipe_flange` and `stepped_shaft`, the T1 records of
+    `clevis_pin` (`user_clevis_pin_thicker`: its radius under the chamfer), a chamfer added
+    (`user_clevis_pin_much_longer_compute`, `user_bearing_retainer_cap_bigger_collar`) and one removed
+    (`topup_rm_turnbuckle_remove_chamfer`).
+  - **P2 `solid.move`** (Move/Copy bodies; upstream `solid.move`, with its `about?` and `face` params still to port,
+    see "Upstream changes found at 578451de"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
+    entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
+    and no part does. Lands with: T2 rotations about an axis, compound and diagonal (`topup_rot_hex_nut_rotate_X90`,
+    `t3medplus_pipe_flange_compound_z45_x30`, `t3medplus_stepped_shaft_rot_diag60`) and two copy-and-unite records
+    (`t3med_gridfinity_bin`, `t3medplus_tee_nut_array_x2_close`).
+  - **P2 a helix: `solid.coil` and `solid.thread`** (and `solid.hole`'s `modeled: true`, which waits for the thread,
+    see "Holes: what K4 left"): CadQuery's `makeHelix` swept, in **405 parts of 4 families**, every part of
+    `torsion_spring` and `worm_screw`, the threaded ones of `bolt` and `pan_head_screw`; 13 edit records. Lands with:
+    a `torsion_spring` and a `bolt` original, `torsion_spring_circle_radius_f130` (T1, the wire radius),
+    `t2med_torsion_spring` (T3, the wire radius from the pitch) and `torsion_spring_circle_radius_f130_compute` (T4,
+    the legs removed).
+  - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
+    with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
+    the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
+  - **P2 offset and angled construction planes: `construct.plane.offset`, `construct.plane.at_angle`** (then the
+    other `construct.plane.*`): CadQuery's `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62
+    families**. An agent already builds these with an explicit frame (`sketch.create`'s `plane: {origin, x_dir,
+    y_dir}`), so no case waits for them; a person in the UI cannot, and an explicit frame does not follow an edit
+    that moves what it was measured from. Lands with: the T1 and T3 records whose edit moves such a plane (found by
+    B2; until then they are made with explicit frames), re-recorded on construction planes so the edit is one amend.
+  - **P3 twist on `solid.sweep`** (upstream's `twist?`, in "a face profile, a path of body edges, twist, scale,
+    guide rails" not ported): CadQuery's `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records.
+    Lands with: one `twisted_drill` original, `twisted_drill_circle_radius_f130` (T1) and
+    `t2med_twisted_drill` (T3, the twist from the depth).
+  - **P3 `solid.mirror`** (already planned: K1 of the extensions plan): only 3 edit records (T2 "Mirror the entire
+    part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which
+    `sketch.mirror` covers). Lands with: `t3med_parallel_key` and `t3medplus_waffle_plate_mirror_pair_yz`.
+  - **P3 the primitives `solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`**: **11,431 parts (64%)** use
+    one, but each is a sketch and an extrude or revolve already, so nothing waits. They would shorten an agent's build
+    (B4 of the plan counts calls) and the hand-written calls files. Lands with: two originals rebuilt from primitives,
+    whose measures must not move.
+- **To confirm, not a gap:** CadQuery's `sweep(isFrenet=True)` (986 parts, 7 families) against NuoCAD's
+  `orientation: "perpendicular"` on a helix or other non-planar path; B1 of the plan checks one before such cases are
+  kept. Partial revolves (`revolve(180)`, 545 parts), `both=True` (symmetric extrude), `taper=`, counterbored and
+  countersunk holes (`cboreHole`, `cskHole`) and sketch patterns (`rarray`, `polarArray`) are ported.
+- **Why:** real parts chosen by others say which missing commands matter most, beside the ledger's order: chamfer
+  blocks more parts than all other gaps together. And each port then proves itself on parts it did not design.
+- **Effort:** per feature, its port unit plus about half a day for its BenchCAD cases. **Depends on:** B0 and B1 of
+  the plan (the lift script, the corpus and the scorer) for the cases; the ports themselves depend on nothing new.
+
+## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
+
+- **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
+  above, with the BenchCAD records each lands with); then every unit the port ledger
+  (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
+  table lists all 414 units once each: 372 commands and 42 features (upstream's `FeatureKind`, a feature's record in
+  the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
+  use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
+  is set yet.
+- **Ledger rows that look stale, not features:** `edit.undo` and `edit.redo` are in NuoCAD's registry but still
+  `not_started`; the features `Emboss` and `Import` are `not_started` although `solid.emboss` and `file.insert_step`
+  are ported. Settle them at the next sync (`scripts/ledger.ts`), not by hand. Some upstream commands, such as the
+  camera ones, may stay unported because NuoCAD's `view` tool or UI does the same through other means; the ledger
+  still lists them.
+- **Kept current:** regenerate the table when the pin moves or a unit is ported; the BenchCAD column comes from the
+  lift script's `gaps` mode once the plan's step B0 (the lift script) exists.
+
+| Feature | Upstream units `not_started` | Units | BenchCAD: parts (families); edit records | Priority |
+|---|---|---|---|---|
+| **BenchCAD's parts need these** | | | | |
+| Chamfer on solid edges | `solid.chamfer`, `solid.vertex_chamfer`, `Chamfer` (feature) | 3 | 5,010 (64); 159 edits | P1 |
+| Move, rotate or copy a whole body | `solid.move`, `Move` (feature), `solid.align`, `Align` (feature) | 4 | none blocked; 115 edits (103 of the 104 T2, whole-part transforms) | P2 |
+| Helix: coil, modelled thread | `solid.coil`, `Coil` (feature), `solid.thread`, `Thread` (feature), `model.threads` | 5 | 405 (4); 13 edits. Also `solid.hole` `modeled: true` (Hole is ported, the parameter is not) | P2 |
+| Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
+| Construction planes, axes and points | `construct.plane`, `construct.plane.offset`, `construct.plane.at_angle`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `ConstructionPlane` (feature), `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 28 | 8,283 (62) use offset or rotated planes; 301 edits; none blocked (agents pass an explicit sketch frame). Only `.offset` and `.at_angle` are needed | P2 |
+| Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
+| Mirror bodies | `solid.mirror`, `Mirror` (feature) | 2 | none blocked; 3 edits | P3 (extensions plan K1) |
+| Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
+| Compare two designs | `inspect.compare` | 1 | the BenchCAD plan's scorer; its open decision 3 (whether `inspect.compare` becomes a command) recommends not now | — |
+| **Solid features** | | | | |
+| Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
+| Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |
+| Split a body or a face | `solid.split_body`, `Split` (feature), `solid.split_face`, `SplitFace` (feature) | 4 | — | — |
+| Direct face edits | `solid.offset_face`, `OffsetFace` (feature), `solid.replace_face`, `ReplaceFace` (feature), `solid.transform_face`, `TransformFace` (feature), `solid.press_pull`, `face.delete`, `DeleteFace` (feature) | 9 | — | — |
+| Scale | `solid.scale`, `Scale` (feature) | 2 | — | — |
+| Rib and web | `solid.rib`, `Rib` (feature), `solid.web` | 3 | — | — |
+| Dome | `solid.dome`, `Dome` (feature) | 2 | — | — |
+| Boundary fill | `solid.boundary_fill`, `BoundaryFill` (feature) | 2 | — | — |
+| Bounding solid | `solid.bounding_solid`, `BoundingSolid` (feature) | 2 | — | — |
+| Joints for flat stock: finger joint, tab and slot, dogbone, living hinge | `solid.finger_joint`, `FingerJoint` (feature), `solid.tab_slot`, `TabSlot` (feature), `solid.dogbone`, `Dogbone` (feature), `solid.living_hinge`, `LivingHinge` (feature) | 8 | — | — |
+| Lattice (cell grid) | `solid.cell_grid`, `CellGrid` (feature) | 2 | — | — |
+| CAM | `solid.cam` | 1 | — | — |
+| Loft handles | `solid.loft.handles`, `surface.loft.handles` | 2 | — | — |
+| Repair a body | `body.repair`, `Repair` (feature) | 2 | — | — |
+| Body commands | `body.rename`, `body.remove_history`, `body.edge_lines`, `body.triangle_edges`, `body.print_face`, `body.print_faces` | 6 | — | — |
+| **Surfaces and meshes** | | | | |
+| Surface midsurface, morph, rebuild, offset curve | `surface.midsurface`, `surface.midsurface_analyze`, `SurfaceMidsurface` (feature), `surface.morph`, `SurfaceMorph` (feature), `surface.rebuild`, `SurfaceRebuild` (feature), `surface.offset_curve` | 8 | — | — |
+| Mesh reduce and section stack | `mesh.reduce`, `MeshReduce` (feature), `mesh.section_stack` | 3 | — | — |
+| **Sketch** | | | | |
+| Construction lines and centerlines | `sketch.construction_line`, `sketch.construction_line.angle`, `sketch.construction_line.bisector`, `sketch.construction_line.horizontal`, `sketch.construction_line.parallel`, `sketch.construction_line.perpendicular`, `sketch.construction_line.tangent_at`, `sketch.construction_line.tangent_external`, `sketch.construction_line.tangent_two`, `sketch.construction_line.vertical`, `sketch.centerline`, `sketch.infinite`, `sketch.crosshairs` | 13 | — | — |
+| More curve tools | `sketch.blend_curve`, `sketch.blend_curve3d`, `sketch.conic`, `sketch.equation_curve`, `sketch.equation_curve.edit`, `sketch.circle.three_tangent`, `sketch.circle.two_tangent`, `sketch.rectangle.edge_center`, `sketch.slot.arc_center`, `sketch.slot.arc_three_point`, `sketch.insert_airfoil`, `sketch.spun_profile` | 12 | — | — |
+| Spline editing | `sketch.spline.control_knots`, `sketch.spline.control_point_5`, `sketch.spline.control_polygon`, `sketch.spline.fit_tolerance`, `sketch.spline.handles`, `sketch.spline.insert_point`, `sketch.spline.remove_point`, `sketch.spline.reset_handles`, `sketch.spline.reverse` | 9 | — | — |
+| Text in sketches | `sketch.text`, `sketch.edit_text`, `sketch.glyphs`, `sketch.dimension_text` | 4 | — | — |
+| Curves from 3D geometry | `sketch.auto_project`, `sketch.intersection_curve`, `sketch.isoparametric_curve`, `sketch.project_to_surface`, `sketch.fit_curves_to_section`, `sketch.references`, `sketch.update_references` | 7 | — | — |
+| Links to projected geometry | `sketch.freeze_link`, `sketch.link_visibility`, `sketch.remove_link`, `sketch.repair_link`, `sketch.resume_link`, `sketch.unlink_curve_group` | 6 | — | — |
+| More constraints and dimensions | `sketch.constraint.along_axis`, `sketch.constraint.horizontal`, `sketch.constraint.vertical`, `sketch.constraint.on_plane`, `sketch.constraint.pierce`, `sketch.auto_constrain_from_datum`, `sketch.finish_auto_constrain`, `sketch.constrainer`, `sketch.dimension_tolerance`, `sketch.toggle_diameter` | 10 | — | — |
+| Editing and transforming sketch geometry | `sketch.copy`, `sketch.cut`, `sketch.paste`, `sketch.move3d`, `sketch.move_point`, `sketch.move_points`, `sketch.detach_point`, `sketch.drag_end`, `sketch.point.divide`, `sketch.merge_lines`, `sketch.offset.break`, `sketch.replace`, `sketch.scale`, `sketch.transform`, `sketch.chain`, `sketch.snap`, `sketch.loose_ends`, `sketch.loose_ends.tie` | 18 | — | — |
+| Sketch groups | `sketch.group.make`, `sketch.group.open`, `sketch.group.close`, `sketch.group.properties`, `sketch.group.ungroup` | 5 | — | — |
+| Sketch colour and SVG export | `sketch.set_color`, `sketch.export_svg` | 2 | — | — |
+| **History** | | | | |
+| Timeline editing | `timeline.add`, `timeline.delete`, `timeline.edit`, `timeline.redefine`, `timeline.rename`, `timeline.reorder`, `timeline.reorder_many`, `timeline.move_many`, `timeline.suppress`, `timeline.copy`, `timeline.paste`, `timeline.dependents`, `timeline.inspect`, `timeline.compute_all`, `timeline.export_script` | 15 | — | — |
+| Roll back and play the timeline | `timeline.rollback`, `timeline.roll_to`, `timeline.roll_to_start`, `timeline.roll_to_end`, `timeline.step_back`, `timeline.step_forward`, `timeline.play` | 7 | — | — |
+| Timeline groups | `timeline.group`, `timeline.ungroup`, `timeline.rename_group`, `timeline.move_to_group` | 4 | — | — |
+| Undo, redo, checkpoints, repeat | `edit.undo`, `edit.redo`, `edit.checkpoint`, `edit.restore_checkpoint`, `edit.repeat` | 5 | — | — |
+| **Components and assemblies** | | | | |
+| Edit a component in place | `component.edit_in_place`, `component.finish_edit`, `component.show_history`, `component.hide_history`, `component.unlock` | 5 | — | — |
+| Positions | `component.capture_position`, `CapturePosition` (feature), `component.revert_position`, `occurrence.align`, `occurrence.drag` | 5 | — | — |
+| Links and other designs | `component.link_mode`, `component.replace_with_link`, `component.set_link_parameters`, `component.insert_design`, `component.paste_from_design`, `component.save_part` | 6 | — | — |
+| Restructure components | `component.copies`, `component.copy_bodies`, `component.extract`, `component.split_all`, `component.move_sketches`, `component.move_sketches.to_parts`, `BodyTransfer` (feature) | 7 | — | — |
+| Component looks and physical overrides | `component.set_color`, `component.cycle_color`, `component.physical_override` | 3 | — | — |
+| Occurrence on/off and BOM type | `occurrence.enable`, `occurrence.bom_type` | 2 | — | — |
+| Materials | `material.assign`, `material.create`, `material.delete`, `material.edit`, `material.inspect`, `material.list`, `material.properties.directional`, `material.properties.validate` | 8 | — | — |
+| **Inspect** | | | | |
+| Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete` | 6 | — | — |
+| Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
+| Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
+| Mass and point queries | `inspect.center_of_mass`, `inspect.classify_points`, `inspect.analysis` | 3 | — | — |
+| Assembly checks | `inspect.free_occurrences`, `inspect.where_used`, `inspect.colored_components`, `inspect.sweep_clearance`, `inspect.tolerance_stack` | 5 | — | — |
+| Design studies | `inspect.parameter_sweep`, `inspect.parameter_variants` | 2 | — | — |
+| Model queries | `model.body_features`, `model.control_net`, `model.edges`, `model.faces`, `model.mesh`, `model.select` | 6 | — | — |
+| **Selection, browser and view** | | | | |
+| Selection | `select.all`, `select.clear`, `select.invert`, `select.set`, `select.mode`, `select.filter`, `select.boundary`, `select.edge_loop`, `select.parallel_edges`, `select.sharp_edges`, `select.same_look`, `select.dimensions_on_click` | 12 | — | — |
+| Browser | `browser.find`, `browser.visibility`, `browser.opacity`, `browser.isolate`, `browser.unisolate`, `browser.show_hidden_at`, `browser.toggle_planes`, `browser.toggle_reference`, `browser.group`, `browser.ungroup`, `browser.rename_group`, `browser.move`, `browser.reparent`, `browser.order`, `browser.expand_all`, `browser.collapse_all` | 16 | — | — |
+| Camera | `view.front`, `view.back`, `view.left`, `view.right`, `view.top`, `view.bottom`, `view.isometric`, `view.normal_to`, `view.frame`, `view.level`, `view.spin`, `view.navigate`, `view.orbit_mode`, `view.pan_mode`, `view.zoom_mode`, `view.tool`, `view.tool.zoom`, `view.perspective`, `view.set_home`, `view.reset_home`, `view.navigator`, `view.set_compass` | 22 | — | — |
+| Saved views | `view.save`, `view.list`, `view.rename`, `view.delete`, `view.review` | 5 | — | — |
+| Display | `view.visual_style`, `view.graphics_preset`, `view.ambient_occlusion`, `view.ground_shadow`, `view.grid`, `view.plane_size`, `view.origin_axes_across_view`, `view.scale_bar`, `view.angle_readout`, `view.isolate_others` | 10 | — | — |
+| Window layout | `view.browser`, `view.timeline`, `view.layout`, `view.history_layout`, `view.navigation_bar`, `view.ribbon_tabs_only`, `view.status_details`, `view.status_items`, `view.toolbar_reset_all` | 9 | — | — |
+| **Files and documents** | | | | |
+| Exports | `file.export`, `file.export_stl`, `file.export_3mf`, `file.export_obj`, `file.export_face_dxf`, `file.export_view_dxf`, `file.verify_export` | 7 | — | — |
+| Saving | `file.save_as`, `file.save_all`, `file.revert_saved`, `file.package` | 4 | — | — |
+| Send to other apps | `file.apps`, `file.send_to_app` | 2 | — | — |
+| Import record and cache | `Import` (feature), `file.import_cache_clear` | 2 | — | — |
+| Open and recover documents | `doc.open`, `doc.info`, `doc.recover`, `doc.recovery_list`, `doc.recovery_discard` | 5 | — | — |
+| Document units, revision, certification | `document.units`, `document.revision`, `document.inspect`, `document.certify_geometry` | 4 | — | — |
+| Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
+| Emboss record | `Emboss` (feature) | 1 | — | — |
+
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
 
 - **What:** `docs/plans/2026-12-18-agent-views.md`, the spec of stage 6 of the agent-interface plan. In steps V0 to V6:

@@ -50,7 +50,7 @@ only where a primary source agreed. Anything that could not be confirmed is list
    P1's "the CAD runtime is table stakes" is now literally true.
 4. **"Ask, don't guess" has external support.** Three findings back it:
    - BenchCAD: about 64% of nominally successful LLM edits silently corrupt unrelated
-     features.
+     features (the figure is not in the paper (abstract v1 and v2, full text v2) nor on benchcad.com, checked 2026-12-21; `docs/plans/2026-12-21-benchcad-corpus.md` B4 measures the rate itself).
    - FreeCAD still has about 50 open toponaming issues two years after ElementMap.
    - Chili3d falls back to geometric matching when an ID is lost.
 
@@ -1009,7 +1009,7 @@ knowledge in model weights or in distilled skills.
 | CAD-Coder (MIT)           | 2025-05        | Image → CadQuery; 100% valid syntax; beats GPT-4.5 |
 | CAD-Coder (NeurIPS 2025)  | 2025-05        | Text → CadQuery with GRPO and a Chamfer-distance reward |
 | cadrille                  | ICLR 2026 oral | Qwen2-VL-2B → CadQuery; RL reward of 10·IoU, −10 if invalid |
-| BenchCAD                  | 2026-05        | 17.9k programs across 106 part families. Best image→code IoU is 0.279 (Gemini 3.1 Pro; Claude Opus 4.7 0.267). **About 64% of successful edits silently corrupt unrelated features.** Models know the part family but miss local engineering details |
+| BenchCAD                  | 2026-05; 2.0 2026-10 | 1.0: 17.9k CadQuery programs across 106 part families (CC-BY-4.0), 748 edit pairs with both STEP files, 2.4k numeric QA items; best image→code IoU in the paper 0.279 (Gemini 3.1 Pro; Claude Opus 4.7 0.267). Models know the part family but miss local engineering details. 2.0/2.1: six tasks graded on handed-in STEP (drawing → part, views → part, assemblies, PCB), chance-corrected voxel IoU plus topology, evaluation-only data; on Kaggle from 2026-12-08; vendors self-report 0.57–0.88 on 2.x Core. The "64% of successful edits silently corrupt unrelated features" once cited here is not in the paper or on benchcad.com (checked 2026-12-21). Lifted as tests: `plans/2026-12-21-benchcad-corpus.md` |
 | Text2CAD-Bench            | 2026-05        | Invalid output rises from about 15% to 70-90% as complexity grows |
 | **MUSE**                  | 2026-05        | LLMs "fail to reliably satisfy functional, manufacturing, and assembly requirements". **The clearest external validation of the thesis** |
 | HF CADGenBench            | 2026-05        | Grades the STEP: validity as a gate, shape, interface keep-in/keep-out, topology. NuoCAD could submit to it |
@@ -1238,7 +1238,7 @@ research repos have no licence at all, which grants no reuse rights.
   - Nobody says "this construction has no such part".
 - **P6:** Supported by ModelRift, BenchCAD and MUSE. Every serious system is converging on
   measurement.
-- **P8, ask-don't-guess:** Supported by BenchCAD's 64% silent corruption, FreeCAD's 50 open
+- **P8, ask-don't-guess:** Supported by BenchCAD's 64% silent corruption (unverified, see §0 point 4), FreeCAD's 50 open
   issues, and Chili3d's fallback. The suspect row remains unique.
 - **P14 and requirements:** TraceCAD and AssemCAD are the nearest research. Nothing ships
   them.
