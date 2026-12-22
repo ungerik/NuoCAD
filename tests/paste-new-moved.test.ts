@@ -848,8 +848,8 @@ describe("Paste New of moved work (PN4): outside changes frozen where they happe
   // cut (a fillet on an edge the extrude named, a sketch on its top, a boss joined on it) are rebound onto the snapshot,
   // build the same and edit the copy on their own; undo, redo and a cold replay agree; fails_when=the copy lands the
   // folded steps, the later steps still name the original's extrude, or an amend of the copy changes the original;
-  // why_new=PN4 (folding); seam=pastenew.ts foldPlan, rebindRefs; no_claim=a chamfer (NuoCAD has none: a second fillet
-  // stands for upstream's).
+  // why_new=PN4 (folding); seam=pastenew.ts foldPlan, rebindRefs; no_claim=a chamfer (a second fillet stands for
+  // upstream's; the chamfer brought from outside is tested below).
   it("folds the steps before an outside cut into the snapshot and rebinds the later ones", () => {
     const ops = new PilotCadOps(kernel, solver);
     const part = must(ops.component.create({ name: "PlatePart" }, meta(ops, "a plate part"))).component!;
@@ -1317,6 +1317,29 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
     expect(bodies(ops)).toEqual(before);
     must(ops.edit.redo(meta(ops, "the copy again")));
     expectMovedCopy(ops, "Block", "Block (2)", [30, 0, 0]);
+  });
+
+  it.each([
+    ["one edge", (step: string) => [{ step, role: CORNER }]],
+    ["every edge", (step: string) => ({ all: step })],
+  ] as const)("brings a chamfer of %s made from outside on a part's body", (_, edges) => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    const ex = box(ops, "Block");
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.chamfer({ edges: edges(ex.feature), distance: 1, distance2: 2 }, meta(ops, "broken from outside")));
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [30, 0, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual([]);
+    expect(pasted.notices ?? []).toEqual([]);
+    const bevel = stepIn(ops, "solid.chamfer", pasted.component!);
+    expect(bevel.params).toEqual({ edges: edges(stepIn(ops, "solid.extrude", pasted.component!).stepId), distance: 1, distance2: 2 });
+    expectMovedCopy(ops, "Block", "Block (2)", [30, 0, 0]);
+    // The copy's chamfer is its own: the original keeps its size.
+    const original = world(ops, "Block").volume_mm3!;
+    must(ops.amend(bevel.stepId, { distance: 0.5, distance2: null }, meta(ops, "a smaller one on the copy")));
+    expectClose(world(ops, "Block").volume_mm3!, original);
+    expect(world(ops, "Block (2)").volume_mm3!).toBeGreaterThan(original);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
   });
 });
 

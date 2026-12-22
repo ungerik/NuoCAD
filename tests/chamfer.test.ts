@@ -183,6 +183,31 @@ describe("solid.chamfer refusals", () => {
     expectClose(volume(ops), BOX_V - 2 * 200);
   });
 
+  it("refuses two chamfers that fit alone but overlap on the face between them, and is repaired by an amend", () => {
+    const { ops, base } = boxed();
+    // The top is 30 mm across from l1 to l3: 16 mm from either side is more than it has, 14 is not.
+    const [front, back] = [edge(ops, base, "top", "side:l1"), edge(ops, base, "top", "side:l3")];
+    const alone = must(chamfer(ops, { edges: [front], distance: 16 }));
+    expect(alone.evaluation.status).toBe("ok");
+    expectClose(volume(ops), BOX_V - (16 * 16 * 40) / 2);
+    must(ops.amend(alone.feature!, { edges: [front, back] }, meta(ops, "both sides")));
+    const step = ops.getState().steps.find((s) => s.stepId === alone.feature)!;
+    expect(step).toMatchObject({ status: "failed", error: expect.stringContaining("do not fit together") });
+    must(ops.amend(alone.feature!, { distance: 14 }, meta(ops, "room for both")));
+    expect(ops.getState().steps.find((s) => s.stepId === alone.feature)!.status).toBe("ok");
+    expectClose(volume(ops), BOX_V - 14 * 14 * 40);
+  });
+
+  it("refuses a second chamfer of an edge the first one cut away", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    must(chamfer(ops, { edges: [e], distance: 2 }));
+    const again = must(chamfer(ops, { edges: [e], distance: 1 }));
+    expect(again.evaluation.status).toBe("failed");
+    expect(JSON.stringify(again.evaluation)).toContain("cut away by an earlier fillet or chamfer");
+    expectClose(volume(ops), BOX_V - 80);
+  });
+
   it("refuses an oversized chamfer of a rim, which OCCT builds crossing itself", () => {
     const ops = newOps();
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
@@ -257,6 +282,18 @@ describe("solid.chamfer in the timeline", () => {
     expectClose(volume(ops), BOX_V - 20 - 20 * (25 - (Math.PI * 25) / 4));
     expect(must(ops.solid.fillet({ edges: [edge(ops, c, "side:l3", "side:l4")], radius: 2 }, meta(ops, "round"))).evaluation.status).toBe("ok");
     expect(f).not.toBe(c);
+  });
+
+  it("cuts what is left of an edge an earlier chamfer shortened, named by the step that made it", () => {
+    const { ops, base } = boxed();
+    // 6 mm off the corner between l1 and l2 leaves 34 of the 40 mm along the top of l1.
+    must(chamfer(ops, { edges: [edge(ops, base, "side:l1", "side:l2")], distance: 6 }));
+    const before = BOX_V - (6 * 6 * 20) / 2;
+    expectClose(volume(ops), before);
+    must(chamfer(ops, { edges: [edge(ops, base, "top", "side:l1")], distance: 1, distance2: 2 }));
+    // The bevel's section slides along the edge to where the corner's 45 degree face cuts it: at depth y the edge is y
+    // longer, so the end adds the integral of y (2 - 2y) for y from 0 to 1.
+    expectClose(volume(ops), before - (1 * 2 * 34) / 2 - 1 / 3);
   });
 
   it("asks for an edge that is gone, and takes the one a rebind names", () => {

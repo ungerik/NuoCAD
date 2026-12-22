@@ -1,7 +1,9 @@
+// @vitest-environment happy-dom
 // The Chamfer dialog (upstream dialogs.rs Kind::Chamfer at b01cd951) through the app's store over an in-process runtime:
 // opening with edges selected, the three chamfer types, what an edit sends, Edit Feature, and the timeline's item.
 
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { growCall } from "../src/runtime/runtime.js";
@@ -9,12 +11,15 @@ import { dialogOf } from "../src/runtime/demo-track.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { ChamferDialog } from "../src/ui/dialogs/ChamferDialog.js";
+import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { chamferCall } from "../src/ui/dialogs/calls.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import { dialogFields } from "../src/ui/track.js";
 import { connected, mutated } from "./ui-support.js";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Chamfer = Extract<Dialog, { kind: "chamfer" }>;
 const dialog = (): Chamfer => {
@@ -61,6 +66,37 @@ describe("the Chamfer dialog", () => {
     expect(useStore.getState().snapshot!.steps.find((s) => s.stepId === made.feature)!.params).toEqual({ edges: [{ step, role: "side:l1|top" }], distance: 2, angle: 45, flip: true });
     await editFeature(made.feature);
     expect(dialog()).toMatchObject({ size: "angle", angle: "45 deg", flip: true });
+  });
+
+  it("cuts on OK and closes, and stays open with the reason when the chamfer does not fit", async () => {
+    const step = await plate();
+    const index = useStore.getState().snapshot!.bodies[0]!.edges.findIndex((e) => e.ref?.role === "side:l1|top");
+    useStore.getState().select({ kind: "edge", body: "Plate", index });
+    await act(() => start("solid.chamfer"));
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await act(() => new Promise<void>((r) => setTimeout(r, 5)));
+      expect(done()).toBe(true);
+    };
+    const press = () => act(() => host.querySelector<HTMLButtonElement>("button.ok")!.click());
+    try {
+      act(() => root.render(createElement(DialogDock)));
+      act(() => useStore.getState().patchDialog({ distance: "25" }));
+      press();
+      await until(() => !useStore.getState().busy && (host.textContent ?? "").includes("does not fit"));
+      expect(dialog()).toMatchObject({ distance: "25" });
+
+      act(() => useStore.getState().patchDialog({ distance: "2" }));
+      press();
+      await until(() => useStore.getState().dialog === null && !useStore.getState().busy);
+      expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ command: "solid.chamfer", params: { edges: [{ step, role: "side:l1|top" }], distance: 2 } });
+      expect(volume()).toBeCloseTo(PLATE_V - 120, 6);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
   });
 
   it("keeps a chamfer of every edge as one until its edges are changed", async () => {
