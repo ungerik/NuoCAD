@@ -367,9 +367,9 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   `moduleResolution` bundler and nodenext, and bundles a host page with Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
   package of a branch without publishing; `scripts/test.sh` does not run it, since it needs the network.
-  `tests/library.test.ts` type-checks the declarations offline in the normal check lane, with the same host options:
-  a public signature names no replicad type, since replicad's declarations need the `esnext.disposable` lib and
-  `manifold-3d`, which a host does not have.
+  `tests/library.test.ts` type-checks the script's host offline in the normal check lane and lists the packages the
+  declarations may read. replicad is not one of them: its declarations need the `esnext.disposable` lib and
+  `manifold-3d`, which a host does not have, so no public signature names a replicad type.
 
 ## Versions
 
