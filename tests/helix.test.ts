@@ -20,7 +20,7 @@ describe("screwSweep", () => {
     const made = kernel.screwSweep(circle(2, [20, 0]), AXIAL, Z, 8, 3);
     const m = kernel.measure(made.body);
     expect(rel(m.volume_mm3!, 4737.410112522892)).toBeLessThan(1e-6);
-    expect(rel(m.area_mm2!, 4767.351236008563)).toBeLessThan(2e-4); // areas are integrated by fixed order (volumeProperties)
+    expect(rel(m.area_mm2!, 4767.351236008563)).toBeLessThan(1e-5);
     expect(m.center_of_mass![2]).toBeCloseTo(12, 5);
     expect(m.bbox.min.map((x) => +x.toFixed(3))).toEqual([-22, -22, -2]);
     expect(m.bbox.max.map((x) => +x.toFixed(3))).toEqual([22, 22, 26]);

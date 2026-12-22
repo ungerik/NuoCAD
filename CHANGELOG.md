@@ -66,6 +66,8 @@ coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against th
   some µm off and its booleans fail on it. Volume and area of such walls are integrated adaptively.
 - **Fixed:** a tool wholly inside a body that an earlier boolean had left as a compound counted as not touching it, so a
   cut there was refused or skipped.
+- **Fixed:** a revolve, loft, pipe or sweep that cuts, joins or intersects a body of another component is built again when
+  that component moves. It kept its old result until the design was opened again.
 - **BenchCAD:** two torsion spring records are built, edited and held to the reference (the optional set, `--bench`).
 
 ## A sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)

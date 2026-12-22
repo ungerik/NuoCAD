@@ -220,7 +220,7 @@ export interface OpResult extends ParameterReply {
    *  after the call, and what the call changed (`properties.<name>` for a free property); a call that changes nothing
    *  appends no entry. Nested, as `component` and `metadata` name other things in this result. */
   readonly part?: { readonly component: string; readonly metadata: Readonly<Record<string, unknown>>; readonly properties: Readonly<Record<string, string>>; readonly changed_properties: readonly string[] };
-  /** solid.hole: the cosmetic tapped threads recorded by this step, if any. */
+  /** solid.hole and solid.thread: the threads this step records, cosmetic or modelled, if any. */
   readonly threads?: readonly ThreadInfo[];
   /** appearance.assign and .paste (upstream AppearanceAssignResult): the targets and the look they got (null: cleared);
    *  appearance.replace (upstream AppearanceReplaceResult): how many overrides it rewrote. */
@@ -319,7 +319,7 @@ export interface State {
   /** Each requirement in brief (requirements.ts RequirementRow), in the order made; absent while the design has none.
    *  The app's Requirements panel and export warning read it. */
   readonly requirement_rows?: readonly RequirementRow[];
-  /** Cosmetic tapped threads recorded on live bodies (solid.hole). Absent while the design has none. */
+  /** Threads recorded on live bodies (solid.hole, solid.thread). Absent while the design has none. */
   readonly threads?: readonly ThreadInfo[];
   /** Non-root components in creation order (C1). Absent when the design has only the root component. */
   readonly components?: readonly ComponentView[];

@@ -367,16 +367,23 @@ export function sizedWall(k: GeometryKernel, target: RoledBody, w: ThreadWall, g
   const wall = w.internal === fills ? "inside" : "outside";
   // A ring that fills a hole or turns a shaft down leaves its inner wall on the part, the others their outer one.
   const made = k.boolean(fills ? "join" : "cut", target, [{ body: ring.body, faceRoles: ring.roles.map((r) => (r === wall ? wallRole : own(`sized:${r}`))) }]);
-  if (!made.body || made.pieces !== 1) throw new RangeError(`the kernel could not set this ${show(2 * w.radius)} mm ${place} to ${show(2 * g.crestR)} mm, the ${designation} thread's ${which} diameter; make it that size where it is made, or make the thread cosmetic`);
+  // By volume, not by the number of solids: a body may stand in several pieces before the thread. The ring moves no more
+  // than what lies between the two radii, and one that fills a whole wall no less.
+  const between = Math.PI * Math.abs(g.crestR ** 2 - w.radius ** 2), before = k.measure(target.body).volume_mm3 ?? 0;
+  const moved = made.body ? ((k.measure(made.body).volume_mm3 ?? 0) - before) * (fills ? 1 : -1) : 0;
+  const most = between * (w.end - w.start + past(0) + past(1)), off = 1e-3 * most + 1e-6 * before;
+  if (!made.body || moved <= 0 || moved > most + off || (fills && moved < most - off)) throw new RangeError(`the kernel could not set this ${show(2 * w.radius)} mm ${place} to ${show(2 * g.crestR)} mm, the ${designation} thread's ${which} diameter; make it that size where it is made, or make the thread cosmetic`);
   const faceRoles: string[] = [];
   for (const f of made.topology.faces) faceRoles[f.index] = f.role;
   return { body: made.body, faceRoles };
 }
 
 /** The tools that cut a planned thread into a wall at the groove's crest radius, and the volume they take from it when
- *  nothing opens in it. `own` names their faces: `root`, `lower` and `upper` (toward the wall's start and end), a turn
- *  after the first `#2` and on, a thread of several starts `start<n>:` before each. A RangeError refuses. */
-export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; turns: number } {
+ *  nothing opens in it, with `runOff`, the most it takes past the free ends (a countersink or a chamfer there leaves
+ *  material beside the groove's run into the air). `own` names their faces: `root`, `lower` and `upper` (toward the
+ *  wall's start and end), a turn after the first `#2` and on, a thread of several starts `start<n>:` before each. A
+ *  RangeError refuses. */
+export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; runOff: number; turns: number } {
   const P = g.pitch, lead = P * starts, { loop, half, open } = grooveSection(g);
   const at = (s: 0 | 1): number => {
     const inward = s === 0 ? 1 : -1, wall = s === 0 ? w.start : w.end, own = s === 0 ? plan.start : plan.end;
@@ -412,13 +419,14 @@ export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, p
     tools.push(tool);
   }
   const cutTo = (s: 0 | 1) => (plan.ends[s] === "free" || plan.ends[s] === "shoulder" ? (s === 0 ? w.start : w.end) : at(s));
-  return { tools, volume: (grooveVolume(g) * (cutTo(1) - cutTo(0))) / P, turns: total };
+  const turn = grooveVolume(g);
+  return { tools, volume: (turn * (cutTo(1) - cutTo(0))) / P, runOff: turn * plan.ends.filter((e) => e === "free").length, turns: total };
 }
 
-/** Whether a cut took what the grooves should take: no more than their volume, and, from walls nothing opens in, no less
- *  than all of it but what chamfered ends had taken already. */
-export function threadCutPlausible(removed: number, grooves: readonly { readonly volume: number; readonly turns: number; readonly whole: boolean }[]): boolean {
-  const most = grooves.reduce((v, g) => v + g.volume, 0);
+/** Whether a cut took what the grooves should take: no more than their volume and their run off free ends, and, from
+ *  walls nothing opens in, no less than all of it but what chamfered ends had taken already. */
+export function threadCutPlausible(removed: number, grooves: readonly { readonly volume: number; readonly runOff: number; readonly turns: number; readonly whole: boolean }[]): boolean {
+  const most = grooves.reduce((v, g) => v + g.volume + g.runOff, 0);
   const least = grooves.reduce((v, g) => v + (g.whole ? Math.max(0, g.volume * (1 - 2 / Math.max(g.turns, 1e-9))) : 0), 0);
   return removed > 0 && removed <= most * (1 + 1e-3) && removed >= least * (1 - 1e-3);
 }

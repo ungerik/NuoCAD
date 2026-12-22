@@ -536,6 +536,40 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
     expectBox(ops, "Housing", [100, 0, 0], [120, 20, 10]);
   });
 
+  it("cuts a component's body again when the component moves under a root coil, pipe, sweep, revolve or loft", () => {
+    // Value: these steps kept what they had built when the body they cut moved: their memo keys left the placement out.
+    const tools: Record<string, (ops: PilotCadOps) => unknown> = {
+      coil: (ops) => must(ops.solid.coil({ base: [110, 10, 2], diameter: 8, section_size: 2, revolutions: 2, pitch: 3, operation: "cut", targets: ["Housing"] }, meta(ops, "a coil"))),
+      pipe: (ops) => {
+        const at = polyline(ops, { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [[95, 10], [125, 10]]);
+        return must(ops.solid.pipe({ path_sketch: at.sketch, path: at.curves, diameter: 4, operation: "cut", targets: ["Housing"] }, meta(ops, "a bore")));
+      },
+      sweep: (ops) => {
+        const square = polyline(ops, "XY", [[105, 5], [115, 5], [115, 15], [105, 15]], true), up = polyline(ops, XZ_UP, [[110, 0], [110, 6]]);
+        return must(ops.solid.sweep({ sketch: square.sketch, path_sketch: up.sketch, path: up.curves, operation: "cut", targets: ["Housing"] }, meta(ops, "a pocket")));
+      },
+      revolve: (ops) => {
+        const half = polyline(ops, XZ_UP, [[0, 0], [110, 0], [110, 4], [0, 4]], true);
+        return must(ops.solid.revolve({ sketch: half.sketch, axis: "Z", operation: "cut", targets: ["Housing"] }, meta(ops, "a round step")));
+      },
+      loft: (ops) => {
+        const [a, b] = [0, 6].map((z) => polyline(ops, { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [[105, 5], [115, 5], [115, 15], [105, 15]], true));
+        return must(ops.solid.loft({ sections: [{ sketch: a!.sketch }, { sketch: b!.sketch }], operation: "cut", targets: ["Housing"] } as never, meta(ops, "a lofted pocket")));
+      },
+    };
+    for (const [name, tool] of Object.entries(tools)) {
+      const { ops } = movedMotor();
+      box(ops, -50, -50, 5, 5, 5, "Base"); // a revolve or a loft cuts only while the root has a body too
+      tool(ops);
+      const before = world(ops, "Housing").volume_mm3!;
+      expect(before, name).toBeLessThan(3990);
+      must(ops.occurrence.move({ occurrence: "Motor:1", translate: [12, 0, 0], move_grounded: true }, meta(ops, "move the motor")));
+      const after = world(ops, "Housing").volume_mm3!;
+      expect(after, name).toBeGreaterThan(before + 1);
+      expect(after, name).toBeCloseTo(world(cold(ops), "Housing").volume_mm3!, 6);
+    }
+  });
+
   it("sweeps a moved component's profile along a root path where the placement puts the profile", () => {
     // Value: a root sweep reads another component's profile sketch through the placement (upstream
     // profile_with_transform), so a 10 × 10 square of the motor swept up a root line at x 100 makes a bar on the line.

@@ -224,7 +224,7 @@ export type Dialog =
       readonly revolutions: string;
       readonly height: string;
       readonly pitch: string;
-      readonly section: "circular" | "square" | "triangular";
+      readonly section: "circular" | "square" | "triangle";
       readonly sectionSize: string;
       readonly position: "inside" | "on_center" | "outside";
       readonly startAngle: string;

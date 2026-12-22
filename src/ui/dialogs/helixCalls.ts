@@ -64,9 +64,13 @@ export function coilCall(d: CoilDialogState): OpCall | string {
       if (!t || (Number.isFinite(n) && n <= 0)) return `Revolutions must be a number above 0${OR_EXPR}`;
       params["revolutions"] = Number.isFinite(n) ? n : t;
     }
-    if (d.sizeBy !== "pitch") params["height"] = positive(d.height, "Height");
+    if (d.sizeBy !== "pitch") {
+      // A height below 0 winds down the axis, as a pitch below 0 does.
+      const height = len(d.height);
+      if (height === null || height === 0) return `Height must be a length other than 0, such as 32 or 32 mm${OR_EXPR}`;
+      params["height"] = height;
+    }
     if (d.sizeBy !== "height") {
-      // A pitch below 0 winds down the axis.
       const pitch = len(d.pitch);
       if (pitch === null || pitch === 0) return `Pitch must be a length other than 0, such as 8 or 8 mm${OR_EXPR}`;
       params["pitch"] = pitch;
@@ -101,7 +105,7 @@ export function coilDialogFromParams(step: string | null, p: Readonly<Record<str
     revolutions: p["revolutions"] === undefined ? blank.revolutions : String(p["revolutions"]),
     height: fieldText(p["height"], "mm", blank.height),
     pitch: fieldText(p["pitch"], "mm", blank.pitch),
-    section: p["section"] === "square" || p["section"] === "triangular" ? p["section"] : "circular",
+    section: p["section"] === "square" || p["section"] === "triangle" ? p["section"] : "circular",
     sectionSize: fieldText(p["section_size"], "mm"),
     position: p["section_position"] === "inside" || p["section_position"] === "outside" ? p["section_position"] : "on_center",
     startAngle: fieldText(p["start_angle"], "deg"),

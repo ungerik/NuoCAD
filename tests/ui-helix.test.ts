@@ -68,6 +68,20 @@ describe("the Coil dialog", () => {
     expect(snapshot().steps.find((x) => x.stepId === step)!.params).not.toHaveProperty("clockwise");
   });
 
+  it("winds a triangular wire, down the axis too, and Edit Coil keeps both", async () => {
+    await connected();
+    await start("solid.coil");
+    patch({ section: "triangle", sizeBy: "height", height: "-32" });
+    expect(recorded()).toBe(true);
+    const step = (await mutated(coilCall(dialog("coil")) as OpCall, "a triangular spring")).feature;
+    expect(snapshot().state.bodies[0]!.measures.bbox.min[2]).toBeLessThan(-32);
+    await editFeature(step);
+    expect(dialog("coil")).toMatchObject({ section: "triangle", height: "-32 mm" });
+    expect(coilCall(dialog("coil"))).toMatchObject({ op: "amend", params: { section: "triangle", height: -32 } });
+    patch({ height: "0" });
+    expect(coilCall(dialog("coil"))).toMatch(/Height must be a length other than 0/);
+  });
+
   it("winds about a round face picked, and cuts the bodies picked", async () => {
     const face = await rod();
     useStore.setState({ selection: [{ kind: "face", body: "Rod", index: face }] });

@@ -75,7 +75,7 @@ export function CoilDialog({ d }: { d: CoilDialogState }) {
       {d.sizeBy !== "height_pitch" && <TextRow label="Revolutions" value={d.revolutions} set={(revolutions) => patch({ revolutions })} />}
       {d.sizeBy !== "pitch" && <TextRow label="Height" value={d.height} set={(height) => patch({ height })} />}
       {d.sizeBy !== "height" && <TextRow label="Pitch" value={d.pitch} set={(pitch) => patch({ pitch })} />}
-      <SelectRow label="Section" value={d.section} options={[["circular", "Circular"], ["square", "Square"], ["triangular", "Triangular"]]} set={(section) => patch({ section })} />
+      <SelectRow label="Section" value={d.section} options={[["circular", "Circular"], ["square", "Square"], ["triangle", "Triangular"]]} set={(section) => patch({ section })} />
       <TextRow label="Section Size" value={d.sectionSize} set={(sectionSize) => patch({ sectionSize })} />
       <SelectRow label="Section Position" value={d.position} options={[["inside", "Inside"], ["on_center", "On Center"], ["outside", "Outside"]]} set={(position) => patch({ position })} />
       <TextRow label="Start Angle" value={d.startAngle} placeholder="0 deg" set={(startAngle) => patch({ startAngle })} />

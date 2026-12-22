@@ -201,6 +201,45 @@ describe("solid.hole with modeled: true", () => {
   });
 });
 
+describe("a modelled thread beside what else the body has", () => {
+  it("cuts on past a countersink or a chamfer at its free end", () => {
+    // The groove runs a pitch past the wall and takes some of the cone there, more than the wall alone gives it.
+    const sunk = (more: object) => {
+      const ops = new PilotCadOps(kernel, solver);
+      box(ops, { p1: [30, 30], name: "Body1" });
+      must(ops.solid.hole({ position: [15, 15, 20], direction: [0, 0, -1], thread: "M8", type: "countersink", cs_diameter: 14, cs_angle: 90, ...more } as never, meta(ops, "a countersunk hole")));
+      return measured(ops).volume_mm3!;
+    };
+    // The groove takes 110.496 mm³, where the wall below the cone alone would give it 108.721; the hole itself is drilled
+    // at 6.647 mm in place of the 6.8 mm tap drill, 26.466 mm³ less.
+    expect(sunk({}) - sunk({ modeled: true })).toBeCloseTo(84.03, 2);
+
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a half section"))).feature!;
+    const pts: [number, number][] = [[0, 0], [4, 0], [5, 1], [5, 19], [4, 20], [0, 20]];
+    pts.forEach((p, i) => must(ops.execute("sketch.line", { points: [p, pts[(i + 1) % pts.length]!] }, meta(ops, "a side"))));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const rod = must(ops.solid.revolve({ sketch, axis: "Z", name: "Body1" }, meta(ops, "a chamfered rod")));
+    const before = measured(ops).volume_mm3!;
+    must(thread(ops, { face: { step: rod.feature!, role: "side:l3" }, designation: "M10", modeled: true }));
+    expect(before - measured(ops).volume_mm3!).toBeCloseTo(249.750355, 3);
+  });
+
+  it("sets the wall's size on a body that stands in two pieces", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 4.9, 20);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a plane")));
+    must(ops.sketch.circleCenter({ center: [40, 0], radius: 3 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, operation: "join" }, meta(ops, "a piece of its own")));
+    const apart = Math.PI * 9 * 10;
+    must(thread(ops, { face, designation: "M10", modeled: true }));
+    const one = new PilotCadOps(kernel, solver);
+    must(thread(one, { face: shaft(one, 4.9, 20), designation: "M10", modeled: true }));
+    expect(rel(measured(ops).volume_mm3! - apart, measured(one).volume_mm3!)).toBeLessThan(1e-6);
+  });
+});
+
 describe("solid.thread refuses", () => {
   it("what is no round wall, does not fit it or would cut through it, and lands nothing", () => {
     const ops = new PilotCadOps(kernel, solver);

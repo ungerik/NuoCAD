@@ -153,7 +153,7 @@ export interface StepResult {
    *  each cut curve's pieces in its place (followSplits); what an edit dialog shows as picked. A sweep's `{sketch, curve}`
    *  entries stay in that form. Absent when that is its list. */
   readonly followed?: readonly (string | { readonly sketch: string; readonly curve: string })[];
-  /** Tapped solid.hole: cosmetic threads recorded by this step. Absent when not tapped. */
+  /** Tapped solid.hole and solid.thread: the threads this step records, cosmetic or modelled. Absent without one. */
   readonly threads?: readonly ThreadInfo[];
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
   readonly componentResult?:
@@ -237,7 +237,8 @@ export interface ReplayState {
   readonly contacts: readonly IntendedContact[];
   /** Each requirement on the path as this pass found it (requirements.ts), evaluated against the end of the path. */
   readonly requirements: readonly RequirementVerdict[];
-  /** Cosmetic threads recorded by tapped holes on live bodies (body name updated on rename, removed if body is gone). */
+  /** Threads recorded by tapped holes and solid.thread on live bodies (body name updated on rename, removed if body is
+   *  gone). */
   readonly threads: readonly ThreadInfo[];
   /** The looks the appearance steps on the path give (appearance.ts): bodies by maker, faces, components by id. They
    *  build no geometry. */
@@ -372,7 +373,7 @@ interface Ctx {
   appearances: Appearances;
   /** What each import step's file paints its body with, by the step (the body's maker). */
   importedPaint: Map<string, ImportedPaint>;
-  /** Cosmetic threads recorded by tapped holes so far. */
+  /** Threads recorded by tapped holes and solid.thread so far. */
   threads: ThreadInfo[];
 }
 
@@ -2711,7 +2712,7 @@ export class Replayer {
       if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
     return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
   }
 
@@ -2820,7 +2821,7 @@ export class Replayer {
       if (holder) return fail(`body name ${name} is already used by step ${holder.step}`);
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
     return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
   }
 
@@ -4243,7 +4244,7 @@ export class Replayer {
       if (holder) return failed(`body name ${name} is already used by step ${holder.step}`);
       return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
     return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
   }
 
@@ -4272,7 +4273,7 @@ export class Replayer {
       if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
       return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
     return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
   }
 
@@ -4359,7 +4360,7 @@ export class Replayer {
   private cutThreads(target: RoledBody, threads: readonly { readonly wall: ThreadWall; readonly groove: ThreadGroove; readonly plan: ThreadPlan; readonly role: string; readonly designation: string; readonly starts: number; readonly hand: "right" | "left"; readonly own: (role: string) => string }[]): { body: Body; topology: Topology; pieces: number } {
     const surfaces = this.reads.faceSurfaces(target.body);
     let sized = target;
-    const tools: RoledBody[] = [], grooves: { volume: number; turns: number; whole: boolean }[] = [];
+    const tools: RoledBody[] = [], grooves: { volume: number; runOff: number; turns: number; whole: boolean }[] = [];
     for (const t of threads) {
       const through = wallCutThrough(surfaces, t.wall, t.groove, t.plan, t.designation);
       if (through) throw new RangeError(through);
@@ -4464,7 +4465,7 @@ export class Replayer {
       if (holder) return failed(`body name ${name} is already used by step ${holder.step}`);
       return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
     }
-    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
     return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
   }
 

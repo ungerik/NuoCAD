@@ -207,7 +207,7 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.sizeBy !== "height_pitch" ? ([["Revolutions", d.revolutions]] as [string, string][]) : []),
         ...(d.sizeBy !== "pitch" ? ([["Height", d.height]] as [string, string][]) : []),
         ...(d.sizeBy !== "height" ? ([["Pitch", d.pitch]] as [string, string][]) : []),
-        ["Section", `${d.section === "square" ? "Square" : d.section === "triangular" ? "Triangular" : "Circular"} ${d.sectionSize}`],
+        ["Section", `${d.section === "square" ? "Square" : d.section === "triangle" ? "Triangular" : "Circular"} ${d.sectionSize}`],
         ...(d.clockwise ? ([["Direction", "Left Hand"]] as [string, string][]) : []),
         ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
       ];
@@ -410,7 +410,7 @@ function dialogShapeOk(d: unknown): boolean {
         && Array.isArray(d["base"]) && d["base"].length === 3 && [...d["base"], ...["diameter", "revolutions", "height", "pitch", "sectionSize", "startAngle"].map((k) => d[k])].every((t) => str(t) && (t as string).length <= 200)
         && typeof d["reversed"] === "boolean" && typeof d["clockwise"] === "boolean"
         && (d["sizeBy"] === "pitch" || d["sizeBy"] === "height" || d["sizeBy"] === "height_pitch")
-        && (d["section"] === "circular" || d["section"] === "square" || d["section"] === "triangular")
+        && (d["section"] === "circular" || d["section"] === "square" || d["section"] === "triangle")
         && (d["position"] === "inside" || d["position"] === "on_center" || d["position"] === "outside")
         && (d["pickAxis"] === undefined || typeof d["pickAxis"] === "boolean")
         && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));

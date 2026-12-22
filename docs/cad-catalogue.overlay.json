@@ -29025,7 +29025,7 @@
               "triangle"
             ],
             "default": "circular",
-            "description": "the wire's section; a triangle points away from the axis"
+            "description": "the wire's section; a triangle points at the axis"
           },
           "section_position": {
             "enum": [
