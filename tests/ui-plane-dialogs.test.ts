@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { DialogDock } from "../src/ui/dialogs/Dialogs.js";
 import { useStore } from "../src/ui/store.js";
+import { Browser, editFeature } from "../src/ui/shell/Browser.js";
 import { Timeline } from "../src/ui/shell/Timeline.js";
 import { connected, mutated } from "./ui-support.js";
 
@@ -59,5 +60,27 @@ describe("a construction plane's timeline menu", () => {
     await act(async () => del.click());
     expect(state().status).toMatchObject({ text: "Delete: the open sketch lies on Shelf. Finish the sketch first" });
     expect(state().snapshot!.planes!.map((x) => x.id)).toEqual([p]);
+  });
+});
+
+describe("a construction plane's browser row while a plane dialog is open", () => {
+  it("goes into the dialog, but not as the base of the plane being edited", async () => {
+    await connected();
+    const plane = async (base: string, name: string) =>
+      (await mutated({ op: "execute", id: "construct.plane.offset", params: { base, offset: 5, name } }, name)).feature;
+    const low = await plane("XY", "Low"), side = await plane("XZ", "Side"), high = await plane(low, "High");
+    await act(() => editFeature(high));
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(createElement(Browser)));
+    const row = (name: string) => [...host.querySelectorAll<HTMLElement>(".brow")].find((x) => x.querySelector(".label")?.textContent === name)!;
+    const base = () => (state().dialog as { base?: { ref: unknown } }).base?.ref;
+    expect(base()).toBe(low);
+    act(() => row("High").click());
+    expect(base()).toBe(low);
+    act(() => row("Side").click());
+    expect(base()).toBe(side);
+    expect(state().selection.some((x) => x.kind === "cplane" && x.step === side)).toBe(false);
   });
 });
