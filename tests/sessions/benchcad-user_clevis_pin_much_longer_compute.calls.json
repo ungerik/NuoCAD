@@ -1,0 +1,12 @@
+{
+  "description": "BenchCAD's user_clevis_pin_much_longer_compute: a clevis pin; the edit chamfers both ends, 0.4 times the pin's radius wide. The reference is tests/fixtures/benchcad/user_clevis_pin_much_longer_compute/; the edit starts at call 6.",
+  "calls": [
+    {"intent": "the pin's radius", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "radius", "value": 2.5}}},
+    {"intent": "the pin's section (BenchCAD's cylinder is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -50], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Section"}}},
+    {"intent": "a circle", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 2.5}}},
+    {"intent": "its radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$2.created.curves.0"], "type": "radius", "value": "radius"}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pin", "call": {"op": "solid.extrude", "params": {"sketch": "$1", "distance": 100, "name": "Pin"}}},
+    {"intent": "both ends chamfered", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$5", "role": "side:c1|top"}, {"step": "$5", "role": "bottom|side:c1"}], "distance": "0.4 * radius"}}}
+  ]
+}

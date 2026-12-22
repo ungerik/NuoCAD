@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together.
 
-Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 kept (core), 1 kept (optional).
+Counts: 405 candidate, 145 waiting for a command, 130 too large, 50 dropped, 13 kept (core), 5 kept (optional).
 
 ## ball_knob
 
@@ -43,7 +43,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `bearing_retainer_cap_cylinder_radius_f130` | T1 dim | candidate |  |
 | `bearing_retainer_cap_extrude_f130` | T1 dim | candidate |  |
 | `user_bearing_retainer_cap_bigger_collar` | T4 dim | too large (211 kB) |  |
-| `slope_bearing_retainer_cap_f130` | T5 slope | candidate |  |
+| `slope_bearing_retainer_cap_f130` | T5 slope | dropped | Dropped: BenchCAD's IoU (0.896) is not that of its two files, which our copy of its scorer puts 0.079 away (tests/bench/checks.ts allows 0.02). |
 | `slope_bearing_retainer_cap_f150` | T5 slope | candidate |  |
 | `slope_bearing_retainer_cap_f70` | T5 slope | candidate |  |
 | `bearing_retainer_cap_cylinder_radius_f130_compute` | T4 remove_hole | candidate |  |
@@ -150,8 +150,8 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `user_circlip_dim1` | T1 dim | candidate |  |
 | `user_circlip_dim2` | T1 dim | candidate |  |
 | `slope_circlip_f150` | T5 slope | candidate |  |
-| `slope_circlip_dim1` | T5 slope | candidate |  |
-| `slope_circlip_dim2` | T5 slope | candidate |  |
+| `slope_circlip_dim1` | T5 slope | kept (core) |  |
+| `slope_circlip_dim2` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the strip rises 0.5 mm, which at 60 degrees and 0.5 mm wide would be 0.87 mm. |
 | `user_circlip_dim2_compute` | T3 dim | candidate |  |
 | `slope_circlip_f150_rev` | T5 remove_slope | candidate |  |
 | `slope_circlip_dim1_rev` | T4 remove_slope | candidate |  |
@@ -175,9 +175,9 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 |---|---|---|---|
 | `user_clevis_pin_much_longer` | T1 dim | candidate |  |
 | `user_clevis_pin_shorter` | T1 dim | candidate |  |
-| `user_clevis_pin_thicker` | T1 dim | candidate |  |
+| `user_clevis_pin_thicker` | T1 dim | kept (optional) |  |
 | `user_clevis_pin_thinner` | T1 dim | candidate |  |
-| `user_clevis_pin_much_longer_compute` | T4 add_feature | candidate |  |
+| `user_clevis_pin_much_longer_compute` | T4 add_feature | kept (core) |  |
 | `t3med_clevis_pin` | T2 rotate | waiting for solid.move |  |
 | `t2med_clevis_pin` | T3 dim | candidate |  |
 | `t5hard_clevis_pin_T_a` | T5 rebuild | candidate |  |
@@ -252,7 +252,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `dog_bone_extrude_f150` | T1 dim | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `dog_bone_extrude_f70` | T1 dim | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `slope_dog_bone_f130` | T5 slope | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
-| `slope_dog_bone_f150` | T5 slope | candidate |  |
+| `slope_dog_bone_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the right end's bevel goes 3 mm down, the left end's 5.2 mm. |
 | `slope_dog_bone_f70` | T5 slope | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `dog_bone_extrude_f130_compute` | T4 remove_feature | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `slope_dog_bone_f130_rev` | T4 remove_slope | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
@@ -370,7 +370,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `flat_link_extrude_f150` | T1 dim | candidate |  |
 | `flat_link_extrude_f70` | T1 dim | candidate |  |
 | `slope_flat_link_f130` | T5 slope | candidate |  |
-| `slope_flat_link_f150` | T5 slope | candidate |  |
+| `slope_flat_link_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the holes' rims are bevelled, not the end caps' outer rims. |
 | `slope_flat_link_f70` | T5 slope | candidate |  |
 | `flat_link_extrude_f130_compute` | T3 dim | candidate |  |
 | `slope_flat_link_f130_rev` | T4 remove_slope | candidate |  |
@@ -421,7 +421,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `gusseted_bracket_extrude_f70` | T1 dim | candidate |  |
 | `slope_gusseted_bracket_f130` | T5 slope | candidate |  |
 | `slope_gusseted_bracket_f150` | T5 slope | candidate |  |
-| `slope_gusseted_bracket_f70` | T5 slope | candidate |  |
+| `slope_gusseted_bracket_f70` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the left edge's bevel is 6.93 mm wide on the top and 4 mm down, not the other way round (the right edge's is right). |
 | `gusseted_bracket_extrude_f70_compute` | T4 remove_feature | candidate |  |
 | `slope_gusseted_bracket_f130_rev` | T1 remove_slope | candidate |  |
 | `slope_gusseted_bracket_f150_rev` | T5 remove_slope | candidate |  |
@@ -477,10 +477,10 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `hex_nut_circle_radius_f130` | T1 dim | candidate |  |
+| `hex_nut_circle_radius_f130` | T1 dim | kept (core) |  |
 | `hex_nut_extrude_f130` | T1 dim | candidate |  |
 | `topup_rot_hex_nut_rotate_X90` | T2 rotate | waiting for solid.move |  |
-| `slope_hex_nut_f130` | T5 slope | candidate |  |
+| `slope_hex_nut_f130` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the lower rim's bevel is 8.66 mm wide on the face and 5 mm down the bore, not the other way round (the upper rim's is right). |
 | `slope_hex_nut_f150` | T5 slope | candidate |  |
 | `slope_hex_nut_f70` | T5 slope | candidate |  |
 | `hex_nut_circle_radius_f130_compute` | T4 remove_feature | candidate |  |
@@ -497,7 +497,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `hex_standoff_extrude_f130` | T1 dim | candidate |  |
 | `hex_standoff_extrude_f50` | T1 dim | candidate |  |
 | `hex_standoff_extrude_f70` | T1 dim | candidate |  |
-| `slope_hex_standoff_f130` | T5 slope | candidate |  |
+| `slope_hex_standoff_f130` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: three of the six bevels run 2 mm down the side and 1.15 mm across the top, not the other way round. |
 | `slope_hex_standoff_f50` | T5 slope | candidate |  |
 | `slope_hex_standoff_f70` | T5 slope | waiting for solid.move |  |
 | `hex_standoff_extrude_f50_compute` | T4 remove_feature | candidate |  |
@@ -571,7 +571,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `keyhole_plate_extrude_f130` | T1 dim | candidate |  |
 | `keyhole_plate_rect_a_f130` | T1 dim | candidate |  |
 | `slope_keyhole_plate_f130` | T5 slope | candidate |  |
-| `slope_keyhole_plate_f150` | T5 slope | candidate |  |
+| `slope_keyhole_plate_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the front edge's bevel goes 1 mm down and 0.58 mm across the top, not the other way round (the others are right). |
 | `slope_keyhole_plate_f70` | T5 slope | candidate |  |
 | `keyhole_plate_extrude_f130_compute` | T3 dim | candidate |  |
 | `slope_keyhole_plate_f130_rev` | T5 remove_slope | candidate |  |
@@ -780,11 +780,11 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | Record | Edit | State | Note |
 |---|---|---|---|
 | `topup_rot_pipe_flange_rotate_X90` | T2 rotate | waiting for solid.move |  |
-| `pipe_flange_bore_widen` | T4 add_hole | candidate |  |
+| `pipe_flange_bore_widen` | T4 add_hole | kept (optional) |  |
 | `pipe_flange_bore_widen_rev` | T4 remove_hole | candidate |  |
 | `t5hard_pipe_flange_U_a` | T5 rebuild | candidate |  |
 | `t3medplus_pipe_flange_compound_z45_x30` | T2 rotate | waiting for solid.move |  |
-| `t2medplus_pipe_flange_thick_one_tenth_length` | T4 dim | candidate |  |
+| `t2medplus_pipe_flange_thick_one_tenth_length` | T4 dim | kept (optional) |  |
 
 ## piston
 
@@ -840,7 +840,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `ratchet_sector_extrude_f150` | T1 dim | candidate |  |
 | `ratchet_sector_extrude_f70` | T1 dim | candidate |  |
 | `slope_ratchet_sector_f130` | T5 slope | candidate |  |
-| `slope_ratchet_sector_f150` | T5 slope | candidate |  |
+| `slope_ratchet_sector_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the bevel is 12.12 mm wide on the top and 7 mm down, not the other way round. |
 | `slope_ratchet_sector_f70` | T5 slope | candidate |  |
 | `ratchet_sector_extrude_f150_compute` | T4 add_hole | candidate |  |
 | `slope_ratchet_sector_f130_rev` | T1 remove_slope | candidate |  |
@@ -941,7 +941,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `snap_clip_extrude_f150` | T1 dim | candidate |  |
 | `topup_rot_snap_clip_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `slope_snap_clip_f130` | T5 slope | candidate |  |
-| `slope_snap_clip_f150` | T5 slope | candidate |  |
+| `slope_snap_clip_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the bevel goes 0.4 mm down and 0.69 mm across the top, not the other way round. |
 | `slope_snap_clip_f70` | T5 slope | candidate |  |
 | `snap_clip_extrude_f130_compute` | T3 dim | candidate |  |
 | `slope_snap_clip_f130_rev` | T1 remove_slope | candidate |  |
@@ -1012,7 +1012,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 | `star_blank_extrude_f130` | T1 dim | candidate |  |
 | `star_blank_extrude_f150` | T1 dim | candidate |  |
 | `star_blank_extrude_f70` | T1 dim | candidate |  |
-| `slope_star_blank_f130` | T5 slope | candidate |  |
+| `slope_star_blank_f130` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the bevels go 3 mm down, which at 60 degrees and 3 mm wide would be 5.2 mm. |
 | `slope_star_blank_f150` | T5 slope | candidate |  |
 | `slope_star_blank_f70` | T5 slope | waiting for solid.move |  |
 | `star_blank_extrude_f130_compute` | T4 remove_feature | candidate |  |
@@ -1025,7 +1025,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_stepped_shaft_hex_socket` | T4 add_feature | candidate |  |
+| `topup_stepped_shaft_hex_socket` | T4 add_feature | kept (optional) |  |
 | `topup_stepped_shaft_hex_socket_rev` | T4 remove_feature | candidate |  |
 | `topup_stepped_shaft_top_slot` | T4 add_slot | candidate |  |
 | `topup_stepped_shaft_top_slot_rev` | T4 remove_slot | candidate |  |
@@ -1142,7 +1142,7 @@ Counts: 424 candidate, 145 waiting for a command, 130 too large, 39 dropped, 9 k
 |---|---|---|---|
 | `topup_rot_turnbuckle_rotate_Y90` | T2 rotate | waiting for solid.move |  |
 | `topup_rot_turnbuckle_rotate_Z90` | T2 rotate | waiting for solid.move |  |
-| `topup_rm_turnbuckle_remove_chamfer` | T4 remove_chamfer | candidate |  |
+| `topup_rm_turnbuckle_remove_chamfer` | T4 remove_chamfer | kept (core) |  |
 | `t2med_turnbuckle` | T3 dim | candidate |  |
 | `t5hard_turnbuckle_V_a` | T5 rebuild | candidate |  |
 

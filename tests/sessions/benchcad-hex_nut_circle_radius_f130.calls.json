@@ -1,0 +1,15 @@
+{
+  "description": "BenchCAD's hex_nut_circle_radius_f130: a hexagonal nut, bored, its six upright edges chamfered; the edit widens the bore. The reference is tests/fixtures/benchcad/hex_nut_circle_radius_f130/; the edit starts at call 9.",
+  "calls": [
+    {"intent": "the nut's outline", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Outline"}}},
+    {"intent": "a hexagon 75.06 across its corners", "call": {"op": "sketch.edit", "command": "sketch.polygon.inscribed", "params": {"center": [0, 0], "diameter": 75.06, "sides": 6, "angle": 0}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the nut", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 34, "name": "Nut"}}},
+    {"intent": "the bore, on the top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Bore"}}},
+    {"intent": "radius 21", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 21}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the bore, through the nut", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 34, "direction": "negative", "operation": "cut"}}},
+    {"intent": "the six upright edges chamfered", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$3", "role": "side:l1|side:l2"}, {"step": "$3", "role": "side:l2|side:l3"}, {"step": "$3", "role": "side:l3|side:l4"}, {"step": "$3", "role": "side:l4|side:l5"}, {"step": "$3", "role": "side:l5|side:l6"}, {"step": "$3", "role": "side:l1|side:l6"}], "distance": 2}}},
+    {"intent": "a radius of 27.3", "call": {"op": "amend", "stepId": "$5", "params": {"radius": 27.3}}}
+  ]
+}

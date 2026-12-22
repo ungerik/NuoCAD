@@ -1,0 +1,10 @@
+{
+  "record_id": "hex_nut_circle_radius_f130",
+  "family": "hex_nut",
+  "standard": "ISO 4032",
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "Increase the inner cylinder circle radius from 21.0 to 27.3.",
+  "iou": 0.6273684210526316,
+  "edit_from": 9
+}

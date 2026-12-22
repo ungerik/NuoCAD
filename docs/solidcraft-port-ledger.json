@@ -4545,7 +4545,7 @@
       "status": "ported",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: distance on both faces, distance2 along the second, or angle (degrees) to the first, flip; edges by {step, role|index} or {all: step}; the first face faces up most (+Z), once per tangent chain, as upstream; decision: where both faces lean alike the face whose role sorts first is taken (upstream goes by its kernel's face order, which an amend moves); tangent_chain: false, point picks, body and name refused; every edge of a chain names its bevel <step>:blend(<edge>); verified against oracle cases 08-chamfer, 34-chamfer-then-fillet and 95-plate-rounded-top-chamfer, tests/chamfer.test.ts, tests/ui-chamfer.test.ts and recorded session chamfer; no BenchCAD cases yet (its corpus is not on main)"
+      "notes": "b01cd9515700: distance on both faces, distance2 along the second, or angle (degrees) to the first, flip; edges by {step, role|index} or {all: step}; the first face faces up most (+Z), once per tangent chain, as upstream; decision: where both faces lean alike the face whose role sorts first is taken (upstream goes by its kernel's face order, which an amend moves); tangent_chain: false, point picks, body and name refused; every edge of a chain names its bevel <step>:blend(<edge>); verified against oracle cases 08-chamfer, 34-chamfer-then-fillet and 95-plate-rounded-top-chamfer, tests/chamfer.test.ts, tests/ui-chamfer.test.ts and recorded session chamfer; BenchCAD cases in tests/fixtures/benchcad (core: user_clevis_pin_much_longer_compute, slope_circlip_dim1, hex_nut_circle_radius_f130, topup_rm_turnbuckle_remove_chamfer)"
     },
     {
       "id": "solid.coil",

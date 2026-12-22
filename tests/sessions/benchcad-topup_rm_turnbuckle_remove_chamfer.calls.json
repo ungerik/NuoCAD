@@ -1,0 +1,27 @@
+{
+  "description": "BenchCAD's topup_rm_turnbuckle_remove_chamfer: a turnbuckle: a bar with chamfered long edges, a boss at each end and two slots across; the edit retracts the chamfer, under everything built after it. The reference is tests/fixtures/benchcad/topup_rm_turnbuckle_remove_chamfer/; the edit starts at call 21.",
+  "calls": [
+    {"intent": "the bar's outline (BenchCAD's box is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -14.3], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Bar"}}},
+    {"intent": "109 x 28.6", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-54.5, -14.3], "p1": [54.5, 14.3]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the bar", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 28.6, "name": "Turnbuckle"}}},
+    {"intent": "its four long edges chamfered", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$3", "role": "side:l1|top"}, {"step": "$3", "role": "side:l3|top"}, {"step": "$3", "role": "bottom|side:l1"}, {"step": "$3", "role": "bottom|side:l3"}], "distance": 2}}},
+    {"intent": "the boss at one end, across X", "call": {"op": "sketch.create", "params": {"plane": {"origin": [-80, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}, "name": "Left boss"}}},
+    {"intent": "radius 11", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 11}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "30 long, reaching into the bar", "call": {"op": "solid.extrude", "params": {"sketch": "$5", "distance": 30, "operation": "join"}}},
+    {"intent": "the boss at the other end, across X", "call": {"op": "sketch.create", "params": {"plane": {"origin": [50, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}, "name": "Right boss"}}},
+    {"intent": "radius 11", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 11}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "30 long, reaching into the bar", "call": {"op": "solid.extrude", "params": {"sketch": "$9", "distance": 30, "operation": "join"}}},
+    {"intent": "the slot from top to bottom", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -15.3], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Upright slot"}}},
+    {"intent": "75 x 17.16", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-37.5, -8.58], "p1": [37.5, 8.58]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the slot, through the bar", "call": {"op": "solid.extrude", "params": {"sketch": "$13", "distance": 30.6, "operation": "cut"}}},
+    {"intent": "the slot from side to side", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -8.58], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Level slot"}}},
+    {"intent": "75 x 30.6", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-37.5, -15.3], "p1": [37.5, 15.3]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the slot, through the bar", "call": {"op": "solid.extrude", "params": {"sketch": "$17", "distance": 17.16, "operation": "cut"}}},
+    {"intent": "sharp edges", "call": {"op": "retract", "stepId": "$4"}}
+  ]
+}

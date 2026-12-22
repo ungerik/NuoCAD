@@ -1,0 +1,10 @@
+{
+  "record_id": "t2medplus_pipe_flange_thick_one_tenth_length",
+  "family": "pipe_flange",
+  "standard": "ASME B16.5",
+  "category": "T4",
+  "edit_type": "dim",
+  "instruction": "Set the plate thickness equal to one tenth of the plate length; the plate length, width, bore, fillet, and bolt holes are unchanged.",
+  "iou": 0.704932,
+  "edit_from": 22
+}

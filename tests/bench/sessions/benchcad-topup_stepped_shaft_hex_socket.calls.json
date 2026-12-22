@@ -1,0 +1,17 @@
+{
+  "description": "BenchCAD's topup_stepped_shaft_hex_socket: a shaft of two steps; the edit adds a hexagonal blind recess in its top. The reference is tests/fixtures/benchcad/topup_stepped_shaft_hex_socket/; the edit starts at call 8.",
+  "calls": [
+    {"intent": "the wide step's section (BenchCAD's cylinder is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -5.6], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Wide"}}},
+    {"intent": "radius 22.7", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 22.7}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the wide step", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 11.2, "name": "Shaft"}}},
+    {"intent": "the narrow step, on the wide one", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Narrow"}}},
+    {"intent": "radius 9.2", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 9.2}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the narrow step, 24.1 long", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 24.1, "operation": "join"}}},
+    {"intent": "the socket, on the shaft's top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$7", "role": "$7.faces.4.role"}}, "name": "Socket"}}},
+    {"intent": "a hexagon 9.08 across its corners", "call": {"op": "sketch.edit", "command": "sketch.polygon.inscribed", "params": {"center": [0, 0], "diameter": 9.08, "sides": 6, "angle": 0}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the socket, 8 deep", "call": {"op": "solid.extrude", "params": {"sketch": "$8", "distance": 8, "direction": "negative", "operation": "cut"}}}
+  ]
+}

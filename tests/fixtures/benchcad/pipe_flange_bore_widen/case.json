@@ -1,0 +1,10 @@
+{
+  "record_id": "pipe_flange_bore_widen",
+  "family": "pipe_flange",
+  "standard": "ASME B16.5",
+  "category": "T4",
+  "edit_type": "add_hole",
+  "instruction": "Add a central cylindrical through-cut with a 35.00 mm radius through the rectangular plate.",
+  "iou": 0.9099621689785624,
+  "edit_from": 4
+}

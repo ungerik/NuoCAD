@@ -98,7 +98,12 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
   live preview; Edit Feature, the timeline and replays show it.
 - **Tests:** upstream's oracle cases `08-chamfer`, `34-chamfer-then-fillet` and `95-plate-rounded-top-chamfer` at 1e-6,
   `tests/chamfer.test.ts`, `tests/ui-chamfer.test.ts`, the recorded session `chamfer` and a step in the `solid-modeling`
-  demo. No BenchCAD cases yet: their corpus is not on `main`.
+  demo. Eight more BenchCAD cases: four in the core set (a clevis pin and a circlip that get a chamfer, a hexagonal
+  nut whose bore widens under one, a turnbuckle that loses one) and four optional. Every body matches BenchCAD's STEP file
+  within 1e-8 relative. No case has two different distances: BenchCAD's files for those contradict their
+  instructions (`tests/fixtures/benchcad/selection.md`).
+- **The BenchCAD checks** name a face by the step that made its body also where a fillet or chamfer follows with no
+  boolean between; they had reported such faces as lost.
 
 ## Unreleased: the T3 Code UI stack and themes (stages T0 to T5) (2026-12-21)
 

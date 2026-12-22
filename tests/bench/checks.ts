@@ -87,10 +87,11 @@ const STEP_ID = "[0-9A-Z]{26}";
 /** A position number in a role, alone or inside another (`blend(face:3|…)`): POSITIONAL_ROLE of src/ops/cadops.ts. */
 const POSITIONAL = /(^|[:|(])(face|edge|vertex):\d+(?=$|[|)#])/;
 /** A face's lasting name: the step that made its body, and its role on it. A later step that keeps the face reports it as
- *  its own, with the maker in the role (`<maker>:top`). Null for a role that counts by position, which names nothing. */
-function faceName(ref: { readonly step: string; readonly role?: string }): string | null {
-  if (ref.role === undefined || POSITIONAL.test(ref.role)) return null;
-  return new RegExp(`^${STEP_ID}:`).test(ref.role) ? ref.role : `${ref.step}:${ref.role}`;
+ *  its own: a boolean with the maker in the role (`<maker>:top`), a fillet or chamfer of a body no boolean changed with
+ *  the plain role (`top`). Null for a role that counts by position, which names nothing. */
+function faceName(maker: string, role: string | undefined): string | null {
+  if (role === undefined || POSITIONAL.test(role)) return null;
+  return new RegExp(`^${STEP_ID}:`).test(role) ? role : `${maker}:${role}`;
 }
 
 /** The design after the recording's calls before `upTo` (after all of them without it), which steps asked since `from`. */
@@ -108,7 +109,7 @@ function build(file: string, { upTo, from = 0 }: { readonly upTo?: number; reado
   const ops = player.at(entries, count);
   const state = ops.getState();
   expect(state.bodies.map((b) => b.name), "one body").toHaveLength(1);
-  const { body } = [...(ops as unknown as { state: ReplayState }).state.bodies.values()][0]!;
+  const { body, maker } = [...(ops as unknown as { state: ReplayState }).state.bodies.values()][0]!;
 
   const callOf = new Map<string, number>();
   let next = 0;
@@ -116,7 +117,7 @@ function build(file: string, { upTo, from = 0 }: { readonly upTo?: number; reado
     const entry = yes ? entries[next++]! : null;
     if (entry?.kind === "op") callOf.set(entry.stepId, i);
   });
-  const names = ops.displayBodies().flatMap((b) => (b.topology?.faces ?? []).map((f) => faceName({ step: b.step, role: f.role }))).filter((n) => n !== null);
+  const names = ops.displayBodies().flatMap((b) => (b.topology?.faces ?? []).map((f) => faceName(maker, f.role))).filter((n) => n !== null);
   const faces = names.map((n) => n.replace(new RegExp(STEP_ID, "g"), (id) => (callOf.has(id) ? `$${callOf.get(id)}` : id))).sort();
   return { state, body, faces, asked: [...asked].sort() };
 }

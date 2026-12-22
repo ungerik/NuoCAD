@@ -694,14 +694,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   edit records of that family that change or add it, held to BenchCAD's STEP files by the plan's checks 1 to 6. The
   lift script then moves those records from "waiting for `<command>`" to kept in `selection.md`; the corpus and its scorer
   are built (2026-12-22), and `tests/fixtures/benchcad/README.md` says how to add a case.
-  - **P1 `solid.chamfer`: the BenchCAD cases are open; the command is ported** (2026-12-22, solidcraft `b01cd951`:
-    equal distance, two distances, distance and angle, `flip`, the tangent chain; `CHANGELOG.md`). It was the largest
+  - **P1 `solid.chamfer`: ported, with its BenchCAD cases** (2026-12-22, solidcraft `b01cd951`: equal distance, two
+    distances, distance and angle, `flip`, the tangent chain; `CHANGELOG.md`). It was the largest
     gap: **5,010 parts in 64 families**, and every part of `clevis_pin`, `dowel_pin`, `handwheel`, `sprocket` and
-    `double_simplex_sprocket`; 159 edit records (T4 add or remove a feature 48, T5 rebuild 63). Once the corpus is on
-    `main`, add: one original from each of `clevis_pin`, `hex_nut`, `pipe_flange` and `stepped_shaft`, the T1 records of
-    `clevis_pin` (`user_clevis_pin_thicker`: its radius under the chamfer), a chamfer added
-    (`user_clevis_pin_much_longer_compute`, `user_bearing_retainer_cap_bigger_collar`) and one removed
-    (`topup_rm_turnbuckle_remove_chamfer`). **Left of the feature itself:**
+    `double_simplex_sprocket`; 159 edit records (T4 add or remove a feature 48, T5 rebuild 63). In the core set: a
+    chamfer added (`user_clevis_pin_much_longer_compute`, `slope_circlip_dim1`), kept under an edit
+    (`hex_nut_circle_radius_f130`) and removed (`topup_rm_turnbuckle_remove_chamfer`); optional:
+    `t2medplus_pipe_flange_thick_one_tenth_length` (a chamfered flange), and `user_clevis_pin_thicker`,
+    `pipe_flange_bore_widen` and `topup_stepped_shaft_hex_socket`, whose parts have no chamfer. **Not covered by a
+    case:** two different distances (all 11 forward records that use them and are under 200 kB are dropped, 10 because
+    BenchCAD's STEP file contradicts its instruction; `selection.md` says how), and
+    `user_bearing_retainer_cap_bigger_collar` (its STEP files are over 200 kB). **Left of the feature itself:**
     - `tangent_chain: false` (only the picked edge) is refused by name: OCCT always chamfers the whole chain.
     - Point picks, `{body, index}` picks and `body` are refused as `solid.fillet`'s are (references name edges).
     - A chamfer larger than a face beside its edge fails naming the edge; upstream carries some of these onto the next
@@ -801,7 +804,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Feature | Upstream units `not_started` | Units | BenchCAD: parts (families); edit records | Priority |
 |---|---|---|---|---|
 | **BenchCAD's parts need these** | | | | |
-| Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts; its BenchCAD cases are open above) | P3 |
+| Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Move, rotate or copy a whole body | `solid.move`, `Move` (feature), `solid.align`, `Align` (feature) | 4 | none blocked; 115 edits (103 of the 104 T2, whole-part transforms) | P2 |
 | Helix: coil, modelled thread | `solid.coil`, `Coil` (feature), `solid.thread`, `Thread` (feature), `model.threads` | 5 | 405 (4); 13 edits. Also `solid.hole` `modeled: true` (Hole is ported, the parameter is not) | P2 |
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |

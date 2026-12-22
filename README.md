@@ -196,10 +196,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, recorded
-  `.nuocad` sessions checked against golden files on every run, and ten parts of the public BenchCAD dataset, built and
+  `.nuocad` sessions checked against golden files on every run, and eighteen parts of the public BenchCAD dataset, built and
   edited with NuoCAD's commands and compared with its STEP files
-  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); nine run every time, the slower one with
-  `scripts/test.sh --bench`).
+  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); thirteen run every time, the others
+  with `scripts/test.sh --bench`).
 
 ### Planned / in progress
 

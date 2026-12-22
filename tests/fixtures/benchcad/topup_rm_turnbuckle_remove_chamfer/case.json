@@ -1,0 +1,16 @@
+{
+  "record_id": "topup_rm_turnbuckle_remove_chamfer",
+  "family": "turnbuckle",
+  "standard": "DIN 1480",
+  "category": "T4",
+  "edit_type": "remove_chamfer",
+  "instruction": "Remove the chamfer from the turnbuckle edges.",
+  "iou": 0.9704918032786886,
+  "edit_from": 21,
+  "lost_faces": [
+    "$4:blend(bottom|side:l1)",
+    "$4:blend(bottom|side:l3)",
+    "$4:blend(side:l1|top)",
+    "$4:blend(side:l3|top)"
+  ]
+}
