@@ -86,8 +86,10 @@ const callsOf = (file: string) => file.replace(/\.nuocad$/, ".calls.json");
  *  take every other recording's checks in the file with it. */
 function leftSteps(file: string): boolean {
   try {
-    const { log } = load(file);
-    return historyOf(log.entries, "path").length < log.entries.length;
+    const { log, entries } = load(file);
+    const path = historyOf(log.entries, "path");
+    // Entry by entry: a path of the same length in another order is not the log.
+    return path.length !== entries.length || path.some((e, i) => e !== entries[i]);
   } catch {
     return true;
   }
