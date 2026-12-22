@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together.
 
-Counts: 490 candidate, 153 too large, 50 dropped, 31 waiting for a command, 19 kept (core), 5 kept (optional).
+Counts: 401 candidate, 145 waiting for a command, 130 too large, 51 dropped, 16 kept (core), 5 kept (optional).
 
 ## ball_knob
 
@@ -712,9 +712,9 @@ Counts: 490 candidate, 153 too large, 50 dropped, 31 waiting for a command, 19 k
 |---|---|---|---|
 | `pan_head_screw_circle_radius_f90` | T4 dim | candidate |  |
 | `pan_head_screw_circle_radius_f130` | T1 dim | candidate |  |
-| `pan_head_screw_extrude_f130` | T1 dim | candidate |  |
+| `pan_head_screw_extrude_f130` | T1 dim | kept (core) |  |
 | `t3med_pan_head_screw` | T2 rotate | candidate |  |
-| `t2med_pan_head_screw` | T3 dim | candidate |  |
+| `t2med_pan_head_screw` | T3 dim | kept (core) |  |
 | `t5hard_pan_head_screw_U_a` | T5 rebuild | waiting for solid.coil, solid.thread (a helix) |  |
 
 ## parallel_key
@@ -1040,7 +1040,7 @@ Counts: 490 candidate, 153 too large, 50 dropped, 31 waiting for a command, 19 k
 | `t_pipe_fitting_cylinder_radius_f130` | T1 dim | candidate |  |
 | `topup_rot_t_pipe_fitting_rotate_X90` | T2 rotate | candidate |  |
 | `t_pipe_fitting_cylinder_radius_f130_compute` | T4 remove_feature | candidate |  |
-| `t_pipe_fitting_cylinder_radius_f90_rev` | T1 rotate | candidate |  |
+| `t_pipe_fitting_cylinder_radius_f90_rev` | T1 rotate | dropped | Dropped: OCCT measures its crossing cylinders to 3e-5 only (by hand the original is 109113.108 mm3, BenchCAD's file measures 109110.419, NuoCAD's part 109116.250), its booleans disagree by as much, and the file rounds the branch's place to 4 decimals. The edit itself works, as one amend of an angled plane. |
 | `t3med_t_pipe_fitting` | T2 rotate | candidate |  |
 | `t2med_t_pipe_fitting` | T3 dim | candidate |  |
 | `t5hard_t_pipe_fitting_U_a` | T5 rebuild | too large (218 kB) |  |
@@ -1065,7 +1065,7 @@ Counts: 490 candidate, 153 too large, 50 dropped, 31 waiting for a command, 19 k
 | `table_box_z_f130` | T1 dim | candidate |  |
 | `table_box_x_f130_compute` | T4 remove_feature | candidate |  |
 | `t3med_table` | T2 rotate | candidate |  |
-| `t2med_table` | T3 dim | candidate |  |
+| `t2med_table` | T3 dim | kept (core) |  |
 | `t5hard_table_U_a` | T5 rebuild | candidate |  |
 
 ## taper_pin

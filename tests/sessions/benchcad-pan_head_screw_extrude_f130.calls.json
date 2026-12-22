@@ -1,0 +1,19 @@
+{
+  "description": "BenchCAD's pan_head_screw_extrude_f130: a screw with a slotted head, the slot's floor on a construction plane 1 mm under the head's top; the edit moves that plane up to 0.4 mm. The reference is tests/fixtures/benchcad/pan_head_screw_extrude_f130/; the edit starts at call 13.",
+  "calls": [
+    {"intent": "the shank's outline", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Shank"}}},
+    {"intent": "radius 1.25", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 1.25}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the shank", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 6, "name": "Screw"}}},
+    {"intent": "the head's outline, on the shank's end", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Head"}}},
+    {"intent": "radius 2.5", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 2.5}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the head", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 1.5, "operation": "join"}}},
+    {"intent": "the slot's floor, 1 mm under the head's top", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": {"face": {"step": "$7", "role": "$7.faces.2.role"}}, "offset": -1, "name": "Slot floor"}}},
+    {"intent": "the slot", "call": {"op": "sketch.create", "params": {"plane": "$8", "name": "Slot"}}},
+    {"intent": "0.6 wide, across the head", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-2.7, -0.3], "p1": [2.7, 0.3]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "cut upwards out of the head", "call": {"op": "solid.extrude", "params": {"sketch": "$9", "through_all": true, "operation": "cut"}}},
+    {"intent": "a slot 0.4 mm deep", "call": {"op": "amend", "stepId": "$8", "params": {"offset": -0.4}}}
+  ]
+}

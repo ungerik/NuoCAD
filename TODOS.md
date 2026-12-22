@@ -738,12 +738,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
     with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
     the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
-  - **P2 offset and angled construction planes: the commands are ported (2026-12-22), their BenchCAD cases are not.**
-    CadQuery's `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are
-    `construct.plane.offset` and `construct.plane.at_angle`; what the port left is in "Construction planes: what the
-    2026-12-22 port left". Open until the corpus is on `main` (`tests/fixtures/benchcad/`): the T1 and T3 records whose
-    edit moves such a plane (found by B2, the plan's step that reads the edit records; until then they are made with
-    explicit frames), re-recorded on construction planes so the edit is one amend.
+  - **P2 offset and angled construction planes: done 2026-12-22, commands and cases.** CadQuery's
+    `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are `construct.plane.offset` and
+    `construct.plane.at_angle`; what the port left is in "Construction planes: what the 2026-12-22 port left". The
+    cases whose edit moves an offset plane: `pan_head_screw_extrude_f130` (T1, the slot's depth),
+    `t2med_pan_head_screw` (T3, the shank from the head) and `t2med_table` (T3, the legs from the top's length). No
+    case turns an angled plane: the one record that does, `t_pipe_fitting_cylinder_radius_f90_rev`, is dropped in
+    `selection.md` with the reason, so `tests/construct-plane.test.ts` holds that command alone.
   - **P3 twist on `solid.sweep`** (upstream's `twist?`, in "a face profile, a path of body edges, twist, scale,
     guide rails" not ported): CadQuery's `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records.
     Lands with: one `twisted_drill` original, `twisted_drill_circle_radius_f130` (T1) and
@@ -922,7 +923,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `sketch.project` of a plane, trims and mirrors, an extrude's To Object, and Measure.
   - **In the view:** the distance arrow and the angle handle on the plane; a sketch's 3D wire points as `through`;
     `view.plane_size` (a plane's own size, dragged by its corners); upstream's list of everything under the pointer, to
-    choose a face behind the plane a click takes (hide the plane by its eye). A sketch whose face is gone is rebound to another face in the app; to a plane only by an agent's `resolve`.
+    choose a face behind the plane a click takes (hide the plane by its eye).
+  - **A sketch whose face is gone** is answered with another flat face, not with a plane, by a person and an agent alike;
+    once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
   - **For agents:** `view.pick` answers a body's faces, edges and corners, never a plane, because its hit names a body. The
     planes are in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`).
 - **Why:** a sketch at a distance or an angle follows its parent; these are the ways upstream has beyond that.
