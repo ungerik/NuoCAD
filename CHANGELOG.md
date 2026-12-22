@@ -4,7 +4,7 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: CI's checks over five runners, and no rebuild twice (2026-12-22)
+## CI's checks over five runners, and no rebuild twice (2026-12-22)
 
 A pull request's check had grown from 5 to 10 to 16 minutes in five days. This is no port iteration, so it names no
 solidcraft commit.
@@ -18,11 +18,12 @@ solidcraft commit.
   end, which its own first step is; the final-path check of the recordings that never went back, whose path is the whole
   log; and `tests/params-schema.test.ts` recording every session again to read the calls the committed log holds.
 - **The doc checks' 31 fixture cases run beside the others** (`scripts/tests/run.sh` expect_later), each on a scratch copy
-  of its own, at most one per processor.
+  of its own, at most one per processor and eight at once.
 - **`main` is checked once per push**, by `deploy.yml` before its release; `docs-check.yml` runs on pull requests only,
-  where a new push ends the run of the one before it.
+  where a new push ends the run of the one before it. A push to `main` that a newer one replaces while it waits gets no
+  run of its own.
 
-## Unreleased: BenchCAD's parts as test cases (B0 to B2) (2026-12-22)
+## BenchCAD's parts as test cases (B0 to B2) (2026-12-22)
 
 Steps **B0** to **B2** of `docs/plans/2026-12-21-benchcad-corpus.md`: parts NuoCAD did not design, built and edited with
 NuoCAD's commands and held exactly to reference STEP files. This is no port iteration, so it names no solidcraft commit.
@@ -42,7 +43,7 @@ NuoCAD's commands and held exactly to reference STEP files. This is no port iter
   extrude's top, its bottom or the hole's wall may ask for its face again, or stand on the cap where it stood on the wall.
 - `scripts/project-node.mjs` runs `scripts/project.ts` on Node, for recordings whose numbers Bun rounds differently.
 
-## Unreleased: a sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)
+## A sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)
 
 Create Sketch on a body's face now brings the face's edges in, so lines snap to its corners, edges and middles. Ported
 from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`sketch.rs` sketch_on_plane, `sketch_project.rs`
@@ -65,7 +66,7 @@ auto_project_face, `browser.rs` redefine_in_place, `prefs/sketch.rs`).
   the link there; NuoCAD's dimensions replay and would move freed curves. When the face is lost, answering the sketch's
   conflict answers the outline's too.
 
-## Unreleased: constraint tools pick a body's edges and corners, ported from b01cd951 (2026-12-22)
+## Constraint tools pick a body's edges and corners, ported from b01cd951 (2026-12-22)
 
 A tester's report: in a sketch on a body's face, MidPoint did nothing on the face's own edges. The command took them
 already; the tools looked for the open sketch's entities only. Ported from solidcraft
@@ -81,7 +82,7 @@ already; the tools looked for the open sketch's entities only. Ported from solid
 - **A component placed more than once:** the edges and corners of its first placement alone, which is where a constraint
   reads them. A click on another placement says so.
 
-## Unreleased: angle dimensions drawn at their corner (2026-12-22)
+## Angle dimensions drawn at their corner (2026-12-22)
 
 Reported by a tester on an octagon: some angles' arcs stood outside the corner they measure. The drawing of angles is
 now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_reach` and `dim_layout_sized`'s
@@ -93,7 +94,7 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
   also when the two lines do not meet (#15610).
 - **An angle too narrow for its arrows** has them outside, pointing in. An unplaced text sits 48 px out (was 40).
 
-## Unreleased: chamfers on a solid's edges (`solid.chamfer`), ported from b01cd951 (2026-12-22)
+## Chamfers on a solid's edges (`solid.chamfer`), ported from b01cd951 (2026-12-22)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). Step 3 of
 `docs/plans/2026-11-14-workshop-plate-slice.md` and the largest gap BenchCAD's parts showed (5,010 of 17,900 need it).
@@ -142,7 +143,7 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
 - **The BenchCAD checks** name a face by the step that made its body also where a fillet or chamfer follows with no
   boolean between; they had reported such faces as lost.
 
-## Unreleased: the T3 Code UI stack and themes (stages T0 to T5) (2026-12-21)
+## The T3 Code UI stack and themes (stages T0 to T5) (2026-12-21)
 
 Stages **T0** to **T5** of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, a new plan with the owner's decisions of
 2026-12-21 (T3 Code's MIT stack and theme engine replace the hand-written stylesheet, CAD geometry colours stay fixed
@@ -187,7 +188,7 @@ commit.
 - **Chat dock seam (T5, `src/ui/shell/SideDock.tsx`):** a collapsible, resizable right-side dock, off until embedded
   chat lands, with the porting checklist in the plan.
 
-## Unreleased: Help › MCP Tutorial, and MCP easy to find in Preferences (2026-12-21)
+## Help › MCP Tutorial, and MCP easy to find in Preferences (2026-12-21)
 
 Connecting an agent (Claude Code, Codex, Antigravity or any MCP client) to NuoCAD now has a guide inside the app,
 written for the edition it runs in. This is not a port iteration, so it names no solidcraft commit.
@@ -207,7 +208,7 @@ written for the edition it runs in. This is not a port iteration, so it names no
   button no longer start a voice note, and a note already running still stops. The tutorial's copied commands quote
   the endpoint URL as one shell word, and its install command includes the MCP SDK the plugin needs.
 
-## Unreleased: the desktop edition (Electron, steps EL1 to EL6) (2026-12-20)
+## The desktop edition (Electron, steps EL1 to EL6) (2026-12-20)
 
 Steps **EL1** to **EL6** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
 (macOS, Windows and Linux builds from GitHub Releases, macOS signed, updates installed in place, the first release
@@ -326,7 +327,7 @@ app). EL6 is step V6 of `docs/plans/2026-12-18-agent-views.md`. Not a port itera
   an agent's call (`tests/electron.test.ts`, `NUOCAD_SMOKE_AGENT_PORT`), and the bridge's upper bound and too-large
   answer (`tests/bridge-long-calls.test.ts`); by hand, Claude Code and Codex against the window.
 
-## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
+## Linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A3a (linked STEP
 files)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 54 to 57, section "Linked files (A3)", what
@@ -384,7 +385,7 @@ the build settled in "A3a as built"). Upstream: `crates/engine/src/cmd/component
   `component.links` answers `read_at`, the timestamp of the import's insert or latest amend (`changedAt`, which also
   advances on a non-file amend such as a rename).
 
-## Unreleased: references across components (step A2, with its frame mapping, and the STEP case), ported from b01cd951 (2026-12-20)
+## References across components (step A2, with its frame mapping, and the STEP case), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). The part of step **A2
 (references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 61 to 63), with
@@ -572,7 +573,7 @@ STEP case is built on X1 and X2. Paste New of moved work (decision 68, steps PN1
   Tests in `tests/cross-component.test.ts`; session `tests/sessions/cross-component-kept-edits` (new) replays the first
   two.
 
-## Unreleased: surfaces slice T5 (fair and match), ported from b01cd951 (2026-12-20)
+## Surfaces slice T5 (fair and match), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements the portable part of
 slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
@@ -622,7 +623,7 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
 - **CI's check may run 20 minutes** (`.github/workflows/docs-check.yml`, was 15): with the surfaces slices' recordings
   it takes 12 to 13 minutes on a slow runner, and runners vary by a third from run to run.
 
-## Unreleased: surfaces slice T4 (ruled, blend, boundary, surface fillet and chamfer), ported from b01cd951 (2026-12-20)
+## Surfaces slice T4 (ruled, blend, boundary, surface fillet and chamfer), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements slice **T4** of
 `docs/plans/2026-12-07-surfaces.md` (the surfaces that shape across or between bodies).
@@ -656,7 +657,7 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
 - **Tests and sessions:** `tests/surface-shape.test.ts` (upstream's oracle areas), the recorded session
   `tests/sessions/surface-shape`, the demo `demos/shaping-between-bodies` (Surface modeling).
 
-## Unreleased: surfaces slice T3 (sweep and loft), ported from b01cd951 (2026-12-20)
+## Surfaces slice T3 (sweep and loft), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Completes slice **T3** of
 `docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, each with its `solid.*` twin).
@@ -687,7 +688,7 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
 - **Tests and sessions:** `tests/sweep-loft.test.ts` (closed-form volumes and areas; its `solid.sweep` cases now
   check main's sweep), the recorded session `tests/sessions/sweep-loft`, the demo `demos/sweeping-and-lofting` (Solid modeling).
 
-## Unreleased: surfaces slice T3 (revolve), ported from b01cd951 (2026-12-20)
+## Surfaces slice T3 (revolve), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements the revolve part of
 slice **T3** of `docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, each with its `solid.*` twin).
@@ -708,7 +709,7 @@ slice **T3** of `docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, ea
 - **Tests and sessions:** `tests/revolve.test.ts` (Pappus volumes and areas), the recorded session
   `tests/sessions/revolve`, the demo `demos/turning-profiles` (Solid modeling).
 
-## Unreleased: surfaces slice T2 (trim, untrim, extend), ported from b01cd951 (2026-12-20)
+## Surfaces slice T2 (trim, untrim, extend), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements slice **T2** of
 `docs/plans/2026-12-07-surfaces.md` (the surface editing tools).
@@ -733,7 +734,7 @@ slice **T3** of `docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, ea
 - **Tests and sessions:** `tests/surface-edit.test.ts` (upstream's oracle areas), the recorded session
   `tests/sessions/surface-edit`, the demo `demos/trimming-surfaces` (Surface modeling).
 
-## Unreleased: surfaces slice T1 (the import tools), ported from b01cd951 (2026-12-20)
+## Surfaces slice T1 (the import tools), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements slice **T1** of
 `docs/plans/2026-12-07-surfaces.md` (the tools for imported open shells; steps S3 and S4 were reordered into slices
@@ -758,7 +759,7 @@ once STEP import was on main: see T5.
 - **Tests and sessions:** `tests/surface-tools.test.ts`, the recorded session `tests/sessions/surface-tools`, the demo
   `demos/closing-a-shell` (Surface modeling).
 
-## Unreleased: an agent starts without the app and moves into it (2026-12-20)
+## An agent starts without the app and moves into it (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V10 of `docs/plans/2026-12-18-agent-views.md`, after
 upstream's auto mode of `solidcraft-cli mcp`.
@@ -773,7 +774,7 @@ upstream's auto mode of `solidcraft-cli mcp`.
   falling back to a design of its own. `--headless` never moves.
 - **`GET /mcp/status`** tells a local program whether a tab is linked.
 
-## Unreleased: the bridge finds a free port, and the app finds the bridge (2026-12-20)
+## The bridge finds a free port, and the app finds the bridge (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V9 of `docs/plans/2026-12-18-agent-views.md`, after
 upstream's `control/current.port`.
@@ -785,7 +786,7 @@ upstream's `control/current.port`.
 - **Preferences › Compute finds a bridge that moved:** when the bridge's address does not answer, the app asks the
   other ports of the range and offers the one where `nuocad-bridge` answers.
 
-## Unreleased: the agent clicks and types for tests and debugging (2026-12-20)
+## The agent clicks and types for tests and debugging (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V8 of `docs/plans/2026-12-18-agent-views.md`, after
 upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and `ui.intent`.
@@ -798,7 +799,7 @@ upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and `ui.intent`.
   so a bug a person's clicks show stays a test. A read's `tolerance` compares solved positions. The debug window's
   Export writes the agent's input as such steps.
 
-## Unreleased: long calls go on past their wait (2026-12-20)
+## Long calls go on past their wait (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V7 of `docs/plans/2026-12-18-agent-views.md`, after
 upstream's `control.pending`, `control.cancel` and `control.running`.
@@ -811,7 +812,7 @@ upstream's `control.pending`, `control.cancel` and `control.running`.
 - **`running` lists every call the tab has not answered**, from every agent, without their parameters. The debug
   window shows such a call as running until it lands.
 
-## Unreleased: the agent sees a sketch plane and compares a picture (2026-12-20)
+## The agent sees a sketch plane and compares a picture (2026-12-20)
 
 Ports `inspect.silhouette` and `inspect.compare_picture` from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e`
 (the pin, unchanged; the ledger rows say how each differs). Step V5 of `docs/plans/2026-12-18-agent-views.md`.
@@ -830,7 +831,7 @@ Ports `inspect.silhouette` and `inspect.compare_picture` from solidcraft `b01cd9
 - **A screenshot or pick right after a change shows the change:** the tab waits until it has drawn the revision the
   agent's last call made.
 
-## Unreleased: nuocad.com's offer of source and its visitor wording (2026-12-20)
+## nuocad.com's offer of source and its visitor wording (2026-12-20)
 
 Two follow-ups to nuocad.com going live (PR #70), both in nuocad.com's release alone (`VITE_LEGAL_LINKS=nuocad.com`,
 which `scripts/build-release.sh` sets). The dev server, `bun run build:distribution` and an embedding app are unchanged.
@@ -855,7 +856,7 @@ which `scripts/build-release.sh` sets). The dev server, `bun run build:distribut
   The release fixture in `scripts/tests/run.sh` checks the release for both, and a stand-in build without the offer
   is refused. `tests/ui-unported.test.ts` covers both tables and the app with each.
 
-## Unreleased: parameters and expressions (step P1), ported from b01cd951 (2026-12-20)
+## Parameters and expressions (step P1), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **P1 (parameters)**
 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 48 to 53, section "Parameters"): milestone 3 of the
@@ -951,7 +952,7 @@ porting guide. Upstream: `crates/doc/src/expr.rs`, `crates/doc/src/text_params.r
 - `file.insert_step`'s placement follows a parameter by an amend of the import component's placing entry, where upstream
   records an expressed move on the occurrence; the reply has no `transform`.
 
-## Unreleased: the Pipe and Sweep dialogs and the 3D sketches demo, ported from b01cd951 (2026-12-20)
+## The Pipe and Sweep dialogs and the 3D sketches demo, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
 `docs/plans/2026-12-18-3d-sketches.md`, step W9: the dialogs of the pipe and the sweep below (ui-egui `dialogs.rs:312`
@@ -976,7 +977,7 @@ and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
 - **Tests:** `tests/ui-pipe-sweep.test.ts` (the calls the dialogs make, the refusals, the edits, picking curves, 3D
   curves and regions by where they are on screen), the demo's checks in `tests/sessions.test.ts`.
 
-## Unreleased: sweeps along planar and 3D curves (the second part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+## Sweeps along planar and 3D curves (the second part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
 `docs/plans/2026-12-18-3d-sketches.md`, step W9 (the consumers of 3D curves), on the pipe's path model below.
@@ -1007,7 +1008,7 @@ and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
   from the profile, a groove turned into a rib and back, a circle along a 3D line, the refusals), the recording
   `tests/sessions/sweeps`.
 
-## Unreleased: pipes along planar and 3D curves (the first part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+## Pipes along planar and 3D curves (the first part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
 `docs/plans/2026-12-18-3d-sketches.md`, step W9 (the consumers of 3D curves), whose first part is `solid.pipe` and
@@ -1040,7 +1041,7 @@ and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
   sketch_3d_frame_tests.rs oracles: a placed hollow pipe, line–arc–line, a groove cut, 3D lines, arcs and splines, a
   planar and a 3D curve chained, amend and undo, the refusals), the recording `tests/sessions/pipes`.
 
-## Unreleased: the 3D half of sketch Move/Copy (step W2 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+## The 3D half of sketch Move/Copy (step W2 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
 `docs/plans/2026-12-18-3d-sketches.md`.
@@ -1082,7 +1083,7 @@ and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
   call and the wire it makes, Z Distance) and `tests/sketch-move-triad-overlay.test.ts` (the X ring's 5° steps, the Z
   arrows).
 
-## Unreleased: 3D sketch curves (step W1 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+## 3D sketch curves (step W1 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
 `docs/plans/2026-12-18-3d-sketches.md`, whose owner questions were answered as upstream on 2026-12-20.
@@ -1110,7 +1111,7 @@ and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
 - **Tests:** `tests/sketch-3d.test.ts` (upstream's oracles for arcs, control splines, joints, refusals, delete, inspect,
   amend and cold replay), `tests/ui-sketch-3d.test.ts` (the toolbar, picking, Delete, control polygons, the grid), the recording `tests/sessions/sketch-3d`, hostile-params seeds for every new command.
 
-## Unreleased: appearances (steps AP1 to AP3), ported from b01cd951 (2026-12-20)
+## Appearances (steps AP1 to AP3), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **AP1
 (appearances)**, **AP2 (3MF colours)** and **AP3 (STEP colours both ways)** of
@@ -1184,7 +1185,7 @@ and `:4806`, `dialogs_sweep.rs`, `dialogs_targets.rs`).
   `assembly.intended_contact.*` entries that the 2026-12-18 scope change had not regenerated. A NuoCAD icon for
   `favorite_look`, whose upstream master is under the brand licence.
 
-## Unreleased: occurrences (step A1) and STEP assemblies, ported from b01cd951 (2026-12-20)
+## Occurrences (step A1) and STEP assemblies, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A1
 (occurrences)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, with the owner's decisions of 2026-12-20:
@@ -1269,7 +1270,7 @@ says how it works.
   copy of a mesh body is marked `mesh` for the app. The two occurrence decisions are numbered 46 and 47, after the mesh
   decisions 42 to 45.
 
-## Unreleased: a smooth-scrolling mouse wheel can zoom, ported from b01cd951 (2026-12-20)
+## A smooth-scrolling mouse wheel can zoom, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin), upstream 0efc31d7d3 (#16464,
 2026-11-21). No ledger row moves: it is UI only.
@@ -1296,7 +1297,7 @@ swipe does, so its wheel panned the view where its owner expected a zoom.
   b01cd951"). Checked with `tests/wheel-hint.test.ts` (upstream's detector, routing and notice tests, in ms), not yet
   with a real smooth-scrolling mouse.
 
-## Unreleased: mesh bodies, mesh import and mesh bodies in STEP (steps M2, M3 and M5), ported from b01cd951 (2026-12-20)
+## Mesh bodies, mesh import and mesh bodies in STEP (steps M2, M3 and M5), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **M2 (mesh
 bodies)**, **M3 (mesh import)** and **M5 (mesh bodies in STEP)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
@@ -1348,7 +1349,7 @@ with the owner's decisions 42 to 45 of 2026-12-20: the design stores the mesh fi
   `file.stl_to_step` and the `MeshImport` and `MeshConvert` feature kinds ported at b01cd951. Left: `TODOS.md`, "Mesh
   bodies: what the 2026-12-20 port left".
 
-## Unreleased: exports written to files and Also save as, ported from b01cd951 (2026-12-20)
+## Exports written to files and Also save as, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Closes step **M4**'s open item (the
 MCP host writing the file) and ports upstream's `also_export` (Also save as, #30835) in
@@ -1401,7 +1402,7 @@ MCP host writing the file) and ports upstream's `also_export` (Also save as, #30
 - **Tests:** `tests/mcp-export-paths.test.ts`, `tests/ui-also-export.test.ts`, `tests/design-properties.test.ts`;
   recorded session `tests/sessions/also-export`.
 
-## Unreleased: NuoCAD as a plugin for Claude Code, Codex and Antigravity (2026-12-20)
+## NuoCAD as a plugin for Claude Code, Codex and Antigravity (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans/2026-12-20-agent-plugin.md`.
 
@@ -1460,7 +1461,7 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
     A signal between npm's exit and the server's start stops the launcher instead of being lost, and on Windows a stop
     ends the whole npm tree. The launcher tests restore their spies and kill their children when they fail.
 
-## Unreleased: nuocad.com, the app as a static site (2026-12-20)
+## nuocad.com, the app as a static site (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
 
@@ -1497,7 +1498,7 @@ Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says 
   build and an embedding app show none. Like Preferences and the demo gallery, the About window is modal: Ctrl+S, Ctrl+O and the voice key do nothing
   behind it. `tests/ui-about.test.ts`, `tests/demos.test.ts`.
 
-## Unreleased: the bill of materials (step L5), part data in 3MF and STEP, ported from b01cd951 (2026-12-20)
+## The bill of materials (step L5), part data in 3MF and STEP, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **L5 (the bill of
 materials)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` after C1 (components) and before L1 (the part
@@ -1555,7 +1556,7 @@ its component's metadata" waits for L1. `assembly.bom` joins the ledger scope's 
   `component.create` keys; `tests/bom.test.ts` (the rules against upstream's oracle cases, the commands, undo, reload);
   session `tests/sessions/bom`; the demo `demos/components` sets part numbers, a revision and a purchased part.
 
-## Unreleased: STEP export and import (steps X1 and X2), ported from b01cd951 (2026-12-20)
+## STEP export and import (steps X1 and X2), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **X1 (STEP
 export)** and **X2 (STEP import)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, with the owner's decisions
