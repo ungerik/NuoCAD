@@ -7,8 +7,8 @@
 // the camera alone. Pure functions, shared by the viewport (ui/viewport/camera.ts holds the user's camera with them)
 // and pictures without a browser (docs/plans/2026-12-18-agent-views.md, V4).
 
-import type { Vec3 } from "../geom/types";
-import { add, cross, dot, normalize as norm, scale, sub } from "../geom/vec3";
+import type { Vec3 } from "../geom/types.js";
+import { add, cross, dot, normalize as norm, scale, sub } from "../geom/vec3.js";
 
 export { add, cross, dot, norm, sub };
 

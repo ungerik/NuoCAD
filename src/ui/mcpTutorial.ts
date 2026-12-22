@@ -5,14 +5,14 @@
 import { create } from "zustand";
 import { version } from "../../package.json";
 import { DEFAULT_BRIDGE_PORT, DEFAULT_BRIDGE_URL } from "../compute/bridgeProtocol";
-import type { AgentServerState } from "../electron/api";
-import { MCP_TUTORIAL_DATA, type TutorialEdition, type TutorialTocEntry } from "./generated/mcp-tutorial";
+import type { AgentServerState } from "../electron/api.js";
+import { MCP_TUTORIAL_DATA, type TutorialEdition, type TutorialTocEntry } from "./generated/mcp-tutorial.js";
 import { useAgent } from "./agent/agent";
 import { useCompute } from "./compute";
 import { desktop } from "./desktop";
 import { architectureDiagram, escapeHtml, statusCards, wrapStandaloneTutorialHtml } from "./mcpTutorialTemplate";
 import { useStore } from "./store";
-import type { ThemeName } from "./themeName";
+import type { ThemeName } from "./themeName.js";
 
 export type { TutorialEdition as McpEdition };
 

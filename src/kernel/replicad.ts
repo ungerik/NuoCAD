@@ -2813,7 +2813,7 @@ export class ReplicadKernel implements GeometryKernel {
     const temp: Occ[] = [];
     const keep = <T extends Occ>(x: T): T => (temp.push(x), x);
     const text = (t: string) => keep(new o.TCollection_ExtendedString(t, true));
-    const copies: Shape3D[] = [];
+    const copies: OcctShape[] = [];
     try {
 
       const doc = keep(new o.TDocStd_Document(text("XmlOcaf")));
@@ -7016,10 +7016,18 @@ function thickTopology(shape: Shape3D, made: readonly (FacePoints & { role: stri
 
 let meshScratchFiles = 0;
 
+/** What an exported function here says of a replicad shape. The package's declarations reach this file (src/lib/index.ts
+ *  exports initReplicadKernel), so an exported signature that named replicad's own type would make every host that checks
+ *  its libraries check replicad's declarations too, which need the `esnext.disposable` lib and the package manifold-3d. */
+export interface OcctShape {
+  readonly wrapped: { ShapeType(): unknown };
+  delete(): void;
+}
+
 /** `mesh` as an OCCT shape whose one face holds the mesh as its triangulation and has no surface: a solid when `solid`
  *  (the mesh closes), else a shell. Made by reading the mesh's tessellated STEP text (src/mesh/step.ts), as no binding
  *  gives a face a triangulation directly; OCCT's STEP writer writes such a shape as TESSELLATED_SOLID or SHELL. */
-export function meshShape(mesh: TriMesh, solid: boolean): Shape3D {
+export function meshShape(mesh: TriMesh, solid: boolean): OcctShape {
   const summary = `mesh of ${mesh.indices.length / 3} triangles`;
   const o = occ();
   const file = `/nuocad-mesh-${++meshScratchFiles}.step`;
@@ -7064,7 +7072,7 @@ function hasSurface(face: Occ): boolean {
  *  file's tessellated geometry), as one mesh: points placed by their faces' locations, a reversed face's triangles turned,
  *  only equal points joined (upstream's rule) and the sheets oriented as the source mostly is (orientMesh). Null when a
  *  face has a surface or no triangulation, or there are no faces. */
-export function triangulatedMesh(shape: Shape3D): TriMesh | null {
+export function triangulatedMesh(shape: OcctShape): TriMesh | null {
   const o = occ();
   const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
   const positions: number[] = [];
