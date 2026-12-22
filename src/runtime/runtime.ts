@@ -333,7 +333,8 @@ export class CadRuntime {
     const undoRedo = shown.nextUndoRedo();
     // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
-    return { state, steps, sketches, bodies, meshes, undoRedo };
+    const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
+    return { state, steps, sketches, bodies, meshes, undoRedo, ...(moved.length ? { placements: Object.fromEntries(moved) } : {}) };
   }
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */

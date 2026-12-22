@@ -96,6 +96,9 @@ function externalClassError(t: ParsedThread, cls: string): string | null {
   return offered.includes(cls) ? null : `a Unified shaft's class is ${offered.join(", ").replace(/, ([^,]*)$/, " or $1")} (ASME B1.1), not \`${cls}\`${/^[123]B$/.test(cls) ? `; ${cls} is for a hole` : ""}`;
 }
 
+/** Why a thread has no such number of starts, or null. */
+const startsError = (t: ParsedThread, starts: number) => (t.family === "pipe" && starts > 1 ? `1: a pipe thread has one start (\`${t.designation}\`)` : null);
+
 /** Why a thread is not cut on this side of a wall, or null. */
 const sideError = (t: ParsedThread, internal: boolean) => (!internal && t.series === "bspt_r" ? `\`${t.designation}\` is a hole's thread; a shaft takes \`${t.designation.replace("Rp", "G")}\` (parallel)` : null);
 
@@ -123,8 +126,8 @@ export function threadParamsError(p: Readonly<Record<string, unknown>>): [string
   if (p["class"] !== undefined && read.class !== undefined && read.class !== p["class"]) return ["/class", `\`${p["designation"].trim()}\` writes class ${read.class}`, p["class"]];
   if (p["hand"] === "right" && read.left) return ["/hand", `left: \`${p["designation"].trim()}\` is a left-hand thread`, "right"];
   if ((p["class"] ?? read.class) !== undefined && p["modeled"] === true) return [p["class"] !== undefined ? "/class" : "/designation", "no class on a modelled thread: it is cut at the thread's basic size (sizing it to the middle of a class is not ported yet); a cosmetic thread keeps its class", p["class"] ?? p["designation"]];
-  if (read.thread.family === "pipe" && (starts as number) > 1) return ["/starts", `1: a pipe thread has one start (\`${read.thread.designation}\`)`, starts];
-  return null;
+  const single = startsError(read.thread, starts as number);
+  return single ? ["/starts", single, starts] : null;
 }
 
 /** The size of `series` a wall of `diameter` takes: a shaft the size of nearest major diameter; a hole the size it is drawn
@@ -148,6 +151,9 @@ export function threadOnWall(p: Readonly<Record<string, unknown>>, internal: boo
   if (!thread) return { error: `no ${series === "iso_metric_coarse" ? "ISO metric coarse" : String(p["series"])} thread fits a ${show(diameter)} mm ${place}` };
   const side = sideError(thread, internal);
   if (side) return { error: side };
+  // A size found by the series alone; threadParamsError has seen to one named.
+  const single = startsError(thread, typeof p["starts"] === "number" ? p["starts"] : 1);
+  if (single) return { error: `/starts: must be ${single}` };
   const [least, most] = internal ? [thread.minorInternal, thread.majorDiameter] : [thread.majorDiameter, thread.majorDiameter];
   // Within a pitch of the thread's own diameters, or the size the series has for this wall (upstream threads::fits).
   if (!(diameter >= least - thread.pitch && diameter <= most + thread.pitch) && fit?.designation !== thread.designation) {
@@ -378,13 +384,10 @@ export function sizedWall(k: GeometryKernel, target: RoledBody, w: ThreadWall, g
   return { body: made.body, faceRoles };
 }
 
-/** The tools that cut a planned thread into a wall at the groove's crest radius, and the volume they take from it when
- *  nothing opens in it, with `runOff`, the most it takes past the free ends (a countersink or a chamfer there leaves
- *  material beside the groove's run into the air). `own` names their faces: `root`, `lower` and `upper` (toward the
- *  wall's start and end), a turn after the first `#2` and on, a thread of several starts `start<n>:` before each. A
- *  RangeError refuses. */
-export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; runOff: number; turns: number } {
-  const P = g.pitch, lead = P * starts, { loop, half, open } = grooveSection(g);
+/** Where along the axis a planned thread's groove starts and ends, and its turns, counted at the pitch: a thread of
+ *  several starts has as many turns of groove. A RangeError refuses. */
+export function threadRun(w: ThreadWall, g: ThreadGroove, plan: ThreadPlan): { from: number; to: number; turns: number } {
+  const P = g.pitch, { half } = grooveSection(g);
   const at = (s: 0 | 1): number => {
     const inward = s === 0 ? 1 : -1, wall = s === 0 ? w.start : w.end, own = s === 0 ? plan.start : plan.end;
     switch (plan.ends[s]) {
@@ -394,10 +397,20 @@ export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, p
       case "inside": return own;
     }
   };
-  const s0 = at(0), s1 = at(1);
-  if (!(s1 - s0 > P * 1e-3)) throw new RangeError(`the thread is too short to model between the shoulders: its groove needs ${show(half)} mm clear of each`);
-  const total = (s1 - s0) / P;
-  if (total > MAX_CUT_TURNS) throw new RangeError(`a modelled thread is limited to ${MAX_CUT_TURNS} turns (${show(MAX_CUT_TURNS * P)} mm at this pitch); make it shorter or use a cosmetic one`);
+  const from = at(0), to = at(1), turns = (to - from) / P;
+  if (!(turns > 1e-3)) throw new RangeError(`the thread is too short to model between the shoulders: its groove needs ${show(half)} mm clear of each`);
+  if (turns > MAX_CUT_TURNS) throw new RangeError(`a modelled thread is limited to ${MAX_CUT_TURNS} turns (${show(MAX_CUT_TURNS * P)} mm at this pitch); make it shorter or use a cosmetic one`);
+  return { from, to, turns };
+}
+
+/** The tools that cut a planned thread into a wall at the groove's crest radius, and the volume they take from it when
+ *  nothing opens in it, with `runOff`, the most it takes past the free ends (a countersink or a chamfer there leaves
+ *  material beside the groove's run into the air). `own` names their faces: `root`, `lower` and `upper` (toward the
+ *  wall's start and end), a turn after the first `#2` and on, a thread of several starts `start<n>:` before each. A
+ *  RangeError refuses. */
+export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; runOff: number; turns: number } {
+  const P = g.pitch, lead = P * starts, { loop, open } = grooveSection(g);
+  const { from: s0, to: s1, turns: total } = threadRun(w, g, plan);
   const frame = wallFrame(w), dir = hand === "left" ? scale(w.axis, -1) : w.axis, base = add(w.origin, w.axis, s0);
   const tools: RoledBody[] = [];
   for (let j = 0; j < starts; j++) {
@@ -418,7 +431,7 @@ export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, p
     }
     tools.push(tool);
   }
-  const cutTo = (s: 0 | 1) => (plan.ends[s] === "free" || plan.ends[s] === "shoulder" ? (s === 0 ? w.start : w.end) : at(s));
+  const cutTo = (s: 0 | 1) => (plan.ends[s] === "free" || plan.ends[s] === "shoulder" ? (s === 0 ? w.start : w.end) : s === 0 ? s0 : s1);
   const turn = grooveVolume(g);
   return { tools, volume: (turn * (cutTo(1) - cutTo(0))) / P, runOff: turn * plan.ends.filter((e) => e === "free").length, turns: total };
 }

@@ -85,7 +85,7 @@ export interface PickInput {
 export interface Pick {
   readonly sel: Sel;
   readonly point: THREE.Vector3;
-  /** The further place of its component the edge or corner was picked in (BodyView.placement), which `sel` does not say;
+  /** The further place of its component the face, edge or corner was picked in (BodyView.placement), which `sel` does not say;
    *  absent in the first. */
   readonly placement?: number;
 }
@@ -106,14 +106,14 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   const ray = rayAt(x, y);
   const raycaster = new THREE.Raycaster(ray.origin, ray.direction);
   // Nearest face.
-  let face: { body: string; index: number; distance: number; point: THREE.Vector3 } | null = null;
+  let face: { body: string; index: number; distance: number; point: THREE.Vector3; placement: number | undefined } | null = null;
   for (const b of input.bodies) {
     if (input.hidden.has(b.name)) continue;
     const mesh = input.meshes.get(b.meshId);
     if (!mesh || mesh.indices.length === 0) continue;
     const hit = raycaster.intersectObject(meshFor(mesh), false)[0];
     if (hit && hit.faceIndex != null && (!face || hit.distance < face.distance)) {
-      face = { body: b.name, index: faceOfTriangle(mesh, hit.faceIndex), distance: hit.distance, point: hit.point };
+      face = { body: b.name, index: faceOfTriangle(mesh, hit.faceIndex), distance: hit.distance, point: hit.point, placement: b.placement };
     }
   }
   const slack = 0.02 * view.pickRadius;
@@ -174,7 +174,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   }
   const plane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(raycaster, input.planeSize) : null;
   if (face && (!plane || face.distance <= raycaster.ray.origin.distanceTo(plane.point) + slack)) {
-    if (input.accept.has("face")) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point };
+    if (input.accept.has("face")) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point, ...(face.placement !== undefined ? { placement: face.placement } : {}) };
     if (input.accept.has("body")) return { sel: { kind: "body", body: face.body }, point: face.point };
   }
   return plane;

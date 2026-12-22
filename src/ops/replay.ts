@@ -81,7 +81,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { coilParamsError, coilSweep } from "./coil.js";
-import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
+import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
 /** Who a step result is for. */
@@ -4356,8 +4356,12 @@ export class Replayer {
 
   /** `target` with the grooves of modelled threads cut into its walls, each wall set to its thread's size first (it keeps
    *  its role `role`; `own` names the groove's faces). One boolean cuts them all; one that takes off more than the grooves
-   *  hold, or clearly less, is a kernel failure. */
-  private cutThreads(target: RoledBody, threads: readonly { readonly wall: ThreadWall; readonly groove: ThreadGroove; readonly plan: ThreadPlan; readonly role: string; readonly designation: string; readonly starts: number; readonly hand: "right" | "left"; readonly own: (role: string) => string }[]): { body: Body; topology: Topology; pieces: number } {
+   *  hold, or clearly less, is a kernel failure. `turnsBefore`: the turns the step has cut into other bodies, which count
+   *  toward its limit. */
+  private cutThreads(target: RoledBody, threads: readonly { readonly wall: ThreadWall; readonly groove: ThreadGroove; readonly plan: ThreadPlan; readonly role: string; readonly designation: string; readonly starts: number; readonly hand: "right" | "left"; readonly own: (role: string) => string }[], turnsBefore = 0): { body: Body; topology: Topology; pieces: number; turns: number } {
+    // Counted before the first groove is swept: neither the sweeps nor the boolean can be interrupted.
+    const turns = threads.reduce((n, t) => n + threadRun(t.wall, t.groove, t.plan).turns, turnsBefore);
+    if (turns > MAX_THREAD_TURNS) throw new RangeError(`the modelled threads of one step are limited to ${MAX_THREAD_TURNS} turns together, and these have ${Math.round(turns)}${turnsBefore > 0 ? " or more" : ""}: make them shorter, cosmetic, or in several steps`);
     const surfaces = this.reads.faceSurfaces(target.body);
     let sized = target;
     const tools: RoledBody[] = [], grooves: { volume: number; runOff: number; turns: number; whole: boolean }[] = [];
@@ -4369,14 +4373,12 @@ export class Replayer {
       tools.push(...cut.tools);
       grooves.push({ ...cut, whole: t.wall.whole });
     }
-    const turns = grooves.reduce((n, g) => n + g.turns, 0);
-    if (turns > MAX_THREAD_TURNS) throw new RangeError(`the modelled threads of one step are limited to ${MAX_THREAD_TURNS} turns together, and these have ${Math.round(turns)}: make them shorter, cosmetic, or in several steps`);
     const made = this.kernel.boolean("cut", sized, tools);
     const before = this.measure(sized.body).volume_mm3, after = made.body ? this.measure(made.body).volume_mm3 : null;
     if (!made.body || before === null || after === null || !threadCutPlausible(before - after, grooves)) {
       throw new KernelFailure("thread", `the kernel could not cut the ${threads.map((t) => t.designation).join(", ")} groove cleanly; make the thread a little longer or shorter, or cosmetic`, `${before ?? "?"} mm³ before, ${after ?? "?"} after, grooves ${grooves.map((g) => g.volume.toFixed(3)).join(", ")}`);
     }
-    return { body: made.body, topology: made.topology, pieces: made.pieces };
+    return { body: made.body, topology: made.topology, pieces: made.pieces, turns };
   }
 
   /**
@@ -4913,6 +4915,7 @@ export class Replayer {
       const changes: Outcome["changes"][number][] = [];
       const warnings: string[] = [];
       const threads: ThreadInfo[] = [];
+      let threadTurns = 0;
 
       for (const [i, t] of scope.targets.entries()) {
         // Into the target's own coordinates (A2): `into` carries the tool component's there.
@@ -4988,7 +4991,8 @@ export class Replayer {
             const plan = planThread(this.kernel, drilled, wall, groove, {
               modeled: true,
               toBottom: false,
-              length: threadSpec.threadDepth !== undefined ? end - wallStart : undefined,
+              // A hole of a depth may stand over an older bore of the same diameter, whose wall this one's runs on into.
+              length: threadSpec.threadDepth !== undefined || sd.finiteDepth ? end - wallStart : undefined,
               from: dot(sub(add(axisAt, axisDir, wallStart), wall.origin), wall.axis),
             });
             cuts.push({ wall, groove, plan, role: made.topology.faces.find((f) => f.index === index)!.role, designation: threadSpec.parsed.designation, starts: 1, hand: threadSpec.hand, own: (r) => `${t.maker}:${step.stepId}:${sd.spot.point === null ? "" : `${holePointRole(sd.spot.point)}:`}thread:${r}` });
@@ -4996,7 +5000,9 @@ export class Replayer {
           if (cuts.length) {
             const faceRoles: string[] = [];
             for (const f of made.topology.faces) faceRoles[f.index] = f.role;
-            made = this.cutThreads({ body: drilled, faceRoles }, cuts);
+            const cut = this.cutThreads({ body: drilled, faceRoles }, cuts, threadTurns);
+            made = cut;
+            threadTurns = cut.turns;
           }
           threads.push(...found.filter((info) => this.hasThreadWall(made.body!, info)));
         }

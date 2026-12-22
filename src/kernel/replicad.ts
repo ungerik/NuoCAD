@@ -366,21 +366,44 @@ const MEASURE_EPS = 1e-9;
  *  their natural bounds: Gauss–Kronrod takes one to several seconds for such a body, and fixed order matches it to
  *  rounding (untrimmedPatch), so a body whose free-form faces are all such patches is integrated by fixed order. A
  *  helical sweep's walls (screwSweep) of a round section are rational over many knot spans, where fixed order is off by
- *  1e-3; OCCT's adaptive integration gets every helical body right to the walls' own error (4e-7 of the volume) in
- *  hundredths of a second (measured 2026-12-22), so a body with such a wall is integrated by it. */
+ *  1e-3; OCCT's adaptive integration gets them, and the analytic faces they trim, right to the walls' own error (4e-7
+ *  of the volume) in hundredths of a second (measured 2026-12-22). It is off by up to 13 % over an extruded spline, so a
+ *  body with helical walls has its other free-form faces integrated apart, as in a body without them. */
 function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
   const faces = shape.faces;
-  const screw = faces.some(screwSurface);
-  const fixed = !screw && (faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType) || untrimmedPatch(f)) || faces.some(rationalSpline));
-  free(...faces);
-  if (fixed) {
-    const props = measureShapeVolumeProperties(shape);
-    return { volume: props.volume, centerOfMass: [...props.centerOfMass] as unknown as Vec3 };
+  try {
+    const screw = faces.map(screwSurface);
+    const freeForm = faces.filter((f, i) => !screw[i] && !ANALYTIC_SURFACES.includes(f.geomType));
+    const rest = freeForm.every(untrimmedPatch) || freeForm.some(rationalSpline) ? "fixed" : "gauss-kronrod";
+    if (!screw.includes(true)) return volumeBy(rest, shape);
+    if (!freeForm.length) return volumeBy("adaptive", shape);
+    // What some of the faces add is the signed volume between them and a point, and both parts must take it from the same
+    // one: OCCT takes it from the mean of a shape's vertices, so each part also holds those of the faces it leaves out.
+    const apart = (of: readonly ReplicadFace[], method: "fixed" | "gauss-kronrod" | "adaptive") => {
+      const temps: Occ[] = [];
+      try {
+        const corners = faces.filter((f) => !of.includes(f)).flatMap((f) => explore(f.wrapped as unknown as Occ, "TopAbs_VERTEX"));
+        temps.push(...corners);
+        return volumeBy(method, { wrapped: compoundOf([...of.map((f) => f.wrapped as unknown as Occ), ...corners], temps) });
+      } finally {
+        freeAll(temps);
+      }
+    };
+    const p = apart(freeForm, rest), q = apart(faces.filter((f) => !freeForm.includes(f)), "adaptive"), volume = p.volume + q.volume;
+    const mean = (k: 0 | 1 | 2) => (volume === 0 ? 0 : (p.centerOfMass[k] * p.volume + q.centerOfMass[k] * q.volume) / volume);
+    return { volume, centerOfMass: [mean(0), mean(1), mean(2)] };
+  } finally {
+    free(...faces);
   }
+}
+
+/** The volume and centre of mass of a shape, or what the faces of a compound add to them, by one of OCCT's integrations. */
+function volumeBy(method: "fixed" | "gauss-kronrod" | "adaptive", shape: { readonly wrapped: unknown }): { volume: number; centerOfMass: Vec3 } {
   const o = getOC() as unknown as OcProps;
   const props = new o.GProp_GProps();
   try {
-    if (screw) o.BRepGProp.VolumeProperties(shape.wrapped, props, SCREW_MEASURE_EPS, false, false);
+    if (method === "fixed") o.BRepGProp.VolumeProperties(shape.wrapped, props, false, false, false);
+    else if (method === "adaptive") o.BRepGProp.VolumeProperties(shape.wrapped, props, SCREW_MEASURE_EPS, false, false);
     else o.BRepGProp.VolumePropertiesGK(shape.wrapped, props, MEASURE_EPS, false, true, true, false, false);
     const c = props.CentreOfMass();
     try {
@@ -416,7 +439,7 @@ function surfaceArea(shape: Shape3D): number {
   }
 }
 
-/** Relative error of the adaptive integration of a body with a helical sweep's walls. */
+/** Relative error of the adaptive integration over the walls of a helical sweep. */
 const SCREW_MEASURE_EPS = 1e-7;
 
 /** Whether a face lies on a wall of screwSweep: a B-spline whose second direction is the screw motion's own (degree 5,
@@ -867,6 +890,8 @@ export class ReplicadKernel implements GeometryKernel {
     try {
       const x = brep(a, "meets").wrapped as unknown as Occ, y = brep(b, "meets").wrapped as unknown as Occ;
       const touch = (p: unknown, q: unknown): boolean => {
+        // The search takes seconds between two long helical bodies, whose boxes tell most apart.
+        if (boxesApart(p, q, MIN_LENGTH_MM)) return false;
         const d = new o.BRepExtrema_DistShapeShape(p, q);
         try {
           if (!d.IsDone()) throw new KernelFailure("meets", "the kernel could not measure the distance between the bodies", "two bodies");
@@ -875,11 +900,11 @@ export class ReplicadKernel implements GeometryKernel {
           d.delete();
         }
       };
-      if (touch(x, y)) return true;
-      // OCCT tells one solid inside another only between two solids, not in a compound a boolean left (see `distance`).
+      // OCCT tells one solid inside another only between two solids, not in a compound a boolean left (see `distance`):
+      // the solids are searched pair by pair, the whole shapes only when one of them has none (a surface body).
       const xs = explore(x, "TopAbs_SOLID"), ys = explore(y, "TopAbs_SOLID");
       try {
-        return xs.some((p) => ys.some((q) => touch(p, q)));
+        return xs.length && ys.length ? xs.some((p) => ys.some((q) => touch(p, q))) : touch(x, y);
       } finally {
         freeAll(xs), freeAll(ys);
       }
@@ -5469,6 +5494,20 @@ function namedEdges(operation: string, shape: Shape3D, midpoints: readonly Vec3[
   }
 }
 
+/** Whether the bounding boxes of two shapes are more than `gap` apart. The boxes hold their shapes with room to spare. */
+function boxesApart(a: unknown, b: unknown, gap: number): boolean {
+  const o = occ();
+  const p = new o.Bnd_Box(), q = new o.Bnd_Box();
+  try {
+    o.BRepBndLib.Add(a, p, false);
+    o.BRepBndLib.Add(b, q, false);
+    p.Enlarge(gap);
+    return Boolean(p.IsOut(q));
+  } finally {
+    p.delete(), q.delete();
+  }
+}
+
 /** Whether a face of `faces` that is not in `old` touches a face it shares no corner with: a bevel that runs into a hole or
  *  a pocket behind it, which OCCT leaves crossing (a chamfer trims only the faces beside its edges and at their ends). */
 function newFaceCrosses(faces: readonly Occ[], old: ReadonlySet<number>): boolean {
@@ -6004,7 +6043,7 @@ type OccMember =
   | "BRepAlgoAPI_Splitter" | "SetTools" | "OuterWire" | "TopAbs_WIRE" | "ShapeUpgrade_UnifySameDomain" | "AllowInternalEdges" | "Surface_1" | "D1"
   | "D2" | "gp_Pnt2d" | "Geom2d_Line" | "gp_Dir2d" | "gp_Lin2d" | "Geom2dAPI_PointsToBSpline" | "Curve" | "NCollection_Array1_gp_Pnt2d"
   | "NCollection_Array1_gp_Pnt" | "NCollection_Array2_gp_Pnt" | "SetValue" | "GeomAPI_PointsToBSplineSurface" | "GeomAPI_PointsToBSpline"
-  | "Interpolate" | "IsUClosed" | "IsVClosed" | "BRepLib" | "BRepBndLib" | "Bnd_Box" | "IsOut" | "BuildCurves3d" | "EvalD0" | "EvalD1" | "EvalD2" | "D1U" | "D1V" | "D2U" | "D2V" | "UIso"
+  | "Interpolate" | "IsUClosed" | "IsVClosed" | "BRepLib" | "BRepBndLib" | "Bnd_Box" | "Enlarge" | "IsOut" | "BuildCurves3d" | "EvalD0" | "EvalD1" | "EvalD2" | "D1U" | "D1V" | "D2U" | "D2V" | "UIso"
   | "VIso" | "FirstParameter" | "LastParameter" | "BRepBuilderAPI_MakePolygon" | "Close" | "Edge_1" | "GeomAbs_BSplineSurface"
   | "GeomAbs_BezierSurface" | "gp_Ax1" | "SetRotation" | "BRepPrimAPI_MakeRevol" | "BRepOffsetAPI_MakePipeShell" | "SetTransitionMode"
   | "BRepBuilderAPI_TransitionMode" | "BRepBuilderAPI_RightCorner" | "BRepBuilderAPI_Transformed" | "SetMode" | "gp_Ax2" | "Law_Linear" | "SetLaw"

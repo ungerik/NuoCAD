@@ -176,4 +176,15 @@ describe("solid.coil refuses what it cannot make", () => {
     expect(r.ok ? "" : JSON.stringify(r.error)).toMatch(/runs into itself/);
     must(coil(ops, { ...square, pitch: 2.002 }));
   });
+
+  it("a last turn that runs into the first, wherever the wire starts", () => {
+    // A little less than a turn, by a square cut wire as wide as these reaches round to its start. At 180° its angle
+    // about the axis passes from 180° to -180° inside the section.
+    for (const p of [{ diameter: 6, section_size: 4, pitch: 3, revolutions: 0.99 }, { diameter: 20, section_size: 6, pitch: 5, revolutions: 0.997 }] as const) {
+      for (const start_angle of [0, 90, 180, 270]) {
+        const r = coil(new PilotCadOps(kernel, solver), { ...p, start_angle, end_cut: "square" });
+        expect(r.ok ? `built at ${start_angle}` : JSON.stringify(r.error)).toMatch(/runs into itself/);
+      }
+    }
+  });
 });

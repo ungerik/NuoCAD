@@ -6,11 +6,13 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { applyPoint } from "../src/geom/placement.js";
 import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { holeCall, holeDialogFromParams, newHoleDialog } from "../src/ui/dialogs/calls.js";
-import { coilCall, coilFromWall, threadCall, threadDialogFromParams } from "../src/ui/dialogs/helixCalls.js";
+import { dialogComponent, worldInto } from "../src/ui/dialogs/frames.js";
+import { coilCall, coilFromWall, threadCall, threadDialogFromParams, threadPick } from "../src/ui/dialogs/helixCalls.js";
 import { CoilDialog, ThreadDialog } from "../src/ui/dialogs/HelixDialogs.js";
 import { dialogOf } from "../src/runtime/demo-track.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -146,6 +148,81 @@ describe("the Thread dialog", () => {
     // Four turns of 20.097 mm³ (M10 × 1.5) less the runout at the free end.
     expect(before - volume("Rod")).toBeGreaterThan(75);
     expect(snapshot().state.threads).toMatchObject([{ modeled: true, designation: "M10-LH" }]);
+  });
+
+  /** A click on a body's face in the Thread dialog, at a world point: what the viewport patches in, or says. */
+  const clicked = (body: string, face: number, at: readonly [number, number, number]) => {
+    const snap = snapshot(), view = snap.bodies.find((b) => b.name === body)!, ref = view.faces[face]!.ref!, d = dialog("thread");
+    return threadPick(d, { ref: { step: ref.step, role: ref.role! }, label: "a face" }, applyPoint(worldInto(snap, view, dialogComponent(snap, d.editing)), at), snap.steps);
+  };
+
+  /** From which height to which the one thread runs, in its body's own coordinates. */
+  const threadedZ = () => {
+    const [t] = snapshot().state.threads!;
+    return [t!.start, t!.end].map((x) => Math.round(1e6 * (t!.axis_point[2] + x * t!.axis[2])) / 1e6).sort((a, b) => a - b);
+  };
+
+  it("Edit Thread keeps the face it has when the threaded wall is clicked, and takes the point as the end", async () => {
+    const face = await rod();
+    useStore.setState({ selection: [{ kind: "face", body: "Rod", index: face }] });
+    await start("solid.thread");
+    patch({ modeled: true });
+    const step = (await mutated(threadCall(dialog("thread")) as OpCall, "a thread over the whole rod")).feature;
+    const recorded = snapshot().steps.find((x) => x.stepId === step)!.params["face"];
+    await editFeature(step);
+    patch({ extent: "length", length: "6" });
+    // Without a point both free ends would do; the wall's faces carry the thread's own step now.
+    const wall = snapshot().bodies[0]!.faces.findIndex((f) => f.wall && f.ref!.role!.includes("side:"));
+    expect(snapshot().bodies[0]!.faces[wall]!.ref!.step).toBe(step);
+    const picked = clicked("Rod", wall, [5, 0, 28]);
+    expect(picked).toEqual({ from: [5, 0, 28] });
+    patch(picked as Partial<Dialog>);
+    const call = threadCall(dialog("thread")) as OpCall;
+    expect(call).toMatchObject({ op: "amend", params: { face: recorded, from: [5, 0, 28], length: 6 } });
+    await mutated(call, "six millimetres from the top");
+    expect(threadedZ()).toEqual([24, 30]);
+
+    await editFeature(step);
+    const root = snapshot().bodies[0]!.faces.findIndex((f) => f.ref?.role?.includes("root"));
+    expect(clicked("Rod", root, [4, 0, 28])).toMatch(/named by the thread being edited or by a later step/);
+  });
+
+  it("a wall picked on a part that stands elsewhere is read in the part's own frame", async () => {
+    await connected();
+    const part = (await mutated({ op: "execute", id: "component.create", params: { name: "Part" } }, "a part")).component!;
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a circle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 30, name: "Rod" } }, "a rod");
+    // Laid along the world's x axis, 100 mm up; its second place is 50 mm further along y.
+    const occ = snapshot().state.occurrences!.find((o) => o.component === part)!.id;
+    await mutated({ op: "execute", id: "occurrence.move", params: { occurrence: occ, move_grounded: true, to_matrix: [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 100] } }, "laid down");
+    await mutated({ op: "execute", id: "occurrence.copy", params: { component: part, translate: [0, 50, 0] } }, "again beside it");
+    await mutated({ op: "execute", id: "component.activate", params: { component: part } }, "work in the part");
+    const snap = snapshot(), places = snap.bodies.filter((b) => b.name === "Rod");
+    expect(places.map((b) => b.placement)).toEqual([undefined, 1]);
+    const face = places[0]!.faces.findIndex((f) => f.wall);
+    expect(places[0]!.faces[face]!.wall!.axis[0]).not.toBeCloseTo(0, 6);
+    for (const [k, y] of [[0, 0], [1, 50]] as const) {
+      const own = applyPoint(worldInto(snap, places[k]!, part), [28, y + 5, 100]);
+      [0, 5, 28].forEach((x, i) => expect(own[i]).toBeCloseTo(x, 9));
+    }
+    // Read from the design itself, the point stays where it was clicked; from there onto the second place's own it is
+    // the point of the first, which replay reads a body of another component at.
+    applyPoint(worldInto(snap, places[1]!, "root"), [28, 55, 100]).forEach((x, i) => expect(x).toBeCloseTo([28, 5, 100][i]!, 9));
+
+    useStore.setState({ selection: [{ kind: "face", body: "Rod", index: face }] });
+    await start("solid.coil");
+    expect(dialog("coil")).toMatchObject({ axis: "Z", diameter: "10 mm" });
+    expect(dialog("coil").base.slice(0, 2).map(parseFloat).map(Math.abs)).toEqual([0, 0]);
+
+    // The Thread dialog's end is the one clicked: 6 mm from the rod's top.
+    useStore.setState({ dialog: null, selection: [{ kind: "face", body: "Rod", index: face }] });
+    await start("solid.thread");
+    patch({ extent: "length", length: "6" });
+    patch(clicked("Rod", face, [28, 5, 100]) as Partial<Dialog>);
+    await mutated(threadCall(dialog("thread")) as OpCall, "a thread at the top");
+    expect(threadedZ()).toEqual([24, 30]);
   });
 
   it("splits a designation an agent wrote into its fields, and sends what the fields hold", () => {

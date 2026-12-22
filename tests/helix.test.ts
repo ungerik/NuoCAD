@@ -1,6 +1,7 @@
 // The kernel's helical sweep (GeometryKernel.screwSweep), against upstream's oracles in tests/kernel-cases/sweeps at
 // b01cd9515700fedc2f2bc2051b472dc93859d65e and against its closed form.
 
+import { getOC } from "replicad";
 import { describe, expect, it } from "vitest";
 import type { Frame, ProfileLoop, Vec2 } from "../src/kernel/types.js";
 import { KernelFailure } from "../src/kernel/types.js";
@@ -58,5 +59,30 @@ describe("screwSweep", () => {
     expect(said(() => kernel.screwSweep(square(10, 2), AXIAL, Z, 5, 1000))).toContain("at most 200");
     // Less than a turn cannot reach itself.
     expect(kernel.measure(kernel.screwSweep(square(10, 2), AXIAL, Z, 1, 0.5).body).volume_mm3).toBeGreaterThan(400);
+  });
+
+  it("sees turns overlap by less than a coarse chord of the wire cuts off", () => {
+    // A 4 mm round wire of radius 3 at pitch 4.093: its turns are 3.99918 mm apart in the plane square to the wire,
+    // 0.8 µm less than the wire is thick. A section in 64 chords is 2.4 µm thinner there than the wire.
+    const lead = 4.093 / (2 * Math.PI * 3), n = Math.hypot(1, lead);
+    const across: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, -lead / n, 1 / n], normal: [0, -1 / n, -lead / n] };
+    expect(said(() => kernel.screwSweep(circle(2, [3, 0]), across, Z, 4.093, 2))).toContain("runs into itself");
+    expect(kernel.measure(kernel.screwSweep(circle(2, [3, 0]), across, Z, 4.11, 2).body).volume_mm3).toBeGreaterThan(0);
+  });
+});
+
+describe("meets", () => {
+  it("tells helical bodies apart by their boxes, without a search of their distance", () => {
+    // 60 and 30 turns 100 mm apart: the search takes over three seconds, and grows with the product of the turns.
+    const far: Frame = { ...AXIAL, origin: [100, 0, 0] };
+    const a = kernel.screwSweep(circle(1, [10, 0]), AXIAL, Z, 3, 60).body, b = kernel.screwSweep(circle(1, [10, 0]), far, { ...Z, origin: [100, 0, 0] }, 3, 30).body;
+    const oc = getOC() as unknown as Record<string, unknown>, search = oc["BRepExtrema_DistShapeShape"];
+    oc["BRepExtrema_DistShapeShape"] = function () { throw new Error("searched"); };
+    try {
+      expect(kernel.meets(a, b)).toBe(false);
+    } finally {
+      oc["BRepExtrema_DistShapeShape"] = search;
+    }
+    expect(kernel.meets(a, a)).toBe(true);
   });
 });

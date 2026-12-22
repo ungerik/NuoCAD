@@ -3,6 +3,7 @@
 // carries the messages in the browser; tests call CadRuntime directly.
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
+import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
 import type { BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
@@ -107,6 +108,10 @@ export interface Snapshot {
   /** What Undo and Redo would change next (the app bar's Undo and Redo tooltips name it, upstream a9de4af40e); null when
    *  there is nothing to undo or redo. Absent from a snapshot a client built itself. */
   readonly undoRedo?: { readonly undo: HistoryStepView | null; readonly redo: HistoryStepView | null };
+  /** Where each component's bodies stand in the world, by component id, in the order of BodyView.placement; a component
+   *  that stands only where it is built is absent. A picked point goes through it into the frame a command reads
+   *  (worldInto, src/ui/dialogs/frames.ts). */
+  readonly placements?: Readonly<Record<string, readonly Mat34[]>>;
 }
 
 export interface PreviewSnapshot {

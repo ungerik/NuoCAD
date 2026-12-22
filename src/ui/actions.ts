@@ -16,6 +16,7 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
+import { dialogComponent, worldInto } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { prefs } from "./prefs";
@@ -411,8 +412,10 @@ export async function start(id: string): Promise<void> {
       // axis and the diameter.
       if (sketching) noteCommandView(), await finishSketch();
       const face = s.selection.find((x) => x.kind === "face");
-      const wall = face?.kind === "face" ? useStore.getState().snapshot!.bodies.find((b) => b.name === face.body)?.faces[face.index]?.wall : undefined;
-      s.openDialog(newCoilDialog(wall ? coilFromWall(wall) : {}));
+      const snap = useStore.getState().snapshot!;
+      const body = face?.kind === "face" ? snap.bodies.find((b) => b.name === face.body) : undefined;
+      const wall = face?.kind === "face" ? body?.faces[face.index]?.wall : undefined;
+      s.openDialog(newCoilDialog(body && wall ? coilFromWall(wall, worldInto(snap, body, dialogComponent(snap, undefined))) : {}));
       return;
     }
     case "solid.thread": {

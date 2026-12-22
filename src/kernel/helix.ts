@@ -127,9 +127,17 @@ function sampled(c: SectionCurve, perSpan: number): Vec2[] {
   return out;
 }
 
+/** How far a chord of sectionPolygon may lie from its curve: well under TURN_GAP_MM, so that turns that overlap by less
+ *  than a coarse chord cuts off are still seen to. */
+const CHORD_MM = 1e-5;
+
 /** The section as a polygon (curves in short chords), for the checks that need no exact curve. */
 export function sectionPolygon(curves: readonly SectionCurve[]): Vec2[] {
-  return curves.flatMap((c) => sampled(c, 16));
+  return curves.flatMap((c) => {
+    // A Bézier piece in n chords lies within d (d - 1) / 8 n² of the greatest second difference of its poles.
+    const bend = Math.max(0, ...c.poles.slice(2).map((p, i) => Math.hypot(p[0] - 2 * c.poles[i + 1]![0] + c.poles[i]![0], p[1] - 2 * c.poles[i + 1]![1] + c.poles[i]![1])));
+    return sampled(c, Math.min(512, Math.max(16, Math.ceil(Math.sqrt((c.degree * (c.degree - 1) * bend) / 8 / CHORD_MM)))));
+  });
 }
 
 /** The motion from turn angle `t0` to `t1` (radians), `t0 < t1`. Always two spans or more: by its inner knots the kernel
@@ -209,13 +217,18 @@ function polygonsMeet(a: readonly Vec2[], b: readonly Vec2[], tol: number): bool
   };
   const ends = a.map((p, i) => [p, a[(i + 1) % a.length]!] as const), others = b.map((p, i) => [p, b[(i + 1) % b.length]!] as const);
   for (const [p, q] of ends) {
+    const x0 = Math.min(p[0], q[0]) - tol, x1 = Math.max(p[0], q[0]) + tol, y0 = Math.min(p[1], q[1]) - tol, y1 = Math.max(p[1], q[1]) + tol;
     for (const [r, s] of others) {
+      if ((r[0] < x0 && s[0] < x0) || (r[0] > x1 && s[0] > x1) || (r[1] < y0 && s[1] < y0) || (r[1] > y1 && s[1] > y1)) continue;
       if (side(p, q, r) > 0 !== side(p, q, s) > 0 && side(r, s, p) > 0 !== side(r, s, q) > 0) return true;
       if (near(p, q, r) || near(r, s, p)) return true;
     }
   }
   return inside(a, b[0]!) || inside(b, a[0]!);
 }
+
+/** Turns nearer than this count as touching. */
+const TURN_GAP_MM = 1e-4;
 
 /**
  * Why a section does not sweep into a solid, or its volume (mm³). The section must stay off the axis, cross the motion on
@@ -232,18 +245,16 @@ export function screwCheck(f: ScrewFrame, polygon: readonly Vec2[], place: (p: V
   if (at.some((q) => Math.hypot(q[0], q[1]) < 1e-6)) return { error: "the section reaches the axis" };
   if (!(speeds.every((v) => v > 1e-9 * size) || speeds.every((v) => v < -1e-9 * size))) return { error: "the section's plane holds the direction of the screw motion somewhere on it (or the section crosses the axis), so the sweep folds over itself" };
   // Each point carried back round the axis to the half-plane of the first: the section's trace there.
-  let before = Math.atan2(at[0]![1], at[0]![0]);
+  let before = Math.atan2(at[0]![1], at[0]![0]), least = before, most = before;
   const start = before;
   const trace = at.map((q): Vec2 => {
     let a = Math.atan2(q[1], q[0]);
     while (a - before > Math.PI) a -= TAU;
     while (before - a > Math.PI) a += TAU;
-    before = a;
+    before = a, least = Math.min(least, a), most = Math.max(most, a);
     return [Math.hypot(q[0], q[1]), q[2] - (pitch * (a - start)) / TAU];
   });
-  const angles = at.map((q) => Math.atan2(q[1], q[0]));
-  const wide = Math.max(...angles) - Math.min(...angles);
-  if (turns + (wide < Math.PI ? wide : TAU - wide) / TAU >= 1 - 1e-9 && polygonsMeet(trace, trace.map(([r, z]) => [r, z + pitch]), 1e-4)) {
+  if (turns + (most - least) / TAU >= 1 - 1e-9 && polygonsMeet(trace, trace.map(([r, z]) => [r, z + pitch]), TURN_GAP_MM)) {
     return { error: "the sweep runs into itself: each turn overlaps or touches the one before; use a larger pitch or a smaller section" };
   }
   // ∫ speed dA over the polygon (the speed is affine: exact per triangle by its mean), times the turn.

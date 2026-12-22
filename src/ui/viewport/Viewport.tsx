@@ -14,7 +14,9 @@ import type { BodyView } from "../../runtime/protocol";
 import { breakLinks, cancelSketch, createSketchOn, defaultRegions, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
-import { coilFromWall } from "../dialogs/helixCalls";
+import { applyPoint, IDENTITY_MAT } from "../../geom/placement";
+import { dialogComponent, worldInto } from "../dialogs/frames";
+import { coilFromWall, threadPick } from "../dialogs/helixCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -797,12 +799,17 @@ export function Viewport() {
         const p = input ? pickAt(x, y, input) : null;
         const sel = p?.sel;
         if (!p || sel?.kind !== "face") return;
-        const wall = s.snapshot?.bodies.find((b) => b.name === sel.body)?.faces[sel.index]?.wall;
-        if (dlg.kind === "coil") return wall ? s.patchDialog(coilFromWall(wall)) : s.say("Coil: this face is not round; pick the wall of a shaft or a hole, or choose an axis", true);
+        // The place it was clicked at: a component's body is listed once per placement.
+        const view = s.snapshot?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
+        const wall = view?.faces[sel.index]?.wall;
+        const into = s.snapshot && view ? worldInto(s.snapshot, view, dialogComponent(s.snapshot, dlg.editing)) : undefined;
+        if (dlg.kind === "coil") return wall ? s.patchDialog(coilFromWall(wall, into)) : s.say("Coil: this face is not round; pick the wall of a shaft or a hole, or choose an axis", true);
         const face = faceRef(sel.body, sel.index);
         if (!wall) return s.say(meshFaceRefusal("Thread", sel.body) ?? "Thread needs the round wall of a hole or shaft; for a threaded hole in this face, use Hole with a thread.", true);
         if (!face) return s.say("Thread: this face has no stable reference yet (its step does not name it by a role)", true);
-        s.patchDialog({ face, from: [p.point.x, p.point.y, p.point.z] });
+        const picked = threadPick(dlg, face, applyPoint(into ?? IDENTITY_MAT, [p.point.x, p.point.y, p.point.z]), s.snapshot?.steps ?? []);
+        if (typeof picked === "string") s.say(picked, true);
+        else s.patchDialog(picked);
         return;
       }
       if (dlg?.kind === "hole") {

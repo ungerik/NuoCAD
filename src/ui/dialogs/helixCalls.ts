@@ -2,10 +2,11 @@
 // Kind::Thread, dialogs_thread.rs, at b01cd9515700fedc2f2bc2051b472dc93859d65e), and an Edit Coil's or Edit Thread's
 // dialog from the step's params.
 
+import { applyDir, applyPoint, IDENTITY_MAT, type Mat34 } from "../../geom/placement";
 import { coilAxis } from "../../ops/coil";
 import { readThread } from "../../ops/threadcut";
 import { seriesNamed, type ThreadSeriesKey } from "../../ops/threads";
-import type { OpCall } from "../../runtime/protocol";
+import type { OpCall, StepParams } from "../../runtime/protocol";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Dialog } from "../store";
 import { fieldText, operationParams, OR_EXPR } from "./calls";
@@ -30,12 +31,13 @@ export function newCoilDialog(over: Partial<Omit<CoilDialogState, "kind">> = {})
 }
 
 /** The coil a round face gives: about its axis, as wide as it, its foot where the face's own axis starts (upstream
- *  coil_diameter_from_pick). */
-export function coilFromWall(wall: { readonly origin: V3; readonly axis: V3; readonly radius: number }): Partial<CoilDialogState> {
-  const k = wall.axis.findIndex((x) => Math.abs(x) > 1 - 1e-9);
+ *  coil_diameter_from_pick). `into` carries the wall from the world into the coil's component (worldInto). */
+export function coilFromWall(wall: { readonly origin: V3; readonly axis: V3; readonly radius: number }, into: Mat34 = IDENTITY_MAT): Partial<CoilDialogState> {
+  const origin = applyPoint(into, wall.origin), axis = applyDir(into, wall.axis);
+  const k = axis.findIndex((x) => Math.abs(x) > 1 - 1e-9);
   return {
-    axis: k >= 0 ? (["X", "Y", "Z"] as const)[k]! : wall.axis,
-    base: [`${text(wall.origin[0])} mm`, `${text(wall.origin[1])} mm`, `${text(wall.origin[2])} mm`],
+    axis: k >= 0 ? (["X", "Y", "Z"] as const)[k]! : axis,
+    base: [`${text(origin[0])} mm`, `${text(origin[1])} mm`, `${text(origin[2])} mm`],
     diameter: `${text(2 * wall.radius)} mm`,
     pickAxis: false,
   };
@@ -120,6 +122,19 @@ export function coilDialogFromParams(step: string | null, p: Readonly<Record<str
 export function newThreadDialog(over: Partial<Omit<ThreadDialogState, "kind">> = {}): ThreadDialogState {
   return { kind: "thread", face: null, from: null, series: "iso_metric_coarse", size: "", threadClass: "", hand: "right", starts: 1, modeled: false, toBottom: false, extent: "full", length: "10 mm", offset: "", ...over };
 }
+
+/** A round face clicked in the Thread dialog: the face, and the point that says which end a thread starts from. In Edit
+ *  Thread a body's faces are named by its last step, the thread itself or a later one, which the thread can't name: a
+ *  click on the wall it runs on keeps the face it has, one on another wall is refused (the string). */
+export function threadPick(d: ThreadDialogState, face: NonNullable<ThreadDialogState["face"]>, from: V3, steps: readonly Pick<StepParams, "stepId">[]): Partial<ThreadDialogState> | string {
+  const at = (id: string) => steps.findIndex((s) => s.stepId === id);
+  if (!d.editing || !d.face || at(face.ref.step) < at(d.editing)) return { face, from };
+  return wallName(face.ref) === wallName(d.face.ref) ? { from } : "Thread: this face is named by the thread being edited or by a later step; click the wall the thread runs on, or delete the thread and make one on this wall";
+}
+
+/** A wall by the step and role it was made with, without the number that tells apart the pieces it was cut into: a role
+ *  that a later step keeps carries its maker's step id. */
+const wallName = (ref: { readonly step: string; readonly role: string }) => (/^[0-9A-HJKMNP-TV-Z]{26}:/.test(ref.role) ? ref.role : `${ref.step}:${ref.role}`).replace(/#\d+$/, "");
 
 /** The Thread dialog's call. The point the face was clicked at says which end a thread over a length, or with an offset,
  *  starts from. */

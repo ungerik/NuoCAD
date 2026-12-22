@@ -155,6 +155,27 @@ describe("a modelled thread", () => {
   });
 });
 
+describe("where a modelled thread runs", () => {
+  it("asks for the end when `from` lies halfway or both ends are shoulders, and needs room between shoulders", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 4, 20);
+    no(thread(ops, { face, modeled: true, length: 5, from: [4, 0, 10] }), /as near one end of the face as the other/);
+
+    // A neck between two collars.
+    const between = (h: number) => {
+      const neck = new PilotCadOps(kernel, solver);
+      shaft(neck, 8, 5, -5);
+      const wall = shaft(neck, 4, h, 0, "join");
+      shaft(neck, 8, 5, h, "join");
+      return { neck, wall };
+    };
+    const { neck, wall } = between(20);
+    no(thread(neck, { face: wall, modeled: true, length: 5 }), /material goes on past both ends of the face: say which end/);
+    const short = between(1);
+    no(thread(short.neck, { face: short.wall, modeled: true }), /too short to model between the shoulders/);
+  });
+});
+
 describe("a wall that is not the thread's size", () => {
   // Upstream's kernel cases 2369 and 2705, by ISO 68-1 and Pappus: M8 takes 8.32555 mm³ a turn from its hole at the minor
   // diameter 6.646835 mm, M14 50.18900 from its shaft.
@@ -220,7 +241,45 @@ describe("solid.hole with modeled: true", () => {
   });
 });
 
+describe("a tapped hole of a depth", () => {
+  it("keeps its thread to that depth where it runs into an older bore of the same diameter", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p1: [20, 20], distance: 20, name: "Body1" });
+    // ISO 68-1: the diameter it is drilled at, 5/4 of the thread's triangle (√3/2 of the 1.25 mm pitch) less than 8 mm.
+    const minor = 8 - 1.25 * 1.25 * (Math.sqrt(3) / 2);
+    must(ops.solid.hole({ position: [10, 10, 0], direction: [0, 0, 1], diameter: minor, depth: 12 }, meta(ops, "a bore from below")));
+    const r = must(ops.solid.hole({ position: [10, 10, 20], direction: [0, 0, -1], thread: "M8", depth: 10, modeled: true }, meta(ops, "tapped from above")));
+    expect(r.threads).toMatchObject([{ modeled: true, start: 0, end: 10 }]);
+    expect(rel(measured(ops).volume_mm3!, 8000 - Math.PI * (minor / 2) ** 2 * 20 - 8 * 8.32555)).toBeLessThan(1e-4);
+  });
+});
+
 describe("a modelled thread beside what else the body has", () => {
+  it("and a coil's groove leave a part with a spline outline its volume and its centre of mass", () => {
+    // OCCT integrates helical walls adaptively and is off by up to 13 % that way over an extruded spline.
+    const plate = () => {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+      must(ops.sketch.splineFitPoint({ points: [[-30, 0], [0, 20], [30, 0], [0, -24]], periodic: true }, meta(ops, "a closed spline")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.extrude({ distance: 10, name: "Body1" }, meta(ops, "a plate")));
+      return ops;
+    };
+    const ops = plate(), before = measured(ops), hole = Math.PI * (6.646835 / 2) ** 2 * 10 + 8 * 8.32555;
+    must(ops.solid.hole({ position: [0, 0, 10], direction: [0, 0, -1], thread: "M8", modeled: true }, meta(ops, "a tapped hole")));
+    const after = measured(ops), left = before.volume_mm3! - hole;
+    expect(rel(after.volume_mm3!, left)).toBeLessThan(1e-5);
+    // The hole's own centre lies on its axis but for the groove's ends.
+    expect(after.center_of_mass![1]).toBeCloseTo((before.center_of_mass![1] * before.volume_mm3!) / left, 4);
+
+    // A coil's groove about the plate's own axis takes what it takes from a plain block.
+    const groove = { base: [0, 0, 2], diameter: 12, section_size: 2, revolutions: 2, pitch: 3, operation: "cut" } as const;
+    const cut = plate(), block = new PilotCadOps(kernel, solver);
+    box(block, { p0: [-20, -20], p1: [20, 20], distance: 10, name: "Body1" });
+    must(cut.solid.coil(groove, meta(cut, "a groove"))), must(block.solid.coil(groove, meta(block, "a groove")));
+    expect(before.volume_mm3! - measured(cut).volume_mm3!).toBeCloseTo(16000 - measured(block).volume_mm3!, 1);
+  });
+
   it("cuts on past a countersink or a chamfer at its free end", () => {
     // The groove runs a pitch past the wall and takes some of the cone there, more than the wall alone gives it.
     const sunk = (more: object) => {
@@ -268,7 +327,7 @@ describe("solid.thread refuses", () => {
     no(thread(ops, { face, designation: "Rp 1/8" }), /hole's thread; a shaft takes/);
     no(thread(ops, { face, designation: "M8", modeled: true, class: "6g" }), /no class on a modelled thread/);
     no(thread(ops, { face, designation: "M8", class: "6H" }), /for a hole/);
-    no(thread(ops, { face, designation: "M8x9" }), /./);
+    no(thread(ops, { face, designation: "M8x9" }), /M8x9/);
     no(thread(ops, { face, extent: "length" }), /extent length needs it/);
     no(thread(ops, { face, offset: 25, from: [0, 0, 0] }), /leaves nothing to thread/);
     no(thread(ops, { face, to_bottom: true }), /only a modelled one/);
@@ -321,5 +380,29 @@ describe("solid.thread refuses", () => {
   it("more turns than a boolean can cut in time", () => {
     const ops = new PilotCadOps(kernel, solver);
     no(thread(ops, { face: shaft(ops, 5, 200), modeled: true }), /limited to 100 turns \(150 mm at this pitch\)/);
+  });
+
+  it("more turns than that over all the points and bodies of a hole", () => {
+    // M2 is 0.4 mm a turn: 2 × 10 turns through the lower plate, then 2 × 95 through the block on it.
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p1: [20, 10], distance: 4, name: "Plate" });
+    must(ops.sketch.create({ plane: { origin: [0, 0, 4], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "the top")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "the outline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 38, name: "Block" }, meta(ops, "a block")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 42], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "its top")));
+    for (const x of [5, 15]) must(ops.sketch.point({ point: [x, 5] }, meta(ops, "a point")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const sketch = ops.getState().steps.filter((s) => s.command === "sketch.create").at(-1)!.stepId;
+    const r = ops.solid.hole({ sketch, thread: "M2", modeled: true }, meta(ops, "too many turns"));
+    expect(r.ok ? "" : JSON.stringify(r.error)).toMatch(/limited to 200 turns together, and these have 21\d or more/);
+  });
+
+  it("several starts of a pipe thread, by its name or by the size that fits", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 20.955 / 2, 20);
+    no(thread(ops, { face, designation: "G 1/2", starts: 2 }), /a pipe thread has one start/);
+    no(thread(ops, { face, series: "bspp_g", starts: 2 }), /a pipe thread has one start/);
+    must(thread(ops, { face, series: "bspp_g" }));
   });
 });
