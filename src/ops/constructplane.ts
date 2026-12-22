@@ -10,7 +10,7 @@
 // construct.point.*) is a step of its own that a `through` or an `axis` names by step id in the same way.
 //
 // Ported from solidcraft at b01cd951 (MIT): crates/engine/src/cmd/features.rs (plane_offset, plane_angle,
-// plane_angle_from_line), crates/doc/src/document.rs (resolve_plane_in, plane_onto_line, angle_axis_plane),
+// plane_angle_from_line), crates/doc/src/document.rs (resolve_plane_in, angle_axis_plane), solidcore/crates/cad-geom/src/affine.rs (plane_onto_line),
 // crates/doc/src/construct.rs (sketch_centre_plane, flat_face_at_edge).
 
 import type { EdgeCurve, Frame, Vec3 } from "../kernel/types.js";

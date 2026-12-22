@@ -1,0 +1,24 @@
+{
+  "description": "Construction planes on a body that solid.move carried: a block turned on its side, then a plane off its top face, one through a corner, one leaning about its long top edge and one about its hole's axis, each named by the step that made the block; a boss on the first; the move's angle changed, so every plane and the boss follow; the block moved again after the planes, which stay; undo, redo.",
+  "calls": [
+    {"intent": "the block's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "40 by 30", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [40, 30]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the block, 20 high", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 20, "name": "Block"}}},
+    {"intent": "a hole through it", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [10, 10, 20], "direction": [0, 0, -1], "diameter": 6, "targets": ["Block"]}}},
+    {"intent": "the block stood on its side and lifted", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Block"], "axis": [1, 0, 0], "angle": 90, "translate": [0, 0, 10]}}},
+    {"intent": "a plane 5 mm off the block's top, which faces the front now", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": {"face": {"step": "$3", "role": "top"}}, "offset": 5, "name": "Off the top"}}},
+    {"intent": "a plane along the bottom through a top corner", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": {"face": {"step": "$3", "role": "bottom"}}, "through": {"vertex": {"step": "$3", "role": "side:l1|side:l2|top"}}, "name": "At the corner"}}},
+    {"intent": "a plane leaning about the long top edge", "call": {"op": "execute", "id": "construct.plane.at_angle", "params": {"base": {"face": {"step": "$3", "role": "top"}}, "axis": {"edge": {"step": "$3", "role": "side:l1|top"}}, "angle": 30, "name": "Lean"}}},
+    {"intent": "a plane about the hole's axis", "call": {"op": "execute", "id": "construct.plane.at_angle", "params": {"base": {"face": {"step": "$3", "role": "side:l2"}}, "axis": {"face": {"step": "$4", "index": 6}}, "angle": 45, "name": "Round the hole"}}},
+    {"intent": "a sketch on the first plane", "call": {"op": "sketch.create", "params": {"plane": "Off the top"}}},
+    {"intent": "a boss's circle", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 4}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the boss, 8 mm", "call": {"op": "solid.extrude", "params": {"sketch": "$10", "distance": 8, "operation": "new", "name": "Boss"}}},
+    {"intent": "the block turned less: the planes and the boss follow", "call": {"op": "amend", "stepId": "$5", "params": {"angle": 60}}},
+    {"intent": "the block moved on: the planes and the boss stay", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Block"], "translate": [100, 0, 0]}}},
+    {"intent": "a plane off the top where it is now", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": {"face": {"step": "$3", "role": "top"}}, "offset": 5, "name": "Off the top again"}}},
+    {"intent": "undo", "call": {"op": "undo"}},
+    {"intent": "redo", "call": {"op": "redo"}}
+  ]
+}

@@ -772,12 +772,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** `solid.move` and `solid.mirror` are ported for bodies (CHANGELOG "Move, copy and mirror bodies"). Refused by
   name, each with what to use instead:
   - `solid.move`: `occurrences` (copying placements of components: `occurrence.copy`), `carry` and `leave` (construction
-    geometry that goes along or stays; needs construction geometry), `body_name` and `body_names` (`name` names one copy),
+    geometry that goes along or stays: upstream takes a plane along only when `carry` names it, and axes and points built
+    on the bodies unless `leave` does), `body_name` and `body_names` (`name` names one copy),
     `origin` beside `about` (upstream keeps it as a fallback for a lost `about`; NuoCAD puts the step in conflict, to be
     answered by another edge or face), an `about` on a cone or a torus.
   - `solid.mirror`: `features` (upstream's Mirror of features; waits, as feature patterns do, for replaying a feature's
     tool elsewhere), `components` (`component.mirror` does that), `placements` (one of several placements of a body), and
-    a construction plane as `plane` (add it when `construct.plane.*` is ported: `parseMirrorPlane` in
+    a construction plane as `plane` (the planes are ported since: read it as a sketch's `plane` is, `parseMirrorPlane` in
     `src/ops/bodyMotion.ts`).
   - An amend cannot turn a move into a copy, or a joined mirror into a new body, or back: retract the step and make another.
 - **The dialogs:** upstream's Move/Copy also has the Free Move, Point to Point and Point to Position types, the triad
@@ -793,7 +794,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   line, the line's own direction decides which way the turn goes.
 - **Where to start:** `src/ops/bodyMotion.ts` (`MOTION_LEFT_OUT`), `src/ui/dialogs/bodyMotion.ts`; upstream
   `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/dialogs_move.rs`.
-- **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction geometry for `carry`, `leave` and the plane.
+- **Effort:** S to M per item. **Priority:** P3. **Depends on:** construction axes and points for `leave`; `carry` can take
+  the planes now.
 
 ## P2 — Compare Bodies: `inspect.compare`, after chamfer and move (2026-12-22)
 
@@ -928,6 +930,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     once it has a face, Redefine Sketch Plane puts it on a plane. A sketch on a plane takes either.
   - **For agents:** `view.pick` answers a body's faces, edges and corners, never a plane, because its hit names a body. The
     planes are in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`).
+- **As upstream, though it can surprise:** a plane made on a body stays when the body is moved afterwards (`solid.move`,
+  whose `carry` is not ported); and a model edge's or cylinder's line runs in the direction whose largest component is
+  positive, read again on every rebuild, so an edit that turns the body far enough makes a plane at an angle about it
+  lean the other way.
 - **Why:** a sketch at a distance or an angle follows its parent; these are the ways upstream has beyond that.
 - **Effort:** human M / CC M, most of it the axis and point commands. **Priority:** P2. **Depends on:** nothing.
 

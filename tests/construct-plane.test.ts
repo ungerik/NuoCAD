@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult, type PlaneView } from "../src/ops/cadops.js";
+import { applyDir, applyPoint, rotationMat, translationMat, mulMat, type Mat34 } from "../src/geom/placement.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 type P2 = [number, number];
@@ -271,6 +272,103 @@ describe("construct.plane.at_angle", () => {
       [{ base: { sketch: "S" }, axis: "X", angle: 5 }, /\/base/],
     ];
     for (const [params, words] of cases) expect(refusal(ops, "construct.plane.at_angle", params)).toMatch(words);
+  });
+});
+
+describe("a construction plane measured from a moved body", () => {
+  /** A 40 × 30 × 20 block with a hole through it, `between` run on it, then a plane on each kind of reference to it, named
+   *  by the steps that made the block and the hole: the planes' ids. */
+  function planesOn(ops: PilotCadOps, between: () => void) {
+    const s = solid(ops, [40, 30], 20);
+    const hole = run(ops, "solid.hole", { position: [10, 10, 20], direction: [0, 0, -1], diameter: 6, targets: ["Box"] }).feature;
+    const bored = ops.getState().steps.find((x) => x.stepId === hole)!.topology!;
+    const wall = bored.faces.find((f) => Math.hypot(f.center[0] - 10, f.center[1] - 10) < 3.5 && Math.abs(f.center[2] - 10) < 1)!.role;
+    const rim = bored.edges.find((e) => Math.hypot(e.midpoint[0] - 10, e.midpoint[1] - 10) < 3.5 && e.midpoint[2] > 19)!.role;
+    const long = s.topo.edges.find((e) => e.role.includes("top") && e.midpoint[0] > 39)!.role;
+    const corner = { vertex: { step: s.body, role: s.topo.vertices!.find((v) => v.point[2] > 19 && v.point[0] > 39 && v.point[1] < 1)!.role } };
+    const top = face(s.body, "top"), side = face(s.body, s.right), edge = { edge: { step: s.body, role: long } };
+    between();
+    const ids: Record<string, string> = {
+      face: offset(ops, { base: side, offset: 3 }).feature,
+      corner: offset(ops, { base: { face: { step: s.body, role: "bottom" } }, through: corner }).feature,
+      "face and edge": atAngle(ops, { base: top, axis: edge, angle: 25 }).feature,
+      "edge alone": atAngle(ops, { axis: edge, angle: 25 }).feature,
+      "circular edge": atAngle(ops, { base: side, axis: { edge: { step: hole, role: rim } }, angle: 40, through_axis: true }).feature,
+      "cylinder's axis": atAngle(ops, { base: side, axis: face(hole, wall), angle: 40 }).feature,
+      pivot: atAngle(ops, { base: top, axis: edge, angle: 25, direction_only: true, pivot: corner }).feature,
+    };
+    return { ...s, ids };
+  }
+  const frames = (ops: PilotCadOps, ids: Record<string, string>) => Object.fromEntries(Object.entries(ids).map(([k, id]) => [k, planeOf(ops, id).frame]));
+  /** Each plane is the one of `still` carried by `m`. */
+  function expectCarried(ops: PilotCadOps, ids: Record<string, string>, still: ReturnType<typeof frames>, m: Mat34) {
+    for (const [k, now] of Object.entries(frames(ops, ids))) {
+      const at = applyPoint(m, still[k]!.origin);
+      expect({ k, normal: now.normal.map((v) => Math.round(v * 1e6) + 0) }).toEqual({ k, normal: applyDir(m, still[k]!.normal).map((v) => Math.round(v * 1e6) + 0) });
+      expect(Math.abs(now.normal.reduce((sum, n, i) => sum + n * (now.origin[i]! - at[i]!), 0)), k).toBeLessThan(1e-7);
+    }
+  }
+  const TURN = { axis: [1, 2, 3], origin: [5, 0, 0], angle: 35, translate: [7, -11, 13] };
+  const turned = (angle: number) => mulMat(translationMat([7, -11, 13]), rotationMat([1, 2, 3], (angle * Math.PI) / 180, [5, 0, 0])!);
+  const still = (() => {
+    let was: ReturnType<typeof frames> | undefined;
+    return () => {
+      if (was) return was;
+      const ops = fresh();
+      return (was = frames(ops, planesOn(ops, () => {}).ids));
+    };
+  })();
+
+  it("is where the move carried the face, edge, corner or cylinder it names, and follows the move's edits", () => {
+    const ops = fresh();
+    let move = "";
+    const { ids } = planesOn(ops, () => (move = run(ops, "solid.move", { bodies: ["Box"], ...TURN }).feature));
+    expectCarried(ops, ids, still(), turned(35));
+    amend(ops, move, { angle: 10 });
+    expectCarried(ops, ids, still(), turned(10));
+    const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    expectCarried(PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry)), ids, still(), turned(10));
+    must(ops.retract(move, meta(ops, "no move")));
+    expectCarried(ops, ids, still(), translationMat([0, 0, 0]));
+    expect(ops.getState().conflicts).toEqual([]);
+  });
+
+  // Upstream orients a model edge's or cylinder's line on every evaluation (canonical_dir: its largest component is
+  // positive), so a body turned half round has the line running the other way through it, and the angle with it.
+  it("leans the other way once the move turns the edge past the direction an axis runs in", () => {
+    const [plain, half] = [25, -25].map((angle, i) => {
+      const ops = fresh();
+      const s = solid(ops, [40, 30], 20);
+      const edge = s.topo.edges.find((e) => e.role.includes("top") && e.midpoint[0] > 39)!.role;
+      if (i) run(ops, "solid.move", { bodies: ["Box"], axis: [0, 0, 1], angle: 180 });
+      return planeOf(ops, atAngle(ops, { base: face(s.body, "top"), axis: { edge: { step: s.body, role: edge } }, angle }).feature).frame;
+    });
+    expectClose(half!.normal, [-plain!.normal[0], -plain!.normal[1], plain!.normal[2]]);
+  });
+
+  it("is where several moves carried it, the body moved with another too", () => {
+    const ops = fresh();
+    const { ids } = planesOn(ops, () => {
+      box(ops, { p0: [100, 0], p1: [110, 10], name: "Other" });
+      run(ops, "solid.move", { bodies: ["Box"], ...TURN });
+      run(ops, "solid.move", { bodies: ["Other", "Box"], translate: [0, 0, 50] });
+    });
+    expectCarried(ops, ids, still(), mulMat(translationMat([0, 0, 50]), turned(35)));
+  });
+
+  // Upstream's ConstructionPlane evaluation records no bodies (eval.rs, `bodies: Vec::new()`), so move_constructions_with
+  // leaves a plane where it is; only axes and points go along.
+  it("stays where it was made when the body moves afterwards, with what is sketched on it", () => {
+    const ops = fresh();
+    const { ids, body, right } = planesOn(ops, () => {});
+    pad(ops, ids["face"]!);
+    run(ops, "solid.move", { bodies: ["Box"], ...TURN });
+    expectCarried(ops, ids, still(), translationMat([0, 0, 0]));
+    expectClose(boxOf(ops, "Pad").min[0], 43);
+    // One made now, on the same face, is where the face is.
+    const now = offset(ops, { base: face(body, right), offset: 3 }).feature;
+    expectClose(planeOf(ops, now).frame.normal, applyDir(turned(35), [1, 0, 0]));
   });
 });
 
