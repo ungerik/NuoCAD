@@ -661,14 +661,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   with the edit made as an amend or retract and checked for orphan and suspect rows. **Built 2026-12-22:** B0 (the lift
   script, attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits); adding a case is in
   `tests/fixtures/benchcad/README.md`. **Left:** B3 (more records as commands
-  are ported, and from the 339 candidates in `selection.md`; `code_gen` parts; QA reads), B4 (the agent-interface eval on the corpus), B5 (BenchCAD 2.x locally).
+  are ported, and from the 339 candidates in `selection.md`; `code_gen` parts; QA reads). B4 (the agent-interface eval
+  on the corpus) is postponed: BenchCAD is a source of tests for now. B5 (BenchCAD 2.x locally) is dropped.
 - **Why:** parts NuoCAD did not design, checked exactly; a measured rate of silent damage by edits, where the figure
   the docs cited (about 64%) could not be found in BenchCAD's paper (2026-12-21); a count of real parts waiting for
   each unported command.
 - **Decided 2026-12-22:** the BenchCAD files live in this repository, under `tests/fixtures/benchcad/` with an
   attribution notice (the plan's decision 1); a core set of at most 40 cases (2 s each, 60 s together) runs every
-  time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"). **Open:** decisions 2 to 4 (BenchCAD 2.x's terms, a comparison command,
-  when the paid runs happen).
+  time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
+  comparison command as a port (decision 3: "Compare Bodies" below); no paid agent runs for now (decision 4).
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 
@@ -728,6 +729,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** per feature, its port unit plus about half a day for its BenchCAD cases. **Depends on:** B0 and B1 of
   the plan (the lift script, the corpus and the scorer) for the cases; the ports themselves depend on nothing new.
 
+## P2 — Compare Bodies: `inspect.compare`, after chamfer and move (2026-12-22)
+
+- **What:** port upstream's `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs` at the pin, its tests in
+  `compare_tests.rs`): two bodies where they stand, with the difference in volume, area and centre of mass, the largest
+  and mean distance between their surfaces, and each place where only one has material (volume, centre, faces). To check
+  a part against a supplier's STEP file, import the file first (`file.insert_step`).
+- **Why:** a person sees how far a remodelled part is from the one it copies, or what changed between two versions; an
+  agent gets numbers to correct its own work by, which a picture does not give.
+- **Watch:** OCCT's booleans failed or answered wrongly on 14 of 348 BenchCAD records and cannot be interrupted, so the
+  places come from the sampled surfaces, as upstream finds them, and the exact cuts only measure them. Colouring the
+  places (`color`, which upstream makes an undo step) may follow separately.
+- **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`
+  first; the move lines up an imported part, since the command does no aligning. Its own pull request.
+
 ## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
@@ -756,7 +771,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
 | Mirror bodies | `solid.mirror`, `Mirror` (feature) | 2 | none blocked; 3 edits | P3 (extensions plan K1) |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
-| Compare two designs | `inspect.compare` | 1 | the BenchCAD plan's scorer; its open decision 3 (whether `inspect.compare` becomes a command) recommends not now | — |
+| Compare two designs | `inspect.compare` | 1 | none blocked; after `solid.chamfer` and `solid.move` (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
 | Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |

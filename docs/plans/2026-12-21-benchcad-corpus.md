@@ -2,8 +2,10 @@
 
 **Status:** proposed 2026-12-21 at the owner's request ("can we lift demo examples from benchcad.com, to be built as
 benchmark but also as tests", then "write the plan"). **B0, B1 and B2 (the lift script, ten originals with the scorer,
-their edits) are built, 2026-12-22**; how to add a case is in `tests/fixtures/benchcad/README.md`. B3 to B5 are not. The
-features BenchCAD's parts need are in `TODOS.md` (2026-12-21), each with the records it lands with. Decision 1 (where the corpus lives) decided 2026-12-22; decisions 2 to 4 are open, at the end.
+their edits) are built, 2026-12-22**; how to add a case is in `tests/fixtures/benchcad/README.md`. B3 (more cases) goes on
+with each port; B4 (the agent benchmark) is postponed and B5 (BenchCAD 2.x) dropped. The features BenchCAD's parts need
+are in `TODOS.md` (2026-12-21), each with the records it lands with. All four decisions, at the end, were made
+2026-12-22.
 
 ## Summary
 
@@ -250,8 +252,8 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
 | B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | **done 2026-12-22**: nine in the core, one optional |
 | B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | **done 2026-12-22**: T1 two, T3 four, T4 four |
 | B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit |
-| B4 The agent benchmark | the eval of the agent-interface plan on this corpus, by its own preregistered plan: tasks (edit a part by its instruction; build a part from its four views), scored by BenchCAD's normalised IoU so numbers compare, by checks 1 to 4, and by check 6 for the silent damage rate; the same model writing CadQuery in BenchCAD's harness on the same records as the baseline; tokens and rounds per task | B2; decision 4 | planned |
-| B5 BenchCAD 2.x | an adapter that lets an agent drive `nuocad-mcp` inside BenchCAD 2.x's sandbox and hand in `file.export_step`'s files; run on the Public set from a download outside the checkout, results kept out of the repository | B4; decision 2 | planned |
+| B4 The agent benchmark | the eval of the agent-interface plan on this corpus, by its own preregistered plan: tasks (edit a part by its instruction; build a part from its four views), scored by BenchCAD's normalised IoU so numbers compare, by checks 1 to 4, and by check 6 for the silent damage rate; the same model writing CadQuery in BenchCAD's harness on the same records as the baseline; tokens and rounds per task | B2 | postponed (decision 4) |
+| B5 BenchCAD 2.x | an adapter that lets an agent drive `nuocad-mcp` inside BenchCAD 2.x's sandbox and hand in `file.export_step`'s files; run on the Public set from a download outside the checkout, results kept out of the repository | B4 | dropped (decision 2) |
 
 Effort: B0 about a day (half of it reading records); B1 and B2 about two to three days for ten cases, most of it
 writing the calls files from the CadQuery; B4 and B5 are scoped by their own plans.
@@ -259,8 +261,9 @@ writing the calls files from the CadQuery; B4 and B5 are scoped by their own pla
 ## Agent parity
 
 The tests' comparison (`tests/bench/score.ts`) is test code, not a command: no user feature in the UI compares a body
-with a reference STEP today. Whether it should become one (an agent or a user asking "how far is my part from this
-STEP") is decision 3. If it does, B4 must withhold it from the agent under test, since it answers the task.
+with a reference STEP today. An agent or a user asking "how far is my part from this STEP" gets a command by decision 3:
+a port of upstream's `inspect.compare`, after `solid.chamfer` and `solid.move`. B4, if it is taken up, must then
+withhold it from the agent under test, since it answers the task.
 
 ## Decisions
 
@@ -269,14 +272,15 @@ STEP") is decision 3. If it does, B4 must withhold it from the agent under test,
    constructions of the core set as `tests/sessions/benchcad-*.calls.json`, so each gets the recorded-session checks and counts for
    the command coverage gate. Not taken: downloading the files when the tests run, or a folder of its own
    (`tests/benchcad/`) with its own replay checks.
-2. **BenchCAD 2.x (B5).** The Public set needs its evaluation-only terms accepted with a Hugging Face account, which
-   is the owner's; its scores may not be published. Core needs an application and manual review, and only its scores
-   are reportable. Recommended: Public only, after B4, and Core only if a published number is wanted.
-3. **A comparison command.** Recommended: not now. A read such as `inspect.compare` (volume of the difference, IoU,
-   the faces that differ, against an imported body or STEP) would serve users checking a part against a supplier's
-   STEP and agents checking their own work, but it is a feature with its own plan, and B4 would have to hide it.
-4. **When B4's paid runs happen, and their budget.** BenchCAD 2.0's top runs cost about $11 per case; a 1.0 edit
-   task should cost far less. Recommended: preregister after B2, run once with one model at one effort, then decide.
+2. **BenchCAD 2.x (B5).** *(Decided 2026-12-22)* No. BenchCAD 1.0 is the source of tests; nothing is run on 2.x and its
+   terms are not accepted.
+3. **A comparison command.** *(Decided 2026-12-22)* Yes, after `solid.chamfer` and `solid.move`: a port of upstream's
+   `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs`), a port unit in a pull request of its own
+   (`TODOS.md`, "Compare Bodies"). It serves users checking a part against a supplier's STEP file, imported first, and
+   agents checking their own work. After `solid.move`, because it compares two bodies where they stand and an imported
+   part has to be lined up first.
+4. **When B4's paid runs happen, and their budget.** *(Decided 2026-12-22)* Not part of this work: BenchCAD is a source
+   of tests for now. B4 stays described here and is not scheduled; taking it up is a new decision.
 
 ## Not decided here
 
