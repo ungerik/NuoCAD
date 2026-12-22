@@ -4,6 +4,19 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## The package's type declarations check in a host again (2026-12-22)
+
+This is no port iteration, so it names no solidcraft commit.
+
+- **A host that type-checks its libraries (`skipLibCheck: false`) gets no errors from `nuocad` any more.** Since mesh
+  bodies came in (#75, after v0.1.0), two exported kernel functions named replicad's shape type, so the package's
+  declarations pulled in replicad's, which need the `esnext.disposable` lib and `manifold-3d`: 353 errors, which also
+  stopped `scripts/package-check.sh` and with it any release. They now name a type of NuoCAD's own (`OcctShape`).
+- **Under `moduleResolution` nodenext** two more files failed behind those errors: `src/ui/mcpTutorial.ts` (#92) and
+  `src/view/orbit.ts` named files without their `.js` extension, which Node's module rules require in a declaration.
+- **The normal check lane catches this now:** `tests/library.test.ts` type-checks the package's declarations offline as a
+  host would, under both module resolutions. The package check itself still runs on a release only.
+
 ## Move, copy and mirror bodies (2026-12-22)
 
 Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`crates/engine/src/cmd/features.rs`

@@ -2,7 +2,9 @@
 // loadCadRuntime opens a project file and builds it; serveRuntime answers a RuntimeClient over a transport, as it does
 // in a host's worker; and the entries a host loads without a DOM import nothing of the app.
 
+import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CadRuntime, loadCadRuntime, PilotCadOps, readProject, RuntimeClient, type Transport } from "../src/lib/index.js";
@@ -361,6 +363,53 @@ describe("the entries a host loads without a DOM", () => {
       expect([...packages].filter((p) => p.includes("?"))).toEqual([]); // no bundler-only imports (?url, ?raw)
     });
   }
+});
+
+/** Runs the repository's tsc: its exit code and the lines it printed. */
+function tsc(...args: string[]): Promise<{ code: number; lines: string[] }> {
+  return new Promise((resolve, reject) => {
+    execFile(path.join(ROOT, "node_modules/.bin/tsc"), args, { cwd: ROOT, maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== "number") reject(error); // did not start, or was killed
+      else resolve({ code: error ? Number(error.code) : 0, lines: (stdout + stderr).split("\n").filter(Boolean) });
+    });
+  });
+}
+
+// The offline part of scripts/package-check.sh's type check, which runs only on a release: a host that checks its
+// libraries (skipLibCheck false) reads every declaration the entries reach, and those of the packages they name. An
+// exported signature with a replicad type in it once gave such a host 353 errors in replicad's own declarations. Under
+// nodenext a relative import in a reached declaration also needs its `.js` extension, which src/ui mostly leaves out.
+describe("the declarations a host type-checks", () => {
+  it("check without skipLibCheck through package.json's exports, and read no package but the listed ones", async () => {
+    // The script's own host, which imports every entry by its public name.
+    const host = /\ncat >"\$HOST\/src\/host\.ts" <<'EOF'\n([\s\S]*?\n)EOF\n/.exec(fs.readFileSync(path.join(ROOT, "scripts/package-check.sh"), "utf8"))?.[1];
+    if (!host) throw new Error("scripts/package-check.sh writes no src/host.ts");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-declarations-"));
+    try {
+      const emitted = await tsc("-p", "tsconfig.lib.json", "--outDir", path.join(dir, "dist/types"));
+      expect(emitted).toEqual({ code: 0, lines: [] });
+      // Beside a copy of package.json the host's "nuocad" is this package itself, resolved through its exports.
+      fs.copyFileSync(path.join(ROOT, "package.json"), path.join(dir, "package.json"));
+      fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"), "dir");
+      fs.writeFileSync(path.join(dir, "host.ts"), host);
+      const check = async (moduleResolution: string, module: string): Promise<void> => {
+        const config = path.join(dir, `tsconfig.${moduleResolution}.json`);
+        const compilerOptions = { target: "es2022", module, moduleResolution, strict: true, noEmit: true, skipLibCheck: false, lib: ["es2022", "dom"], types: [] };
+        fs.writeFileSync(config, JSON.stringify({ compilerOptions, files: ["host.ts"] }));
+        const { code, lines } = await tsc("-p", config, "--listFiles");
+        // Before the errors, as it names the cause of the many a leaked package brings. The whole list, as the linked
+        // node_modules also holds development packages, which a host does not have. The MCP SDK brings zod and
+        // json-schema-typed; @typescript holds the compiler's own lib files.
+        const packages = new Set(lines.flatMap((l) => /^\/.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(l)?.[1] ?? []));
+        expect([...packages].filter((p) => !p.startsWith("@typescript/")).sort(), moduleResolution).toEqual(["@modelcontextprotocol/sdk", "json-schema-typed", "zod", "zustand"]);
+        expect(lines.filter((l) => l.includes("error TS")).slice(0, 5), moduleResolution).toEqual([]);
+        expect(code, moduleResolution).toBe(0);
+      };
+      await Promise.all([check("bundler", "esnext"), check("nodenext", "nodenext")]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 // Value: protects=the three files that must agree for the package to install (package.json's exports, the entries
