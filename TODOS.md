@@ -734,7 +734,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     legs removed). `t2med_torsion_spring` is dropped, its file contradicts its instruction. **Left:** a threaded original:
     the only records of a threaded `bolt` and `pan_head_screw` (`t5hard_bolt_U_a`, `t5hard_pan_head_screw_U_a`) have
     STEP files of 2 MB, ten times the corpus's limit, and the bolt waits for `solid.chamfer`; `worm_screw`'s records
-    (`topup_worm_screw_top_slot`) can be tried now: 371 kB, over the limit too, so they need the owner's word.
+    (`topup_worm_screw_top_slot`) have files of 371 kB, over the limit too. Each needs the limit raised for it.
   - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
     with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
     the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
@@ -824,7 +824,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Move, rotate or copy a whole body | `solid.move`, `Move` (feature), `solid.align`, `Align` (feature) | 4 | none blocked; 115 edits (103 of the 104 T2, whole-part transforms) | P2 |
-| List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.offset`, `construct.plane.at_angle`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `ConstructionPlane` (feature), `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 28 | 8,283 (62) use offset or rotated planes; 301 edits; none blocked (agents pass an explicit sketch frame). Only `.offset` and `.at_angle` are needed | P2 |
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
@@ -875,6 +874,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Occurrence on/off and BOM type | `occurrence.enable`, `occurrence.bom_type` | 2 | — | — |
 | Materials | `material.assign`, `material.create`, `material.delete`, `material.edit`, `material.inspect`, `material.list`, `material.properties.directional`, `material.properties.validate` | 8 | — | — |
 | **Inspect** | | | | |
+| List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
 | Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete` | 6 | — | — |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
 | Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |
