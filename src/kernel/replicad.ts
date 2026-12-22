@@ -40,6 +40,7 @@ import {
 } from "replicad";
 import { IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
+import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type ScrewWall } from "./helix.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
@@ -363,10 +364,14 @@ const MEASURE_EPS = 1e-9;
  *  emboss's faces are non-rational B-splines trimmed by their outline, where fixed order is off by 1e-2 of the face's
  *  share: they keep Gauss–Kronrod. A smooth loft's walls are non-rational B-splines of one knot span each way with
  *  their natural bounds: Gauss–Kronrod takes one to several seconds for such a body, and fixed order matches it to
- *  rounding (untrimmedPatch), so a body whose free-form faces are all such patches is integrated by fixed order. */
+ *  rounding (untrimmedPatch), so a body whose free-form faces are all such patches is integrated by fixed order. A
+ *  helical sweep's walls (screwSweep) of a round section are rational over many knot spans, where fixed order is off by
+ *  1e-3; OCCT's adaptive integration gets every helical body right to the walls' own error (4e-7 of the volume) in
+ *  hundredths of a second (measured 2026-12-22), so a body with such a wall is integrated by it. */
 function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 } {
   const faces = shape.faces;
-  const fixed = faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType) || untrimmedPatch(f)) || faces.some(rationalSpline);
+  const screw = faces.some(screwSurface);
+  const fixed = !screw && (faces.every((f) => ANALYTIC_SURFACES.includes(f.geomType) || untrimmedPatch(f)) || faces.some(rationalSpline));
   free(...faces);
   if (fixed) {
     const props = measureShapeVolumeProperties(shape);
@@ -375,7 +380,8 @@ function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 
   const o = getOC() as unknown as OcProps;
   const props = new o.GProp_GProps();
   try {
-    o.BRepGProp.VolumePropertiesGK(shape.wrapped, props, MEASURE_EPS, false, true, true, false, false);
+    if (screw) o.BRepGProp.VolumeProperties(shape.wrapped, props, SCREW_MEASURE_EPS, false, false);
+    else o.BRepGProp.VolumePropertiesGK(shape.wrapped, props, MEASURE_EPS, false, true, true, false, false);
     const c = props.CentreOfMass();
     try {
       return { volume: props.Mass(), centerOfMass: [c.X(), c.Y(), c.Z()] };
@@ -384,6 +390,29 @@ function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 
     }
   } finally {
     props.delete();
+  }
+}
+
+/** Relative error of the adaptive integration of a body with a helical sweep's walls. */
+const SCREW_MEASURE_EPS = 1e-7;
+
+/** Whether a face lies on a wall of screwSweep: a B-spline whose second direction is the screw motion's own (degree 5,
+ *  every inner knot three times). OCCT's own sweeps, lofts and fits make none such. */
+function screwSurface(f: ReplicadFace): boolean {
+  if (f.geomType !== "BSPLINE_SURFACE") return false;
+  const o = getOC() as unknown as OcPatch;
+  const temps: { delete(): void }[] = [];
+  try {
+    const face = o.TopoDS.Face(f.wrapped), loc = new o.TopLoc_Location();
+    temps.push(face, loc);
+    const s = o.BRep_Tool.Surface(face, loc);
+    temps.push(s);
+    const knots = s.NbVKnots();
+    if (s.VDegree() !== 5 || knots < 3) return false;
+    for (let k = 2; k < knots; k++) if (s.VMultiplicity(k) !== 3) return false;
+    return true;
+  } finally {
+    for (const t of temps.reverse()) t.delete();
   }
 }
 
@@ -459,7 +488,7 @@ interface OcPatch {
   TopLoc_Location: new () => { delete(): void };
   BRep_Tool: {
     Surface(face: unknown, loc: unknown): {
-      IsURational(): boolean; IsVRational(): boolean; IsUPeriodic(): boolean; IsVPeriodic(): boolean; NbUKnots(): number; NbVKnots(): number; UDegree(): number; VDegree(): number;
+      IsURational(): boolean; IsVRational(): boolean; IsUPeriodic(): boolean; IsVPeriodic(): boolean; NbUKnots(): number; NbVKnots(): number; UDegree(): number; VDegree(): number; VMultiplicity(k: number): number;
       Bounds(u1: number, u2: number, v1: number, v2: number): { U1: number; U2: number; V1: number; V2: number };
       delete(): void;
     };
@@ -478,6 +507,8 @@ interface OcProps {
   BRepGProp: {
     VolumePropertiesGK(s: unknown, p: unknown, eps: number, onlyClosed: boolean, isUseSpan: boolean, cgFlag: boolean, iFlag: boolean, skipShared: boolean): number;
     VolumeProperties(s: unknown, p: unknown, onlyClosed: boolean, skipShared: boolean, useTriangulation: boolean): void;
+    /** Adaptive, to the relative error `eps`. */
+    VolumeProperties(s: unknown, p: unknown, eps: number, onlyClosed: boolean, skipShared: boolean): number;
   };
 }
 
@@ -2120,6 +2151,80 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology } {
+    refuseIfTrapped("coil");
+    const summary = `a ${section.segments.length}-piece section, pitch ${pitch} mm, ${turns} turns`;
+    const numbers = [...frame.origin, ...frame.xDir, ...frame.yDir, ...frame.normal, ...axis.origin, ...axis.direction, pitch, pitch * turns, ...section.segments.flatMap(segmentCoords)];
+    if (!section.segments.length) throw new KernelFailure("coil", "the section needs at least one piece", summary);
+    if (!numbers.every(Number.isFinite) || numbers.some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("coil", `the section, the axis and the height must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+    if (!(turns > 0 && turns <= MAX_SCREW_TURNS)) throw new KernelFailure("coil", `the turns must be more than 0 and at most ${MAX_SCREW_TURNS}`, summary);
+    const tiny = section.segments.find((s) => (s.kind === "circle" ? s.r : segmentLength(s)) < MIN_LENGTH_MM);
+    if (tiny) throw new KernelFailure("coil", `piece ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm`, summary);
+    const f = screwFrame(axis.origin, axis.direction);
+    if (!f) throw new KernelFailure("coil", "the axis has no direction", summary);
+    const place = (p: Vec2): Vec3 => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]);
+    const curves = sectionCurves(section);
+    const checked = screwCheck(f, sectionPolygon(curves), place, frame.normal, pitch, turns);
+    if ("error" in checked) throw new KernelFailure("coil", checked.error, summary);
+    const o = getOC() as unknown as Omit<OcWrap, "BRepBuilderAPI_Sewing"> & OcScrew;
+    const temp: { delete?: () => void }[] = [];
+    const keep = <T extends { delete?: () => void }>(x: T): T => (temp.push(x), x);
+    let shape: Shape3D | null = null;
+    try {
+      const sew = keep(new o.BRepBuilderAPI_Sewing(SCREW_SEW_MM, true, true, true, false));
+      const named: { face: unknown; role: string }[] = [];
+      const add1 = (face: unknown, role: string) => {
+        sew.Add(face);
+        named.push({ face, role });
+      };
+      for (const wall of screwWalls(f, curves, place, pitch, turns)) add1(screwFace(o, wall, keep), wall.role);
+      for (const [role, t] of [["start", 0], ["end", turns * 2 * Math.PI]] as const) {
+        const at = (p: Vec2): [number, number, number] => [...screwPoint(f, toScrew(f, place(p)), pitch, t)] as [number, number, number];
+        const first = section.segments[0]!;
+        let wire: ReturnType<typeof assembleWire>;
+        if (first.kind === "circle") {
+          // Its seam where the wall's is: at the section's x direction.
+          const c = at(first.center), px = at([first.center[0] + first.r, first.center[1]]), py = at([first.center[0], first.center[1] + first.r]);
+          wire = assembleWire([spaceEdge({ kind: "arc", center: c, x: unit(sub(px, c)), y: unit(sub(py, c)), radius: first.r, start: 0, end: 360, curveId: first.curveId })]);
+        } else wire = loopWire(section, at, frame.normal);
+        try {
+          const maker = keep(new o.BRepBuilderAPI_MakeFace(wire.wrapped, true));
+          if (!maker.IsDone()) throw new KernelFailure("coil", `the kernel could not close the ${role} of the sweep`, summary);
+          add1(keep(maker.Face() as { delete?: () => void }), role);
+        } finally {
+          free(wire);
+        }
+      }
+      const progress = keep(new o.Message_ProgressRange());
+      sew.Perform(progress);
+      const sewn = keep(sew.SewedShape() as { delete?: () => void });
+      const shells: unknown[] = [];
+      const it = keep(new o.TopExp_Explorer(sewn, o.TopAbs_ShapeEnum.TopAbs_SHELL, o.TopAbs_ShapeEnum.TopAbs_SHAPE));
+      for (; it.More(); it.Next()) shells.push(keep(it.Current() as { delete?: () => void }));
+      if (shells.length !== 1 || sew.NbFreeEdges() > 0) throw new KernelFailure("coil", "the walls of the sweep do not close into one solid", summary);
+      const maker = keep(new o.BRepBuilderAPI_MakeSolid(o.TopoDS.Shell(shells[0])));
+      const solid = maker.Solid();
+      o.BRepLib.OrientClosedSolid(solid);
+      shape = cast(solid as never) as unknown as Shape3D;
+      const volume = measureShapeVolumeProperties(shape).volume;
+      if (!validShape(shape) || !(Math.abs(volume - checked.volume) <= 0.01 * checked.volume)) throw new KernelFailure("coil", "the kernel's sweep is not the solid the section turns", summary);
+      const now = named.map(({ face, role }) => ({ face: keep(sew.ModifiedSubShape(face) as OcShape), role }));
+      const faces = shape.faces;
+      try {
+        const raw = faces.map((g, index) => ({ index, role: now.find((n) => n.face.IsSame(g.wrapped))?.role ?? `face:${index}`, center: tuple(g.center), normal: tuple(g.normalAt()) }));
+        return { body: { __brand: "Body", shape } as ReplicadBody, topology: namedTopology(shape, raw) };
+      } finally {
+        free(...faces);
+      }
+    } catch (e) {
+      freeAfterFailure(shape);
+      if (e instanceof KernelFailure) throw e;
+      throw explain("coil", e, summary);
+    } finally {
+      freeAfterFailure(...temp.reverse());
+    }
+  }
+
   /** One loop of a section swept along the path into a solid (sweepPath), its faces' roles in face order. */
   private sweepLoop(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3, pieces: readonly SpacePiece[], closed: boolean, orientation: SweepOrientation, frame: Frame, wallRole: (curveId: string) => string, summary: string, transition: SweepTransition = "BRepBuilderAPI_RightCorner"): RoledBody {
     const o = getOC() as unknown as OcSweep;
@@ -3720,6 +3825,53 @@ function validShape(shape: Shape3D): boolean {
   } finally {
     check.delete();
   }
+}
+
+/** Most turns one helical sweep makes: a face per section piece and turn, and what a boolean on it costs, grow with them. */
+export const MAX_SCREW_TURNS = 200;
+/** How far apart the edges of a helical sweep's walls and caps may lie to be sewn: ten times the motion's own error on a
+ *  section 50 mm off the axis. */
+const SCREW_SEW_MM = 1e-5;
+
+/** The OCCT classes a helical sweep builds with, beside the sewing's. */
+interface OcScrew {
+  NCollection_Array2_gp_Pnt: new (r0: number, r1: number, c0: number, c1: number) => { SetValue(r: number, c: number, v: unknown): void; delete(): void };
+  NCollection_Array2_double: new (r0: number, r1: number, c0: number, c1: number) => { SetValue(r: number, c: number, v: number): void; delete(): void };
+  NCollection_Array1_double: OcSpline["NCollection_Array1_double"];
+  NCollection_Array1_int: OcSpline["NCollection_Array1_int"];
+  gp_Pnt: OcSpline["gp_Pnt"];
+  Geom_BSplineSurface: new (...args: unknown[]) => { delete?: () => void };
+  BRepBuilderAPI_Sewing: new (tol: number, o1: boolean, o2: boolean, o3: boolean, o4: boolean) => { Add(s: unknown): void; Perform(p: unknown): void; SewedShape(): unknown; NbFreeEdges(): number; ModifiedSubShape(s: unknown): unknown; delete(): void };
+  BRepBuilderAPI_MakeFace: new (of: unknown, tolOrPlane: number | boolean) => { IsDone(): boolean; Face(): unknown; delete(): void };
+  BRepBuilderAPI_MakeSolid: new (shell: unknown) => { Solid(): unknown; delete(): void };
+  BRepLib: { OrientClosedSolid(s: unknown): boolean };
+  Message_ProgressRange: new () => { delete?: () => void };
+}
+
+/** A wall of a helical sweep as an OCCT face over its whole B-spline surface. */
+function screwFace(o: OcScrew, wall: ScrewWall, keep: <T extends { delete?: () => void }>(x: T) => T): unknown {
+  const { poles, curve, motion } = wall;
+  const list = (a: { SetValue(i: number, v: number): void; delete(): void }, xs: readonly number[]) => (xs.forEach((x, i) => a.SetValue(i + 1, x)), keep(a));
+  const rows = poles.length, cols = motion.cos.length;
+  const net = keep(new o.NCollection_Array2_gp_Pnt(1, rows, 1, cols));
+  poles.forEach((row, i) =>
+    row.forEach((q, j) => {
+      const g = new o.gp_Pnt(q[0], q[1], q[2]);
+      net.SetValue(i + 1, j + 1, g);
+      g.delete();
+    }),
+  );
+  const uk = list(new o.NCollection_Array1_double(1, curve.knots.length), curve.knots), vk = list(new o.NCollection_Array1_double(1, motion.knots.length), motion.knots);
+  const um = list(new o.NCollection_Array1_int(1, curve.mults.length), curve.mults), vm = list(new o.NCollection_Array1_int(1, motion.mults.length), motion.mults);
+  let surface: { delete?: () => void };
+  if (curve.weights) {
+    const weights = keep(new o.NCollection_Array2_double(1, rows, 1, cols));
+    curve.weights.forEach((w, i) => { for (let j = 0; j < cols; j++) weights.SetValue(i + 1, j + 1, w); });
+    surface = new o.Geom_BSplineSurface(net, weights, uk, vk, um, vm, curve.degree, motion.degree, false, false);
+  } else surface = new o.Geom_BSplineSurface(net, uk, vk, um, vm, curve.degree, motion.degree, false, false);
+  const maker = keep(new o.BRepBuilderAPI_MakeFace(keep(surface), 1e-7));
+  if (!maker.IsDone()) throw new KernelFailure("coil", `the kernel could not make the wall ${wall.role}`, `${rows} × ${cols} poles`);
+  return keep(maker.Face() as { delete?: () => void });
 }
 
 /** The OCCT classes sweep and revolve build with (replicad wraps neither the binormal mode nor the history). */
