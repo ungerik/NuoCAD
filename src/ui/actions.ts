@@ -420,13 +420,15 @@ export async function start(id: string): Promise<void> {
     }
     case "solid.coil": {
       // A new body unless Operation says otherwise (upstream's Coil starts at New Body); a round face selected gives the
-      // axis and the diameter.
+      // axis and the diameter. A sketch no feature has used up may hold the profile, so Profile is then the input a click
+      // goes to; none is picked (upstream preselects only what is selected).
       if (sketching) noteCommandView(), await finishSketch();
       const face = s.selection.find((x) => x.kind === "face");
       const snap = useStore.getState().snapshot!;
       const body = face?.kind === "face" ? snap.bodies.find((b) => b.name === face.body) : undefined;
       const wall = face?.kind === "face" ? body?.faces[face.index]?.wall : undefined;
-      s.openDialog(newCoilDialog(body && wall ? coilFromWall(body.name, wall, pickFrames(snap, body, dialogComponent(snap, undefined))) : {}));
+      const used = consumedSketches(snap.steps), drawn = snap.sketches.some((k) => k.finished && k.profiles.length > 0 && !used.has(k.stepId));
+      s.openDialog(newCoilDialog({ ...(body && wall ? coilFromWall(body.name, wall, pickFrames(snap, body, dialogComponent(snap, undefined))) : {}), ...(drawn ? { pickProfile: true } : {}) }));
       return;
     }
     case "solid.thread": {

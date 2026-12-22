@@ -7,12 +7,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { applyPoint } from "../src/geom/placement.js";
-import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
+import { defaultRegions, disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { holeCall, holeDialogFromParams, newHoleDialog } from "../src/ui/dialogs/calls.js";
 import { dialogComponent, pickFrames } from "../src/ui/dialogs/frames.js";
 import { coilCall, coilFromWall, threadCall, threadClick, threadDialogFromParams } from "../src/ui/dialogs/helixCalls.js";
+import { coilRegionPatch, consumedSketches, pathDialogSketches, sweepRegionAt } from "../src/ui/dialogs/pathPicks.js";
 import { CoilDialog, ThreadDialog } from "../src/ui/dialogs/HelixDialogs.js";
 import { dialogOf } from "../src/runtime/demo-track.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -22,7 +23,7 @@ import { dialogFields, eventShapeOk } from "../src/ui/track.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { pickAt } from "../src/ui/viewport/pick.js";
-import { project, syncCamera, view as viewport } from "../src/ui/viewport/view.js";
+import { project, syncCamera, toScreen, view as viewport } from "../src/ui/viewport/view.js";
 import { connected, mutated } from "./ui-support.js";
 
 const dialog = <K extends Dialog["kind"]>(kind: K) => {
@@ -47,6 +48,69 @@ async function rod(): Promise<number> {
 }
 
 describe("the Coil dialog", () => {
+  it("winds a sketch's profile picked in the view, without the section's own fields, and Edit Coil opens on it", async () => {
+    await connected();
+    // Two squares through the axis: one 10 to 11 mm from it, one 20 to 22 mm.
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [10, 0], p1: [11, 1] } }, "a square");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [20, 0], p1: [22, 2] } }, "a larger one");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await start("solid.coil");
+    expect(dialog("coil").pickProfile).toBe(true); // a sketch is there to pick from
+    patch({ section: "square", startAngle: "30 deg", revolutions: "2", pitch: "6", diameter: "50" });
+    const shown = pathDialogSketches(dialog("coil"), snapshot().sketches, consumedSketches(snapshot().steps));
+    const pick = (x: number, z: number) => {
+      const frame = snapshot().sketches[0]!.frame;
+      // XZ's own y may point either way along Z: the squares lie where the frame puts them.
+      const at = toScreen([0, 1, 2].map((i) => frame.origin[i]! + frame.xDir[i]! * x + frame.yDir[i]! * z) as [number, number, number])!;
+      const r = sweepRegionAt(shown, at.x, at.y)!;
+      patch(coilRegionPatch(r.sketch, r.index, defaultRegions(snapshot(), r.sketch.stepId)));
+      return r.sketch.profiles[r.index]!.pick;
+    };
+    pick(10.5, 0.5);
+    const second = pick(21, 1); // one profile: the next click takes its place
+    expect(dialog("coil").profiles).toEqual([second]);
+    expect(coilCall(dialog("coil"))).toEqual({ op: "execute", id: "solid.coil", params: { base: [0, 0, 0], axis: "Z", sketch, profiles: [second], revolutions: 2, pitch: 6 } });
+    const html = renderToStaticMarkup(createElement(CoilDialog, { d: dialog("coil") }));
+    for (const label of ["Diameter", "Section Size", "Section Position", "Start Angle"]) expect(html, label).not.toContain(`aria-label="${label}"`);
+    expect(dialogFields(dialog("coil"))).toEqual([["Profile", "1"], ["Axis", "Z"], ["Revolutions", "2"], ["Pitch", "6"]]);
+    expect(recorded()).toBe(true);
+    const step = (await mutated(coilCall(dialog("coil")) as OpCall, "a square spring")).feature;
+    expect(volume("Body1") / (2 * 2 * 2 * Math.PI * 21 * 2)).toBeCloseTo(1, 6);
+    expect(consumedSketches(snapshot().steps).has(sketch)).toBe(true);
+
+    await editFeature(step);
+    expect(dialog("coil")).toMatchObject({ editing: step, sketch, profiles: [second], revolutions: "2" });
+    expect(pathDialogSketches(dialog("coil"), snapshot().sketches, consumedSketches(snapshot().steps)).map((k) => k.stepId)).toEqual([sketch]);
+    patch({ clockwise: true });
+    await mutated(coilCall(dialog("coil")) as OpCall, "left-handed");
+    expect(snapshot().steps.find((x) => x.stepId === step)!.params).toMatchObject({ sketch, clockwise: true });
+
+    // Cleared, the coil has its own section again.
+    await editFeature(step);
+    patch({ sketch: null, profiles: [], defaults: [], diameter: "20", sectionSize: "2" });
+    expect(renderToStaticMarkup(createElement(CoilDialog, { d: dialog("coil") }))).toContain('aria-label="Section Size"');
+    await mutated(coilCall(dialog("coil")) as OpCall, "a round wire");
+    expect(volume("Body1") / (Math.PI * 2 * Math.PI * 10 * 2)).toBeCloseTo(1, 6);
+    expect(snapshot().steps.find((x) => x.stepId === step)!.params).not.toHaveProperty("sketch");
+  });
+
+  it("keeps a step's \"all\", and shows a demo's coil of a sketch with its values", async () => {
+    await connected();
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [12, 0], radius: 1 } }, "a circle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const call: OpCall = { op: "execute", id: "solid.coil", params: { sketch, profiles: "all", axis: "Y", revolutions: 2, pitch: 5 } };
+    const step = (await mutated(call, "a spring")).feature;
+    await editFeature(step);
+    expect(dialog("coil").all).toBe(true);
+    expect((coilCall(dialog("coil")) as { params: object }).params).toMatchObject({ sketch, profiles: "all", diameter: null, section_size: null });
+    const card = dialogOf(call);
+    expect(card && dialogFields(card)).toEqual([["Profile", "All profiles"], ["Axis", "Y"], ["Revolutions", "2"], ["Pitch", "5 mm"]]);
+    const named = dialogOf({ op: "execute", id: "solid.coil", params: { sketch, profiles: [{ curves: ["c1"] }], revolutions: 2, pitch: 5 } });
+    expect(named && dialogFields(named)[0]).toEqual(["Profile", "1"]);
+  });
+
   it("opens on upstream's spring, sends the two sizes chosen, and Edit Coil changes them", async () => {
     await connected();
     expect(IMPLEMENTED.has("solid.coil")).toBe(true);

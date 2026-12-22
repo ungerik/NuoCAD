@@ -808,7 +808,7 @@ export async function editFeature(step: string): Promise<void> {
     return;
   }
   if (params.command === "solid.coil") {
-    s.openDialog(coilDialogFromParams(step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined));
+    s.openDialog(coilDialogFromParams(step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined, typeof params.params["sketch"] === "string" ? stepProfiles(params) : undefined));
     return;
   }
   if (params.command === "solid.thread") {

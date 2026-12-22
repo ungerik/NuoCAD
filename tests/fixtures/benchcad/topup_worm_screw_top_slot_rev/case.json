@@ -1,0 +1,26 @@
+{
+  "record_id": "topup_worm_screw_top_slot_rev",
+  "family": "worm_screw",
+  "standard": "ISO 10828",
+  "category": "T4",
+  "edit_type": "remove_slot",
+  "instruction": "Remove the centered obround blind recess from the top face of the shaft, restoring a solid, uninterrupted top surface.",
+  "iou": 0.9872457394172622,
+  "edit_from": 12,
+  "lost_faces": [
+    "$3:$11:bottom",
+    "$3:$11:side:a1",
+    "$3:$11:side:a2",
+    "$3:$11:side:l1",
+    "$3:$11:side:l2"
+  ],
+  "loosened": {
+    "why": "A helix has no exact B-spline: by the tooth's area times the way its centroid runs, NuoCAD's volume is off by 2.3e-7 and the file's by 3e-8, and the file's box reaches 1.3e-5 mm past the tooth's 12.5 mm. NuoCAD winds a wall a turn, the file one for the whole thread.",
+    "relative": 3e-7,
+    "mm": 1.5e-5,
+    "counts": {
+      "orig": [25, 52],
+      "gt": [20, 40]
+    }
+  }
+}

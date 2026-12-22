@@ -1,0 +1,18 @@
+{
+  "description": "BenchCAD's topup_worm_screw_top_slot_rev: a worm screw: a 14 mm shaft and a trapezoidal thread of 7.854 mm pitch, the tooth drawn in a sketch and wound by solid.coil, with an obround recess in the shaft's top; the edit takes the recess away. The reference is tests/fixtures/benchcad/topup_worm_screw_top_slot_rev/; the edit starts at call 12.",
+  "calls": [
+    {"intent": "across the shaft at its lower end", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -11.6], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Shaft"}}},
+    {"intent": "14 mm across", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 7}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the shaft", "call": {"op": "solid.extrude", "params": {"distance": 53.7, "name": "Worm"}}},
+    {"intent": "through the axis, where the thread starts", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Tooth"}}},
+    {"intent": "the tooth, a trapezoid standing on the shaft", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[7, -3.055], [12.5, -1.054], [12.5, 1.054], [7, 3.055]], "closed": true}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the thread", "call": {"op": "execute", "id": "solid.coil", "params": {"sketch": "$4", "axis": "Z", "pitch": 7.854, "height": 30.5, "operation": "join", "targets": ["Worm"]}}},
+    {"intent": "on the shaft's top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Slot"}}},
+    {"intent": "10 x 3.75, round at both ends", "call": {"op": "sketch.edit", "command": "sketch.slot.center_to_center", "params": {"p0": [-3.125, 0], "p1": [3.125, 0], "width": 3.75}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "10 mm down", "call": {"op": "solid.extrude", "params": {"distance": 10, "direction": "negative", "operation": "cut", "targets": ["Worm"]}}},
+    {"intent": "no recess", "call": {"op": "retract", "stepId": "$11"}}
+  ]
+}

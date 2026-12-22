@@ -1,6 +1,6 @@
 // The Coil and Thread dialogs, ported from solidcraft crates/ui-egui/src/dialogs.rs (Kind::Primitive "solid.coil",
 // Kind::Thread) and dialogs_thread.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e. Not ported with their commands' options:
-// a coil's sketch profile and edge or line axis, a thread's several faces, Up To, runouts, tips and buttress flanks.
+// a coil's edge or line axis, a thread's several faces, Up To, runouts, tips and buttress flanks.
 
 import { MAX_THREAD_STARTS } from "../../ops/threadcut";
 import { tappedSizes, THREAD_SERIES, type ThreadSeriesKey } from "../../ops/threads";
@@ -46,10 +46,20 @@ function SelectRow<T extends string>({ label, name = label, value, options, set 
 export function CoilDialog({ d }: { d: CoilDialogState }) {
   const s = useStore.getState();
   const patch = (p: Partial<CoilDialogState>) => s.patchDialog(p);
-  const ok = useSolidApply(d, coilCall(d), `coil ${d.diameter}`);
+  const drawn = typeof d.sketch === "string";
+  const ok = useSolidApply(d, coilCall(d), drawn ? "coil" : `coil ${d.diameter}`);
   const custom = typeof d.axis !== "string";
   return (
     <Frame title={d.editing ? "EDIT COIL" : "COIL"} ok={ok}>
+      <span className="lbl">Profile</span>
+      <Chip
+        text={d.all ? "All profiles" : drawn && d.profiles?.length ? "1 selected" : "Select"}
+        filled={drawn}
+        active={d.pickProfile === true}
+        title="click a closed region of a sketch to wind that shape from where it lies (optional: clear it for a round, square or triangular section)"
+        onClear={() => patch({ sketch: null, profiles: [], defaults: [] })}
+        onActivate={() => patch({ pickProfile: true, pickAxis: false, pickTargets: false })}
+      />
       <span className="lbl">Round Face</span>
       <Chip
         text="Select"
@@ -57,7 +67,7 @@ export function CoilDialog({ d }: { d: CoilDialogState }) {
         active={d.pickAxis === true}
         title="click the round wall of a shaft or a hole to wind the coil about its axis, as wide as it is (optional)"
         onClear={() => patch({ pickAxis: false })}
-        onActivate={() => patch({ pickAxis: true, pickTargets: false })}
+        onActivate={() => patch({ pickAxis: true, pickProfile: false, pickTargets: false })}
       />
       <span className="lbl">Axis</span>
       <select aria-label="Axis" value={custom ? "custom" : (d.axis as string)} onChange={(e) => e.target.value !== "custom" && patch({ axis: e.target.value as "X" | "Y" | "Z" })}>
@@ -70,15 +80,19 @@ export function CoilDialog({ d }: { d: CoilDialogState }) {
         <TextRow key={k} label={`Base ${k}`} value={d.base[i]!} set={(v) => patch({ base: d.base.map((b, j) => (j === i ? v : b)) as [string, string, string] })} />
       ))}
       <CheckRow label="Reverse" checked={d.reversed} set={(reversed) => patch({ reversed })} />
-      <TextRow label="Diameter" value={d.diameter} set={(diameter) => patch({ diameter })} focus />
+      {!drawn && <TextRow label="Diameter" value={d.diameter} set={(diameter) => patch({ diameter })} focus />}
       <SelectRow label="Type" value={d.sizeBy} options={[["pitch", "Revolutions and Pitch"], ["height", "Revolutions and Height"], ["height_pitch", "Height and Pitch"]]} set={(sizeBy) => patch({ sizeBy })} />
       {d.sizeBy !== "height_pitch" && <TextRow label="Revolutions" value={d.revolutions} set={(revolutions) => patch({ revolutions })} />}
       {d.sizeBy !== "pitch" && <TextRow label="Height" value={d.height} set={(height) => patch({ height })} />}
       {d.sizeBy !== "height" && <TextRow label="Pitch" value={d.pitch} set={(pitch) => patch({ pitch })} />}
-      <SelectRow label="Section" value={d.section} options={[["circular", "Circular"], ["square", "Square"], ["triangle", "Triangular"]]} set={(section) => patch({ section })} />
-      <TextRow label="Section Size" value={d.sectionSize} set={(sectionSize) => patch({ sectionSize })} />
-      <SelectRow label="Section Position" value={d.position} options={[["inside", "Inside"], ["on_center", "On Center"], ["outside", "Outside"]]} set={(position) => patch({ position })} />
-      <TextRow label="Start Angle" value={d.startAngle} placeholder="0 deg" set={(startAngle) => patch({ startAngle })} />
+      {!drawn && (
+        <>
+          <SelectRow label="Section" value={d.section} options={[["circular", "Circular"], ["square", "Square"], ["triangle", "Triangular"]]} set={(section) => patch({ section })} />
+          <TextRow label="Section Size" value={d.sectionSize} set={(sectionSize) => patch({ sectionSize })} />
+          <SelectRow label="Section Position" value={d.position} options={[["inside", "Inside"], ["on_center", "On Center"], ["outside", "Outside"]]} set={(position) => patch({ position })} />
+          <TextRow label="Start Angle" value={d.startAngle} placeholder="0 deg" set={(startAngle) => patch({ startAngle })} />
+        </>
+      )}
       <SelectRow label="Direction" name="Coil Hand" value={d.clockwise ? "left" : "right"} options={[["right", "Right Hand"], ["left", "Left Hand"]]} set={(v) => patch({ clockwise: v === "left" })} />
       <OperationRows d={d} what="coil" />
     </Frame>

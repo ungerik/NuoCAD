@@ -82,7 +82,8 @@ import { isMeshBody, meshBody } from "../kernel/meshbody.js";
 import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
-import { coilParamsError, coilSweep } from "./coil.js";
+import { sectionCurves } from "../kernel/helix.js";
+import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
@@ -1013,9 +1014,14 @@ export class Replayer {
         const own = finish ? [sk, finish.stepId] : [sk];
         return withComp((p["operation"] ?? "new") === "new" ? [...own, ...movesAffecting(step, folded, [sk]), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
       }
-      case "solid.coil":
-        // A new coil reads nothing but a deleted body's name; a join, cut or intersect the bodies as they stand.
-        return withComp((p["operation"] ?? "new") === "new" ? deletesForName(step, folded) : bodyStepsBefore(step, folded));
+      case "solid.coil": {
+        // A new coil reads nothing but its sketch, when it has one (as solid.pipe), and a deleted body's name; a join, cut or
+        // intersect the bodies as they stand.
+        const sk = p["sketch"];
+        const finish = typeof sk === "string" ? folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sk && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1) : undefined;
+        const own = typeof sk === "string" ? [sk, ...(finish ? [finish.stepId] : [])] : [];
+        return withComp((p["operation"] ?? "new") === "new" ? [...own, ...(typeof sk === "string" ? movesAffecting(step, folded, [sk]) : []), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
+      }
       case "solid.sweep": {
         // As solid.pipe, for the profile's sketch and every sketch the path names.
         const sketches = [...new Set([p["sketch"], p["path_sketch"], ...(Array.isArray(p["path"]) ? p["path"].map((e) => (typeof e === "object" && e !== null ? (e as Record<string, unknown>)["sketch"] : undefined)) : [])].filter((x): x is string => typeof x === "string"))];
@@ -2183,7 +2189,7 @@ export class Replayer {
       case "solid.pipe":
         return this.pipe(step, folded, ctx);
       case "solid.coil":
-        return this.coil(step, folded, ctx);
+        return this.coil(step, folded, ctx, noSketch);
       case "solid.thread":
         return this.thread(step, folded, ctx);
       case "solid.sweep":
@@ -4714,22 +4720,45 @@ export class Replayer {
   }
 
   /**
-   * Upstream solid.coil (crates/doc/src/eval.rs at b01cd951, FeatureKind::Coil): a round, square or triangular section
-   * wound about `axis` through `base` (src/ops/coil.ts works out the section and the motion). Faces `start` and `end` (the
-   * wire's ends) and one a section side and turn: `side:wire` for a round wire, `side:bottom`, `side:outer`, `side:top`
-   * and `side:inner` for the others, `#2` and on for the turns after the first. New body, or applied to the targets as an
-   * extrude's tool is.
+   * Upstream solid.coil (crates/doc/src/eval.rs at b01cd951, FeatureKind::Coil): a round, square or triangular section,
+   * or the one closed profile of `sketch` where it lies, wound about `axis` through `base` (src/ops/coil.ts works out the
+   * section and the motion). Faces `start` and `end` (the wire's ends) and one a section side and turn: `side:wire` for a
+   * round wire, `side:bottom`, `side:outer`, `side:top` and `side:inner` for the others, `side:<curve>` for a sketch's,
+   * `#2` and on for the turns after the first. New body, or applied to the targets as an extrude's tool is.
    */
-  private coil(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+  private coil(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
     const wrong = coilParamsError(p);
     if (wrong) return stepFailed(base, `${wrong[0]}: ${wrong[1]}`);
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return stepFailed(base, `unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
-    const { section, frame, axis, pitch, turns } = coilSweep(p);
-    const tool = () => this.kernel.screwSweep(section, frame, axis, pitch, turns);
-    const shape = [step.stepId, section, frame, axis, pitch, turns];
+    let shape: unknown[], tool: () => { body: Body; topology: Topology };
+    if (p["sketch"] !== undefined) {
+      const target = ctx.sketches.get(String(p["sketch"]));
+      if (!target) return noSketch();
+      if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+      // Another component's sketch is read through the frame captured when the coil was made, as a sweep's profile is.
+      const ownComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
+      const rel = this.readFrames(step, ctx, ownComp, [target.component])(target.component);
+      const frame = rel ? placeFrame(rel, target.frame) : target.frame;
+      const recorded = step.decided?.["profiles"] ?? p["profiles"];
+      const { axis, pitch, turns } = coilMotion(p);
+      shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", frame, axis, pitch, turns];
+      tool = () => {
+        const profiles = selectProfiles(target.model, recorded);
+        if (profiles.length !== 1) throw new RangeError(`a coil from a sketch takes one closed profile, and this names ${profiles.length}: pick one with profiles`);
+        const { outer, holes } = profiles[0]!;
+        if (holes.length) throw new RangeError("a coil from a sketch takes a profile without holes: wind the outline, then cut a coil of the hole's profile from it");
+        const walls = coilWallsError(sectionCurves(outer).length, turns, operation);
+        if (walls) throw new RangeError(walls);
+        return this.kernel.screwSweep(outer, frame, axis, pitch, turns);
+      };
+    } else {
+      const { section, frame, axis, pitch, turns } = coilSweep(p);
+      shape = [step.stepId, section, frame, axis, pitch, turns];
+      tool = () => this.kernel.screwSweep(section, frame, axis, pitch, turns);
+    }
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return scope;
     if (!scope || (operation === "join" && !scope.targets.length)) {

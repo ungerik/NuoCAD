@@ -558,12 +558,12 @@ export function holeCall(
 }
 
 /** Region picks as the commands take them. */
-function profilePicks(picks: readonly ProfilePick[]): unknown[] {
+export function profilePicks(picks: readonly ProfilePick[]): unknown[] {
   return picks.map((p) => ("curves" in p ? { curves: [...p.curves] } : { point: [p.point[0], p.point[1]] }));
 }
 
 /** Whether two region selections name the same regions (each by its pick), in any order. */
-function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]): boolean {
+export function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]): boolean {
   const ka = a.map(pickKey).sort(), kb = b.map(pickKey).sort();
   return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
 }

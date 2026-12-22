@@ -222,12 +222,13 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "coil":
       return [
+        ...(d.sketch ? ([["Profile", d.all ? "All profiles" : String(d.profiles?.length ?? 0)]] as [string, string][]) : []),
         ["Axis", typeof d.axis === "string" ? d.axis : d.axis.join(", ")],
-        ["Diameter", d.diameter],
+        ...(d.sketch ? [] : ([["Diameter", d.diameter]] as [string, string][])),
         ...(d.sizeBy !== "height_pitch" ? ([["Revolutions", d.revolutions]] as [string, string][]) : []),
         ...(d.sizeBy !== "pitch" ? ([["Height", d.height]] as [string, string][]) : []),
         ...(d.sizeBy !== "height" ? ([["Pitch", d.pitch]] as [string, string][]) : []),
-        ["Section", `${d.section === "square" ? "Square" : d.section === "triangle" ? "Triangular" : "Circular"} ${d.sectionSize}`],
+        ...(d.sketch ? [] : ([["Section", `${d.section === "square" ? "Square" : d.section === "triangle" ? "Triangular" : "Circular"} ${d.sectionSize}`]] as [string, string][])),
         ...(d.clockwise ? ([["Direction", "Left Hand"]] as [string, string][]) : []),
         ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
       ];
@@ -449,7 +450,8 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["sizeBy"] === "pitch" || d["sizeBy"] === "height" || d["sizeBy"] === "height_pitch")
         && (d["section"] === "circular" || d["section"] === "square" || d["section"] === "triangle")
         && (d["position"] === "inside" || d["position"] === "on_center" || d["position"] === "outside")
-        && (d["pickAxis"] === undefined || typeof d["pickAxis"] === "boolean")
+        && (d["pickAxis"] === undefined || typeof d["pickAxis"] === "boolean") && (d["pickProfile"] === undefined || typeof d["pickProfile"] === "boolean")
+        && (d["sketch"] === undefined || d["sketch"] === null || str(d["sketch"])) && (d["profiles"] === undefined || list(d["profiles"])) && (d["defaults"] === undefined || list(d["defaults"])) && (d["all"] === undefined || d["all"] === true)
         && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "thread":
       return (d["face"] === null || (obj(d["face"]) && str(d["face"]["label"]) && (d["face"]["label"] as string).length <= 200 && obj(d["face"]["ref"]) && str(d["face"]["ref"]["step"]) && str(d["face"]["ref"]["role"])))

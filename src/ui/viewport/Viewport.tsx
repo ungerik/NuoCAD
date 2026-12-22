@@ -29,7 +29,7 @@ import { featureCurves } from "../../sketch/link";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
 import { isWireId, wireBounds } from "../sketch/wires";
-import { consumedSketches, pathCurveAt, pathDialogSketches, sweepRegionAt, sweepRegionPatch, togglePath } from "../dialogs/pathPicks";
+import { consumedSketches, pathCurveAt, pathDialogSketches, sweepRegionAt, coilRegionPatch, sweepRegionPatch, togglePath } from "../dialogs/pathPicks";
 import { gridShownIn } from "../sketch/grid";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
@@ -357,11 +357,11 @@ function engraveCurveUnder(x: number, y: number): string | null {
   return hit?.kind === "curve" && !sk!.curves.find((c) => c.id === hit.id)?.construction ? hit.id : null;
 }
 
-/** The Pipe's or the Sweep's dialog sketches as the view shows them (pathPicks.ts), and what is under (x, y) there. */
+/** The Pipe's, the Sweep's or the Coil's dialog sketches as the view shows them (pathPicks.ts), and what is under (x, y) there. */
 function pathSketchesNow(): SketchView[] {
   const s = useStore.getState();
   const d = s.dialog;
-  if ((d?.kind !== "pipe" && d?.kind !== "sweep") || !s.snapshot) return [];
+  if ((d?.kind !== "pipe" && d?.kind !== "sweep" && d?.kind !== "coil") || !s.snapshot) return [];
   return pathDialogSketches(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, consumedSketches(s.snapshot.steps));
 }
 function pathCurveUnder(x: number, y: number): PathPick | null {
@@ -625,7 +625,7 @@ export function Viewport() {
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"
       ? extrudeSketch()?.stepId
-      : dialog?.kind === "engrave" || dialog?.kind === "sweep" || (dialog?.kind === "hole" && dialog.placement === "sketch")
+      : dialog?.kind === "engrave" || dialog?.kind === "sweep" || dialog?.kind === "coil" || (dialog?.kind === "hole" && dialog.placement === "sketch")
         ? (dialog.sketch ?? undefined)
         : undefined;
   const shownSketches = preview?.snapshot.sketches ?? snap?.sketches;
@@ -650,9 +650,9 @@ export function Viewport() {
       const selected = new Set(dialog.curves.length ? dialog.curves : (sk ? featureCurves(sk) : []).map((c) => c.id));
       return { hover: dialog.pickFace ? null : curveHover, selected };
     }
-    if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss" && dialog?.kind !== "sweep") return undefined;
+    if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss" && dialog?.kind !== "sweep" && dialog?.kind !== "coil") return undefined;
     const sk = sketches.find((k) => k.stepId === dialogSketch);
-    const picked = new Set(dialog.profiles.map(pickKey));
+    const picked = new Set((dialog.profiles ?? []).map(pickKey));
     const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(pickKey(p.pick)) ? [i] : [])));
     return { hover: null, selected: new Set(), profileHover, profiles };
   }, [dialog, sketches, dialogSketch, profileHover, curveHover]);
@@ -766,6 +766,11 @@ export function Viewport() {
         if (p) return s.setHover(null);
       }
     }
+    if (s.dialog?.kind === "coil" && s.dialog.pickProfile) {
+      const p = sweepRegionAt(pathSketchesNow(), x, y);
+      setProfileHover(p && p.sketch.stepId === s.dialog.sketch ? p.index : null);
+      if (p) return s.setHover(null);
+    }
     if (s.dialog?.kind === "engrave" && !s.dialog.pickFace) {
       const id = engraveCurveUnder(x, y);
       setCurveHover(id);
@@ -860,6 +865,11 @@ export function Viewport() {
         if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(meshFaceRefusal(label, p.sel.body) ?? `${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
         if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
         return;
+      }
+      if (dlg?.kind === "coil" && dlg.pickProfile) {
+        // Profile is the active input: a click on a region takes it; one beside every region goes on to the round walls.
+        const r = sweepRegionAt(pathSketchesNow(), x, y);
+        if (r) return s.patchDialog(coilRegionPatch(r.sketch, r.index, defaultRegions(s.snapshot!, r.sketch.stepId)));
       }
       if (dlg?.kind === "thread" || dlg?.kind === "coil") {
         // A round wall: the face a thread runs on, near the end it starts from; the axis and the diameter of a coil.

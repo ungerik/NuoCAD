@@ -4555,7 +4555,7 @@
       "status": "ported",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: a round, square or triangular section wound about an axis given by base and axis (X, Y, Z or a direction), reversed, start_angle, clockwise; section_position; two of revolutions, height and pitch, height_measure center_line/overall; end_cut axial/square; operation new/join/cut/intersect with targets, name; at most 200 turns, 100 with a boolean. Not ported (refused by name, TODOS.md): a sketch profile as the section, an axis from an edge, face or sketch line, keep_removed, new_component, turns"
+      "notes": "b01cd9515700: a round, square or triangular section wound about an axis given by base and axis (X, Y, Z or a direction), reversed, start_angle, clockwise; section_position; two of revolutions, height and pitch, height_measure center_line/overall; end_cut axial/square; or a sketch's one closed profile (sketch, profiles) wound from where it lies, which refuses the section's own keys; operation new/join/cut/intersect with targets, name; at most 200 turns, 100 with a boolean. Differs: turns that touch or overlap are refused for a sketch's profile too (upstream unites them), and so are more than 800 walls (400 with a boolean). Not ported (refused by name, TODOS.md): an axis from an edge, face or sketch line, keep_removed, new_component, turns"
     },
     {
       "id": "solid.combine",
@@ -6055,7 +6055,7 @@
       "status": "ported",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: the section swept by GeometryKernel.screwSweep (src/kernel/helix.ts: a quintic B-spline of the screw motion, one wall a turn; OCCT's own helix sweep is a few µm off and its booleans fail), then new body or applyTool; roles start, end, side:<curve>"
+      "notes": "b01cd9515700: the section swept by GeometryKernel.screwSweep (src/kernel/helix.ts: a quintic B-spline of the screw motion, one wall a turn; OCCT's own helix sweep is a few µm off and its booleans fail), then new body or applyTool; a sketch's profile is read through the frame captured with the coil (profile_frame); roles start, end, side:<curve>"
     },
     {
       "id": "Combine",

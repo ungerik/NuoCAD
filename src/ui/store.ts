@@ -217,9 +217,18 @@ export type Dialog =
       readonly editing?: string;
     }
   | {
-      /** Coil (dialogs.rs Kind::Primitive "solid.coil"): Axis and Base (or a round face, which gives both and the
-       *  Diameter), two of Revolutions, Height and Pitch (`sizeBy`), the section, and Operation with Target Bodies. */
+      /** Coil (dialogs.rs Kind::Primitive "solid.coil"): Profile (one region of a sketch, optional: it takes the place of
+       *  Diameter, Section and Start Angle, which are kept while it stands), Axis and Base (or a round face, which gives
+       *  both and the Diameter), two of Revolutions, Height and Pitch (`sizeBy`), the section, and Operation with Target
+       *  Bodies. */
       readonly kind: "coil";
+      readonly sketch?: string | null;
+      readonly profiles?: readonly ProfilePick[];
+      readonly defaults?: readonly ProfilePick[];
+      /** Edit Coil of a step whose profiles are "all": sent back as "all" while the selection is left alone. */
+      readonly all?: true;
+      /** Profile is the active input: a click on a region takes it. */
+      readonly pickProfile?: boolean;
       readonly axis: "X" | "Y" | "Z" | readonly [number, number, number];
       readonly base: readonly [string, string, string];
       readonly reversed: boolean;

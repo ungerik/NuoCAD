@@ -733,10 +733,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `makeHelix` swept, in 405 parts of 4 families; 13 edit records. In the corpus's optional set:
     `torsion_spring_circle_radius_f130` (T1, the wire radius) and `torsion_spring_circle_radius_f130_compute` (T4, the
     legs removed). `t2med_torsion_spring` is dropped, its file contradicts its instruction. The records of a threaded
-    `bolt` and `pan_head_screw` are dropped too: their groove is no screw thread (the plan's "What B1 found"). **Left:**
-    `worm_screw`, true screws of a trapezoid, which wait for a sketch's profile as `solid.coil`'s section ("Coils and
-    threads: what is left"). Lands with: `topup_worm_screw_top_slot` and `topup_worm_screw_top_slot_rev` (T4, a slot
-    added and removed); their files, 371 kB, are inside the 500 kB accepted for threads (owner, 2026-12-22).
+    `bolt` and `pan_head_screw` are dropped too: their groove is no screw thread (the plan's "What B1 found").
+    `worm_screw`, a true screw of a trapezoid, is wound from a sketch's profile
+    (`topup_worm_screw_top_slot` and `topup_worm_screw_top_slot_rev`, T4, a slot added and removed; optional set, their
+    files, 371 kB, inside the 500 kB accepted for threads, owner, 2026-12-22). Three more of its records are candidates.
   - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
     with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
     the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
@@ -813,14 +813,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`,
   both ported 2026-12-22; the move lines up an imported part, since the command does no aligning. Its own pull request.
 
-## P2 — Coils and threads: what is left (2026-12-22)
+## P3 — Coils and threads: what is left (2026-12-22)
 
 - **What:** `solid.coil`, `solid.thread` and `solid.hole` with `modeled: true` are ported from `b01cd951`. Each option
   below is refused by name, or differs from upstream as said:
-  - **Coil:** a sketch's profile as the section (`sketch`, `profiles`), which a worm's trapezoid needs (BenchCAD's
-    `worm_screw`; the kernel's `screwSweep` takes any closed section already); an axis taken from an edge, a face or a sketch line
-    (give `base` and `axis`); `keep_removed`; `new_component`. All three of `revolutions`, `height` and `pitch` together
-    are refused.
+  - **Coil:** an axis taken from an edge, a face or a sketch line (give `base` and `axis`); `keep_removed`;
+    `new_component`. All three of `revolutions`, `height` and `pitch` together are refused. A sketch's profile whose
+    turns touch or overlap is refused as a wire's are (upstream unites them), and so is one of more than 800 walls,
+    its curves times the turns (400 when it joins, cuts or intersects).
   - **Thread:** several faces in one step (`faces`), a thread up to a face or a plane (`up_to`), runouts (`ease_out`,
     `ease_in`), chamfered tips (`tip`, `chamfer_angle`, `chamfer_depth`), a groove each way (`hand: both`), buttress
     flanks (`steep_flank`), a printed thread's `clearance`, taper threads (R, Rc, NPT) and the trapezoidal series. A
@@ -840,7 +840,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A modelled tapped hole that ends exactly where an older bore of the same diameter begins** is refused by the
     kernel's boolean ("Courbes non jointives"); a hole that overlaps the bore by a little builds.
 - **Why:** runouts and chamfered tips are what a turned bolt has; a class and a clearance are what a printed thread needs.
-- **Effort:** human M / CC M in all. **Priority:** P2 for the coil's sketch profile, P3 for the rest, the class and `clearance` first. **Depends on:** nothing.
+- **Effort:** human M / CC M in all. **Priority:** P3, the class and `clearance` first. **Depends on:** nothing.
 
 ## P2 — Paste New copies what a step holds now, not how it was given (2026-12-22)
 

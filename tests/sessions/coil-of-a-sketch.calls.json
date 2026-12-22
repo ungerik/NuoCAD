@@ -1,0 +1,30 @@
+{
+  "description": "solid.coil of a sketch's profile (upstream at b01cd951): a worm whose tooth, a trapezoid drawn through the shaft's axis, is wound and joined to the shaft; the tooth made lower in its sketch and the worm with it; made left-handed; refused: a diameter beside the sketch, and both profiles of a sketch at once; a groove from one of that sketch's two circles cut in a second shaft; the groove amended to a square one of 1.5 mm by numbers, undone and redone; the tooth's sketch renamed",
+  "calls": [
+    {"intent": "the shaft's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "14 mm across", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 7}}},
+    {"intent": "finish the shaft's sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the shaft, 30 mm long", "call": {"op": "solid.extrude", "params": {"distance": 30, "name": "Worm"}}},
+    {"intent": "through the axis, where the tooth starts", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 6], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Tooth"}}},
+    {"intent": "the tooth", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[7, -3], [12, -1], [12, 1], [7, 3]], "closed": true}}},
+    {"intent": "finish the tooth's sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "wind the tooth round the shaft", "call": {"op": "execute", "id": "solid.coil", "params": {"sketch": "Tooth", "base": [0, 0, 6], "revolutions": 2, "pitch": 8, "operation": "join", "targets": ["Worm"]}}},
+    {"intent": "a lower tooth", "call": {"op": "amend", "stepId": "$5", "params": {"points": [[7, -3], [10, -1], [10, 1], [7, 3]]}}},
+    {"intent": "a left-hand worm", "call": {"op": "amend", "stepId": "$7", "params": {"clockwise": true}}},
+    {"intent": "refuse a diameter beside a sketch", "refused": "BadParams", "call": {"op": "execute", "id": "solid.coil", "params": {"sketch": "Tooth", "diameter": 20, "revolutions": 2, "pitch": 8}}},
+    {"intent": "the second shaft's sketch", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "20 mm across, beside the first", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [40, 0], "radius": 10}}},
+    {"intent": "finish the second shaft's sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the second shaft, 20 mm long", "call": {"op": "solid.extrude", "params": {"distance": 20, "name": "Drum"}}},
+    {"intent": "through the second shaft's axis", "call": {"op": "sketch.create", "params": {"plane": {"origin": [40, 0, 6], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Grooves"}}},
+    {"intent": "a groove for a 2 mm rope", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [10, 0], "radius": 1}}},
+    {"intent": "a groove for a 3 mm rope", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [10, 6], "radius": 1.5}}},
+    {"intent": "finish the grooves' sketch", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "refuse to wind both circles at once", "refused": "BadParams", "call": {"op": "execute", "id": "solid.coil", "params": {"sketch": "Grooves", "base": [40, 0, 6], "revolutions": 2, "pitch": 4, "operation": "cut", "targets": ["Drum"]}}},
+    {"intent": "cut the smaller groove round the drum", "call": {"op": "execute", "id": "solid.coil", "params": {"sketch": "Grooves", "profiles": [{"point": [10, 0]}], "base": [40, 0, 6], "revolutions": 2, "pitch": 4, "operation": "cut", "targets": ["Drum"]}}},
+    {"intent": "a square groove by numbers instead", "call": {"op": "amend", "stepId": "$20", "params": {"sketch": null, "profiles": null, "diameter": 20, "section": "square", "section_size": 1.5}}},
+    {"intent": "undo the square groove", "call": {"op": "undo"}},
+    {"intent": "redo the square groove", "call": {"op": "redo"}},
+    {"intent": "rename the tooth's sketch", "call": {"op": "amend", "stepId": "$4", "params": {"name": "Trapezoid"}}}
+  ]
+}

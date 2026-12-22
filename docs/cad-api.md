@@ -207,8 +207,8 @@ A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` w
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
-A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>`, one wall a turn
-(`#2`, `#3`… from the second turn on). A modelled thread (`solid.thread` with `modeled: true`) cuts its groove as a hole
+A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>` (a sketch's curve ids
+when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on). A modelled thread (`solid.thread` with `modeled: true`) cuts its groove as a hole
 does, so its faces are `<makerStep>:<threadStep>:root`, `:lower` and `:upper`, numbered `#n` a turn, with `start<n>:`
 before them when it has several starts; a hole's own thread has `thread:` before them, after the hole's prefix. The wall
 the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_state`'s `threads` lists it.
@@ -290,7 +290,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
 + 6 non-catalogue), 189 params schemas (authored or registry), 376 of 565 fell
 back to a draft from the params doc (569 params were opaque and carry only a description; every draft
-validates as JSON Schema), 737,615 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
+validates as JSON Schema), 738,934 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
 schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and
 `construct.plane.at_angle` and the face-outline options of `sketch.create` and `sketch.project`; 717,518 on
 2026-12-20 with 177 params schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params

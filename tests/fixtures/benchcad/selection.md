@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together (500 kB for a part with a screw thread).
 
-Counts: 489 candidate, 154 too large, 51 dropped, 25 waiting for a command, 22 kept (core), 7 kept (optional).
+Counts: 492 candidate, 156 too large, 51 dropped, 22 kept (core), 18 waiting for a command, 9 kept (optional).
 
 ## ball_knob
 
@@ -82,7 +82,7 @@ Counts: 489 candidate, 154 too large, 51 dropped, 25 waiting for a command, 22 k
 | `bolt_circle_radius_f130` | T1 dim | candidate |  |
 | `topup_bolt_top_slot` | T4 add_slot | candidate |  |
 | `topup_bolt_top_slot_rev` | T4 remove_slot | candidate |  |
-| `t5hard_bolt_U_a` | T5 rebuild | waiting for a sketch's profile as solid.coil's section |  |
+| `t5hard_bolt_U_a` | T5 rebuild | too large (1985 kB) |  |
 | `t3medplus_bolt_rot_diag45` | T2 rotate | candidate |  |
 | `t2medplus_bolt_shaftlen_3x_headfaf` | T3 dim | candidate |  |
 
@@ -715,7 +715,7 @@ Counts: 489 candidate, 154 too large, 51 dropped, 25 waiting for a command, 22 k
 | `pan_head_screw_extrude_f130` | T1 dim | kept (core) |  |
 | `t3med_pan_head_screw` | T2 rotate | candidate |  |
 | `t2med_pan_head_screw` | T3 dim | kept (core) |  |
-| `t5hard_pan_head_screw_U_a` | T5 rebuild | waiting for a sketch's profile as solid.coil's section |  |
+| `t5hard_pan_head_screw_U_a` | T5 rebuild | too large (2015 kB) |  |
 
 ## parallel_key
 
@@ -1274,11 +1274,11 @@ Counts: 489 candidate, 154 too large, 51 dropped, 25 waiting for a command, 22 k
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_rot_worm_screw_rotate_X90` | T2 rotate | waiting for a sketch's profile as solid.coil's section |  |
-| `topup_worm_screw_top_slot` | T4 add_slot | waiting for a sketch's profile as solid.coil's section |  |
-| `topup_worm_screw_top_slot_rev` | T4 remove_slot | waiting for a sketch's profile as solid.coil's section |  |
-| `t5hard_worm_screw_U_a` | T5 rebuild | waiting for a sketch's profile as solid.coil's section |  |
-| `t3medplus_worm_screw_compound_y90_z45` | T2 rotate | waiting for a sketch's profile as solid.coil's section |  |
+| `topup_rot_worm_screw_rotate_X90` | T2 rotate | candidate |  |
+| `topup_worm_screw_top_slot` | T4 add_slot | kept (optional) |  |
+| `topup_worm_screw_top_slot_rev` | T4 remove_slot | kept (optional) |  |
+| `t5hard_worm_screw_U_a` | T5 rebuild | candidate |  |
+| `t3medplus_worm_screw_compound_y90_z45` | T2 rotate | candidate |  |
 
 ## z_bracket
 

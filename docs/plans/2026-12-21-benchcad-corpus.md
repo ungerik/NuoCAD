@@ -218,11 +218,12 @@ the original's and the edit's and the recorded-session ones:
 | Core | 9 | 0.4 to 1.7, mean 0.9 | 8 |
 | Optional | `t2med_pipe_elbow` | 2.5 | 2.5 |
 | Optional | two torsion springs | 3.0 and 4.1 | 7.1 |
+| Optional | two worm screws | 46.3 and 46.5 | 93 |
 
 So the core at its 40 cases would add about 36 s of test work, inside its 60 s, and the 349 kept and candidate records
 about 5 minutes, which is why they stay optional. `scripts/test.sh --bench --core` holds the core to its budget; it is
 not part of `--all`, since a busy machine would fail it. The optional lane gives each case a process of its own and
-stops it after 60 s: the kernel cannot be interrupted inside a boolean, and 18 of 348 records (bevel and helical gears,
+stops it after 60 s (a busy machine needs `--limit 300` for the worm screws): the kernel cannot be interrupted inside a boolean, and 18 of 348 records (bevel and helical gears,
 coil springs, a spline hub, a propeller, a cotter pin) did not finish one within 10 s.
 
 ## What B1 found
@@ -250,7 +251,8 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
   `solid.thread`). Their code sweeps the V along the helix with `isFrenet=False`, so it turns 20° about its path in every
   turn: measured in `t5hard_pan_head_screw_U_a`, the groove is 0.28 mm deep in the first turn, 0.03 mm in the ninth and
   0.28 mm again in the seventeenth. No screw motion makes that, so both records are dropped. The worm screws
-  (`isFrenet=True`) are true screws; they wait for a sketch's profile as `solid.coil`'s section.
+  (`isFrenet=True`) are true screws; they are built by `solid.coil` from a sketch's profile
+  (2026-12-22).
 - **A bug in NuoCAD, fixed with this:** a circle extruded with a taper was refused once its radius × sin(taper) passed
   about 1 mm (a radius of 8 mm at 9°, of 100 mm at 1°), because its conical wall was taken for a cap (`extrudeTopology`).
   A tapered round hole in a larger profile was not refused: its wall got a cap's name.
@@ -267,7 +269,7 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
 | B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), the optional lane `scripts/test.sh --bench`, `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | **done 2026-12-22**; `selection.md` lists all 748 records, candidates by their method names, 39 dropped with a reason |
 | B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | **done 2026-12-22**: nine in the core, one optional |
 | B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | **done 2026-12-22**: T1 two, T3 four, T4 four |
-| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit; `solid.chamfer` added eight cases 2026-12-22 (four in the core), the offset construction plane three (all in the core), `solid.move` and `solid.mirror` six the same day (T2), `solid.coil` two (optional) |
+| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit; `solid.chamfer` added eight cases 2026-12-22 (four in the core), the offset construction plane three (all in the core), `solid.move` and `solid.mirror` six the same day (T2), `solid.coil` four (optional: two springs, two worm screws) |
 | B4 The agent benchmark | the eval of the agent-interface plan on this corpus, by its own preregistered plan: tasks (edit a part by its instruction; build a part from its four views), scored by BenchCAD's normalised IoU so numbers compare, by checks 1 to 4, and by check 6 for the silent damage rate; the same model writing CadQuery in BenchCAD's harness on the same records as the baseline; tokens and rounds per task | B2 | postponed (decision 4) |
 | B5 BenchCAD 2.x | an adapter that lets an agent drive `nuocad-mcp` inside BenchCAD 2.x's sandbox and hand in `file.export_step`'s files; run on the Public set from a download outside the checkout, results kept out of the repository | B4 | dropped (decision 2) |
 

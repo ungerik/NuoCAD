@@ -146,7 +146,6 @@ describe("solid.coil refuses what it cannot make", () => {
     ["an overall height of square ends without the pitch", { pitch: undefined, height: 9, height_measure: "overall", end_cut: "square" }, /give pitch instead of revolutions/],
     ["an unknown section", { section: "hexagon" }, /circular, square or triangle/],
     ["the older name of revolutions", { turns: 3 }, /give the number of turns as revolutions/],
-    ["a sketch's profile", { sketch: "Sketch1" }, /not ported yet/],
     ["an axis from an edge", { axis: { edge: { step: "s", role: "side:a" } } }, /not ported yet; give base and axis/],
     ["targets for a new body", { targets: ["Body1"] }, /absent for a new body/],
   ])("%s", (_, change, why) => {

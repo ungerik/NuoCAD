@@ -679,10 +679,10 @@ function bringModeOf(s: FoldedStep): BringMode | null {
   }
 }
 
-/** A step's own profile sketch (upstream constructor_profile_sketch): an extrude's, a surface extrude's and a sweep's
- *  `sketch`, a pipe's `path_sketch`. */
+/** A step's own profile sketch (upstream constructor_profile_sketch): an extrude's, a surface extrude's, a sweep's and a
+ *  coil's `sketch` (a coil may have none), a pipe's `path_sketch`. */
 export function profileSketchKey(command: string): "sketch" | "path_sketch" | null {
-  if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep") return "sketch";
+  if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep" || command === "solid.coil") return "sketch";
   if (command === "solid.pipe") return "path_sketch";
   return null;
 }

@@ -279,7 +279,7 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   "solid.mirror": "Makes a mirrored copy of the selected bodies across a plane, and can merge it with the original. Use it for symmetric parts, so that you model one half and get both.",
   "solid.pattern.circular": "Repeats the selected objects around an axis, for the count and total angle you set. Use it for bolt circles, spokes, fins and teeth.",
   "solid.pattern.rectangular": "Repeats the selected objects in one or two directions with the count and spacing you set. Use it for rows and grids of holes, ribs, pins or feet.",
-  "solid.coil": "Creates a helical body, such as a spring, from a diameter, turns, height or pitch and a round, square or triangular section. Use it for springs, coils and helical ridges.",
+  "solid.coil": "Creates a helical body, such as a spring, from a diameter, turns, height or pitch and a round, square or triangular section, or a shape drawn in a sketch. Use it for springs, worms, coils and helical ridges.",
   "solid.thread": "Adds a screw thread to a cylindrical face, either as a cosmetic thread or cut into the body. Use it for bolts, threaded holes and printed screw parts.",
   "solid.sweep": "Drags a sketch profile along a path to make a solid. Use it for pipes, rails, handles and any part of constant section that follows a curve.",
   "solid.chamfer": "Cuts the selected edges with a flat bevel of the distance you set. Use it to break sharp edges or to ease the entry of a pin or screw.",

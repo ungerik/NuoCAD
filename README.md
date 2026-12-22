@@ -110,7 +110,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`solid.combine` and the extrude's join, cut and intersect), fillet, chamfer (equal, two distances, or a distance and an angle), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
-  cosmetic or modelled thread, and sketch-point placement), springs and helical grooves (`solid.coil`), screw threads on
+  cosmetic or modelled thread, and sketch-point placement), springs, worms and helical grooves (`solid.coil`, of a wire or a sketched shape), screw threads on
   shafts and in holes, cosmetic or modelled (`solid.thread`), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
   along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, with their Pipe and Sweep dialogs), moving, turning and
@@ -200,7 +200,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, recorded
-  `.nuocad` sessions checked against golden files on every run, and twenty-nine parts of the public BenchCAD dataset, built and
+  `.nuocad` sessions checked against golden files on every run, and thirty-one parts of the public BenchCAD dataset, built and
   edited with NuoCAD's commands and compared with its STEP files
   ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); twenty-two run every time, the others
   with `scripts/test.sh --bench`).

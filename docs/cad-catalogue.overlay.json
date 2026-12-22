@@ -29353,8 +29353,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "base (a point on the axis) + axis (X, Y, Z or a direction; default Z) + reversed, start_angle, clockwise (a left-hand coil)",
-        "diameter (across the coil, to section_position) + section_size; section: circular|square|triangle; section_position: inside|center|outside",
+        "base (a point on the axis) + axis (X, Y, Z or a direction; default Z) + reversed, clockwise (a left-hand coil)",
+        "a section by numbers: diameter (across the coil, to section_position) + section_size; section: circular|square|triangle; section_position: inside|center|outside; start_angle",
+        "a section drawn: sketch (step id or name) + profiles (one closed profile without holes; default the sketch's own when it has one), wound from where it lies, so its place sets the radius and the start; in a plane that holds the axis, square to it, or beside it",
         "two of revolutions, height and pitch; height_measure: center_line|overall",
         "end_cut: axial (ends in a plane through the axis) | square (across the wire)",
         "operation: new|join|cut|intersect, targets, name: as solid.pipe",
@@ -29363,8 +29364,9 @@
       "rejectedModes": [
         "all three of revolutions, height and pitch, or fewer than two",
         "more than 200 turns, or 100 joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
-        "a section that reaches the axis, or turns that run into each other",
-        "sketch, profiles (a coil of a sketch's profile)",
+        "a section that reaches the axis or folds over itself as it turns, or turns that touch or overlap (upstream unites them for a sketch's profile)",
+        "with sketch: diameter, section_size, section, section_position, start_angle, end_cut, height_measure overall",
+        "a sketch's profile with holes, several profiles, or more than 800 walls (its curves times the turns; 400 joined to, cut from or intersected with a body)",
         "axis as a reference to an edge, a face or a sketch line (give base and axis)",
         "keep_removed, new_component, component_name, turns, body_name, body_names, participants"
       ],
@@ -29372,9 +29374,66 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "diameter",
-          "section_size"
+        "oneOf": [
+          {
+            "required": [
+              "diameter",
+              "section_size"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "sketch"
+                  ]
+                },
+                {
+                  "required": [
+                    "profiles"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "sketch"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                },
+                {
+                  "required": [
+                    "section_size"
+                  ]
+                },
+                {
+                  "required": [
+                    "section"
+                  ]
+                },
+                {
+                  "required": [
+                    "section_position"
+                  ]
+                },
+                {
+                  "required": [
+                    "start_angle"
+                  ]
+                },
+                {
+                  "required": [
+                    "end_cut"
+                  ]
+                }
+              ]
+            }
+          }
         ],
         "properties": {
           "base": {
@@ -29454,6 +29513,69 @@
             "type": "boolean",
             "default": false,
             "description": "true: the coil climbs against the axis, its hand kept"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "instead of diameter and section_size: the sketch whose closed profile is the section, by its step id or its name (recorded by step id); it is wound from where it is drawn, so its distance from the axis is the coil's radius"
+          },
+          "profiles": {
+            "description": "which profile of `sketch` to wind: one, without holes; by default its only one. Picks as solid.sweep's: an index, {curves} or {point}",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
           },
           "diameter": {
             "anyOf": [
@@ -29674,7 +29796,7 @@
         }
       },
       "authored": true,
-      "note": "Ported from solidcraft b01cd951 (tests/coil.test.ts, upstream's oracle values). The section is swept by an exact screw motion: walls are rational B-spline surfaces. Faces: start, end, side (a round wire's wall) or one per side of the section. A spring about any axis; as a cut, a worm's or a leadscrew's groove."
+      "note": "Ported from solidcraft b01cd951 (tests/coil.test.ts, tests/coil-sketch.test.ts, upstream's oracle values). The section is swept by an exact screw motion: walls are rational B-spline surfaces. Faces: start, end, side (a round wire's wall) or one per side of the section, side:<curve> for a sketch's. A spring about any axis; as a cut, a worm's or a leadscrew's groove."
     },
     "solid.combine": {
       "canonicalId": "solid.combine",

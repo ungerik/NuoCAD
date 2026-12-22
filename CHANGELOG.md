@@ -12,6 +12,9 @@ coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against th
 - **Coil** (`solid.coil`, SOLID › CREATE › Coil): a round, square or triangular wire wound about an axis, sized by two of
   revolutions, height and pitch, left- or right-handed, with ends cut along the axis or square to the wire. It is a body
   of its own, or it joins, cuts or intersects others. A cut makes a worm's or a leadscrew's groove.
+- **A shape drawn in a sketch can be the wire** (`sketch`, `profiles`; Profile in the Coil dialog): its one closed profile
+  is wound from where it is drawn, and the coil follows the sketch when it changes. BenchCAD's worm screws, a trapezoid
+  wound round a shaft, build this way.
 - **Thread** (`solid.thread`, SOLID › CREATE › Thread) on the round wall of a shaft or a hole: ISO metric coarse and fine,
   UNC, UNF, G and Rp, right- or left-handed, with up to 8 starts, over the whole wall or a length from one end. Without a
   size it takes the one that fits the wall. A thread is cosmetic by default (recorded with the body, its shape
@@ -20,7 +23,7 @@ coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against th
 - **Limits:** a boolean on a helix takes about 50 ms a turn and cannot be stopped, so a coil has at most 200 turns, 100
   when it joins, cuts or intersects a body, and a modelled thread at most 100 (200 for all the holes of one step). More
   is refused with the reason.
-- **Not ported yet**, each refused by name: a sketch's profile as a coil's section, an axis taken from an edge or a face;
+- **Not ported yet**, each refused by name: an axis taken from an edge or a face;
   several faces a thread, a thread up to a face, runouts, chamfered tips, a groove each way, buttress and taper threads,
   a tolerance class on a modelled thread. `TODOS.md` has the list.
 - **In the kernel:** the helical walls are B-splines of the screw motion itself, since OCCT's own sweep along a helix is
@@ -29,7 +32,8 @@ coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against th
   cut there was refused or skipped.
 - **Fixed:** a revolve, loft, pipe or sweep that cuts, joins or intersects a body of another component is built again when
   that component moves. It kept its old result until the design was opened again.
-- **BenchCAD:** two torsion spring records are built, edited and held to the reference (the optional set, `--bench`).
+- **BenchCAD:** two torsion springs and two worm screws are built, edited and held to the reference (the optional set,
+  `--bench`).
 
 ## Construction planes at a distance and at an angle, solidcraft `b01cd951` (2026-12-22)
 

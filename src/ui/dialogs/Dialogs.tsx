@@ -607,7 +607,7 @@ export function OperationRows({ d, what }: { d: SolidDialog; what: string }) {
             active={d.pickTargets === true}
             title={`The bodies the ${what} ${verb}: click bodies in the viewport or the browser. Set to All, it ${verb} every body it meets.`}
             onClear={() => s.patchDialog({ targets: [] })}
-            onActivate={() => s.patchDialog({ pickTargets: true, ...(d.kind === "coil" ? { pickAxis: false } : {}) })}
+            onActivate={() => s.patchDialog({ pickTargets: true, ...(d.kind === "coil" ? { pickAxis: false, pickProfile: false } : {}) })}
           />
         </>
       )}

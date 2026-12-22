@@ -618,6 +618,37 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
     expectBox(ops, "Bar", [95, -5, 35], [105, 5, 75]);
     expectBox(cold(ops), "Bar", [95, -5, 35], [105, 5, 75]);
   });
+
+  it("winds the motor's profile from the root, and from a placed holder through the frame it records", () => {
+    // Value: a coil reads another component's profile sketch as a sweep does (upstream constructor_profile_sketch): the
+    // root's follows the motor, the holder's also keeps its place in the holder when the holder moves.
+    const profile = () => motorWith((o) => ({ square: polyline(o, XZ_UP, [[10, -0.5], [11, -0.5], [11, 0.5], [10, 0.5]], true) }));
+    const zs = (o: PilotCadOps) => [world(o, "Coil").bbox.min[2], world(o, "Coil").bbox.max[2]];
+    const wound = 2 * 2 * Math.PI * 10.5;
+    const { ops, square } = profile();
+    must(ops.solid.coil({ sketch: square.sketch, base: [100, 0, 0], revolutions: 2, pitch: 3, name: "Coil" }, meta(ops, "a coil from the root")));
+    expectClose(world(ops, "Coil").volume_mm3!, wound, 1e-6);
+    expectClose(zs(ops), [-0.5, 6.5], 1e-5);
+    must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 0, 30], move_grounded: true }, meta(ops, "lift the motor")));
+    expectClose(zs(ops), [29.5, 36.5], 1e-5);
+    expectClose(zs(cold(ops)), [29.5, 36.5], 1e-5);
+
+    const held = profile(), h = held.ops;
+    const holder = must(h.component.create({ name: "Holder" }, meta(h, "holder component"))).component!;
+    must(h.occurrence.move({ occurrence: "Holder:1", translate: [0, 50, 0], move_grounded: true }, meta(h, "the holder beside the motor")));
+    must(h.component.activate({ component: holder }, meta(h, "into the holder")));
+    const coil = must(h.solid.coil({ sketch: held.square.sketch, base: [100, -50, 0], revolutions: 2, pitch: 3, name: "Coil" }, meta(h, "a coil in the holder"))).feature;
+    expect(decidedOf(h, coil)?.["profile_frame"]).toEqual([1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1, 0]);
+    expectClose(world(h, "Coil").volume_mm3!, wound, 1e-6);
+    must(h.occurrence.move({ occurrence: "Motor:1", translate: [0, 0, 30], move_grounded: true }, meta(h, "lift the motor")));
+    expectClose(zs(h), [29.5, 36.5], 1e-5);
+    must(h.occurrence.move({ occurrence: "Holder:1", translate: [0, 0, 5], move_grounded: true }, meta(h, "lift the holder")));
+    expectClose(zs(h), [34.5, 41.5], 1e-5);
+    expectClose(zs(cold(h)), [34.5, 41.5], 1e-5);
+    // A section given by numbers reads no other component: the frame goes with the sketch.
+    must(h.amend(coil!, { sketch: null, diameter: 20, section_size: 1 }, meta(h, "a wire")));
+    expect(decidedOf(h, coil)?.["profile_frame"]).toBeUndefined();
+  });
 });
 
 describe("a rebind to a face of a third component", () => {

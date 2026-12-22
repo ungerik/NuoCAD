@@ -318,7 +318,7 @@ export function screwCheck(f: ScrewFrame, polygon: readonly Vec2[], place: (p: V
   const speeds = at.map(speed);
   const size = at.reduce((m, q) => Math.max(m, Math.hypot(q[0], q[1])), Math.abs(pitch));
   if (at.some((q) => Math.hypot(q[0], q[1]) < 1e-6)) return { error: "the section reaches the axis" };
-  if (!(speeds.every((v) => v > 1e-9 * size) || speeds.every((v) => v < -1e-9 * size))) return { error: "the section's plane holds the direction of the screw motion somewhere on it (or the section crosses the axis), so the sweep folds over itself" };
+  if (!(speeds.every((v) => v > 1e-9 * size) || speeds.every((v) => v < -1e-9 * size))) return { error: "the section's plane holds the direction of the screw motion somewhere on it (or the section crosses the axis), so the sweep folds over itself; draw it in a plane that holds the axis, or in one square to it, clear of the axis" };
   // Turns meet where the trace meets itself one pitch on. The point of the later turn lies `most` radians further back in
   // the section there, at the most, so it comes round after a turn less that angle. A sweep that stops short of it still
   // meets itself if its two ends do: the angles at which its turns meet are one span, which then holds its last.

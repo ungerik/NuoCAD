@@ -68,7 +68,6 @@ GAPS = [
     ("solid.chamfer", ["solid.chamfer"], ["chamfer"]),
     ("solid.move", ["solid.move"], ["rotate", "translate"]),
     ("solid.coil, solid.thread (a helix)", ["solid.coil", "solid.thread"], ["makeHelix"]),
-    ("a sketch's profile as solid.coil's section", [], ["makeHelix+polyline"]),
     ("solid.shell", ["solid.shell"], ["shell"]),
     ("twist on solid.sweep", [], ["twistExtrude"]),
     ("solid.mirror", ["solid.mirror"], ["mirror"]),

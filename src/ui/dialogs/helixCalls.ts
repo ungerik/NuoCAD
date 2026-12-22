@@ -11,8 +11,9 @@ import { readThread } from "../../ops/threadcut";
 import { seriesNamed, type ThreadSeriesKey } from "../../ops/threads";
 import type { BodyView, OpCall, Snapshot, StepParams } from "../../runtime/protocol";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
+import type { ProfilePick } from "../../sketch/profiles";
 import type { Dialog } from "../store";
-import { fieldText, operationParams, OR_EXPR } from "./calls";
+import { fieldText, operationParams, OR_EXPR, profilePicks, sameRegions } from "./calls";
 import { dialogComponent, intoBody, pickFrames } from "./frames";
 
 export type CoilDialogState = Extract<Dialog, { kind: "coil" }>;
@@ -56,7 +57,8 @@ export function coilFromWall(body: string, wall: { readonly origin: V3; readonly
   };
 }
 
-/** The Coil dialog's call: the two sizes chosen of revolutions, height and pitch, everything at its default left out. */
+/** The Coil dialog's call: the two sizes chosen of revolutions, height and pitch, everything at its default left out. With
+ *  a profile the section's own fields are never sent, whatever they hold (upstream #17870: the command refuses them). */
 export function coilCall(d: CoilDialogState): OpCall | string {
   const len = (t: string) => valueOrExpr(t, parseLength);
   let base = d.base.map(parseLength), axis = typeof d.axis === "string" ? d.axis : ([...d.axis] as unknown as V3);
@@ -72,13 +74,15 @@ export function coilCall(d: CoilDialogState): OpCall | string {
     if (v === null || (typeof v === "number" && v <= 0)) throw new RangeError(`${what} must be a positive length such as 10 or 10 mm${OR_EXPR}`);
     return v;
   };
+  const drawn = typeof d.sketch === "string", picked = d.profiles ?? [];
+  if (drawn && !picked.length && !d.all) return "select the profile first: click a closed region of a sketch, or clear Profile for a section of its own";
   try {
+    const profiles = d.editing && d.all ? "all" : d.defaults !== undefined && sameRegions(picked, d.defaults) ? undefined : profilePicks(picked);
     const params: Record<string, unknown> = {
       base,
       axis,
       ...(d.reversed ? { reversed: true } : {}),
-      diameter: positive(d.diameter, "Diameter"),
-      section_size: positive(d.sectionSize, "Section Size"),
+      ...(drawn ? { sketch: d.sketch, ...(profiles !== undefined ? { profiles } : {}) } : { diameter: positive(d.diameter, "Diameter"), section_size: positive(d.sectionSize, "Section Size") }),
     };
     if (d.sizeBy !== "height_pitch") {
       const t = d.revolutions.trim(), n = Number(t);
@@ -96,14 +100,16 @@ export function coilCall(d: CoilDialogState): OpCall | string {
       if (pitch === null || pitch === 0) return `Pitch must be a length other than 0, such as 8 or 8 mm${OR_EXPR}`;
       params["pitch"] = pitch;
     }
-    if (d.section !== "circular") params["section"] = d.section;
-    if (d.position !== "on_center") params["section_position"] = d.position;
-    const start = valueOrExpr(d.startAngle, parseAngle);
-    if (start !== null && start !== 0) params["start_angle"] = start;
+    if (!drawn) {
+      if (d.section !== "circular") params["section"] = d.section;
+      if (d.position !== "on_center") params["section_position"] = d.position;
+      const start = valueOrExpr(d.startAngle, parseAngle);
+      if (start !== null && start !== 0) params["start_angle"] = start;
+    }
     if (d.clockwise) params["clockwise"] = true;
     Object.assign(params, operationParams(d));
     if (!d.editing) return { op: "execute", id: "solid.coil", params };
-    const cleared = { reversed: null, revolutions: null, height: null, pitch: null, section: null, section_position: null, start_angle: null, clockwise: null, operation: null, targets: null, ...(d.sizeBy === "pitch" ? { height_measure: null } : {}) };
+    const cleared = { reversed: null, revolutions: null, height: null, pitch: null, section: null, section_position: null, start_angle: null, clockwise: null, operation: null, targets: null, ...(d.sizeBy === "pitch" || drawn ? { height_measure: null } : {}), ...(drawn ? { diameter: null, section_size: null, end_cut: null } : { sketch: null }), profiles: null };
     return { op: "amend", stepId: d.editing, params: { ...cleared, ...params } };
   } catch (e) {
     return (e as Error).message;
@@ -111,8 +117,8 @@ export function coilCall(d: CoilDialogState): OpCall | string {
 }
 
 /** Edit Coil's dialog (`step` null: the same fields for a call not made yet). `targets`: the target bodies by the names
- *  they hold now. */
-export function coilDialogFromParams(step: string | null, p: Readonly<Record<string, unknown>>, targets?: readonly string[]): CoilDialogState {
+ *  they hold now; `picks`: the regions of its sketch the step winds, and those the command would take by default. */
+export function coilDialogFromParams(step: string | null, p: Readonly<Record<string, unknown>>, targets?: readonly string[], picks?: { readonly profiles: readonly ProfilePick[]; readonly defaults: readonly ProfilePick[] | undefined }): CoilDialogState {
   const blank = newCoilDialog(), base = vec3(p["base"]) ?? [0, 0, 0];
   const axis = typeof p["axis"] === "string" && /^[XYZ]$/i.test(p["axis"]) ? (p["axis"].toUpperCase() as "X" | "Y" | "Z") : (coilAxis(p["axis"]) ?? "Z");
   const op = p["operation"];
@@ -122,12 +128,15 @@ export function coilDialogFromParams(step: string | null, p: Readonly<Record<str
     base: [`${text(base[0])} mm`, `${text(base[1])} mm`, `${text(base[2])} mm`],
     reversed: p["reversed"] === true,
     sizeBy: p["pitch"] === undefined ? "height" : p["height"] === undefined ? "pitch" : "height_pitch",
-    diameter: fieldText(p["diameter"], "mm"),
+    ...(typeof p["sketch"] === "string"
+      ? { sketch: p["sketch"], profiles: picks?.profiles ?? (Array.isArray(p["profiles"]) ? p["profiles"].filter((x) => typeof x === "object") : []), ...(picks?.defaults ? { defaults: picks.defaults } : {}), ...(p["profiles"] === "all" || (!picks && !Array.isArray(p["profiles"])) ? { all: true as const } : {}) }
+      : {}),
+    diameter: fieldText(p["diameter"], "mm", blank.diameter),
     revolutions: p["revolutions"] === undefined ? blank.revolutions : String(p["revolutions"]),
     height: fieldText(p["height"], "mm", blank.height),
     pitch: fieldText(p["pitch"], "mm", blank.pitch),
     section: p["section"] === "square" || p["section"] === "triangle" ? p["section"] : "circular",
-    sectionSize: fieldText(p["section_size"], "mm"),
+    sectionSize: fieldText(p["section_size"], "mm", blank.sectionSize),
     position: p["section_position"] === "inside" || p["section_position"] === "outside" ? p["section_position"] : "on_center",
     startAngle: fieldText(p["start_angle"], "deg"),
     clockwise: p["clockwise"] === true,

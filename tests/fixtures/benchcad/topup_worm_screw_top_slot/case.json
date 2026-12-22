@@ -1,0 +1,19 @@
+{
+  "record_id": "topup_worm_screw_top_slot",
+  "family": "worm_screw",
+  "standard": "ISO 10828",
+  "category": "T4",
+  "edit_type": "add_slot",
+  "instruction": "Add a centered obround blind recess on the top face of the shaft, cutting a 10.00 mm × 3.75 mm slot down 10.00 mm into the part.",
+  "iou": 0.9872457394172622,
+  "edit_from": 8,
+  "loosened": {
+    "why": "A helix has no exact B-spline: by the tooth's area times the way its centroid runs, NuoCAD's volume is off by 2.3e-7 and the file's by 3e-8, and the file's box reaches 1.3e-5 mm past the tooth's 12.5 mm. NuoCAD winds a wall a turn, the file one for the whole thread.",
+    "relative": 3e-7,
+    "mm": 1.5e-5,
+    "counts": {
+      "orig": [20, 40],
+      "gt": [25, 52]
+    }
+  }
+}

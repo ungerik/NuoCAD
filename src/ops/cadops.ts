@@ -1832,7 +1832,8 @@ export class PilotCadOps implements CadOps {
       }),
     /**
      * Upstream solid.coil: a round, square or triangular section wound about an axis (`base`, `axis`), its middle on a
-     * circle of `diameter`; two of `revolutions`, `height` and `pitch` give the third. With operation new a body of its
+     * circle of `diameter`; or `sketch`'s one closed profile (`profiles` picks it), wound from where it lies. Two of
+     * `revolutions`, `height` and `pitch` give the third. With operation new a body of its
      * own (`name`); join, cut and intersect apply it to `targets` as an extrude's tool. Tried first: a coil that would
      * not build is refused, and nothing lands.
      */
@@ -1842,10 +1843,16 @@ export class PilotCadOps implements CadOps {
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        // A sketch named by its name is recorded by its step id, as a sweep's is.
+        const sketch = params.sketch === undefined ? undefined : (this.sketchByKey(params.sketch) ?? params.sketch);
+        if (sketch !== undefined) {
+          const unusable = this.sketchError(sketch, id) ?? this.profilePicksError(id, sketch, params.profiles);
+          if (unusable) return fail(unusable);
+        }
         const body = this.solidToolTarget(id, params.operation, params.targets, params.name);
         if ("error" in body) return fail(body.error);
-        const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), ...(body.name !== undefined ? { name: body.name } : {}) };
-        return this.commitSolidTool(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
+        const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), ...(sketch !== undefined ? { sketch } : {}), ...(body.name !== undefined ? { name: body.name } : {}) };
+        return this.commitSolidTool(id, p, meta, composeDecided(sketch !== undefined ? this.extrudeDecision(p)?.["profiles"] : undefined, this.targetsDecision(p)));
       })),
     /**
      * Upstream solid.thread: a screw thread on the round wall of a hole or a shaft (`face`), of the size named or the one
@@ -5280,6 +5287,11 @@ export class PilotCadOps implements CadOps {
           }
           params = next;
         }
+        // A coil's sketch too.
+        if (target.value.command === "solid.coil" && params !== null && typeof params === "object" && !Array.isArray(params) && typeof (params as Record<string, unknown>)["sketch"] === "string") {
+          const named = (params as Record<string, unknown>)["sketch"] as string;
+          params = { ...params, sketch: this.sketchByKey(named) ?? named };
+        }
         if (["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", "solid.revolve", "solid.loft", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
         if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
         const bad = this.amendError(target.value.command, stepId, params);
@@ -5737,7 +5749,7 @@ export class PilotCadOps implements CadOps {
     };
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
-      const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep") && s.decided?.["profiles"] === NESTED;
+      const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
       if (s.command === "solid.combine") {
         const target = nameOf(s.decided?.["target"], s.params["target"]);
@@ -6818,7 +6830,7 @@ export class PilotCadOps implements CadOps {
     if (entry.kind === "amend" && !held) return entry;
     const command = entry.kind === "op" ? entry.command : held!.command;
     const refsOf = stepRefs(command, held ? { ...held.params, ...entry.params } : entry.params);
-    if (command !== "sketch.create" && command !== "solid.mirror" && command !== "solid.extrude" && command !== "surface.extrude" && command !== "solid.pipe" && command !== "solid.sweep" && !refsOf) return entry;
+    if (command !== "sketch.create" && command !== "solid.mirror" && command !== "solid.extrude" && command !== "surface.extrude" && command !== "solid.pipe" && command !== "solid.sweep" && command !== "solid.coil" && !refsOf) return entry;
     let params = entry.params;
     if (held) {
       const merged: Record<string, unknown> = { ...held.params, ...entry.params };
@@ -6854,9 +6866,9 @@ export class PilotCadOps implements CadOps {
       const to = parseToObject(params["to"]);
       record("to_placement", changed("to"), () => (to && "face" in to ? pick(this.refComponent(to.face, "faces"), reader, toPickFrame) : to && "vertex" in to ? pick(this.refComponent(to.vertex, "vertices"), reader, toPickFrame) : null));
     }
-    // Upstream constructor_profile_sketch: an extrude's, a surface extrude's and a sweep's profile sketch, a pipe's path
-    // sketch.
-    if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep" || command === "solid.pipe") {
+    // Upstream constructor_profile_sketch: an extrude's, a surface extrude's, a sweep's and a coil's profile sketch, a
+    // pipe's path sketch.
+    if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep" || command === "solid.coil" || command === "solid.pipe") {
       const key = command === "solid.pipe" ? "path_sketch" : "sketch";
       const owner = typeof params[key] === "string" ? this.state.sketches.get(params[key])?.component : undefined;
       record("profile_frame", changed(key), () => {
@@ -7239,8 +7251,8 @@ export class PilotCadOps implements CadOps {
     return this.state.steps.filter((s) => ids.has(s.stepId) && s.status !== "retracted");
   }
 
-  /** An extrude (an emboss, an engrave, a hole, a surface extrude, a pipe, a sweep: `command`) may build from a sketch.create that built and whose last finish solved, in any component (step A2). The commands main's surface tools added (#86: a revolve, a loft, a surface revolve, sweep, loft, patch, trim or boundary) pass `comp` and still keep to it until A2 reaches them. */
-  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" = "solid.extrude", comp?: string): ErrorBase | null {
+  /** An extrude (an emboss, an engrave, a hole, a surface extrude, a pipe, a sweep, a coil: `command`) may build from a sketch.create that built and whose last finish solved, in any component (step A2). The commands main's surface tools added (#86: a revolve, a loft, a surface revolve, sweep, loft, patch, trim or boundary) pass `comp` and still keep to it until A2 reaches them. */
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "solid.coil" | "surface.extrude" | "solid.revolve" | "solid.loft" | "surface.revolve" | "surface.sweep" | "surface.loft" | "surface.patch" | "surface.trim" | "surface.boundary" = "solid.extrude", comp?: string): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const sk = this.state.sketches.get(sketch);
     if (!create || create.status !== "ok" || this.state.deletedSteps.has(sketch) || !sk) {
@@ -7476,8 +7488,9 @@ export class PilotCadOps implements CadOps {
         return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "solid.coil": {
+        const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        return composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "solid.sweep": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
@@ -8464,6 +8477,10 @@ export class PilotCadOps implements CadOps {
       if (unusable) return unusable;
       const unknown = Array.isArray(merged["path"]) ? this.pathCurvesError("amend", sketch, merged["path"].map(String)) : null;
       if (unknown) return unknown;
+    }
+    if (command === "solid.coil" && typeof merged["sketch"] === "string" && ("sketch" in params || "profiles" in params)) {
+      const unusable = this.sketchError(merged["sketch"], command) ?? this.profilePicksError("amend", merged["sketch"], merged["profiles"]);
+      if (unusable) return unusable;
     }
     if (command === "solid.sweep") {
       for (const k of ["sketch", "path_sketch"]) {
@@ -10266,7 +10283,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     }
     case "solid.coil": {
       const wrong = coilParamsError(p);
-      return boundedValues(id, p, false) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : solidOpParamsError(id, p));
+      return boundedValues(id, p, false) ?? optionalString(id, p, "sketch") ?? profilesError(id, p) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : solidOpParamsError(id, p));
     }
     case "solid.thread": {
       if (!parseFaceRef(p["face"])) return badParams(id, "/face", "the round wall the thread runs on: {step, role} (or {step, index})", brief(p["face"]));
@@ -10282,9 +10299,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const orientErr = typeof orient === "string" && orient !== "perpendicular" && orient !== "parallel" ? badParams(id, "/orientation", orient, brief(p["orientation"])) : null;
       return (
         optionalString(id, p, "sketch") ??
-        (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ??
-        pickShapeError(id, p["profiles"]) ??
-        repeatedIndex(id, p["profiles"]) ??
+        profilesError(id, p) ??
         (typeof p["path_sketch"] === "string" && p["path_sketch"].length > 0 && p["path_sketch"].length <= MAX_ID_CHARS ? null : badParams(id, "/path_sketch", "a sketch: its sketch.create step id or its name", brief(p["path_sketch"]))) ??
         (Array.isArray(path) ? null : badParams(id, "/path", "`path` must list curve ids", brief(raw))) ??
         ((path as unknown[]).every(entryOk) ? null : badParams(id, `/path/${(path as unknown[]).findIndex((e) => !entryOk(e))}`, "each `path` entry must be a curve id or {sketch, curve}", brief((path as unknown[]).find((e) => !entryOk(e))))) ??
@@ -10488,6 +10503,15 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
 }
 
 /** Shared operation/targets/name validation for solid builders (`solid.pipe`, `solid.sweep`, `solid.coil`, `surface.thicken`). */
+/** The shape of a sweep's or a coil's `profiles`. */
+function profilesError(id: string, p: Record<string, unknown>): ErrorBase | null {
+  return (
+    (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ??
+    pickShapeError(id, p["profiles"]) ??
+    repeatedIndex(id, p["profiles"])
+  );
+}
+
 function solidOpParamsError(id: string, p: Record<string, unknown>): ErrorBase | null {
   return (
     oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
@@ -10817,7 +10841,7 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
-  const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
+  const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
   const picks = regions ? s.decided?.["profiles"] : EDGE_BLENDS.has(s.command) ? s.decided?.["edges"] : undefined;
   const refs = EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null;
   const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
