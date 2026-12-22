@@ -277,6 +277,14 @@ describe("a construction plane in the view and the lists", () => {
     await expect.poll(() => state().selection).toEqual([]);
   });
 
+  it("of a component is drawn where the component stands", async () => {
+    await connected();
+    await mutated({ op: "execute", id: "component.create", params: { name: "Part", transform: [1, 0, 0, 50, 0, 1, 0, 0, 0, 0, 1, 100] } }, "a part");
+    const p = await offset({ base: "XY", offset: 7 });
+    expectClose(plane(p).frame.origin, [50, 0, 107]);
+    expectClose(snap().state.planes!.find((x) => x.id === p)!.frame.origin, [0, 0, 7]);
+  });
+
   it("is not deleted from under the open sketch, on it or on a plane measured from it", async () => {
     await connected();
     const low = await offset({ base: "XY", offset: 10, name: "Low" });

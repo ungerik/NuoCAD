@@ -1097,6 +1097,32 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
     }
   });
 
+  // A sketch keeps where a construction plane of another component stands, as it keeps a face's: the copy's sketch has
+  // that place moved by the frame change. Kept as it was, the copy does not build and the plate is frozen instead, in the
+  // same shape, so the check is `frozen_bodies` and the placement, not the measures alone.
+  it("brings a cut whose sketch lies on a construction plane of the part", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    plate(ops);
+    must(ops.component.create({ name: "Guide", parent: part, transform: [1, 0, 0, 10, 0, 1, 0, 5, 0, 0, 1, 0] }, meta(ops, "a guide in it")));
+    const shelf = must(ops.execute("construct.plane.offset", { base: "XY", offset: 3, name: "Shelf" }, meta(ops, "a plane of the guide"))).feature;
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.occurrence.move({ occurrence: "Part:1", translate: [50, 0, 0], move_grounded: true }, meta(ops, "the part to the right")));
+    must(ops.component.create({ name: "Jig", parent: "root", transform: [1, 0, 0, 0, 0, 1, 0, 7, 0, 0, 1, 0] }, meta(ops, "a jig beside it")));
+    const sketch = must(ops.sketch.create({ plane: shelf }, meta(ops, "on the guide's plane"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "the pocket")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.extrude({ sketch, distance: 10, operation: "cut", targets: ["Plate"] }, meta(ops, "cut from outside")));
+    const n = ops.entries().length;
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 100, 0] }, meta(ops, "a copy")));
+    expect(pasted.frozen_bodies).toEqual([]);
+    const brought = ops.entries().slice(n).map((r) => r.entry).find((e): e is Extract<Entry, { kind: "op" }> => e.kind === "op" && e.command === "sketch.create" && e.params["plane"] !== "XY")!;
+    expectClose(brought.decided!["placement"] as number[], [1, 0, 0, 10, 0, 1, 0, 5, 0, 0, 1, 0]);
+    expectMovedCopy(ops, "Plate", "Plate (2)", [0, 100, 0]);
+    expect(bodies(reopen(ops))).toEqual(bodies(ops));
+  });
+
   // Value: protects=upstream's paste_new_brings_external_edits_in_on_rotated_component_and_sketch_cut, without its
   // solid.move and with a cut from a root sketch for its cylinder: a part turned a quarter about Z and
   // moved, with a hole drilled from the root, a cut from a root sketch and a cut from a root sketch on a plane above it,

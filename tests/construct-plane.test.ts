@@ -162,12 +162,18 @@ describe("construct.plane.at_angle", () => {
     ["XY about a line above it", { base: "XY", axis: { origin: [12, 0, 5], dir: [0, 1, 0] }, angle: 30 }, { origin: [-0.8923048, 0, 6.669873], normal: [0.5, 0, Math.sqrt(3) / 2] }],
     ["XY spun about Z", { base: "XY", axis: "Z", angle: 90 }, { origin: [0, 0, 0], normal: [0, 0, 1] }],
     ["direction_only", { base: "XY", axis: { origin: [10, 0, 5], dir: [0, 1, 1] }, angle: 90, direction_only: true }, { origin: [0, 0, 0], normal: [1, 0, 0] }],
+    ["direction_only about a pivot", { base: "XY", axis: "Y", angle: 90, direction_only: true, pivot: { sketch: "Sketch1", point: "p1" } }, { normal: [1, 0, 0], holds: [30, 0, 0] }],
     ["through_axis", { base: "XY", axis: { origin: [0, 0, 10], dir: [1, 0, 1] }, angle: 0, through_axis: true }, { normal: [-S, 0, S], holds: [0, 0, 10] }],
     ["whole turns", { base: "XY", axis: "X", angle: 1000001 }, { normal: [0, -Math.sin((281 * Math.PI) / 180), Math.cos((281 * Math.PI) / 180)] }],
   ];
   it.each(cases)("%s", (_what, params, want) => {
     const ops = fresh();
-    const { frame } = planeOf(ops, atAngle(ops, params).feature);
+    // What a `pivot` names: Sketch1's point at (30, 10).
+    const pivot = run(ops, "sketch.create", { plane: "XY" }).feature;
+    const point = run(ops, "sketch.point", { point: [30, 10] }).created!.points[0]!;
+    run(ops, "sketch.finish", {});
+    const given = params["pivot"] ? { ...params, pivot: { sketch: pivot, point } } : params;
+    const { frame } = planeOf(ops, atAngle(ops, given).feature);
     expectClose(frame.normal, want.normal, 1e-9);
     if (want.origin) expectClose(frame.origin, want.origin, 1e-6);
     if (want.holds) expectClose(frame.normal.reduce((s, n, i) => s + n * (want.holds![i]! - frame.origin[i]!), 0), 0, 1e-9);
@@ -236,6 +242,19 @@ describe("construct.plane.at_angle", () => {
     const { frame } = planeOf(ops, atAngle(ops, { base: "XY", axis, angle: 90 }).feature);
     expectClose(frame.origin, [10, 0, 10]);
     expectClose(frame.normal, [1, 0, 0]);
+  });
+
+  it("turns about a circular edge's axis", () => {
+    const ops = fresh();
+    const sketch = run(ops, "sketch.create", { plane: "XY" }).feature;
+    run(ops, "sketch.circle.center", { center: [10, 5], radius: 4 });
+    run(ops, "sketch.finish", {});
+    const body = run(ops, "solid.extrude", { sketch, distance: 20, name: "Rod" }).feature;
+    const rim = ops.getState().steps.find((x) => x.stepId === body)!.topology!.edges.find((e) => e.role.includes("top"))!.role;
+    const { frame } = planeOf(ops, atAngle(ops, { base: "XZ", axis: { edge: { step: body, role: rim } }, angle: 90, through_axis: true }).feature);
+    // Upright through the circle's centre.
+    parallel(frame.normal, [1, 0, 0]);
+    expectClose(frame.normal.reduce((s, n, i) => s + n * ([10, 5, 0][i]! - frame.origin[i]!), 0), 0, 1e-9);
   });
 
   it("refuses modes that exclude each other and an axis square to the plane", () => {
@@ -385,6 +404,26 @@ describe("construction planes in a design with components", () => {
     amend(ops, mine, { name: "Ledge" });
     run(ops, "component.move_features", { features: [mine], component: part });
     expect(planeOf(ops, mine).component).toBe(part);
+  });
+
+  it("do not move together when two share a name", () => {
+    const ops = fresh();
+    const moving = ["A", "B"].map((name) => {
+      run(ops, "component.create", { name, parent: "root" });
+      return offset(ops, { base: "XY", offset: 1, name: "Shelf" }).feature;
+    });
+    const part = run(ops, "component.create", { name: "Part", parent: "root" }).feature;
+    expect(refusal(ops, "component.move_features", { features: moving, component: part })).toMatch(/two moving construction planes share the name `Shelf`/);
+  });
+
+  it("are gone with a deleted component", () => {
+    const ops = fresh();
+    const part = run(ops, "component.create", { name: "Part" }).feature;
+    offset(ops, { base: "XY", offset: 7 });
+    run(ops, "component.activate", { component: "root" });
+    const kept = offset(ops, { base: "XY", offset: 1 }).feature;
+    run(ops, "component.delete", { component: part });
+    expect(ops.getState().planes!.map((p) => p.id)).toEqual([kept]);
   });
 
   it("are copied with their component, keeping their names and what is built on them", () => {
