@@ -247,6 +247,10 @@ export interface SketchLink {
   readonly source: unknown;
   /** The index of the reference in the step's `refs` that made the link. */
   readonly ref: number;
+  /** The geometry is there to draw against: the outline of the face the sketch lies on (sketch.project's `outline`), or a
+   *  body's edge or corner a constraint or dimension names. A feature that names no curves or points leaves it out while
+   *  anything else is drawn (link.ts featureCurves, ops/hole.ts). */
+  readonly reference?: true;
 }
 
 export interface SketchModel {

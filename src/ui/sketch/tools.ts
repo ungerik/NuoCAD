@@ -17,7 +17,7 @@ import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun 
 import { label } from "../commands";
 import { unported } from "../unported";
 import { prefs, snapSuppressed, type Prefs } from "../prefs";
-import { useStore } from "../store";
+import { useStore, type Sel } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { toWorld } from "../viewport/scene";
 import { onPlane, pixelSize, project } from "../viewport/view";
@@ -34,7 +34,7 @@ import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOve
 import { circlesAxis, edgeDimension, farEdgeFromPoint, pickedFarSideAlong } from "../../sketch/edgeDimension";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "../../sketch/geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, valueOrExpr, type SnapCurve, type Snapped } from "./snap";
-import { referenceClick, referenceMove } from "./reference";
+import { modelOperand, modelPickAt, modelRef, placedAgain, referenceClick, referenceMove, takesModelPicks, useReference } from "./reference";
 
 export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" } | { readonly kind: "reference" };
 
@@ -318,6 +318,9 @@ export function startTool(cmd: string): void {
   dropTypedPreview();
   session++;
   dropTrimDryRun();
+  // What was lit under the pointer was the last tool's, or no tool's, to pick.
+  useStore.getState().setHover(null);
+  useReference.setState({ hover: null });
   useStore.getState().setTool(cmd);
   useTool.setState({ ...initial, cursorPx: useTool.getState().cursorPx });
   useStore.getState().say(hint(cmd));
@@ -330,6 +333,8 @@ export function endTool(): void {
   // its side from here (upstream c48b7e39b7).
   pickedAt.clear();
   dropTrimDryRun();
+  useStore.getState().setHover(null);
+  useReference.setState({ hover: null });
   useStore.getState().setTool(null);
   useTool.setState(initial);
 }
@@ -487,6 +492,12 @@ function alignArg(pick: string): string | { midpoint: string } {
  *  upstream #13356), so it picks points first; Polygon takes lines only. */
 const CURVE_OPERANDS: ReadonlySet<string> = new Set(["sketch.constraint.curvature", "sketch.constraint.collinear", "sketch.constraint.equal", "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.polygon"]);
 
+/** Whether a constraint tool takes a body's corner: not the constraints of two curves, nor Tangent, whose points are the
+ *  ends of the sketch's own curves (tools.rs seed_constraint_preselection takes_external_points). */
+function takesCorners(cmd: string): boolean {
+  return !CURVE_OPERANDS.has(cmd) && cmd !== "sketch.constraint.tangent";
+}
+
 /** What the tool picks: the two-curve constraints and the MODIFY tools take curves, so their hover and their click both
  *  skip points. */
 function pickOptions(cmd: string): { points: boolean } {
@@ -529,6 +540,13 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     const hit = pickSketch(sk, projector(sk), x, y, { ...pickOptions(cmd), skipLinked: hidesLinked(sk) });
     // The same entity keeps its object, so what draws the hover does not redraw on every move.
     const same = hit && st.hoverHit && hit.kind === st.hoverHit.kind && hit.id === st.hoverHit.id;
+    // With nothing of the sketch there, a constraint tool lights the body's edge or corner a click would take.
+    if (takesModelPicks(cmd) && kind.kind === "pick") {
+      const model = hit ? null : modelPickAt(x, y, cmd, takesCorners(cmd));
+      const found = model && !("refused" in model) ? model : null;
+      useStore.getState().setHover(found?.sel ?? null);
+      useReference.setState({ hover: found?.hover ?? null });
+    }
     const offered = takesShiftMidpoint(cmd) && mods.shift ? midpointAt(sk, x, y, Infinity) : kind.kind === "dimension" && !st.dim?.typed && st.picks.length < 2 ? dimensionMidpoint(sk, x, y, st.picks[0]) : null;
     // Every tool tracks the snapped point under the pointer, for its ring, snap label and coordinates (tools.rs on_hover):
     // with Shift, Horizontal/Vertical's or Coincident's offered midpoint.
@@ -792,7 +810,10 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
     // Coincident takes a line's middle, Shift-clicked as Horizontal/Vertical takes it (NuoCAD's: upstream's tool takes
     // none, and a midpoint selected without a tool goes through preselectionCall, #10311).
     const mid = cmd === "sketch.constraint.coincident" && mods.shift ? midpointAt(sk, x, y, 12) : null;
-    const id = mid ? `mid:${mid.line}` : hit?.id;
+    // With nothing of the sketch there, a body's edge or corner (tools.rs Kind::Pick `model`, #6348).
+    const model = mid || hit || kind.n === 0 ? null : modelPickAt(x, y, cmd, takesCorners(cmd));
+    if (model && "refused" in model) return useStore.getState().say(model.refused, true);
+    const id = mid ? `mid:${mid.line}` : (hit?.id ?? model?.pick);
     if (!id || st.picks.includes(id)) return;
     const picks = [...st.picks, id];
     if (kind.n === 0 || picks.length < kind.n) return void useTool.setState({ picks });
@@ -1099,8 +1120,64 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
 async function runPick(cmd: string, k: readonly string[]): Promise<void> {
-  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? symmetryOperands(k) : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : cmd === "sketch.constraint.coincident" ? { a: axisArg(k[0]!) ?? alignArg(k[0]!), b: axisArg(k[1]!) ?? alignArg(k[1]!) } : { a: axisArg(k[0]!) ?? k[0], b: axisArg(k[1]!) ?? k[1] };
-  await edit({ op: "sketch.edit", command: cmd, params } as OpCall, `${label(cmd)}: ${k.join(", ")}`);
+  await edit(pickCall(cmd, k), `${label(cmd)}: ${k.map(pickName).join(", ")}`);
+}
+
+function pickCall(cmd: string, k: readonly string[]): OpCall {
+  const operand = (pick: string) => modelOperand(pick) ?? axisArg(pick) ?? alignArg(pick);
+  const symmetry = () => {
+    const { a, b, line } = symmetryOperands(k);
+    return { a: operand(a), b: operand(b), line: operand(line) };
+  };
+  const params = cmd === "sketch.constraint.fix" ? { entity: k[0] } : cmd === "sketch.constraint.symmetry" ? symmetry() : cmd === "sketch.constraint.polygon" ? { lines: [...k] } : { a: operand(k[0]!), b: operand(k[1]!) };
+  return { op: "sketch.edit", command: cmd, params } as OpCall;
+}
+
+/** A pick as the intent names it: a body's edge or corner by its role. */
+function pickName(pick: string): string {
+  const o = modelOperand(pick);
+  if (!o) return pick;
+  const [kind, ref] = Object.entries((o["midpoint"] ?? o) as Record<string, { role?: string; index?: number }>)[0]!;
+  return `${o["midpoint"] ? "the middle of " : ""}${kind} ${ref.role ?? ref.index}`;
+}
+
+/** The constraints whose sketch curves must be straight, or must not be (tools.rs curve_compatible_with_constraint). */
+const LINE_OPERANDS: ReadonlySet<string> = new Set(["sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.collinear", "sketch.constraint.midpoint"]);
+
+/** A selected item as constraint tool `cmd` would pick it, or null when it takes none such. */
+function pickOfSelection(cmd: string, x: { readonly kind: string; readonly id?: string }): string | null {
+  switch (x.kind) {
+    case "skpoint": return CURVE_OPERANDS.has(cmd) ? null : x.id!;
+    case "skcurve": {
+      const type = activeSketch()?.curves.find((c) => c.id === x.id)?.type;
+      if (!type || (LINE_OPERANDS.has(cmd) && type !== "line") || (cmd === "sketch.constraint.concentric" && type === "line")) return null;
+      return x.id!;
+    }
+    case "skmid": return cmd === "sketch.constraint.coincident" ? `mid:${x.id!}` : null;
+    case "edge":
+    case "vertex": {
+      if (!takesModelPicks(cmd) || (x.kind === "vertex" && !takesCorners(cmd))) return null;
+      const item = x as Extract<Sel, { kind: "edge" | "vertex" }>;
+      // Which place of a component placed again was selected is not known: the tool starts without it.
+      if (placedAgain(item.body)) return null;
+      const found = modelRef(item);
+      return found && !("refused" in found) ? JSON.stringify(found.ref) : null;
+    }
+    default: return null;
+  }
+}
+
+/** A selection as `cmd`'s picks, in the order selected; null when an item is none or one is named twice. */
+function picksOfSelection(cmd: string, sel: readonly { readonly kind: string; readonly id?: string }[]): string[] | null {
+  const picks = sel.map((x) => pickOfSelection(cmd, x));
+  return picks.length && picks.every((p) => p !== null) && new Set(picks).size === picks.length ? (picks as string[]) : null;
+}
+
+/** The picks a constraint tool starts with: a selection of fewer items than it takes, so the rest are clicked (tools.rs
+ *  seed_constraint_preselection). None when any of it does not fit. */
+export function seedPicks(cmd: string, sel: readonly { readonly kind: string; readonly id?: string }[]): string[] | null {
+  const kind = TOOLS[cmd];
+  return kind?.kind === "pick" && sel.length < kind.n ? picksOfSelection(cmd, sel) : null;
 }
 
 /** An origin axis among a pick tool's picks, `axis:X`, as the command takes it: `{axis: "X"}`, projected into the sketch. */
@@ -1144,14 +1221,15 @@ export async function axisBrowserPick(name: "X" | "Y" | "Z"): Promise<boolean> {
 }
 
 /** Symmetry's three picks as a, b and the line (upstream tools.rs symmetry operands, #1796): the only construction line
- *  among three curves is the symmetry line whatever the pick order, as is the only line among two points and a line;
- *  otherwise the last pick. */
+ *  among three curves is the symmetry line whatever the pick order, as is the only line among two points and a line (a
+ *  body's edge counts as a line, its corner as a point: symmetry_args_with); otherwise the last pick. */
 export function symmetryOperands(k: readonly string[]): { a: string; b: string; line: string } {
   const sk = activeSketch();
   const curve = (id: string) => sk?.curves.find((c) => c.id === id);
-  const lines = k.filter((id) => curve(id)?.type === "line");
-  const construction = lines.filter((id) => curve(id)!.construction);
-  const points = k.filter((id) => !curve(id));
+  const edge = (id: string) => modelOperand(id)?.["edge"] !== undefined;
+  const lines = k.filter((id) => curve(id)?.type === "line" || edge(id));
+  const construction = lines.filter((id) => curve(id)?.construction);
+  const points = k.filter((id) => !curve(id) && !edge(id));
   const line = lines.length === 3 && construction.length === 1 ? construction[0]! : points.length === 2 && lines.length === 1 ? lines[0]! : k[2]!;
   const [a, b] = k.filter((id) => id !== line) as [string, string];
   return { a, b, line };
@@ -1167,6 +1245,14 @@ function pointLineAlignment(sk: SketchView, point: string | { midpoint: string }
 
 /** A complete preselection applies at once (tools.rs constraint_preselection): the call, or null. */
 export function preselectionCall(cmd: string, sel: readonly { kind: string; id?: string }[]): OpCall | null {
+  // A body's edge or corner beside the sketch's own (sketch_selection.rs external_ref, #25898): at least one of them is the
+  // sketch's, as two that their bodies fix cannot be constrained to each other.
+  const tool = TOOLS[cmd];
+  const isModel = (s: { kind: string }) => s.kind === "edge" || s.kind === "vertex";
+  if (tool?.kind === "pick" && takesModelPicks(cmd) && sel.length === tool.n && sel.some(isModel) && !sel.every(isModel)) {
+    const picks = picksOfSelection(cmd, sel);
+    return picks && pickCall(cmd, picks);
+  }
   // Two points, line midpoints among them, line up (selection.rs alignment_points, upstream #5159).
   const aligned = cmd === "sketch.constraint.horizontal_vertical" && sel.some((s) => s.kind === "skmid") ? alignmentPoints(sel) : null;
   if (aligned) return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: aligned } };

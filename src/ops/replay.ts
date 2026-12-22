@@ -46,7 +46,7 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
-import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
+import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
@@ -217,6 +217,9 @@ export interface ReplayState {
   /** Per sketch.trim.path step that trimmed on this pass, the pieces it removed as polylines: its reply only
    *  (OpResult.removed), kept out of the steps so a document's state does not carry every past path's polylines. */
   readonly removed: ReadonlyMap<string, TrimmedPath["removed"]>;
+  /** Per sketch.project step that built on this pass, the sketch as the step left it: what its links held before the steps
+   *  after it, which a freeze of the projection records. */
+  readonly projected: ReadonlyMap<string, Readonly<SketchModel>>;
   /** The canvases (reference images) the canvas steps on the path leave, by canvas.insert step id, in the order they
    *  were inserted (canvasops.ts). They build no geometry: the bodies and sketches never read them. */
   readonly canvases: ReadonlyMap<string, Readonly<CanvasState>>;
@@ -347,6 +350,8 @@ interface Ctx {
   unstable: Map<string, Set<string>>;
   /** ReplayState.removed. */
   removed: Map<string, TrimmedPath["removed"]>;
+  /** ReplayState.projected, filled as the pass runs. */
+  projected: Map<string, Readonly<SketchModel>>;
   /** Per Break Link step, the Project steps that kept geometry because it frees their links (detachedRefs), and what each
    *  would have been without it: should the Break Link not succeed, they are that instead (replay's run loop). */
   relied: Map<string, { step: string; result: StepResult }[]>;
@@ -603,7 +608,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -734,7 +739,7 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved };
@@ -1120,6 +1125,7 @@ export class Replayer {
    * reference names the file it was picked on.
    */
   private staleReference(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } | null {
+    if (isFrozenLink(step)) return null;
     const look = { step: (id: string) => folded.steps[ctx.order.get(id) ?? -1], maker: (id: string) => ctx.makerOf.get(id) };
     const answered = folded.resolutionSources;
     // Each reference with the files to check: its own, or, once a rebind answered it, the rebind's.
@@ -2290,7 +2296,7 @@ export class Replayer {
           if (!target) return ctx.onPath.has(c.sketch) ? stepSkipped(base, `sketch ${c.sketch} did not build`) : fail(`sketch ${c.sketch} is not on the path`);
           if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
           if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
-          const ids = Array.isArray(c.curves) ? c.curves.map(String) : target.model.curves.filter((k) => !k.construction).map((k) => k.id);
+          const ids = Array.isArray(c.curves) ? c.curves.map(String) : featureCurves(target.model).map((k) => k.id);
           const gone = ids.find((id) => !target.model.curves.some((k) => k.id === id && !k.construction));
           if (gone !== undefined) return fail(`curve ${gone} is not in the sketch any more, or is construction geometry now`);
           if (!ids.length) return fail(`sketch ${target.stepId} has no curves to trim with`);
@@ -3019,6 +3025,7 @@ export class Replayer {
       if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(hit.trimmed) });
       if (freedIds && hit.model && hit.result.status === "ok") ctx.decided.set(step.stepId, { freed: freedAt(hit.model, freedIds) });
       if (hit.removed && hit.result.status === "ok") ctx.removed.set(step.stepId, hit.removed);
+      if (command === "sketch.project" && hit.model && hit.result.status === "ok") ctx.projected.set(step.stepId, hit.model);
       markUnstable(hit.result, decided ?? hit.decided);
       if (hit.model) target.model = structuredClone(hit.model);
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
@@ -3051,6 +3058,9 @@ export class Replayer {
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
       const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : params, target.model, solve, read, redundant, owner, target.frame);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
+      // An amended constraint's or dimension's links count as they did when it landed: in a design saved before they were
+      // marked, as drawn. A sketch.project says it in its params.
+      if (command !== "sketch.project") for (const l of prior?.links ?? []) markReference(target.model, [l.id], l.reference === true);
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
     };
@@ -3058,8 +3068,10 @@ export class Replayer {
       const ok = result.status === "ok";
       if (!ok) target.model = before;
       const decision = ok ? made : undefined;
+      const model = ok ? structuredClone(target.model) : undefined;
+      if (command === "sketch.project" && model) ctx.projected.set(step.stepId, model);
       if (!aborted) {
-        const memo: Memo = { result, ...(ok ? { model: structuredClone(target.model) } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
+        const memo: Memo = { result, ...(model ? { model } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
         this.memoSet(step.stepId, key, memo);
         // The append that records the decision replays it on this same sketch, and finds what this run built.
         if (decision) this.memoSet(step.stepId, keyOf(decision, undefined), memo);
@@ -3349,7 +3361,8 @@ export class Replayer {
     };
     const refs: LinkRef[] = [];
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
-    const detached = this.detachedRefs(step, folded, ctx);
+    const frozen = isFrozenLink(step);
+    const detached = frozen ? new Map<number, string[]>() : this.detachedRefs(step, folded, ctx);
     // A retract answering any of its references takes the step off the path, whatever the others read now.
     for (const v of list) {
       const parsed = parseLinkRef(v);
@@ -3371,6 +3384,11 @@ export class Replayer {
       const resolution = named ? folded.resolutions.get(conflictKey(step.stepId, named)) : undefined;
       const effective = resolution && "rebind" in resolution ? rebound(parsed, resolution.rebind) : parsed;
       refs.push(effective);
+      // A frozen projection keeps what it recorded: its source is not read (upstream refresh_links, `l.frozen`).
+      if (frozen) {
+        geom.push(null);
+        continue;
+      }
       // Where the source is read from: a placement it names that is not there fails the step (upstream's reason).
       const seenFrom = worldOf(effective, refs.length - 1);
       try {
@@ -4301,7 +4319,7 @@ export class Replayer {
     if (bad) return failed(`tool${bad.pointer.slice("/tool".length)}: ${bad.expected}`);
     const tool = p["tool"] as EngraveTool;
     const curves = [];
-    for (const id of ids ?? target.model.curves.filter((c) => !c.construction).map((c) => c.id)) {
+    for (const id of ids ?? featureCurves(target.model).map((c) => c.id)) {
       const c = target.model.curves.find((x) => x.id === id);
       if (!c) return failed(`curve ${id} is not in sketch ${target.stepId}`);
       curves.push(c);
@@ -6072,6 +6090,12 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   return { kept, users };
 }
 
+/** Whether a sketch.project step is frozen (`frozen: true`, upstream Link.frozen): its links keep the geometry the step
+ *  recorded. A step that has recorded nothing yet reads its sources once. */
+function isFrozenLink(step: FoldedStep): boolean {
+  return step.command === "sketch.project" && step.params["frozen"] === true && isSketchDecision(step.decided?.["sketch"]);
+}
+
 /** The steps and body makers a step names in its params and recorded decisions, after resolutions (usedFromOutside). A
  *  join or cut that names no targets is left out: it takes its own component's bodies, which its body history shows. */
 function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: string[]; readonly makers: string[] } {
@@ -6105,7 +6129,8 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
   if (to && "face" in to) steps.push(resolved(to.face));
   if (to && "vertex" in to) steps.push(resolved(to.vertex));
   for (const ref of parseFilletEdges(p["edges"])?.refs ?? []) steps.push(resolved(ref));
-  for (const raw of stepRefs(s.command, p) ?? []) {
+  // A frozen projection reads none of its sources.
+  for (const raw of isFrozenLink(s) ? [] : (stepRefs(s.command, p) ?? [])) {
     const r = parseLinkRef(raw);
     if (typeof r === "string") continue;
     const named = refEntity(r);

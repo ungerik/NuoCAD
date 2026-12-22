@@ -76,6 +76,7 @@ const linkSchema = object({
   kind: oneOf(["project", "include", "intersect"], "the command that made it: sketch.project, sketch.include_3d or sketch.intersect"),
   source: linkSource,
   ref: integer("the index of the reference in that step's refs"),
+  reference: optional(literal(true, "the geometry is there to draw against (the outline of the sketch's face, or an edge or corner a constraint or dimension names): an engrave, a surface trim or a hole that names no curves or points leaves it out while anything else is drawn")),
 });
 
 /** A 3D curve as upstream's SketchWire lists it: how many polyline points, its ends, its arc, its control polygon. */

@@ -1,0 +1,20 @@
+{
+  "description": "A plate gains a bore after a sketch on its top took the top's outline: a line drawn from the bore's centre and a dimension of the bore, Redefine Sketch Plane onto XZ with the outline, the bore and what is drawn on them kept as they are (frozen), and a wider plate that no longer reaches it.",
+  "calls": [
+    {"intent": "a sketch on XY", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the plate's outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [40, 30]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"distance": 20, "name": "Plate"}}},
+    {"intent": "a sketch on the top, with the top's outline", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "project_edges": true}}},
+    {"intent": "done on the top", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "back to the plate's sketch", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$0"}}},
+    {"intent": "a bore", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [10, 10], "radius": 3}}},
+    {"intent": "done with the plate", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "back to the top", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$4"}}},
+    {"intent": "how wide the bore in the outline is", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["j1.c5"], "value": 6, "driven": true}}},
+    {"intent": "a line from the bore's centre", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": ["j1.p5", [30, 20]]}}},
+    {"intent": "done on the top again", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "onto XZ: the outline, the bore, the line and the dimension stay", "call": {"op": "execute", "id": "sketch.redefine", "params": {"sketch": "$4", "plane": "XZ"}}},
+    {"intent": "a wider plate, which the frozen outline does not follow", "call": {"op": "amend", "stepId": "$1", "params": {"p1": [50, 30]}}}
+  ]
+}

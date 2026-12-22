@@ -85,9 +85,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
     Preferences switch and `merge_regions` for several picked regions, M. To Object, All and Two Sides landed
     2026-12-14 (CHANGELOG "Extrude extents"); the taper handle beside the tip and the face stops are left, S-M.
-  - The UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"): picking model
-    edges and corners in the 3D view with the constraint tools and Dimension, Dimension to an axis or edge, Mirror
-    about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
+  - The rest of the UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"; the
+    constraint tools pick model edges and corners since 2026-12-22): Dimension to a model edge, a corner or an axis,
+    Mirror about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
 
   **Sketch core (`src/sketch/**`, `src/ops/sketchops.ts`), one after the other:** projecting ellipses and splines
   ("Reference geometry: what the 2026-11-19 port left"); free-form offsets ("Offset: what is not ported yet");
@@ -581,8 +581,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** One item is left (the rest were fixed 2026-11-23: Completed, "Sketch: what the 2026-11-22 round left, but
   the UI half"). **Sketch axes and model edges as operands, the UI half:** the core takes `x` / `y`, `{edge}`, `{vertex}`,
   `{axis}` and `{midpoint: {edge}}`, and the browser's origin axes feed Coincident, Collinear, Tangent and Symmetry.
-  Not yet: picking model edges and corners in the 3D view with the constraint tools and Dimension, with their hover
-  preview; Dimension taking an axis or an edge; a selected axis and curve applying when the tool starts (#15461);
+  The constraint tools pick model edges and corners in the 3D view, with their hover, since 2026-12-22.
+  Not yet: Dimension picking them, or an axis; Curvature and Horizontal/Vertical, whose commands take no model geometry;
+  a drawing tool's point snapping to a body's corner or an edge's middle (upstream's `vertex:` snap and `snap_wake`; a
+  projected edge's `mid:` snap works); an edge or corner in a further placement of its component, which is refused (a
+  constraint's operand takes no `path`; Project takes one); a selected axis and curve applying when the tool starts (#15461);
   Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
   amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
   reply; the operand types in `spec/cad-api.ts`.
@@ -942,14 +945,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Project's options dialog** (dialogs.rs SketchProject, behind upstream's `project_options_dialog` preference, off by
     default) is not ported; Intersect's dialog and the palette's Projected Geometries switch landed 2026-11-19 (the switch
     is UI state for the session, as a body's eye is: upstream saves it with the sketch's view settings).
-  - **Auto-projection on a face sketch** (`sketch.auto_project`, `project_edges`): out of the package's scope; a sketch
-    on a face starts empty, and Project takes the face's border in one click.
+  - **Auto-projection on a face sketch, the rest** (`project_edges` and the preference landed 2026-12-22): an outline with
+    ellipses or splines is left out with a warning, as Project refuses it (above); the preference is the app's, so an
+    agent sends `project_edges` with each `sketch.create` (`sketch.auto_project` keeps upstream's session choice, and
+    NuoCAD's core has no session preferences); "Project references as construction" (`project_construction`) is not
+    ported. A projection can be `frozen` (Redefine Sketch Plane freezes a face's outline), but `sketch.freeze_link`,
+    `sketch.resume_link` and a mark on frozen curves in the sketch are not ported: an agent amends the step's `frozen`,
+    and a person has Break Link.
   - **Older upstream change that waited for this port:** projected curves pickable for Measure (0b91ff8a, #4337, with
     Measure between items). Picked regions expanding across projected references (16286249, #5302) landed 2026-11-19.
   - **Waiting for other units:** a sketch on a plane turned about a model edge follows the edge (e12fc1af4, #17811:
-    construction planes); Coincident to a model edge's midpoint lands on the midpoint (3bab870ae, #17976: the
-    constraints package (#23) landed 2026-11-21 without model edges as constraint operands, so this is unblocked; a
-    projected line's `mid:` snap already works).
+    construction planes). Coincident to a model edge's midpoint (3bab870ae, #17976) landed 2026-12-22.
 - **Why:** Reference geometry is how a sketch builds on a body; each gap shows where a design breaks or refuses.
 - **Effort:** human M / CC M in all. **Priority:** P2. **Depends on:** as named per item.
 

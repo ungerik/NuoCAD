@@ -147,6 +147,7 @@ export const PAGES: readonly Page[] = [
           },
           { kind: "check", setting: "shortcut_again_ends_tool", label: "Pressing an active tool's shortcut again closes it", help: "Pressing the shortcut for the active tool or dialog again closes it, as Esc does. Off: pressing the shortcut restarts the tool or dialog." },
           { kind: "check", setting: "ribbon_click_ends_tool", label: "Clicking the running tool's button ends it", help: "A click on the lit toolbar button of the tool in use ends the tool, so clicks in the view select again. Off: the click starts the tool again." },
+          { kind: "check", setting: "auto_project", label: "Project face edges into new sketches", help: "A sketch made on a body's face starts with the face's outline, linked to the body, so its edges, corners and middles snap. Off: the sketch starts empty, and Project adds what you pick." },
           { kind: "check", setting: "sketch_cursor_coordinates", label: "Show the cursor's coordinates in a sketch", help: "Beside the pointer, its X and Y from the sketch origin, also with no tool running. Off: only while a tool places a point." },
           { kind: "scale", setting: "dimension_text_scale", label: "Dimension text size", help: "Scales dimension values in sketches.", min: DIMENSION_TEXT_SCALE.min, max: DIMENSION_TEXT_SCALE.max, step: 0.25 },
           { kind: "colour", setting: "dimension_colour", label: "Dimension color", help: "The theme's colors, or a color of your own for the lines, arrows and values. Selection, hover and conflicts keep their colors." },
