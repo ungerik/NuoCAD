@@ -146,8 +146,8 @@ jobs:
           path: desktop
           merge-multiple: true
       # The desktop app's licences.txt links the archives' release for the commit's licenses/sources.txt (LGPL 2.1
-      # §6(d)); deploy.yml publishes it on the push to main that the tag's commit came with. Until it is public with every
-      # file, the version is not published.
+      # §6(d)); deploy.yml publishes it on a push to main, before the release's branch is cut (docs/release.md, step 1).
+      # Until it is public with every file, the version is not published.
       - name: The source archives' release is public
         env:
           GH_TOKEN: ${{ github.token }}
@@ -159,7 +159,7 @@ jobs:
           want=$(awk 'NF { print $1 ".tar.gz sha256:" $2 }' licenses/sources.txt; echo "sources.txt sha256:$(sha256sum licenses/sources.txt | cut -c1-64)")
           # releases/tags/<tag> finds published releases only, never a draft.
           have=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"') ||
-            { echo "::error::the source archives' release $tag is not published: deploy.yml publishes it on a push to main; re-run this job after"; exit 1; }
+            { echo "::error::the source archives' release $tag is not published: deploy.yml publishes it on a push to main. Do not merge the release for it (docs/release.md, step 1); re-run this job after"; exit 1; }
           missing=$(printf '%s\n' "$want" | grep -vxF -e "$have" || true)
           [ -z "$missing" ] || { echo "::error::release $tag lacks files as pinned:"; echo "$missing"; exit 1; }
       - name: Attach the files to the tag's release, then publish it

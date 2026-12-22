@@ -26,8 +26,15 @@ until it is. So the release is tagged and published from its pull request's bran
 
 ## Making a release
 
-1. **Check `main`.** Its last `deploy` run is green: it publishes the source archives' release that the release workflow
-   asks for ([deploy.md](deploy.md)).
+1. **Check `main`.** The release workflow publishes nothing until the LGPL source archives' release for the commit's
+   `licenses/sources.txt` is public. The `deploy` workflow makes it on a push to `main`, while the repository variable
+   `NUOCAD_DEPLOY` is `true` ([deploy.md](deploy.md)). On an up-to-date `main`, this prints its tag:
+
+   ```bash
+   gh release view "$(scripts/lgpl-sources.sh tag)" --json tagName,isDraft --jq 'select(.isDraft | not) | .tagName'
+   ```
+
+   So a change to `licenses/sources.txt` is merged and deployed before the release's branch is cut, never on that branch.
 2. **Bump on a branch.** With `0.2.0` as the example:
 
    ```bash

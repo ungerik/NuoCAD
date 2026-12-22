@@ -1,0 +1,3 @@
+# A Windows checkout may turn line ends into CRLF: tests/version.test.ts wants VERSION as committed, and the shell
+# scripts that read it would keep the carriage return.
+/VERSION text eol=lf

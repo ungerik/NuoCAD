@@ -92,10 +92,11 @@ beside `licences.txt` in `sources/` and carries no offer: that host distributes 
 
 The desktop app (docs/plans/2026-12-20-electron-edition.md, step EL4) links the same release: its download sits on the
 same repository's releases, LGPL 2.1 §6(d)'s "same place". `.github/workflows/release.yml` publishes a version only
-once the archives' release its `licences.txt` names is public with every file, which this workflow makes on the push
-to `main` the tag's commit came with. Every desktop version still downloadable keeps that release in use, not only the
-latest one. Electron's own LGPL libraries (FFmpeg, Blink's parts from WebKit and KHTML) are not in these archives: the
-desktop app's `licences.txt` makes a written offer for them instead (`electronNotice` in `vite.config.ts`).
+once the archives' release its `licences.txt` names is public with every file. This workflow makes it on a push to
+`main`, before the release's branch is cut ([release.md](release.md), step 1). Every desktop version still
+downloadable keeps that release in use, not only the latest one. Electron's own LGPL libraries (FFmpeg, Blink's parts
+from WebKit and KHTML) are not in these archives: the desktop app's `licences.txt` makes a written offer for them
+instead (`electronNotice` in `vite.config.ts`).
 
 ## Legal pages
 
