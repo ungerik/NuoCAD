@@ -4,6 +4,16 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## CI without the Node.js 20 warnings (2026-12-22)
+
+The GitHub workflows no longer use actions that run on the deprecated Node.js 20. This is no port iteration, so it names no
+solidcraft commit.
+
+- **Actions:** `checkout` 7.0.1, `setup-node` 7.2.0, `upload-artifact` 7.0.2 and `download-artifact` 8.0.2, which run on
+  Node.js 24, pinned by commit as before.
+- **The release workflow's warning** that the macOS app is signed ad hoc comes only on a version tag. A manual run never
+  gets the signing secrets, so it warned whether or not the repository had them.
+
 ## v0.3.0 (2026-12-22): coils and screw threads
 
 - **Modeling:** springs, worms and helical grooves, of a wire or of a shape drawn in a sketch, and screw threads on shafts
