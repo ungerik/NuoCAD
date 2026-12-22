@@ -10,9 +10,10 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
 
 `.github/workflows/deploy.yml`, on every push to `main`:
 
-- **build**: `bun install --frozen-lockfile`, the full check lane (`scripts/test.sh --all`), then
-  `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks that `node_modules` holds the library
-  versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
+- **checks**: the full check lane (`scripts/test.sh --all`) over five runners at once (`.github/workflows/checks.yml`,
+  which `docs-check` runs on pull requests too). Nothing below runs unless all of it passes.
+- **build**: `bun install --frozen-lockfile`, then `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks
+  that `node_modules` holds the library versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
   legal pages from `site/` beside it (refusing a page or file there, dotfiles aside, that would replace a file of the
   build), checks that `index.html`, `licences.txt`, `favicon.ico` and the legal pages are there, that `licences.txt`
   links the source archives' release and carries the written offer of source (below), that every file `index.html`
@@ -31,8 +32,8 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
   `main`, so re-running an old failed run does not put an older commit back; going back is `rollback` (below).
 
 One run at a time (`concurrency: deploy-nuocad` on the workflow), so releases go up in push order: a push waits for the
-run before it, a newer push replaces one still waiting (GitHub shows that one as cancelled), and an upload in progress
-is never cancelled. A re-run joins the same queue: re-running an old run while a newer one waits cancels the newer one,
+run before it, a newer push replaces one still waiting (GitHub shows that one as cancelled, and its commit gets no
+checks of its own: the newer one's run checks both), and an upload in progress is never cancelled. A re-run joins the same queue: re-running an old run while a newer one waits cancels the newer one,
 and the re-run uploads nothing (its commit is not the head of `main`), so re-run the head's run afterwards.
 
 **sources** and **deploy** run only while the repository variable `NUOCAD_DEPLOY` is `true`; until then a push to

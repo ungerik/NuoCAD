@@ -198,7 +198,7 @@ On the edit alone:
 
 ## Run time: a core set always, the rest on request
 
-*(Decided 2026-12-22)* CI's check job takes 12 to 15 minutes of its 20, so the corpus is split:
+*(Decided 2026-12-22)* CI's check job, one job then, took 12 to 15 minutes of its 20, so the corpus is split:
 
 - **Core:** at most 40 cases, in every run of `scripts/test.sh` and CI; at most 2 s per case and 60 s together,
   counted over all its checks. Their calls files live in `tests/sessions/`.

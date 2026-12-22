@@ -1,9 +1,9 @@
 name: deploy
 
-# The release of nuocad.com (docs/deploy.md). On every push to main: the app's full check lane, then
-# scripts/build-release.sh, one gzipped tar of public/ (the built app) for the commit, kept as a workflow artifact. Then,
-# while the repository variable NUOCAD_DEPLOY is "true", the upload to the host as the contract in ungerik/website's
-# README ("Hosting other projects") says:
+# The release of nuocad.com (docs/deploy.md). On every push to main: the app's full check lane (checks.yml, which only
+# this workflow runs for main), then scripts/build-release.sh, one gzipped tar of public/ (the built app) for the commit,
+# kept as a workflow artifact. Then, while the repository variable NUOCAD_DEPLOY is "true", the upload to the host as the
+# contract in ungerik/website's README ("Hosting other projects") says:
 #
 #   tar -cz public | ssh deploy-nuocad@<server> release <40-char sha>
 #
@@ -25,9 +25,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The app's own lane, as docs-check runs it on pull requests: a release is never built from a commit whose app checks
+  # fail.
+  checks:
+    uses: ./.github/workflows/checks.yml
+
   build:
+    needs: checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     outputs:
       sources-tag: ${{ steps.sources.outputs.tag }}
       sources-published: ${{ steps.sources.outputs.published }}
@@ -40,9 +46,6 @@ jobs:
           bun-version: "1.3"
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
-      # The app's own lane, as docs-check runs it: a release is never built from a commit whose app checks fail.
-      - name: Type check, vitest, doc checks, fixtures
-        run: scripts/test.sh --all
       - name: Build the release
         run: scripts/build-release.sh "$GITHUB_SHA" release.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

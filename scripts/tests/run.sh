@@ -7,7 +7,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 S="$ROOT/scripts"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT INT TERM
+# An early end waits for the background cases (expect_later): they still write below $TMP.
+trap 'wait; rm -rf "$TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 PASS=0 FAIL=0
 
 # expect <name> <expected-exit> <stderr-substring> -- command...
@@ -21,6 +24,32 @@ expect() {
     FAIL=$((FAIL + 1)); printf '  FAIL %s: exit %s (want %s)%s\n' "$name" "$got" "$want" "${needle:+, looked for \"$needle\"}" >&2
     sed 's/^/       | /' "$err" | head -12 >&2
   fi
+}
+
+# expect_later <as expect>: the case in the background, at most one per processor, for a case nothing after it reads or
+# changes a file of (the doc checks, each about 1.5 s on a scratch copy of its own). settle_later waits for them, prints
+# their lines in order and counts them.
+LATER=0 LATER_MAX=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+[ "$LATER_MAX" -le 8 ] || LATER_MAX=8
+expect_later() {
+  while [ "$(jobs -rp | wc -l)" -ge "$LATER_MAX" ]; do sleep 0.05; done
+  LATER=$((LATER + 1))
+  mkdir -p "$TMP/later/$LATER"
+  # Its own $TMP (expect's output files) and no trap: the script's would delete everything when the case ends. The file
+  # `done` is written only by a case that ran to its end.
+  ( trap - EXIT INT TERM; TMP="$TMP/later/$LATER" PASS=0 FAIL=0; expect "$@" 2>"$TMP/log"; echo "$PASS $FAIL" > "$TMP/done" ) &
+}
+settle_later() {
+  local i=0 counts
+  wait
+  while [ "$i" -lt "$LATER" ]; do
+    i=$((i + 1))
+    cat "$TMP/later/$i/log" >&2 || true
+    if counts=$(cat "$TMP/later/$i/done" 2>/dev/null); then PASS=$((PASS + ${counts% *})) FAIL=$((FAIL + ${counts#* }))
+    else FAIL=$((FAIL + 1)); printf '  FAIL background case %s did not finish\n' "$i" >&2; fi
+  done
+  LATER=0
+  rm -rf "$TMP/later"
 }
 
 # A scratch copy of the repo's demos, docs, scripts and spec so checks that render or diff never touch the checkout.
@@ -86,36 +115,36 @@ git -C "$ROOT" status --porcelain > "$TMP/status.before"
 expect "check-port-docs: clean copy passes" 0 "all checks passed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 git -C "$ROOT" status --porcelain > "$TMP/status.after"
 D=$(scratch typo); printf '\nThe command `sketch.rectangel.two_point` is wrong.\n' >> "$D/docs/cad-api.md"
-expect "check-port-docs: namespace typo → E_UNKNOWN_ID with nearest" 1 'nearest: "sketch.rectangle.two_point"' -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: namespace typo → E_UNKNOWN_ID with nearest" 1 'nearest: "sketch.rectangle.two_point"' -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch prefix); printf '\nAll of `sketch.constraint.*` and none of `sketch.nothing.*`.\n' >> "$D/docs/cad-api.md"
-expect "check-port-docs: prefix rule passes a real prefix, fails a bogus one" 1 'no catalogue id has the prefix "sketch.nothing."' -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: prefix rule passes a real prefix, fails a bogus one" 1 'no catalogue id has the prefix "sketch.nothing."' -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch allow); printf '\nUpstream names it `control.pending`.\n' >> "$D/docs/cad-api.md"
-expect "check-port-docs: allowlisted upstream name passes" 0 "all checks passed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: allowlisted upstream name passes" 0 "all checks passed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch frag); printf '\nSee [the runbook](solidcraft-porting-guide.md#no-such-heading).\n' >> "$D/docs/cad-api.md"
-expect "check-port-docs: broken #fragment → E_BROKEN_LINK" 1 "E_BROKEN_LINK" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: broken #fragment → E_BROKEN_LINK" 1 "E_BROKEN_LINK" -- "$S/check-port-docs.sh" --root "$D" --quiet
 # A plan the plans index does not list: AGENTS.md sends every planner to docs/plans/README.md first, so an unlisted plan
 # is one nobody extends.
 D=$(scratch unindexed); printf '# A plan\n' > "$D/docs/plans/2099-01-01-unindexed.md"
-expect "check-port-docs: a plan missing from the plans index → E_BROKEN_LINK" 1 "2099-01-01-unindexed.md has no line in docs/plans/README.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a plan missing from the plans index → E_BROKEN_LINK" 1 "2099-01-01-unindexed.md has no line in docs/plans/README.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch stale); printf '\nedited by hand\n' >> "$D/docs/generated/solidcraft-features.md"
-expect "check-port-docs: hand-edited render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: hand-edited render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 expect "check-port-docs: never writes into the checkout" 0 "" -- diff -q "$TMP/status.before" "$TMP/status.after"
 D=$(scratch dup); jq '.entries["sketch.finish"].toolName = "sketch_create" | .entries["sketch.finish"].authored = true' "$D/docs/cad-catalogue.overlay.json" > "$D/o.json" && mv "$D/o.json" "$D/docs/cad-catalogue.overlay.json"
-expect "check-port-docs: duplicate toolName → E_OVERLAY" 1 "duplicate toolName" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: duplicate toolName → E_OVERLAY" 1 "duplicate toolName" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch kinds); jq '.scope.featureKinds += ["Unicorn"]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: featureKinds mismatch → E_FEATUREKINDS" 1 "E_FEATUREKINDS" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: featureKinds mismatch → E_FEATUREKINDS" 1 "E_FEATUREKINDS" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch manifest); jq '.pin = "0000000000000000000000000000000000000000"' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: pin ≠ manifest → E_MANIFEST" 1 "E_MANIFEST" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: pin ≠ manifest → E_MANIFEST" 1 "E_MANIFEST" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch discipline); jq '.units |= map(if .status == "ported" then .lastReconciled = null else . end)' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: ported row without lastReconciled → E_LEDGER_DISCIPLINE" 1 "E_LEDGER_DISCIPLINE" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: ported row without lastReconciled → E_LEDGER_DISCIPLINE" 1 "E_LEDGER_DISCIPLINE" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch schema); jq '.units[0].status = "done"' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: bad status → E_LEDGER_SCHEMA" 1 "E_LEDGER_SCHEMA" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: bad status → E_LEDGER_SCHEMA" 1 "E_LEDGER_SCHEMA" -- "$S/check-port-docs.sh" --root "$D" --quiet
 # check-port-docs sources errors.sh from its own directory, so a code added to the scratch copy's errors.sh
 # reaches the used-code scan only; the anchor check itself is the #### E_NETWORK case further down.
 D=$(scratch unanchored); python3 -I - "$D/scripts/lib/errors.sh" <<'PY'
 import sys; p=sys.argv[1]; s=open(p).read(); s=s.replace("E_NETWORK|3|e_network|network error: %s", "E_IMAGINARY|1|e_imaginary|made up %s\nE_NETWORK|3|e_network|network error: %s"); open(p,'w').write(s)
 PY
-expect "check-port-docs: code used by a script but not registered → E_CODE_UNANCHORED" 1 "E_IMAGINARY is used by a script but not defined" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: code used by a script but not registered → E_CODE_UNANCHORED" 1 "E_IMAGINARY is used by a script but not defined" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # --- batch validation ------------------------------------------------------------------------------------
 jq '.steps[1].params.sketch = {"$ref": "#/steps/4/result/feature"}' "$ROOT/spec/examples/plate.batch.json" > "$TMP/fwd.json"
@@ -166,7 +195,7 @@ expect "gen-ledger-units: the written line is the pin's" 0 "" -- jq -e --slurpfi
 D=$(scratch fkline); jq '(.units[] | select(.kind == "featureKind" and .id == "Box") | .source) |= sub(":[0-9]+$"; ":1")' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
 expect "gen-ledger-units: a feature kind's stale line makes the ledger stale" 1 "ledger is stale" -- bun "$D/scripts/gen-ledger-units.ts" --check
 D=$(scratch mcptut); printf '\n// stale\n' >> "$D/src/ui/generated/mcp-tutorial.ts"
-expect "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: stale mcp-tutorial render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # --- D12 redaction and dry run ----------------------------------------------------------------------------
 expect "count-tool-tokens: --dry-run needs no key" 0 "dry run:" -- env -u ANTHROPIC_API_KEY bun "$S/count-tool-tokens.ts" --dry-run
@@ -187,6 +216,13 @@ for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.
   expect "$name: --help exits 0" 0 "usage" -- $s --help
   # shellcheck disable=SC2086
   expect "$name: unknown flag exits 2 with usage" 2 "usage" -- $s --no-such-flag
+done
+# Value: protects=a share of the vitest suite is only ever run as one, never taken for a passed --all; fails_when=--shard
+# is accepted, and ignored or applied, on a lane that promises every test; why_new=--shard is new (CI's jobs, 2026-12-22);
+# seam=none; no_claim=the split itself (tests/shards.test.ts).
+expect "test.sh: --shard without --vitest exits 2" 2 "--shard needs --vitest" -- "$S/test.sh" --all --shard 1/4
+for share in "" 4 0/4 5/4 1/x; do
+  expect "test.sh: --shard \"$share\" exits 2" 2 "--shard takes <i>/<n>" -- "$S/test.sh" --vitest --shard "$share"
 done
 # Value: protects=what follows test.sh --bench reaches the runner, and its wrong usage exits 2 before a case runs;
 # fails_when=the stage turns a usage error into exit 1, or drops an argument; why_new=the loop above checks test.sh's own
@@ -352,13 +388,13 @@ expect "catalogue_diff: a changed referenced type is an event for the tracked va
 # clean copy, never that they fail (the "code without an anchor" case above reaches the used-code scan instead: --root
 # does not change which errors.sh is sourced); seam=none; no_claim=none beyond protects.
 D=$(scratch gencat); printf '// edited by hand\n' >> "$D/spec/cad-catalogue.generated.ts"
-expect "check-port-docs: hand-edited generated catalogue → E_STALE_RENDER" 1 "catalogue outputs are stale: stale: spec/cad-catalogue.generated.ts" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: hand-edited generated catalogue → E_STALE_RENDER" 1 "catalogue outputs are stale: stale: spec/cad-catalogue.generated.ts" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch rows); jq '.units |= map(select(.id != "body.rename"))' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: ledger missing an in-scope row → E_STALE_RENDER" 1 "ledger rows are stale" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: ledger missing an in-scope row → E_STALE_RENDER" 1 "ledger rows are stale" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch mirror); sed -i.bak 's/"E_RATE_LIMIT", "E_NETWORK",/"E_RATE_LIMIT",/' "$D/scripts/count-tool-tokens.ts" && rm -f "$D/scripts/count-tool-tokens.ts.bak"
-expect "check-port-docs: TypeScript code mirror drifts → E_CODE_UNANCHORED" 1 "error code set in scripts/count-tool-tokens.ts differs from scripts/lib/errors.sh" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: TypeScript code mirror drifts → E_CODE_UNANCHORED" 1 "error code set in scripts/count-tool-tokens.ts differs from scripts/lib/errors.sh" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch anchor); grep -v '^#### E_NETWORK$' "$D/docs/solidcraft-porting-guide.md" > "$D/g.md" && mv "$D/g.md" "$D/docs/solidcraft-porting-guide.md"
-expect "check-port-docs: registered code without its guide heading → E_CODE_UNANCHORED" 1 "error code E_NETWORK has no anchor in docs/solidcraft-porting-guide.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: registered code without its guide heading → E_CODE_UNANCHORED" 1 "error code E_NETWORK has no anchor in docs/solidcraft-porting-guide.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # --- second /ship coverage pass: scope typos, piped dry run, sync at the pin --------------------------------
 # Value: protects=a Python check that crashes (here on a non-UTF-8 byte) fails the doc check instead of reading as
@@ -366,12 +402,12 @@ expect "check-port-docs: registered code without its guide heading → E_CODE_UN
 # why_new=pass-2 coverage audit reproduced "all checks passed" after two tracebacks; seam=none; no_claim=crashes in
 # the bun steps (they exit non-zero and are caught by their own checks).
 D=$(scratch crash); printf '\377\n' >> "$D/docs/cad-api.md"
-expect "check-port-docs: a crashing python check fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a crashing python check fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 # Each guard on its own: docs/design.md is read by the link check only, spec/cad-api.ts by the id check only.
 D=$(scratch crash-links); printf '\377\n' >> "$D/docs/design.md"
-expect "check-port-docs: a crash in the link check alone fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a crash in the link check alone fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch crash-ids); printf '\377\n' >> "$D/spec/cad-api.ts"
-expect "check-port-docs: a crash in the id check alone fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a crash in the id check alone fails the run" 1 "crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # --- third /ship coverage pass: schema validity, registry shape, $ref types ---------------------------------
 # Value: protects=an input schema that is not valid JSON Schema stops count-tool-tokens with E_OVERLAY before any
@@ -403,18 +439,18 @@ expect "validate-batch: \$refs inside a oneOf branch (a string and a number) are
 # shrinking the port scope; fails_when=the scope-id or prefix loop in check-port-docs.sh is dropped; why_new=no case
 # edits scope.ids or scope.prefixes for check-port-docs; seam=none; no_claim=none beyond protects.
 D=$(scratch scopeid); jq '.scope.ids += ["solid.extrud"]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: scope id that names no catalogue id → E_UNKNOWN_ID" 1 'ledger scope names "solid.extrud", which is not in the catalogue' -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: scope id that names no catalogue id → E_UNKNOWN_ID" 1 'ledger scope names "solid.extrud", which is not in the catalogue' -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch scopeprefix); jq '.scope.prefixes += ["nothing."]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: scope prefix that matches no catalogue id → E_UNKNOWN_ID" 1 'ledger scope prefix "nothing." matches no catalogue id' -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: scope prefix that matches no catalogue id → E_UNKNOWN_ID" 1 'ledger scope prefix "nothing." matches no catalogue id' -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # Value: protects=the scope is by category: an upstream id in no in-scope or out-of-scope namespace, or an exclusion
 # without a reason, fails the doc check (2026-12-04); fails_when=the E_UNCLASSIFIED checks in check-port-docs.sh are
 # dropped; why_new=the scope used to be a list of ids, and new upstream ids fell out of it without a decision;
 # seam=none; no_claim=the sync report's section for them (the catalogue_diff cases below).
 D=$(scratch unclassified); jq '.scope.excludePrefixes -= ["drawing."] | .scope.reasons |= del(.["drawing."])' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: an upstream namespace in no scope category → E_UNCLASSIFIED" 1 "upstream ids in no scope category: drawing." -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: an upstream namespace in no scope category → E_UNCLASSIFIED" 1 "upstream ids in no scope category: drawing." -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch noreason); jq '.scope.reasons |= del(.["sheet."])' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
-expect "check-port-docs: an exclusion without a reason → E_UNCLASSIFIED" 1 "exclusions without a reason in scope.reasons: sheet." -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: an exclusion without a reason → E_UNCLASSIFIED" 1 "exclusions without a reason in scope.reasons: sheet." -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # Value: protects=the dry run's JSON survives a pipe whole (about 160 KB, past a 64 KB pipe buffer), a draft schema turns
 # `a|b` into an enum and ` | ` into alternative keys, and a mutating tool gets the meta triad; fails_when=a process.exit
@@ -787,27 +823,27 @@ cp "$TMP/ledger.find" "$D/docs/solidcraft-port-ledger.json"
 # The pin's facts come from the committed snapshot and ledger, so these cases survive a pin move.
 CMDS=$(jq -r '.commandCount' "$ROOT/docs/generated/manifest.json"); PINFULL=$(jq -r '.pin' "$ROOT/docs/solidcraft-port-ledger.json")
 D=$(scratch pinfact); sed -i.bak "s/($CMDS rows at/(645 rows at/" "$D/docs/solidcraft-porting-guide.md" && rm -f "$D/docs/solidcraft-porting-guide.md.bak"
-expect "check-port-docs: a stale count → E_STALE_PIN_FACT" 1 "says cmds 645" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a stale count → E_STALE_PIN_FACT" 1 "says cmds 645" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch pinrepeat); printf '\nA repeated fact (645 rows at `%s`).\n' "$(jq -r '.pin[:8]' "$ROOT/docs/solidcraft-port-ledger.json")" >> "$D/docs/solidcraft-porting-guide.md"
-expect "check-port-docs: a stale repeat of a correct count → E_STALE_PIN_FACT" 1 "says cmds 645" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a stale repeat of a correct count → E_STALE_PIN_FACT" 1 "says cmds 645" -- "$S/check-port-docs.sh" --root "$D" --quiet
 expect "check-port-docs: --help prints the whole header" 0 "pin-dependent counts the docs quote" -- "$S/check-port-docs.sh" --help
 # Value: protects=check-port-docs refuses published JSON at another SHA than its manifest, and a run where count-tool-tokens
 # gives no tool count; fails_when=the per-file SHA compare or the empty-TOOLS check is dropped (the tools facts were
 # skipped silently); why_new=the adversarial review found both; seam=none; no_claim=which count-tool-tokens failures occur.
 D=$(scratch pinmixed); jq '.sha = "0000000000000000000000000000000000000000"' "$D/docs/generated/solidcraft-features.json" > "$D/f.json" && mv "$D/f.json" "$D/docs/generated/solidcraft-features.json"
-expect "check-port-docs: JSON at another SHA than the manifest → E_MANIFEST" 1 "a mixed snapshot" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: JSON at another SHA than the manifest → E_MANIFEST" 1 "a mixed snapshot" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch notools); printf 'process.exit(1);\n' > "$D/scripts/count-tool-tokens.ts"
-expect "check-port-docs: no tool count from count-tool-tokens → E_STALE_PIN_FACT" 1 "gave no tool count" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: no tool count from count-tool-tokens → E_STALE_PIN_FACT" 1 "gave no tool count" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch pinattr); sed -i.bak "/^| \`docs\/generated\/solidcraft-features.json\`/s/$PINFULL/2741cd9a8b0b84b7d33001d8f9473198b5d53f73/" "$D/ATTRIBUTION.md" && rm -f "$D/ATTRIBUTION.md.bak"
-expect "check-port-docs: an ATTRIBUTION row at an old pin → E_STALE_PIN_FACT" 1 "says pinfull 2741cd9a" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: an ATTRIBUTION row at an old pin → E_STALE_PIN_FACT" 1 "says pinfull 2741cd9a" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch pingone); sed -i.bak 's/same-file types at/same-file types as of/' "$D/docs/solidcraft-porting-guide.md" && rm -f "$D/docs/solidcraft-porting-guide.md.bak"
-expect "check-port-docs: a reworded fact sentence is reported" 1 "pin fact not found" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a reworded fact sentence is reported" 1 "pin fact not found" -- "$S/check-port-docs.sh" --root "$D" --quiet
 # Value: protects=a crash in the pin facts check fails the run instead of reading as "pin facts: ok"; fails_when=the
 # facts.err guard is dropped (the heredoc ends in `|| true`, so only stderr shows the traceback); why_new=the crash
 # cases above put the bad byte in files other checks read; ATTRIBUTION.md is read by this check alone; seam=none;
 # no_claim=a crash in count-tool-tokens --dry-run (its tools fact is then skipped).
 D=$(scratch crash-facts); printf '\377\n' >> "$D/ATTRIBUTION.md"
-expect "check-port-docs: a crash in the pin facts check alone fails the run" 1 "the pin facts check crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
+expect_later "check-port-docs: a crash in the pin facts check alone fails the run" 1 "the pin facts check crashed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 
 # --- project files: the log loader's and the zip reader's refusals (construction replay step 1) ----------
 # Value: protects=each refusal Open owes a file, with its stable code and exit 1, and a good log and project read;
@@ -985,6 +1021,9 @@ expect "project: evidence traces a file to its record and revision" 0 "x1, revis
 expect "project: evidence of a file no record names exits 1" 1 "no record: not exported from this design" -- bun "$S/project.ts" evidence "$P/exported.nuocad" "$P/other.stl"
 expect "project: evidence of a file it cannot read is usage" 2 "cannot read" -- bun "$S/project.ts" evidence "$P/exported.nuocad" "$P/missing.stl"
 expect "project: evidence of a design without records says so" 0 "no export records" -- bun "$S/project.ts" evidence "$ROOT/tests/sessions/plate.nuocad"
+
+# Before the capture cases, which hold the fake app to times.
+settle_later
 
 # --- solidcraft-capture.py against a fake app (scripts/tests/fake-solidcraft-app.py; no cargo) --------------
 # Value: protects=every shot action reaches the app as the control protocol request it names, a failing step exits 1
