@@ -50,8 +50,11 @@ export interface Case {
     readonly relative?: number;
     /** For the bounding box. */
     readonly mm?: number;
-    /** The IoU by sample points (gridIou, at least POINTS_IOU), where the kernel's booleans fail on the pair. */
-    readonly iou?: "points";
+    /** The IoU by sample points (gridIou, at least POINTS_IOU or the number given), where the kernel's booleans fail on
+     *  the pair. */
+    readonly iou?: "points" | number;
+    /** NuoCAD's own [faces, edges] of the two parts, where it splits a wall the reference holds in one. */
+    readonly counts?: { readonly orig: readonly [number, number]; readonly gt: readonly [number, number] };
   };
 }
 
@@ -134,9 +137,9 @@ function expectReference(id: string, which: "orig" | "gt", { state, body }: Buil
   near("volume", got.volume_mm3!, want.measures.volume_mm3!, relative * want.measures.volume_mm3!);
   near("area", got.area_mm2, want.measures.area_mm2, relative * want.measures.area_mm2);
   for (const end of ["min", "max"] as const) for (const i of [0, 1, 2] as const) near(`bounding box ${end} ${"xyz"[i]}`, got.bbox[end][i], want.measures.bbox[end][i], mm);
-  if (loosened?.iou === "points") expect(gridIou(kernel, body, want.body), "IoU by sample points").toBeGreaterThanOrEqual(POINTS_IOU);
+  if (loosened?.iou !== undefined) expect(gridIou(kernel, body, want.body), "IoU by sample points").toBeGreaterThanOrEqual(loosened.iou === "points" ? POINTS_IOU : loosened.iou);
   else expect(exactIou(kernel, body, want.body).iou, "IoU").toBeGreaterThanOrEqual(SAME_IOU);
-  expect([got.faces, got.edges], "faces and edges").toEqual([want.measures.faces, want.measures.edges]);
+  expect([got.faces, got.edges], "faces and edges").toEqual(loosened?.counts?.[which] ?? [want.measures.faces, want.measures.edges]);
 }
 
 /** Every check of one case, as one describe; its recorded-session checks are tests/sessions-recorded.ts's. */
@@ -179,6 +182,6 @@ export function describeScorer(id: string): void {
     const c = readCase(id);
     const [orig, gt] = [referenceOf(id, "orig"), referenceOf(id, "gt")];
     expect(Math.abs(benchcadIou(kernel, orig.body, gt.body) - c.iou)).toBeLessThanOrEqual(BENCHCAD_ERROR);
-    if (c.loosened?.iou !== "points") expect(exactIou(kernel, orig.body, gt.body).iou).toBeLessThan(SAME_IOU);
+    if (c.loosened?.iou === undefined) expect(exactIou(kernel, orig.body, gt.body).iou).toBeLessThan(SAME_IOU);
   });
 }

@@ -4551,11 +4551,11 @@
       "id": "solid.coil",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:42",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.coil",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: a round, square or triangular section wound about an axis given by base and axis (X, Y, Z or a direction), reversed, start_angle, clockwise; section_position; two of revolutions, height and pitch, height_measure center_line/overall; end_cut axial/square; operation new/join/cut/intersect with targets, name; at most 200 turns, 100 with a boolean. Not ported (refused by name, TODOS.md): a sketch profile as the section, an axis from an edge, face or sketch line, keep_removed, new_component, turns"
     },
     {
       "id": "solid.combine",
@@ -4665,7 +4665,7 @@
       "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: simple, drilled, counterbore and countersink holes; ISO 273 clearance (30 sizes M1.6–M64 incl. 48d0772cae) with ISO 4762/7380-1/10642 screw heads; cosmetic tapped holes (ISO metric, UNC/UNF, G/Rp, tabulated tap drills, thread recorded not modelled); sketch-point placement, To Object, from_position, cylindrical entry; Hole dialog and toolbar entry; modeled:true, far, bridge, references, measure_from, ease_out refused; b01cd9515700: K4 port reconciled at pin; verified against oracle cases 18-hole-features, 57-hole-pattern-sketch-points and 55-tapped-hole-cosmetic, tests/hole.test.ts, tests/ui-hole.test.ts and recorded session holes; b01cd9515700: 2026-12-20 (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49): diameter, head_gap, depth, tip_angle, cb_diameter, cb_depth, cs_diameter, cs_angle, head_clearance and thread_depth take a number or an expression over the design's parameters (lengths mm, angles degrees; 1 in converted), kept as text in the step and evaluated on replay, so a parameter change rebuilds the step; name = expression (or #name = expression) defines the user parameter and the field reads it (reply defined, upstream #2916/#4071); a rename of a parameter amends the step's text; position, direction and points stay numbers. Supersedes the overlay's 'expressions and unit strings' rejection. Tests: tests/parameters.test.ts"
+      "notes": "b01cd9515700: simple, drilled, counterbore and countersink holes; ISO 273 clearance (30 sizes M1.6–M64 incl. 48d0772cae) with ISO 4762/7380-1/10642 screw heads; cosmetic tapped holes (ISO metric, UNC/UNF, G/Rp, tabulated tap drills, thread recorded not modelled); sketch-point placement, To Object, from_position, cylindrical entry; Hole dialog and toolbar entry; modeled:true, far, bridge, references, measure_from, ease_out refused; b01cd9515700: K4 port reconciled at pin; verified against oracle cases 18-hole-features, 57-hole-pattern-sketch-points and 55-tapped-hole-cosmetic, tests/hole.test.ts, tests/ui-hole.test.ts and recorded session holes; b01cd9515700: 2026-12-20 (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decision 49): diameter, head_gap, depth, tip_angle, cb_diameter, cb_depth, cs_diameter, cs_angle, head_clearance and thread_depth take a number or an expression over the design's parameters (lengths mm, angles degrees; 1 in converted), kept as text in the step and evaluated on replay, so a parameter change rebuilds the step; name = expression (or #name = expression) defines the user parameter and the field reads it (reply defined, upstream #2916/#4071); a rename of a parameter amends the step's text; position, direction and points stay numbers. Supersedes the overlay's 'expressions and unit strings' rejection. Tests: tests/parameters.test.ts; b01cd9515700: 2026-12-22: modeled: true cuts the thread's groove (solid.thread's, src/ops/threadcut.ts) in a hole drilled at the minor diameter; thread_class with it refused; ease_out still refused"
     },
     {
       "id": "solid.living_hinge",
@@ -4891,11 +4891,11 @@
       "id": "solid.thread",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:443",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.thread",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: one round wall of a shaft or a hole; designation, series, class, hand, 1 to 8 starts, extent full or length, offset, from; cosmetic (recorded as state.threads) or modeled, to_bottom; the size that fits the wall when none is given; series ISO metric coarse and fine, UNC, UNF, G, Rp. Not ported (refused by name, TODOS.md): faces, up_to, ease_out, tip and chamfers, hand both, steep_flank, clearance, a class on a modelled thread, taper and trapezoidal series"
     },
     {
       "id": "solid.torus",
@@ -6051,11 +6051,11 @@
       "id": "Coil",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.coil",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: the section swept by GeometryKernel.screwSweep (src/kernel/helix.ts: a quintic B-spline of the screw motion, one wall a turn; OCCT's own helix sweep is a few µm off and its booleans fail), then new body or applyTool; roles start, end, side:<curve>"
     },
     {
       "id": "Combine",
@@ -6681,11 +6681,11 @@
       "id": "Thread",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.thread",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: eval_thread.rs as src/ops/threadcut.ts: the wall brought to the thread size (a hole bored to the minor diameter, a shaft turned to the major), the ISO 68-1 or ISO 228-1 groove cut, trimmed at a shoulder; at most 100 turns; roles root, lower, upper"
     },
     {
       "id": "Torus",

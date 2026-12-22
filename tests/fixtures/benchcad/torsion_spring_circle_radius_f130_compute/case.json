@@ -1,0 +1,26 @@
+{
+  "record_id": "torsion_spring_circle_radius_f130_compute",
+  "family": "torsion_spring",
+  "standard": "DIN 2088",
+  "category": "T4",
+  "edit_type": "remove_feature",
+  "instruction": "Remove both straight legs from the spring; only the helical coil remains.",
+  "iou": 0.005548,
+  "edit_from": 9,
+  "lost_faces": [
+    "$0:$4:bottom",
+    "$0:$4:side:c1",
+    "$0:$8:side:c1",
+    "$0:$8:top"
+  ],
+  "loosened": {
+    "why": "A helix has no exact B-spline: by the wire's section times its length, the volume of the file's swept wall is off by 6e-8 and NuoCAD's by 4e-7, and the file's box by 1.5e-6 mm. OCCT's booleans fail on two coils whose walls coincide, and the meshes the points are taken from lie 0.05 mm off a wire of 0.8 mm (0.982; 0.999 with meshes 0.002 mm off). NuoCAD winds one wall a turn, the file one for all three.",
+    "relative": 5e-7,
+    "iou": 0.98,
+    "mm": 2e-6,
+    "counts": {
+      "orig": [7, 13],
+      "gt": [5, 7]
+    }
+  }
+}

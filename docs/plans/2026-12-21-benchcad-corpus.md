@@ -159,8 +159,8 @@ it is run again after each port and the table moves with it. Every command below
 
 A method name says nothing about its arguments. Those checked: `taper=` (311 parts), `both=True` (1,003, symmetric),
 `revolve(180)` (545) and the hole types are ported; `sweep(isFrenet=True)` (986 parts, 7 families) against NuoCAD's
-`orientation: "perpendicular"`: the same on a planar path (B1, `t2med_pipe_elbow`, to 1e-13); on a helix it waits for the
-coil. `gaps` counts 121 edit records and 156 parts for `solid.move`, six more and 156 more than this table, because it
+`orientation: "perpendicular"`: the same on a planar path (B1, `t2med_pipe_elbow`, to 1e-13); on a helix it is
+`solid.coil` with `end_cut: square` (2026-12-22, the torsion springs). `gaps` counts 121 edit records and 156 parts for `solid.move`, six more and 156 more than this table, because it
 cannot tell that `twisted_drill`'s `translate` moves a tool and not the part. The edits add mostly cuts, cylinders, blind cuts
 and slots (T4) and rotations (T2, 98 of 104).
 
@@ -214,6 +214,7 @@ the original's and the edit's and the recorded-session ones:
 |---|---|---|---|
 | Core | 9 | 0.4 to 1.7, mean 0.9 | 8 |
 | Optional | `t2med_pipe_elbow` | 2.5 | 2.5 |
+| Optional | two torsion springs | 3.0 and 4.1 | 7.1 |
 
 So the core at its 40 cases would add about 36 s of test work, inside its 60 s, and the 349 kept and candidate records
 about 5 minutes, which is why they stay optional. `scripts/test.sh --bench --core` holds the core to its budget; it is
@@ -233,7 +234,7 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
 - **OCCT's booleans can be wrong without failing.** On 14 records the intersection throws or answers 0 for parts that
   overlap (pipe elbows, a venturi, clevises, a torus link, bolt slots). Hence check 3's second opinion; on 334 others
   the grid agrees within 0.009. Where the pair is the same shape twice and the booleans still fail, the case compares
-  sample points (`loosened`, only `t2med_pipe_elbow`). An intersection that hands back one of its operands would score 1,
+  sample points (`loosened`: `t2med_pipe_elbow` and the torsion springs). An intersection that hands back one of its operands would score 1,
   so an answer of one shape is held to a coarser grid too.
 - **36 records whose code NuoCAD could run hold more than one solid** in a STEP file (every `ball_knob`: the shank
   touches the ball in a point), so they fail check 1 and are dropped.

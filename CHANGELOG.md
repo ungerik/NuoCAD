@@ -43,6 +43,31 @@ NuoCAD's commands and held exactly to reference STEP files. This is no port iter
   extrude's top, its bottom or the hole's wall may ask for its face again, or stand on the cap where it stood on the wall.
 - `scripts/project-node.mjs` runs `scripts/project.ts` on Node, for recordings whose numbers Bun rounds differently.
 
+## Coils and screw threads, ported from b01cd951 (2026-12-22)
+
+Springs, worms and real screw threads. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features_more.rs`
+coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against the volumes upstream's own kernel cases record.
+
+- **Coil** (`solid.coil`, SOLID › CREATE › Coil): a round, square or triangular wire wound about an axis, sized by two of
+  revolutions, height and pitch, left- or right-handed, with ends cut along the axis or square to the wire. It is a body
+  of its own, or it joins, cuts or intersects others: a cut makes a worm's or a leadscrew's groove.
+- **Thread** (`solid.thread`, SOLID › CREATE › Thread) on the round wall of a shaft or a hole: ISO metric coarse and fine,
+  UNC, UNF, G and Rp, right- or left-handed, with up to 8 starts, over the whole wall or a length from one end. Without a
+  size it takes the one that fits the wall. A thread is cosmetic by default (recorded with the body, its shape
+  unchanged); `modeled: true` cuts the groove, and first brings a wall of another diameter to the thread's size.
+- **Hole** takes `modeled: true` with a `thread`: the hole is drilled at the thread's minor diameter and its groove cut.
+- **Limits:** a boolean on a helix takes about 50 ms a turn and cannot be stopped, so a coil has at most 200 turns, 100
+  when it joins, cuts or intersects a body, and a modelled thread at most 100 (200 for all the holes of one step). More
+  is refused with the reason.
+- **Not ported yet**, each refused by name: a sketch's profile as a coil's section, an axis taken from an edge or a face;
+  several faces a thread, a thread up to a face, runouts, chamfered tips, a groove each way, buttress and taper threads,
+  a tolerance class on a modelled thread. `TODOS.md` has the list.
+- **In the kernel:** the helical walls are B-splines of the screw motion itself, since OCCT's own sweep along a helix is
+  some µm off and its booleans fail on it. Volume and area of such walls are integrated adaptively.
+- **Fixed:** a tool wholly inside a body that an earlier boolean had left as a compound counted as not touching it, so a
+  cut there was refused or skipped.
+- **BenchCAD:** two torsion spring records are built, edited and held to the reference (the optional set, `--bench`).
+
 ## A sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)
 
 Create Sketch on a body's face now brings the face's edges in, so lines snap to its corners, edges and middles. Ported

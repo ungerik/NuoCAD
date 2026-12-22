@@ -109,8 +109,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), fillet, chamfer (equal, two distances, or a distance and an angle), revolve and loft (`solid.revolve`, `solid.loft`),
   holes (`solid.hole`: simple,
-  drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, cosmetic tapped
-  threads, and sketch-point placement), emboss on flat faces and
+  drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, tapped with a
+  cosmetic or modelled thread, and sketch-point placement), springs and helical grooves (`solid.coil`), screw threads on
+  shafts and in holes, cosmetic or modelled (`solid.thread`), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
   along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, with their Pipe and Sweep dialogs),
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh

@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together.
 
-Counts: 405 candidate, 145 waiting for a command, 130 too large, 50 dropped, 13 kept (core), 5 kept (optional).
+Counts: 407 candidate, 136 too large, 134 waiting for a command, 51 dropped, 13 kept (core), 7 kept (optional).
 
 ## ball_knob
 
@@ -82,7 +82,7 @@ Counts: 405 candidate, 145 waiting for a command, 130 too large, 50 dropped, 13 
 | `bolt_circle_radius_f130` | T1 dim | candidate |  |
 | `topup_bolt_top_slot` | T4 add_slot | candidate |  |
 | `topup_bolt_top_slot_rev` | T4 remove_slot | candidate |  |
-| `t5hard_bolt_U_a` | T5 rebuild | waiting for solid.coil, solid.thread (a helix) |  |
+| `t5hard_bolt_U_a` | T5 rebuild | too large (1985 kB) |  |
 | `t3medplus_bolt_rot_diag45` | T2 rotate | waiting for solid.move |  |
 | `t2medplus_bolt_shaftlen_3x_headfaf` | T3 dim | candidate |  |
 
@@ -715,7 +715,7 @@ Counts: 405 candidate, 145 waiting for a command, 130 too large, 50 dropped, 13 
 | `pan_head_screw_extrude_f130` | T1 dim | candidate |  |
 | `t3med_pan_head_screw` | T2 rotate | waiting for solid.move |  |
 | `t2med_pan_head_screw` | T3 dim | candidate |  |
-| `t5hard_pan_head_screw_U_a` | T5 rebuild | waiting for solid.coil, solid.thread (a helix) |  |
+| `t5hard_pan_head_screw_U_a` | T5 rebuild | too large (2015 kB) |  |
 
 ## parallel_key
 
@@ -1118,12 +1118,12 @@ Counts: 405 candidate, 145 waiting for a command, 130 too large, 50 dropped, 13 
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `torsion_spring_circle_radius_f130` | T1 dim | waiting for solid.coil, solid.thread (a helix) |  |
-| `torsion_spring_circle_radius_f150` | T1 parameter | waiting for solid.coil, solid.thread (a helix) |  |
-| `torsion_spring_circle_radius_f70` | T1 dim | waiting for solid.coil, solid.thread (a helix) |  |
-| `torsion_spring_circle_radius_f130_compute` | T4 remove_feature | waiting for solid.coil, solid.thread (a helix) |  |
-| `t2med_torsion_spring` | T3 dim | waiting for solid.coil, solid.thread (a helix) |  |
-| `t5hard_torsion_spring_U_a` | T5 rebuild | waiting for solid.coil, solid.thread (a helix) |  |
+| `torsion_spring_circle_radius_f130` | T1 dim | kept (optional) | CadQuery's circle across a helix, swept with `isFrenet=True`, is a coil with `end_cut: square`; the radius grows on the coil alone. |
+| `torsion_spring_circle_radius_f150` | T1 parameter | candidate |  |
+| `torsion_spring_circle_radius_f70` | T1 dim | candidate |  |
+| `torsion_spring_circle_radius_f130_compute` | T4 remove_feature | kept (optional) |  |
+| `t2med_torsion_spring` | T3 dim | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: a quarter of the 4.15 mm pitch is 1.0375 mm, and its wire has 2.0 mm. |
+| `t5hard_torsion_spring_U_a` | T5 rebuild | too large (294 kB) |  |
 
 ## torus_link
 
@@ -1274,11 +1274,11 @@ Counts: 405 candidate, 145 waiting for a command, 130 too large, 50 dropped, 13 
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_rot_worm_screw_rotate_X90` | T2 rotate | waiting for solid.move; solid.coil, solid.thread (a helix) |  |
-| `topup_worm_screw_top_slot` | T4 add_slot | waiting for solid.coil, solid.thread (a helix) |  |
-| `topup_worm_screw_top_slot_rev` | T4 remove_slot | waiting for solid.coil, solid.thread (a helix) |  |
-| `t5hard_worm_screw_U_a` | T5 rebuild | waiting for solid.coil, solid.thread (a helix) |  |
-| `t3medplus_worm_screw_compound_y90_z45` | T2 rotate | waiting for solid.move; solid.coil, solid.thread (a helix) |  |
+| `topup_rot_worm_screw_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `topup_worm_screw_top_slot` | T4 add_slot | too large (371 kB) |  |
+| `topup_worm_screw_top_slot_rev` | T4 remove_slot | too large (371 kB) |  |
+| `t5hard_worm_screw_U_a` | T5 rebuild | too large (409 kB) |  |
+| `t3medplus_worm_screw_compound_y90_z45` | T2 rotate | waiting for solid.move |  |
 
 ## z_bracket
 

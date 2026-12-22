@@ -356,7 +356,7 @@ const MEASURE_EPS = 1e-9;
 
 /** Volume and centre of mass. OCCT's fixed-order Gauss integration is off by about 1e-5 of the volume over a spline's
  *  wall; a body with a free-form face is integrated by Gauss–Kronrod span by span instead (VolumePropertiesGK, exact to
- *  rounding on a spline's extrusion, measured 2026-11-18). Its surface area keeps the fixed-order integration: OCCT's
+ *  rounding on a spline's extrusion, measured 2026-11-18). Its surface area (surfaceArea) keeps the fixed-order integration: OCCT's
  *  adaptive SurfaceProperties wanders by 1e-3 over the same wall, and it has no Gauss–Kronrod surface variant.
  *  The wall a sweep leaves along a curve (BRepOffsetAPI_MakePipeShell) is a rational B-spline of degree 6 to 11 with
  *  its natural bounds: Gauss–Kronrod takes about 10 s a face to integrate it, and fixed order matches it to 1e-7 of the
@@ -390,6 +390,29 @@ function volumeProperties(shape: Shape3D): { volume: number; centerOfMass: Vec3 
     }
   } finally {
     props.delete();
+  }
+}
+
+/** Surface area. OCCT's fixed order is off by 1.6e-4 over a round section's helical wall (rational over many knot spans),
+ *  so such walls are integrated adaptively and the other faces by fixed order. */
+function surfaceArea(shape: Shape3D): number {
+  const faces = shape.faces;
+  try {
+    const screw = faces.map(screwSurface);
+    if (!screw.includes(true)) return measureArea(shape);
+    const o = getOC() as unknown as OcProps;
+    return faces.reduce((sum, f, i) => {
+      if (!screw[i]) return sum + measureArea(f);
+      const props = new o.GProp_GProps();
+      try {
+        o.BRepGProp.SurfaceProperties(f.wrapped, props, SCREW_MEASURE_EPS, false);
+        return sum + props.Mass();
+      } finally {
+        props.delete();
+      }
+    }, 0);
+  } finally {
+    free(...faces);
   }
 }
 
@@ -536,6 +559,7 @@ interface OcProps {
     VolumeProperties(s: unknown, p: unknown, onlyClosed: boolean, skipShared: boolean, useTriangulation: boolean): void;
     /** Adaptive, to the relative error `eps`. */
     VolumeProperties(s: unknown, p: unknown, eps: number, onlyClosed: boolean, skipShared: boolean): number;
+    SurfaceProperties(s: unknown, p: unknown, eps: number, skipShared: boolean): number;
   };
 }
 
@@ -1648,7 +1672,7 @@ export class ReplicadKernel implements GeometryKernel {
       return {
         closed,
         volume_mm3: props ? props.volume : null,
-        area_mm2: measureArea(shape),
+        area_mm2: surfaceArea(shape),
         center_of_mass: props ? props.centerOfMass : null,
         bbox: { min: [...min] as unknown as Vec3, max: [...max] as unknown as Vec3 },
         faces: shape.faces.length,

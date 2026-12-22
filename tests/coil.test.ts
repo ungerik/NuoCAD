@@ -125,6 +125,12 @@ describe("solid.coil refuses what it cannot make", () => {
     expect(ops.entries()).toHaveLength(0);
   });
 
+  it("measures a round wire's area: its circumference times its length, and the two ends", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(coil(ops, { diameter: 16, section_size: 1.6, pitch: 4.15, revolutions: 3, end_cut: "square", name: "Spring" }));
+    expect(rel(measured(ops, "Spring").area_mm2, 2 * Math.PI * 0.8 * 3 * Math.hypot(16 * Math.PI, 4.15) + 2 * Math.PI * 0.64)).toBeLessThan(5e-7);
+  });
+
   it("measures a joined round wire, whose merged walls lie on trimmed surfaces", () => {
     const ops = new PilotCadOps(kernel, solver);
     cylinder(ops, 10, -5, 19, "Shaft");

@@ -207,6 +207,11 @@ A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` w
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
+A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>`, one wall a turn
+(`#2`, `#3`… from the second turn on). A modelled thread (`solid.thread` with `modeled: true`) cuts its groove as a hole
+does, so its faces are `<makerStep>:<threadStep>:root`, `:lower` and `:upper`, numbered `#n` a turn, with `start<n>:`
+before them when it has several starts; a hole's own thread has `thread:` before them, after the hole's prefix. The wall
+the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_state`'s `threads` lists it.
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
 fixed by its hash, so the numbering moves only when the import is amended to another file.
@@ -267,11 +272,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-21 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-22 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 182 params schemas (authored or registry), 383 of 565 fell
-back to a draft from the params doc (600 params were opaque and carry only a description; every draft
-validates as JSON Schema), 725,370 bytes of serialised tool definitions (717,518 on 2026-12-20 with 177 params
++ 6 non-catalogue), 184 params schemas (authored or registry), 381 of 565 fell
+back to a draft from the params doc (582 params were opaque and carry only a description; every draft
+validates as JSON Schema), 728,188 bytes of serialised tool definitions (725,370 on 2026-12-21, before `solid.coil`'s
+and `solid.thread`'s schemas; 717,518 on 2026-12-20 with 177 params
 schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
@@ -356,7 +362,7 @@ upstream at `b01cd951`):
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
-  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20) and revolve
+  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
