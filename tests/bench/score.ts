@@ -14,17 +14,21 @@
 
 import type { Body, GeometryKernel, Measures, Vec3 } from "../../src/kernel/types.js";
 
-/** A STEP file's one closed solid. */
+/** A STEP file's closed solid, or its separate solids as one body. */
 export interface Reference {
   readonly body: Body;
   readonly measures: Measures;
 }
 
-/** Reads a BenchCAD STEP file: exactly one closed solid with a volume, or an error saying what it holds. */
-export function readReference(kernel: GeometryKernel, bytes: Uint8Array): Reference {
+/** Reads a BenchCAD STEP file: exactly one closed solid with a volume, or an error saying what it holds. A part that is
+ *  `pieces` solids apart from each other (a part copied beside itself) is read as one body, as NuoCAD's join leaves it. */
+export function readReference(kernel: GeometryKernel, bytes: Uint8Array, pieces = 1): Reference {
   const { shapes, leftOut } = kernel.readStep(bytes, "z");
-  if (shapes.length !== 1 || leftOut) throw new Error(`the file holds ${shapes.length} bodies and ${leftOut} loose faces and edges, not one solid`);
-  const { body } = shapes[0]!;
+  if (shapes.length !== pieces || leftOut) throw new Error(`the file holds ${shapes.length} bodies and ${leftOut} loose faces and edges, not ${pieces === 1 ? "one solid" : `${pieces} solids`}`);
+  const [first, ...rest] = shapes.map((s) => ({ body: s.body, faceRoles: [] }));
+  const joined = rest.length ? kernel.boolean("join", first!, rest) : null;
+  if (joined && joined.pieces !== pieces) throw new Error(`the file's ${pieces} solids join to ${joined.pieces}`);
+  const body = joined ? joined.body! : first!.body;
   const measures = kernel.measure(body);
   if (!measures.closed || !(measures.volume_mm3! > 0)) throw new Error("the file's body is no closed solid with a volume");
   return { body, measures };

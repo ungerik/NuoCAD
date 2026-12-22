@@ -1,0 +1,11 @@
+{
+  "description": "BenchCAD's t3medplus_pipe_flange_compound_z45_x30: a plate; the edit turns the whole part 45 degrees about Z, then 30 about X. The reference is tests/fixtures/benchcad/t3medplus_pipe_flange_compound_z45_x30/; the edit starts at call 4.",
+  "calls": [
+    {"intent": "the plate's lower face", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -13.35], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "187.3 by 197.1 about the origin", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-93.65, -98.55], "p1": [93.65, 98.55]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 26.7, "name": "Flange"}}},
+    {"intent": "45 degrees about Z", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Flange"], "axis": [0, 0, 1], "angle": 45}}},
+    {"intent": "then 30 degrees about X", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Flange"], "axis": [1, 0, 0], "angle": 30}}}
+  ]
+}

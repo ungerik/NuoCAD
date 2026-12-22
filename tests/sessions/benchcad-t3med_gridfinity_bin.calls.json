@@ -1,0 +1,16 @@
+{
+  "description": "BenchCAD's t3med_gridfinity_bin: a square bin with a chamfered foot; the edit copies it 50 mm along X and joins the copy to it, so the body is in two pieces. The reference is tests/fixtures/benchcad/t3med_gridfinity_bin/; the edit starts at call 9.",
+  "calls": [
+    {"intent": "the bin's outline", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -14], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "42 square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-21, -21], "p1": [21, 21]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the block, 28 high", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 28, "name": "Bin"}}},
+    {"intent": "the foot chamfered all round", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$3", "role": "bottom|side:l1"}, {"step": "$3", "role": "bottom|side:l2"}, {"step": "$3", "role": "bottom|side:l3"}, {"step": "$3", "role": "bottom|side:l4"}], "distance": 1.6}}},
+    {"intent": "the inside, from 1.5 mm above the bottom", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -12.5], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Inside"}}},
+    {"intent": "walls 1.6 thick", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-19.4, -19.4], "p1": [19.4, 19.4]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "hollowed, open at the top", "call": {"op": "solid.extrude", "params": {"sketch": "$5", "distance": 26.6, "operation": "cut"}}},
+    {"intent": "a copy 50 mm along X", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Bin"], "translate": [50, 0, 0], "copy": true, "name": "Second"}}},
+    {"intent": "one body with the first", "call": {"op": "execute", "id": "solid.combine", "params": {"target": "Bin", "tools": ["Second"], "operation": "join"}}}
+  ]
+}

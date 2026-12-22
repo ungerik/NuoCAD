@@ -4,6 +4,38 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Move, copy and mirror bodies (2026-12-22)
+
+Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`crates/engine/src/cmd/features.rs`
+`move_bodies` and `mirror`, `crates/engine/src/frames.rs`, `crates/doc/src/eval.rs` Move and Mirror).
+
+- **`solid.move`** moves whole bodies along the world's axes, turns them about an axis through a point, or about an edge or
+  a round face of the model (`about`), or applies a rigid `matrix`. Distances, the point and the angle take expressions.
+  With `copy` the bodies stay and each gets a moved copy, taken back together by one undo.
+- **`solid.mirror`** reflects bodies in an origin plane, a plane given by a point and a normal, or a flat face, as new
+  bodies or, with `combine`, joined to the body itself. A tapped hole's thread is left-handed on the image, and listed
+  once where an image lands on it again.
+- **References hold.** A moved body keeps its name and its faces' names, and a step that names a face by the step that made
+  it finds it where it now is. A copy's faces are named by the step that made the copy, so a rename breaks nothing. Looks,
+  threads and imported colours go along with a move and start out the same on a copy; a picture on a face goes along with
+  a move.
+- **A move can be edited after the steps on it.** Adding a body to it or taking one away leaves the faces later steps name
+  as they were, and a Thicken or Convert Mesh stays on the body it was given, also when the move is taken back. In Edit
+  Feature a new axis line or mirror face can be picked on the body as the step left it.
+- **Fixed for other steps too:** answering a lost face of an extrude's To with a face of a third component raised the
+  extrude to where the first component stood; it now goes to the new face, as a mirror's plane does.
+- **In the app:** Move/Copy (M) and Mirror on SOLID › MODIFY and CREATE and in the browser's body menu, with a live
+  preview, and Edit Feature on both. As upstream, Mirror's Operation starts on Join when the image touches or overlaps
+  its body and on New Body when it stands apart; a choice made by hand stays until the bodies or the plane change. The demo "Moving, copying and mirroring" shows them.
+- **Mesh bodies** move, copy and mirror too; the kernel's `transform` could not carry one before.
+- **Not ported, refused by name:** mirroring features, construction planes, construction geometry that goes along with a
+  move, and copying component placements (`TODOS.md`, "Moving and mirroring bodies").
+- **With `solid.chamfer` and `solid.fillet`:** an edge picked before the body moved is found where the body now stands, also
+  one a later cut split in two, and the bevel follows when the move is changed.
+- Upstream's oracle case `54-mirror-body-fillets` passes, and so do six of BenchCAD's edits: three parts turned (a
+  quarter turn, about two axes, about a diagonal), two copied beside themselves and joined to the copy, and one joined to
+  its mirror image.
+
 ## CI's checks over five runners, and no rebuild twice (2026-12-22)
 
 A pull request's check had grown from 5 to 10 to 16 minutes in five days. This is no port iteration, so it names no

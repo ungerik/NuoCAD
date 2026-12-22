@@ -16,6 +16,7 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
+import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { prefs } from "./prefs";
 import { toggleConstruction } from "./sketch/lineType";
@@ -30,7 +31,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -174,6 +175,10 @@ export function disabledReason(id: string): string | null {
       return (s.snapshot?.bodies.filter((b) => b.placement === undefined).length ?? 0) >= 2 ? null : "combine needs two bodies";
     case "solid.remove":
       return sketching ? "finish the open sketch first" : s.snapshot?.bodies.length ? null : "there is no body to remove";
+    case "solid.move":
+      return s.snapshot?.bodies.length ? null : "there is no body to move";
+    case "solid.mirror":
+      return s.snapshot?.bodies.length ? null : "there is no body to mirror";
     case "solid.emboss": {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return !s.snapshot?.bodies.length ? "no body to emboss yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to emboss";
@@ -654,6 +659,16 @@ export async function start(id: string): Promise<void> {
       const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent ? ROOT_COMPONENT : state.components?.[0]?.id;
       if (!target) return s.say("Activate Component: select a component in the browser", true);
       await s.mutate({ op: "execute", id: "component.activate", params: { component: target } }, "activate component");
+      return;
+    }
+    case "solid.move":
+    case "solid.mirror": {
+      if (sketching) await finishSketch();
+      // The bodies selected fill the input (dialogs.rs preselection), a lone body of the design by itself.
+      const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const own = useStore.getState().snapshot!.bodies.filter((b) => b.placement === undefined);
+      const bodies = picked.length ? picked : own.length === 1 ? [own[0]!.name] : [];
+      s.openDialog(id === "solid.move" ? newMoveBodies(bodies) : newMirrorBodies(bodies), true);
       return;
     }
     case "component.delete": {

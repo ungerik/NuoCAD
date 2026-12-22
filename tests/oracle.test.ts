@@ -27,8 +27,9 @@ const CASES: readonly { name: string; waits?: string }[] = [
 ];
 
 /** The cases whose recipes join, cut or combine bodies, or extrude past a plain distance (03 Through All, 05 a taper);
+ *  54, half a filleted bracket mirrored and joined to itself (solid.mirror `combine`);
  *  85 and 86, the workshop plate whose values are parameters (step P1). */
-const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join", "18-hole-features", "57-hole-pattern-sketch-points", "85-plate-width-100", "86-plate-first-bore-12"];
+const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join", "18-hole-features", "54-mirror-body-fillets", "57-hole-pattern-sketch-points", "85-plate-width-100", "86-plate-first-bore-12"];
 
 /** Builds a case's recipe in a fresh session and measures it as upstream's runner does (inspect.measure, totals). */
 function build(name: string): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {

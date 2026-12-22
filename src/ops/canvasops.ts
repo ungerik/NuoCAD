@@ -253,6 +253,8 @@ export interface FaceBase {
   readonly at: Vec3;
   /** The face as replay found it (after a rebind that answered its conflict). */
   readonly ref?: EntityRef;
+  /** The maker of the body the face is on. */
+  readonly maker?: string;
 }
 
 /** Upstream place (canvas.insert): the canvas a canvas.insert step makes, or why it makes none. `names` are the
@@ -291,6 +293,7 @@ export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, de
     visible: true,
     locked: false,
     anchor: null,
+    ...(onFace && face!.maker !== undefined ? { on: face!.maker } : {}),
     // On the face itself, not on a plane offset from it, the picture is part of the body's look (upstream on_face).
     ...(onFace && !(typeof p["offset"] === "number" && p["offset"] !== 0) ? { face: { ...(face!.ref ?? parseFacePlane(p["plane"])!) } } : {}),
   };

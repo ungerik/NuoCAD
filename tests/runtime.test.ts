@@ -48,6 +48,24 @@ describe("CadRuntime", () => {
     expect(again.meshes).toEqual({});
   });
 
+  it("names the edges of a moved body by the move, and those of its image by the mirror", () => {
+    const rt = new CadRuntime(kernel, solver);
+    plate(rt);
+    const run = (id: string, params: Record<string, unknown>) => {
+      const r = mutate(rt, { op: "execute", id, params }, id);
+      if (!r.ok) throw new Error(r.error.what);
+      return r.result.feature;
+    };
+    const name = rt.snapshot().bodies[0]!.name;
+    const move = run("solid.move", { bodies: [name], translate: [1, 0, 0] });
+    const image = run("solid.mirror", { bodies: [name], plane: "YZ" });
+    for (const [i, step] of [move, image].entries()) {
+      const edges = rt.snapshot().bodies[i]!.edges;
+      expect(edges.every((e) => e.ref?.step === step)).toBe(true);
+      expect(edges.map((e) => e.ref?.role)).toContain(CORNER);
+    }
+  });
+
   // Value: protects=after a fillet the untouched edges of the new body still pick the extrude's roles (the rule the
   // replayer uses), and the fillet's own edges pick the fillet's; fails_when=edges of a filleted body are referenced by
   // index on the fillet step or not at all; why_new=fillet after fillet from the viewport;

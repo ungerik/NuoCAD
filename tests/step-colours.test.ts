@@ -116,6 +116,26 @@ describe("STEP colours (AP3)", () => {
     const painted = (cut.topology ?? st.steps.find((x) => x.stepId === feature)!.topology)!.faces.find((f) => f.index === s.faces[0]!.face)!;
     expect(painted.center[2]).toBeCloseTo(top.center[2], 6);
   });
+
+  // A file's colours belong to the body it brought in: they go along when the body moves, and its copy and its image have
+  // them too, the face's on the face that corresponds.
+  it("carries a file's colours along with a move, a copy and a mirror", () => {
+    const { ops } = paintedBox();
+    const { ops: back, body } = imported(must(ops.file.exportStep({})).data);
+    const component = back.getState().bodies.find((b) => b.name === body)!.component;
+    must(back.execute("component.activate", { component }, meta(back, "work in the import")));
+    const moved = must(back.solid.move({ bodies: [body], translate: [0, 0, 100] }, meta(back, "up"))).feature;
+    const copy = must(back.solid.move({ bodies: [body], translate: [60, 0, 0], copy: true, name: "Copy" }, meta(back, "a copy"))).feature;
+    const image = must(back.solid.mirror({ bodies: [body], plane: "XY", name: "Image" }, meta(back, "an image"))).feature;
+    // The painted top is 110 above the origin after the move, and as far below it on the image.
+    for (const [name, step, z] of [[body, moved, 110], ["Copy", copy, 110], ["Image", image, -110]] as const) {
+      const s = shown(back, name);
+      expect(s.appearance).toMatchObject({ name: "ABS - Red" });
+      expect(s.faces.map((f) => f.appearance.name)).toEqual(["Custom(32,64,191,0.5)"]);
+      expect(back.getState().steps.find((x) => x.stepId === step)!.topology!.faces.find((f) => f.index === s.faces[0]!.face)!.center[2]).toBeCloseTo(z, 6);
+    }
+  });
+
   // Value: protects=a look of one of the eight pre-defined colours keeps its name: OCCT writes #ff0000 as
   // DRAUGHTING_PRE_DEFINED_COLOUR('red') (measured 2026-12-20), which an import would call 'red'; the export writes a
   // COLOUR_RGB with the look's name, as upstream's writer does; fails_when=a pure colour's name is lost on the way out or

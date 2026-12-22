@@ -1,0 +1,19 @@
+{
+  "description": "BenchCAD's t3medplus_tee_nut_array_x2_close: a tee nut; the edit copies it 25 mm along X and joins the copy to it, so the body is in two pieces. The reference is tests/fixtures/benchcad/t3medplus_tee_nut_array_x2_close/; the edit starts at call 12.",
+  "calls": [
+    {"intent": "the flange", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Flange"}}},
+    {"intent": "radius 11", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 11}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the flange, 1.5 thick", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 1.5, "name": "Tee nut"}}},
+    {"intent": "the barrel, under the flange", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Barrel"}}},
+    {"intent": "radius 4.5", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 4.5}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the barrel, 11 down", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 11, "direction": "negative", "operation": "join"}}},
+    {"intent": "the bore, from 1 mm under the barrel", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -12], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Bore"}}},
+    {"intent": "radius 3", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 3}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the bore, through both", "call": {"op": "solid.extrude", "params": {"sketch": "$8", "distance": 14.5, "operation": "cut"}}},
+    {"intent": "a copy 25 mm along X", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Tee nut"], "translate": [25, 0, 0], "copy": true, "name": "Second"}}},
+    {"intent": "one body with the first", "call": {"op": "execute", "id": "solid.combine", "params": {"target": "Tee nut", "tools": ["Second"], "operation": "join"}}}
+  ]
+}

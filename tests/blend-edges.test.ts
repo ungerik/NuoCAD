@@ -155,6 +155,98 @@ describe.each(["chamfer", "fillet"] as const)("a rebind of a solid.%s", (command
   });
 });
 
+describe.each(["chamfer", "fillet"] as const)("the edges of a solid.%s on a body that moved", (command) => {
+  const { run, section } = blends[command];
+  const bounds = (ops: PilotCadOps, body = "Box") => {
+    const { min, max } = must(ops.inspect.measure({ body })).bodies[0]!.measures.bbox;
+    return [...min, ...max];
+  };
+  const expectBounds = (ops: PilotCadOps, expected: number[], body = "Box") => bounds(ops, body).forEach((v, i) => expect(v).toBeCloseTo(expected[i]!, 6));
+  const move = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.solid.move({ bodies: ["Box"], ...params }, meta(ops, "a move"))).feature!;
+
+  it("are found where the body stands, named by the step before the move, and follow an amended move", () => {
+    const ops = newOps();
+    const base = box(ops).extrude.feature!;
+    const top = edge(ops, base, "top", "side:l1");
+    const moved = move(ops, { translate: [100, 0, 0], axis: [1, 0, 0], angle: 90 });
+    const blend = must(run(ops, [top], 2));
+    expect(blend.evaluation.status).toBe("ok");
+    expectClose(volume(ops), 24000 - section * 4 * 40);
+    expectBounds(ops, [100, -20, 0, 140, 0, 30]);
+    // The upper front edge (y = 0, z = 20) stands at y = -20, z = 0 after the quarter turn: that corner is the one gone.
+    const centre = () => must(ops.inspect.measure({ body: "Box" })).bodies[0]!.measures.center_of_mass!;
+    expect(centre()[1]).toBeGreaterThan(-10);
+    expect(centre()[2]).toBeGreaterThan(15);
+    must(ops.amend(moved, { translate: [0, 50, 0] }, meta(ops, "elsewhere")));
+    expect(step(ops, blend.feature!).status).toBe("ok");
+    expectClose(volume(ops), 24000 - section * 4 * 40);
+    expectBounds(ops, [0, 30, 0, 40, 50, 30]);
+    expectBounds(cold(ops), bounds(ops));
+  });
+
+  it("are all the body's at its new place, again after an amended move", () => {
+    const ops = newOps();
+    const base = box(ops).extrude.feature!;
+    const moved = move(ops, { translate: [100, 0, 0] });
+    must(run(ops, { all: base }, 1));
+    const blended = volume(ops);
+    expectBounds(ops, [100, 0, 0, 140, 30, 20]);
+    must(ops.amend(moved, { translate: [0, 0, 7] }, meta(ops, "up instead")));
+    expectBounds(ops, [0, 0, 7, 40, 30, 27]);
+    expectClose(volume(ops), blended);
+    expectBounds(cold(ops), bounds(ops));
+  });
+
+  it("are found on an image, named by the mirror, and stay off the body it was made from", () => {
+    const ops = newOps();
+    box(ops);
+    const image = must(ops.solid.mirror({ bodies: ["Box"], plane: "YZ", name: "Image" }, meta(ops, "the other side"))).feature!;
+    const names = step(ops, image).topology!.edges.filter((e) => e.role.includes("top") && e.role.includes("side:l1"));
+    expect(names).toHaveLength(1);
+    expect(must(run(ops, [{ step: image, role: names[0]!.role }], 2)).evaluation.status).toBe("ok");
+    expectClose(volume(ops, "Image"), 24000 - section * 4 * 40);
+    expectClose(volume(ops), 24000);
+    expectBounds(ops, [-40, 0, 0, 0, 30, 20], "Image");
+    expectClose(volume(cold(ops), "Image"), volume(ops, "Image"));
+  });
+
+  it("go along when the finished body moves, is copied and is mirrored, and its new edges are still found", () => {
+    const ops = newOps();
+    const base = box(ops).extrude.feature!;
+    const top = edge(ops, base, "top", "side:l1");
+    const first = must(run(ops, [top], 2)).feature!;
+    const once = 24000 - section * 4 * 40;
+    must(ops.solid.move({ bodies: ["Box"], translate: [0, 100, 0], copy: true, name: "Copy" }, meta(ops, "a copy")));
+    must(ops.solid.mirror({ bodies: ["Box"], plane: "XZ", name: "Image" }, meta(ops, "an image")));
+    move(ops, { translate: [0, 0, 30] });
+    for (const name of ["Box", "Copy", "Image"]) expectClose(volume(ops, name), once);
+    expectBounds(ops, [0, 0, 30, 40, 30, 50]);
+    // An edge the blend made, and one it left alone, both named before the move.
+    const made = edge(ops, first, "top", `${first}:blend(${top.role})`);
+    if (command === "chamfer") expect(must(run(ops, [made, edge(ops, base, "bottom", "side:l3")], 0.5)).evaluation.status).toBe("ok");
+    else expect(must(run(ops, [edge(ops, first, "bottom", "side:l3")], 0.5)).evaluation.status).toBe("ok");
+    expect(volume(ops)).toBeLessThan(once - section * 0.25 * 39);
+    for (const name of ["Copy", "Image"]) expectClose(volume(ops, name), once);
+    expectClose(volume(cold(ops)), volume(ops));
+  });
+
+  it("are every piece a cut left, when a move follows the cut", () => {
+    const ops = newOps();
+    const base = box(ops).extrude.feature!;
+    const top = edge(ops, base, "top", "side:l1");
+    extrude(ops, "cut", [15, 0], [25, 5], 20);
+    const before = volume(ops);
+    const moved = move(ops, { translate: [100, 0, 0], axis: [0, 0, 1], angle: 30 });
+    const blend = must(run(ops, [top], 1));
+    expect(blend.evaluation.status).toBe("ok");
+    expectClose(volume(ops), before - section * 30);
+    must(ops.amend(moved, { translate: [0, -60, 5] }, meta(ops, "elsewhere")));
+    expect(step(ops, blend.feature!).status).toBe("ok");
+    expectClose(volume(ops), before - section * 30);
+    expectClose(volume(cold(ops)), volume(ops));
+  });
+});
+
 describe("solid.chamfer by an angle", () => {
   it.each([[false, 30], [true, 30], [false, 60], [true, 60]])("measures it from the face its distance is along (flip %s, %d°)", (flip, angle) => {
     const ops = newOps();

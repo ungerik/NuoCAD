@@ -84,7 +84,10 @@ export interface FoldedRequirement {
   readonly decided?: Decided;
 }
 
-export type ResolutionChoice = { readonly rebind: EntityRef } | { readonly retract: true };
+export type ResolutionChoice =
+  | { readonly rebind: EntityRef; /** In `decided` only: the placement a mirror's face or an extrude's To face or corner of another component was
+       *  picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the step was made with. */ readonly placement?: readonly number[] }
+  | { readonly retract: true };
 
 export interface LogEntry {
   readonly index: number;
@@ -352,9 +355,12 @@ export class DocumentLog {
   }
 }
 
-/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`. */
+/** A resolution's recorded decision as resolve() writes it: exactly `{rebind: {step, role}}`, with the pick's `placement`
+ *  where it has one. */
 function isRoleRebind(c: unknown): c is ResolutionChoice {
-  return isResolutionChoice(c) && "rebind" in c && typeof c.rebind.role === "string";
+  if (c === null || typeof c !== "object") return false;
+  const { placement, ...choice } = c as { placement?: unknown };
+  return (placement === undefined || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
 }
 
 /** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index

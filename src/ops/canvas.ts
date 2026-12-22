@@ -136,7 +136,8 @@ export interface CanvasState {
   readonly pixels: readonly [number, number];
   /** The EXIF orientation the canvas shows its image by, 1 to 8 (#19112): the file's, read when it was inserted. */
   readonly orientation: number;
-  readonly frame: Frame;
+  /** The plane the image lies on; an in-place move of the body it is on (`on`) takes it along. */
+  frame: Frame;
   center: Vec2;
   width: number;
   angle: number;
@@ -148,6 +149,8 @@ export interface CanvasState {
   /** The body face the canvas lies on, when it lies on the face itself (plane {face}, no offset): upstream's decal, a
    *  picture that is part of the body's look (Canvas::on_face). The viewport draws only the part of the face there is. */
   readonly face?: EntityRef;
+  /** The maker of the body whose face the canvas was placed on, or on a plane offset from. */
+  readonly on?: string;
   /** The component this canvas belongs to (left out for the root component). */
   component?: string;
 }

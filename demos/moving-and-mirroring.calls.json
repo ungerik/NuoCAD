@@ -1,0 +1,24 @@
+{
+  "title": "Moving, copying and mirroring",
+  "group": "Solid modeling",
+  "order": 5.7,
+  "description": "A coat rail with four leaning pegs, from half a rail and one peg: solid.move leans the peg and copies it along the rail, solid.combine joins them, and solid.mirror makes the other half and joins it.",
+  "calls": [
+    { "intent": "a sketch for half the rail", "say": "Only half of the rail is drawn: it starts at the middle, on the YZ plane.", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "half the rail's outline", "say": "Half the rail is 90 by 40 mm.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [90, 40] } } },
+    { "intent": "finish the sketch", "say": "The outline is closed, so the sketch is done.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "half the rail, 12 mm thick", "say": "Extrude makes it a solid, 12 mm thick.", "call": { "op": "solid.extrude", "params": { "distance": 12, "name": "Rail" } } },
+    { "intent": "a sketch for the peg", "say": "One peg gets a sketch of its own.", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the peg's circle", "say": "A circle of 14 mm, where the first peg stands.", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [22, 14], "diameter": 14 } } },
+    { "intent": "finish the sketch", "say": "That is all the peg needs.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the peg, upright", "say": "The peg is extruded upright, as a new body beside the rail.", "call": { "op": "solid.extrude", "params": { "distance": 60, "operation": "new", "name": "Peg" } } },
+    { "intent": "lean the peg", "say": "Move turns the peg 20 degrees about the rail's long direction, so a coat stays on it. The body keeps its name.", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Peg"], "axis": [1, 0, 0], "angle": -20, "origin": [22, 14, 6] } } },
+    { "intent": "a second peg along the rail", "say": "With Create Copy the peg stays, and a copy of it lands 45 mm further along.", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Peg"], "translate": [45, 0, 0], "copy": true } } },
+    { "intent": "join the pegs to the rail", "say": "Combine joins both pegs to the rail: half of the part is done.", "call": { "op": "solid.combine", "params": { "target": "Rail", "tools": ["Peg", "Peg (2)"], "operation": "join" } } },
+    { "intent": "trim what sticks out below: a sketch", "say": "The leaning pegs stick out below the rail. A sketch under it will cut them flush.", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rectangle under the whole half", "say": "One rectangle covers everything that sticks out.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-5, -20], "p1": [100, 60] } } },
+    { "intent": "finish the sketch", "say": "Done sketching.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "cut the underside flush", "say": "A cut downwards leaves the underside flat.", "call": { "op": "solid.extrude", "params": { "distance": 20, "direction": "negative", "operation": "cut" } } },
+    { "intent": "the other half", "say": "Mirror reflects the half across the YZ plane and joins the image to it: one rail, four pegs.", "call": { "op": "execute", "id": "solid.mirror", "params": { "bodies": ["Rail"], "plane": "YZ", "combine": true } } }
+  ]
+}

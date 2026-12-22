@@ -13,7 +13,7 @@ The folders here hold records of the **edit-bench** part of the BenchCAD 1.0 dat
   `orig_code` and `gt_code`, byte for byte. The Python is kept to be read; nothing here runs it.
 - **Changed:** `case.json` holds the record's other fields (`record_id`, `family`, `category`, `edit_type`,
   `instruction`, `iou`) and the family's `standard` from the dataset's parts, with fields NuoCAD adds: `edit_from`,
-  `asks`, `left_asking`, `lost_faces` and `loosened`. `selection.md` lists every record's id, category and edit type
+  `asks`, `left_asking`, `lost_faces`, `pieces` and `loosened`. `selection.md` lists every record's id, category and edit type
   beside NuoCAD's own notes.
 - **NuoCAD's own:** the recordings `benchcad-*` in `tests/sessions/` and `tests/bench/sessions/` are NuoCAD's
   constructions of the same parts.
