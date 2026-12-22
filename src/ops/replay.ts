@@ -72,7 +72,7 @@ import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, fr
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
 import { capturedProfileRel, commonAncestor, recordedFrame, sourceWorld, transformIn } from "./frames.js";
-import { dot, normalize, sub } from "../geom/vec3.js";
+import { add, dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
@@ -81,6 +81,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { coilParamsError, coilSweep } from "./coil.js";
+import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
 /** Who a step result is for. */
@@ -738,7 +739,7 @@ export class Replayer {
       if (ctx.deletedSteps.has(t.step)) return [];
       const live = liveByMaker.get(t.maker);
       if (!live) return [];
-      if (!this.hasThreadBore(live.body, t)) return [];
+      if (!this.hasThreadWall(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
     const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
@@ -1068,6 +1069,14 @@ export class Replayer {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
           own.push(res && "rebind" in res ? res.rebind.step : ref.step);
         }
+        return withComp([...own, ...bodyStepsBefore(step, folded)]);
+      }
+      case "solid.thread": {
+        // The step whose face it runs on (after a resolution) and the bodies as they stand at its place.
+        const own = surfaceRefList(step).map(({ ref }) => {
+          const res = folded.resolutions.get(conflictKey(step.stepId, ref));
+          return res && "rebind" in res ? res.rebind.step : ref.step;
+        });
         return withComp([...own, ...bodyStepsBefore(step, folded)]);
       }
       case "solid.fillet":
@@ -1889,6 +1898,8 @@ export class Replayer {
         return this.pipe(step, folded, ctx);
       case "solid.coil":
         return this.coil(step, folded, ctx);
+      case "solid.thread":
+        return this.thread(step, folded, ctx);
       case "solid.sweep":
         return this.sweep(step, folded, ctx, noSketch);
       case "solid.revolve":
@@ -4266,6 +4277,108 @@ export class Replayer {
   }
 
   /**
+   * Upstream solid.thread (crates/doc/src/eval_thread.rs at b01cd951, FeatureKind::Thread): a screw thread on the round
+   * wall `face` names, of the size asked or the one that fits it (src/ops/threadcut.ts). Cosmetic, it records the thread
+   * on the body (ThreadInfo) and changes no body, so a later step's references keep naming the steps before it. Modelled,
+   * the wall is set to the thread's size and the groove cut into it: faces `root`, `lower` and `upper`, one a turn (`#2` and
+   * on after the first), named as an extrude's tool faces are (applyTool); the wall keeps its role.
+   */
+  private thread(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const failed = (error: string) => stepFailed(base, error);
+    const wrong = threadParamsError(p);
+    if (wrong) return failed(`${wrong[0]}: ${wrong[1]}`);
+    const face = parseFaceRef(p["face"]);
+    if (!face) return failed("face must be {step, role} or {step, index}");
+    const located = this.locateFace(step, face, folded, ctx);
+    if ("retracted" in located) {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(base);
+    }
+    if ("result" in located) return located;
+    const body = this.namedBody(ctx, located.part.maker, located.part.name, step.stepId);
+    if ("error" in body) return failed(`the face's body: ${body.error}`);
+    if (this.isSurface(body.body)) return failed(surfaceRefusal(body, "cut"));
+    // The thread is worked in the body's own coordinates; `from` is given in the step's component's.
+    const given = p["from"] === undefined ? null : threadPoint(p["from"]);
+    const rel = given ? relativeFrame(ctx, body.component, readerOf(ctx, step)) : null;
+    const from = given && rel ? applyPoint(rel, given) : given;
+    const modeled = p["modeled"] === true, starts = typeof p["starts"] === "number" ? p["starts"] : 1;
+    const key = hash([step.stepId, ["designation", "series", "class", "hand", "extent", "length", "offset", "to_bottom"].map((k) => p[k] ?? null), starts, modeled, from, located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+    return this.buildBodies(step, ctx, key, [body.name], () => {
+      const surfaces = this.reads.faceSurfaces(body.body);
+      const index = this.reads.facesAt(body.body, located.at).find((k) => surfaces[k]?.kind === "cylinder");
+      const wall = index === undefined ? null : threadWall(this.kernel, body.body, surfaces, index);
+      if (index === undefined || !wall) throw new RangeError("Thread needs the round wall of a hole or shaft; for a threaded hole in this face, use Hole with a thread.");
+      const on = threadOnWall(p, wall.internal, 2 * wall.radius);
+      if ("error" in on) throw new RangeError(on.error);
+      const groove = threadGroove(on.thread, wall.internal);
+      const plan = planThread(this.kernel, body.body, wall, groove, {
+        modeled,
+        toBottom: p["to_bottom"] === true,
+        length: p["length"] as number | undefined,
+        offset: p["offset"] as number | undefined,
+        ...(from ? { from: dot(sub(from, wall.origin), wall.axis) } : {}),
+      });
+      const info: ThreadInfo = {
+        step: step.stepId,
+        body: body.name,
+        maker: body.maker,
+        designation: on.spelled,
+        size: on.thread.designation,
+        series: on.thread.series,
+        major_diameter: on.thread.majorDiameter,
+        pitch: on.thread.pitch,
+        drill_diameter: +(2 * (modeled ? groove.crestR : wall.radius)).toFixed(9),
+        internal: wall.internal,
+        axis_point: add(wall.origin, wall.axis, wall.start),
+        axis: wall.axis,
+        start: plan.start - wall.start,
+        end: plan.end - wall.start,
+        ...(on.class !== undefined ? { class: on.class } : {}),
+        hand: on.hand,
+        ...(starts > 1 ? { starts } : {}),
+        ...(modeled ? { modeled: true as const } : {}),
+      };
+      if (!modeled) return { changes: [], threads: [info] };
+      const own = this.roled(ctx, body);
+      const made = this.cutThreads(own, [{ wall, groove, plan, role: own.faceRoles[index]!, designation: on.thread.designation, starts, hand: on.hand, own: (r) => `${body.maker}:${step.stepId}:${r}` }]);
+      return {
+        changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }],
+        primary: body.name,
+        ...(made.pieces > 1 ? { warning: piecesWarning(body.name, made.pieces) } : {}),
+        threads: [info],
+      };
+    });
+  }
+
+  /** `target` with the grooves of modelled threads cut into its walls, each wall set to its thread's size first (it keeps
+   *  its role `role`; `own` names the groove's faces). One boolean cuts them all; one that takes off more than the grooves
+   *  hold, or clearly less, is a kernel failure. */
+  private cutThreads(target: RoledBody, threads: readonly { readonly wall: ThreadWall; readonly groove: ThreadGroove; readonly plan: ThreadPlan; readonly role: string; readonly designation: string; readonly starts: number; readonly hand: "right" | "left"; readonly own: (role: string) => string }[]): { body: Body; topology: Topology; pieces: number } {
+    const surfaces = this.reads.faceSurfaces(target.body);
+    let sized = target;
+    const tools: RoledBody[] = [], grooves: { volume: number; turns: number; whole: boolean }[] = [];
+    for (const t of threads) {
+      const through = wallCutThrough(surfaces, t.wall, t.groove, t.plan, t.designation);
+      if (through) throw new RangeError(through);
+      const cut = threadTools(this.kernel, t.wall, t.groove, t.plan, t.starts, t.hand, t.own);
+      sized = sizedWall(this.kernel, sized, t.wall, t.groove, t.plan, t.role, t.own, t.designation);
+      tools.push(...cut.tools);
+      grooves.push({ ...cut, whole: t.wall.whole });
+    }
+    const turns = grooves.reduce((n, g) => n + g.turns, 0);
+    if (turns > MAX_THREAD_TURNS) throw new RangeError(`the modelled threads of one step are limited to ${MAX_THREAD_TURNS} turns together, and these have ${Math.round(turns)}: make them shorter, cosmetic, or in several steps`);
+    const made = this.kernel.boolean("cut", sized, tools);
+    const before = this.measure(sized.body).volume_mm3, after = made.body ? this.measure(made.body).volume_mm3 : null;
+    if (!made.body || before === null || after === null || !threadCutPlausible(before - after, grooves)) {
+      throw new KernelFailure("thread", `the kernel could not cut the ${threads.map((t) => t.designation).join(", ")} groove cleanly; make the thread a little longer or shorter, or cosmetic`, `${before ?? "?"} mm³ before, ${after ?? "?"} after, grooves ${grooves.map((g) => g.volume.toFixed(3)).join(", ")}`);
+    }
+    return { body: made.body, topology: made.topology, pieces: made.pieces };
+  }
+
+  /**
    * Upstream solid.sweep (crates/doc/src/eval.rs at b01cd951, FeatureKind::Sweep): the sketch's profiles (as an extrude
    * picks them) swept along `path`, curves of `path_sketch` or `{sketch, curve}` of other sketches, chained end to end
    * from the end nearest the first profile's centroid. The profile is swept where it lies: one drawn part way along the
@@ -4618,7 +4731,7 @@ export class Replayer {
       step.stepId,
       diameter,
       form,
-      threadSpec ? [threadSpec.spelled, threadSpec.threadDepth ?? null] : null,
+      threadSpec ? [threadSpec.spelled, threadSpec.threadDepth ?? null, ...(threadSpec.modeled ? ["modeled"] : [])] : null,
       spots,
       dir,
       explicitDepth ?? null,
@@ -4811,18 +4924,17 @@ export class Replayer {
           body: toolIn(sd.body),
           faceRoles: sd.faceRoles.map((r) => `${t.maker}:${step.stepId}:${r}`),
         }));
-        const made = this.kernel.boolean("cut", this.roled(ctx, t), tools);
-        changes.push({ name: t.name, maker: t.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) });
-        if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
+        let made = this.kernel.boolean("cut", this.roled(ctx, t), tools);
         if (threadSpec && made.body && !this.sameVolume(t.body, made.body)) {
           const bbox = this.measure(viewed[i]!.body).bbox;
           // The thread's axis is the bore's on the cut body, in the body's own coordinates.
           const axisDir = into ? applyDir(into, dir) : dir;
+          const drilled = made.body, found: ThreadInfo[] = [], cuts: Parameters<Replayer["cutThreads"]>[1][number][] = [];
           for (const sd of hitting) {
             const axisAt = into ? applyPoint(into, sd.spot.at) : sd.spot.at;
             // Prefer exact axial extent of the surviving cylindrical bore face (accurate for oblique and multi-body
             // cuts); fall back to the ray-bbox interval only if no matching cylinder face survived.
-            const boreSpan = this.threadBoreSpan(made.body, axisAt, axisDir, diameter / 2);
+            const boreSpan = this.threadBoreSpan(drilled, axisAt, axisDir, diameter / 2);
             const fallbackSpan = rayHitsBboxSpan(bbox, sd.spot.at, dir, maxRadius);
             const bodyStart = boreSpan ? Math.max(0, boreSpan[0]) : fallbackSpan ? Math.max(0, fallbackSpan[0]) : 0;
             const bodyEnd = boreSpan ? Math.max(0, boreSpan[1]) : fallbackSpan ? Math.max(0, fallbackSpan[1]) : Math.max(0, aheadOf(viewed[i]!, sd.spot.at));
@@ -4862,10 +4974,33 @@ export class Replayer {
               end,
               ...(threadSpec.threadClass ? { class: threadSpec.threadClass } : {}),
               hand: threadSpec.hand,
+              ...(threadSpec.modeled ? { modeled: true as const } : {}),
             };
-            if (this.hasThreadBore(made.body, info)) threads.push(info);
+            found.push(info);
+            if (!threadSpec.modeled) continue;
+            // The bore's wall, threaded from its entry (upstream thread_on_in on the hole's own wall).
+            const surfaces = this.reads.faceSurfaces(drilled);
+            const index = surfaces.findIndex((s) => { const at = wallSpan(s, axisAt, axisDir, diameter / 2, true); return at !== null && at[1] > wallStart && at[0] < wallEnd; });
+            const wall = index < 0 ? null : threadWall(this.kernel, drilled, surfaces, index);
+            if (!wall) throw new RangeError(`the hole leaves no round wall to model a ${threadSpec.parsed.designation} thread in; make the thread cosmetic`);
+            const groove = threadGroove(threadSpec.parsed, true);
+            const plan = planThread(this.kernel, drilled, wall, groove, {
+              modeled: true,
+              toBottom: false,
+              length: threadSpec.threadDepth !== undefined ? end - wallStart : undefined,
+              from: dot(sub(add(axisAt, axisDir, wallStart), wall.origin), wall.axis),
+            });
+            cuts.push({ wall, groove, plan, role: made.topology.faces.find((f) => f.index === index)!.role, designation: threadSpec.parsed.designation, starts: 1, hand: threadSpec.hand, own: (r) => `${t.maker}:${step.stepId}:${sd.spot.point === null ? "" : `${holePointRole(sd.spot.point)}:`}thread:${r}` });
           }
+          if (cuts.length) {
+            const faceRoles: string[] = [];
+            for (const f of made.topology.faces) faceRoles[f.index] = f.role;
+            made = this.cutThreads({ body: drilled, faceRoles }, cuts);
+          }
+          threads.push(...found.filter((info) => this.hasThreadWall(made.body!, info)));
         }
+        changes.push({ name: t.name, maker: t.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) });
+        if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
       }
 
       const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(scope.targets.find((t) => t.maker === c.maker)!.body, c.body);
@@ -4910,47 +5045,17 @@ export class Replayer {
    *  and matching `radius`, or null if none survives. */
   private threadBoreSpan(body: Body, axisPoint: Vec3, axis: Vec3, radius: number): readonly [number, number] | null {
     if (this.isSurface(body)) return null;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const surf of this.reads.faceSurfaces(body)) {
-      if (surf.kind !== "cylinder" || surf.convex) continue;
-      if (Math.abs(surf.radius - radius) > 1e-2) continue;
-      const align = dot(surf.axis, axis);
-      if (Math.abs(align) < 1 - 1e-4) continue;
-      const d = sub(axisPoint, surf.origin);
-      const along = dot(d, surf.axis);
-      const perp = Math.hypot(d[0] - along * surf.axis[0], d[1] - along * surf.axis[1], d[2] - along * surf.axis[2]);
-      if (perp > 1e-2) continue;
-      const s = align >= 0 ? 1 : -1;
-      const base = dot(sub(surf.origin, axisPoint), axis);
-      const a = base + s * surf.along[0];
-      const b = base + s * surf.along[1];
-      lo = Math.min(lo, a, b);
-      hi = Math.max(hi, a, b);
-    }
-    return lo <= hi ? [lo, hi] : null;
+    const spans = this.reads.faceSurfaces(body).flatMap((s) => { const at = wallSpan(s, axisPoint, axis, radius, true); return at ? [at] : []; });
+    return spans.length ? [Math.min(...spans.map((x) => x[0])), Math.max(...spans.map((x) => x[1]))] : null;
   }
 
-  /** Whether `body` still contains a concave cylindrical bore matching cosmetic thread `t` overlapping `[t.start, t.end]`. */
-  private hasThreadBore(body: Body, t: ThreadInfo): boolean {
+  /** Whether `body` still has the round wall recorded thread `t` runs on (a hole's, or a shaft's), overlapping `[t.start, t.end]`. */
+  private hasThreadWall(body: Body, t: ThreadInfo): boolean {
     if (this.isSurface(body)) return false;
-    const rWant = t.drill_diameter / 2;
-    for (const surf of this.reads.faceSurfaces(body)) {
-      if (surf.kind !== "cylinder" || surf.convex) continue;
-      if (Math.abs(surf.radius - rWant) > 1e-2) continue;
-      const align = dot(surf.axis, t.axis);
-      if (Math.abs(align) < 1 - 1e-4) continue;
-      const d = sub(t.axis_point, surf.origin);
-      const along = dot(d, surf.axis);
-      const perp = Math.hypot(d[0] - along * surf.axis[0], d[1] - along * surf.axis[1], d[2] - along * surf.axis[2]);
-      if (perp > 1e-2) continue;
-      const s = align >= 0 ? 1 : -1;
-      const base = dot(sub(surf.origin, t.axis_point), t.axis);
-      const cLo = Math.min(base + s * surf.along[0], base + s * surf.along[1]);
-      const cHi = Math.max(base + s * surf.along[0], base + s * surf.along[1]);
-      if (Math.min(cHi, t.end) - Math.max(cLo, t.start) > 1e-3) return true;
-    }
-    return false;
+    return this.reads.faceSurfaces(body).some((s) => {
+      const at = wallSpan(s, t.axis_point, t.axis, t.drill_diameter / 2, t.internal);
+      return at !== null && Math.min(at[1], t.end) - Math.max(at[0], t.start) > 1e-3;
+    });
   }
 
   /** Nearest distance along `rayDir` (up to `maxDist`) from `origin` to any planar face of `body` hit by the cutting
@@ -5920,14 +6025,14 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
 
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
-  if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || SURFACE_MODIFIERS.has(s.command)) return true;
+  if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.thread" || SURFACE_MODIFIERS.has(s.command)) return true;
   // A blend stitched onto its two bodies takes them in.
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
@@ -5987,7 +6092,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     } else if (s.command === "solid.combine") {
       const t = s.decided?.["target"];
       if (typeof t === "string") queue.push(t);
-    } else if (SURFACE_TOOLS.has(s.command)) {
+    } else if (SURFACE_TOOLS.has(s.command) || s.command === "solid.thread") {
       for (const t of surfaceToolMakers(s)) queue.push(t);
       for (const { ref: r } of surfaceRefList(s)) {
         const res = folded.resolutions.get(conflictKey(s.stepId, r));
@@ -6242,6 +6347,18 @@ function qualified(ctx: Ctx, role: string): boolean {
   return colon > 0 && ctx.order.has(role.slice(0, colon));
 }
 
+/** Where along `axis` from `axisPoint` a face lies on the round wall of `radius` about it (a bore's, or a shaft's), or null
+ *  when it lies on no such wall. */
+function wallSpan(s: FaceSurface, axisPoint: Vec3, axis: Vec3, radius: number, internal: boolean): readonly [number, number] | null {
+  if (s.kind !== "cylinder" || s.convex === internal || Math.abs(s.radius - radius) > 1e-2) return null;
+  const align = dot(s.axis, axis);
+  if (Math.abs(align) < 1 - 1e-4) return null;
+  const d = sub(axisPoint, s.origin), along = dot(d, s.axis);
+  if (Math.hypot(d[0] - along * s.axis[0], d[1] - along * s.axis[1], d[2] - along * s.axis[2]) > 1e-2) return null;
+  const base = -dot(d, axis), a = base + Math.sign(align) * s.along[0], b = base + Math.sign(align) * s.along[1];
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
 /** Upstream's refusal of a surface body as a boolean's target (apply_traced_with, #17587) or a join's operand (Combine).
  *  A join's names Stitch too, as upstream's; a cut's and an intersect's name Thicken alone while NuoCAD has no Surface ›
  *  Trim (slice T2 of docs/plans/2026-12-07-surfaces.md). */
@@ -6362,6 +6479,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.hole": "Hole",
   "solid.pipe": "Pipe",
   "solid.coil": "Coil",
+  "solid.thread": "Thread",
   "solid.sweep": "Sweep",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",

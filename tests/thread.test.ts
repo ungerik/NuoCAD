@@ -1,0 +1,232 @@
+// solid.thread (upstream crates/engine/src/cmd/features.rs thread and crates/doc/src/eval_thread.rs at
+// b01cd9515700fedc2f2bc2051b472dc93859d65e): a screw thread on the round wall of a hole or a shaft, called through
+// PilotCadOps as an agent would. Oracle values are the volumes upstream's kernel cases record (tests/kernel-cases/threads
+// and ladder/06-threads); `tol` is the case's own tolerance.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { fitThread, readThread, type ThreadParams } from "../src/ops/threadcut.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+const measured = (ops: PilotCadOps, body = "Body1") => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const rel = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);
+/** A refusal that says why and lands nothing. */
+const no = (r: Parameters<typeof refused>[0], why: RegExp) => expect(refused(r, "BadParams").what).toMatch(why);
+const thread = (ops: PilotCadOps, params: ThreadParams) => ops.solid.thread(params, meta(ops, "a thread"));
+
+/** A cylinder of radius `r` on z0, or with `on` joined to the bodies there are; its round wall. */
+function shaft(ops: PilotCadOps, r: number, h: number, z0 = 0, operation: "new" | "join" = "new") {
+  must(ops.sketch.create({ plane: { origin: [0, 0, z0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a plane")));
+  must(ops.sketch.circleCenter({ center: [0, 0], radius: r }, meta(ops, "a circle")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  const made = must(ops.solid.extrude({ distance: h, operation }, meta(ops, "a cylinder")));
+  const role = made.faces!.map((f) => f.role).filter((x) => /side:/.test(x)).at(-1)!;
+  return { step: made.feature!, role };
+}
+
+/** A hole of `diameter` through a 30 × 30 × 20 block; its wall. */
+function bore(ops: PilotCadOps, diameter: number, depth?: number) {
+  box(ops, { p1: [30, 30], name: "Body1" });
+  const made = must(ops.solid.hole({ position: [15, 15, 20], direction: [0, 0, -1], diameter, ...(depth !== undefined ? { depth } : {}) }, meta(ops, "a hole")));
+  return { step: made.feature!, role: made.faces!.map((f) => f.role).find((x) => x.endsWith(":bore"))! };
+}
+
+describe("a cosmetic thread", () => {
+  it("is recorded on the body and changes nothing of it: the size that fits, or the one named", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 5, 30);
+    const before = measured(ops);
+    const r = must(thread(ops, { face }));
+    expect(r.created_bodies ?? []).toEqual([]);
+    expect(measured(ops)).toEqual(before);
+    expect(ops.getState().threads).toMatchObject([{ step: r.feature, body: "Body1", designation: "M10", series: "iso_metric_coarse", major_diameter: 10, pitch: 1.5, internal: false, hand: "right", start: 0, end: 30 }]);
+    expect(ops.getState().threads![0]).not.toHaveProperty("modeled");
+    // A later step names the face by the step that made it, as before.
+    must(ops.undo(meta(ops, "no thread")));
+    expect(ops.getState().threads ?? []).toEqual([]);
+    must(thread(ops, { face, designation: "M10x1-6g-LH", extent: "length", length: "1 cm", from: [0, 0, 30], offset: 2, starts: 2 }));
+    const t = ops.getState().threads![0]!;
+    expect(t).toMatchObject({ designation: "M10x1-6g-LH", class: "6g", hand: "left", starts: 2, pitch: 1 });
+    const z = [t.start, t.end].map((s) => t.axis_point[2] + t.axis[2] * s).sort((a, b) => a - b);
+    expectClose(z, [18, 28], 1e-9);
+  });
+
+  it("in a hole: the size of the nearest tap drill, or the one it is drawn at", () => {
+    for (const [d, size] of [[8.5, "M10"], [5, "M5"], [6.8, "M8"]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(thread(ops, { face: bore(ops, d) }));
+      expect(ops.getState().threads).toMatchObject([{ designation: size, internal: true, drill_diameter: d }]);
+    }
+    expect(fitThread("unc", 6.35, false)?.designation).toMatch(/^1\/4-20/);
+    expect(readThread("M8x1.25-6H")).toMatchObject({ class: "6H", left: false });
+  });
+
+  it("goes when the wall it runs on goes, and is a conflict when its face is gone before it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const other = shaft(ops, 5, 12, 40);
+    const face = shaft(ops, 5, 30);
+    const t = must(thread(ops, { face, designation: "M10" })).feature!;
+    must(ops.amend(t, { designation: "M10x1.25" }, meta(ops, "a fine one")));
+    expect(ops.getState().threads).toMatchObject([{ pitch: 1.25 }]);
+    no(ops.amend(t, { designation: "M20" }, meta(ops, "too large")), /M20 thread does not fit a 10 mm shaft; this shaft takes M10/);
+    must(ops.retract(face.step, meta(ops, "no shaft")));
+    expect(ops.getState().conflicts).toHaveLength(1);
+    expect(ops.getState().threads ?? []).toEqual([]);
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: other }, meta(ops, "on the new shaft")));
+    expect(ops.getState().conflicts).toHaveLength(0);
+    expect(ops.getState().threads).toMatchObject([{ step: t, pitch: 1.25, end: 12 }]);
+  });
+});
+
+describe("a modelled thread", () => {
+  it("runs off both free ends of a bolt: upstream's volume, either hand, the wall keeping its name", () => {
+    for (const hand of ["right", "left"] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      const face = shaft(ops, 5, 30);
+      const r = must(thread(ops, { face, designation: "M10", modeled: true, hand }));
+      expect(rel(measured(ops).volume_mm3!, 1954.24591725)).toBeLessThan(1e-4);
+      expect(ops.getState().threads).toMatchObject([{ modeled: true, hand, drill_diameter: 10 }]);
+      expect(r.faces!.some((f) => f.role === `${face.step}:${face.role}`)).toBe(true);
+      expect(r.faces!.some((f) => f.role === `${face.step}:${r.feature}:root`)).toBe(true);
+      // The end faces are the shaft's own still, for a step after it.
+      must(ops.solid.hole({ position: [0, 0, 30], direction: [0, 0, -1], diameter: 3, depth: 5 }, meta(ops, "a hole in the end")));
+    }
+  });
+
+  it("over a length from one end", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 5, 30);
+    no(thread(ops, { face, modeled: true, length: 15 }), /both ends of the face are free: say which end the thread starts from/);
+    must(thread(ops, { face, modeled: true, length: 15, from: { x: 0, y: 0, z: 30 } }));
+    const m = measured(ops);
+    expect(rel(m.volume_mm3!, 2155.220203721)).toBeLessThan(1e-3);
+    expectClose([m.center_of_mass![2]], [14.300624991390395], 1e-2);
+  });
+
+  it("down to the plane of a shoulder", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    shaft(ops, 8, 10);
+    const face = shaft(ops, 5, 25, 10, "join");
+    must(thread(ops, { face, designation: "M10", modeled: true }));
+    const m = measured(ops);
+    expect(rel(m.volume_mm3!, 3639.157562673)).toBeLessThan(1e-3);
+    expectClose([m.center_of_mass![2]], [12.831323], 1e-2);
+  });
+
+  it("in a hole, bored out to the thread's minor diameter first", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(thread(ops, { face: bore(ops, 8.5), designation: "M10", modeled: true }));
+    expect(rel(measured(ops).volume_mm3!, 16697.169412703)).toBeLessThan(5e-3);
+    expect(ops.getState().threads![0]!.drill_diameter).toBeCloseTo(8.376, 3);
+  });
+
+  it("a pipe thread, by its own flanks", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(thread(ops, { face: shaft(ops, 10.4775, 10.885714285714286), designation: "G 1/2", modeled: true }));
+    expect(rel(measured(ops).volume_mm3!, 3355.923237102)).toBeLessThan(5e-3);
+  });
+
+  it("of two starts takes as much as one start of the same pitch", () => {
+    const volume = (starts: number) => {
+      const ops = new PilotCadOps(kernel, solver);
+      must(thread(ops, { face: shaft(ops, 5, 12), modeled: true, starts }));
+      return measured(ops).volume_mm3!;
+    };
+    expect(rel(volume(2), volume(1))).toBeLessThan(1e-3);
+  });
+});
+
+describe("a wall that is not the thread's size", () => {
+  // Upstream's kernel cases 2369 and 2705, by ISO 68-1 and Pappus: M8 takes 8.32555 mm³ a turn from its hole at the minor
+  // diameter 6.646835 mm, M14 50.18900 from its shaft.
+  it("is opened to the minor diameter in a hole and turned down to the major one on a shaft", () => {
+    const nut = new PilotCadOps(kernel, solver);
+    shaft(nut, 8, 5);
+    const hole = must(nut.solid.hole({ position: [0, 0, 5], direction: [0, 0, -1], diameter: 6.3 }, meta(nut, "a drill")));
+    must(thread(nut, { face: { step: hole.feature!, role: hole.faces!.find((f) => f.role.endsWith(":bore"))!.role }, designation: "M8", modeled: true }));
+    expect(rel(measured(nut).volume_mm3!, 798.5114)).toBeLessThan(1e-4);
+
+    const boss = new PilotCadOps(kernel, solver);
+    box(boss, { p0: [-10, -10], p1: [10, 10], distance: 4, name: "Body1" });
+    must(thread(boss, { face: shaft(boss, 7.3, 15, 4, "join"), designation: "M14", length: 10, modeled: true }));
+    expect(rel(measured(boss).volume_mm3!, 3658.1256)).toBeLessThan(1e-4);
+  });
+
+  it("is filled up to it, but not where something opens in the wall", () => {
+    const build = (cross: boolean) => {
+      const ops = new PilotCadOps(kernel, solver);
+      const face = shaft(ops, 4.9, 12);
+      if (cross) must(ops.solid.hole({ position: [4.9, 0, 6], direction: [-1, 0, 0], diameter: 2 }, meta(ops, "a cross hole")));
+      return { ops, r: thread(ops, { face, designation: "M10", modeled: true }) };
+    };
+    const { ops, r } = build(false);
+    must(r);
+    // Upstream's M10 on a 10 × 12 mm rod.
+    expect(rel(measured(ops).volume_mm3!, 781.6984)).toBeLessThan(1e-3);
+    no(build(true).r, /can't be filled to 10 mm, the M10 thread's major diameter: its wall is open/);
+  });
+});
+
+describe("solid.hole with modeled: true", () => {
+  it("drills at the minor diameter and cuts the thread of every point in one step", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p1: [40, 20], distance: 10, name: "Body1" });
+    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "the top")));
+    for (const x of [10, 30]) must(ops.sketch.point({ point: [x, 10] }, meta(ops, "a point")));
+    const sketch = must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(sketch).toBeTruthy();
+    const r = must(ops.solid.hole({ sketch: ops.getState().steps.filter((s) => s.command === "sketch.create").at(-1)!.stepId, thread: "M8", modeled: true }, meta(ops, "two tapped holes")));
+    const want = 8000 - 2 * Math.PI * (6.646835 / 2) ** 2 * 10 - 16 * 8.32555;
+    expect(rel(measured(ops).volume_mm3!, want)).toBeLessThan(1e-4);
+    expect(r.threads).toHaveLength(2);
+    expect(r.threads![0]).toMatchObject({ designation: "M8", modeled: true, internal: true, start: 0, end: 10 });
+    expect(r.threads![0]!.drill_diameter).toBeCloseTo(6.646835, 5);
+    expect(r.faces!.filter((f) => /:point:[^:]+:thread:root$/.test(f.role))).toHaveLength(2);
+  });
+
+  it("threads down to thread_depth in a blind hole with a drill tip, and an amend makes it cosmetic", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p1: [20, 20], distance: 20, name: "Body1" });
+    const p = { position: [10, 10, 20] as [number, number, number], direction: [0, 0, -1] as [number, number, number], thread: "M8", depth: 15, tip_angle: 118 };
+    const step = must(ops.solid.hole({ ...p, thread_depth: 10, modeled: true }, meta(ops, "a tapped hole"))).feature!;
+    // Eight turns, the last one stopping square in the wall.
+    const r = 6.646835 / 2, drilled = Math.PI * r ** 2 * (15 + r / Math.tan((59 * Math.PI) / 180) / 3);
+    expect(rel(measured(ops).volume_mm3!, 8000 - drilled - 8 * 8.32555)).toBeLessThan(1e-4);
+    must(ops.amend(step, { modeled: false }, meta(ops, "cosmetic")));
+    expect(ops.getState().threads).toMatchObject([{ drill_diameter: 6.8, end: 10 }]);
+    expect(ops.getState().threads![0]).not.toHaveProperty("modeled");
+    // The full depth: the groove stops clear of the bottom, by half its width.
+    must(ops.amend(step, { modeled: true, thread_depth: null }, meta(ops, "all of it")));
+    expect(ops.getState().threads).toMatchObject([{ modeled: true, start: 0, end: 15 }]);
+  });
+});
+
+describe("solid.thread refuses", () => {
+  it("what is no round wall, does not fit it or would cut through it, and lands nothing", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 4, 20);
+    no(thread(ops, { face: { step: face.step, role: "top" } }), /needs the round wall of a hole or shaft; for a threaded hole in this face, use Hole/);
+    no(thread(ops, { face, designation: "M6" }), /an M6 thread does not fit a 8 mm shaft; this shaft takes M8/);
+    no(thread(ops, { face, designation: "Rp 1/8" }), /hole's thread; a shaft takes/);
+    no(thread(ops, { face, designation: "M8", modeled: true, class: "6g" }), /no class on a modelled thread/);
+    no(thread(ops, { face, designation: "M8", class: "6H" }), /for a hole/);
+    no(thread(ops, { face, designation: "M8x9" }), /./);
+    no(thread(ops, { face, extent: "length" }), /extent length needs it/);
+    no(thread(ops, { face, offset: 25, from: [0, 0, 0] }), /leaves nothing to thread/);
+    no(thread(ops, { face, to_bottom: true }), /only a modelled one/);
+    no(thread(ops, { face, ease_out: "1 mm" } as never), /a runout is not ported yet/);
+    no(thread(ops, { face, tip: "chamfer" } as never), /a chamfered tip is not ported yet/);
+    no(thread(ops, { face, starts: 9 }), /from 1 to 8/);
+    expect(ops.getState().threads ?? []).toEqual([]);
+
+    const pipe = new PilotCadOps(kernel, solver);
+    const outer = shaft(pipe, 5, 20);
+    must(pipe.solid.hole({ position: [0, 0, 20], direction: [0, 0, -1], diameter: 8.4 }, meta(pipe, "a bore")));
+    no(thread(pipe, { face: outer, designation: "M10", modeled: true }), /would cut through the wall: make the bore less than 8.376 mm across/);
+  });
+
+  it("more turns than a boolean can cut in time", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    no(thread(ops, { face: shaft(ops, 5, 200), modeled: true }), /limited to 100 turns \(150 mm at this pitch\)/);
+  });
+});

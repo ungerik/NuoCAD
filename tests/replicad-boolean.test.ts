@@ -108,6 +108,9 @@ describe("the kernel boolean", () => {
     expect(kernel.meets(box.body, kernel.extrude(circle(40, 20, 12), XY, up(40)).body)).toBe(true);
     expect(kernel.meets(box.body, kernel.extrude(rect(40, 0, 10, 10), XY, up(5)).body)).toBe(true);
     expect(kernel.meets(box.body, kernel.extrude(rect(10, 10, 5, 5), { ...XY, origin: [0, 0, 5] }, up(5)).body)).toBe(true);
+    // Inside a body an earlier join left, too, which OCCT hands back as a compound.
+    const joined = kernel.boolean("join", named("A", box), [named("B", kernel.extrude(circle(40, 20, 12), XY, up(40)))]);
+    expect(kernel.meets(joined.body!, kernel.extrude(rect(10, 10, 5, 5), { ...XY, origin: [0, 0, 5] }, up(5)).body)).toBe(true);
     expect(kernel.meets(box.body, kernel.extrude(rect(100, 0, 5, 5), XY, up(5)).body)).toBe(false);
   });
 

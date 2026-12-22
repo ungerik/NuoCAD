@@ -142,6 +142,9 @@ export function surfaceRefList(step: Pick<FoldedStep, "command" | "params">): Su
       return list("faces", "face");
     case "surface.patch":
       return list("edges", "edge");
+    // No surface tool, but it names its one face as they do.
+    case "solid.thread":
+      return one("face");
     case "surface.trim":
       return one("tool");
     case "surface.untrim":

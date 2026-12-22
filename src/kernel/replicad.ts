@@ -841,12 +841,23 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("meets");
     const o = getOC() as unknown as OcBoolean;
     try {
-      const d = new o.BRepExtrema_DistShapeShape(brep(a, "meets").wrapped, brep(b, "meets").wrapped);
+      const x = brep(a, "meets").wrapped as unknown as Occ, y = brep(b, "meets").wrapped as unknown as Occ;
+      const touch = (p: unknown, q: unknown): boolean => {
+        const d = new o.BRepExtrema_DistShapeShape(p, q);
+        try {
+          if (!d.IsDone()) throw new KernelFailure("meets", "the kernel could not measure the distance between the bodies", "two bodies");
+          return d.InnerSolution() || d.Value() <= MIN_LENGTH_MM;
+        } finally {
+          d.delete();
+        }
+      };
+      if (touch(x, y)) return true;
+      // OCCT tells one solid inside another only between two solids, not in a compound a boolean left (see `distance`).
+      const xs = explore(x, "TopAbs_SOLID"), ys = explore(y, "TopAbs_SOLID");
       try {
-        if (!d.IsDone()) throw new KernelFailure("meets", "the kernel could not measure the distance between the bodies", "two bodies");
-        return d.InnerSolution() || d.Value() <= MIN_LENGTH_MM;
+        return xs.some((p) => ys.some((q) => touch(p, q)));
       } finally {
-        d.delete();
+        freeAll(xs), freeAll(ys);
       }
     } catch (e) {
       if (e instanceof KernelFailure) throw e;

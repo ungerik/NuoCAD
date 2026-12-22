@@ -48,6 +48,7 @@ import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, surfaceToolMakers } from "./replay.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
+import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { MAX_PATH_CURVES, sweepOrientationParam } from "./spacePath.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
@@ -924,6 +925,7 @@ const KEYS = {
   "solid.pipe": ["path_sketch", "path", "diameter", "wall", "operation", "targets", "name"],
   "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "operation", "targets", "name"],
   "solid.coil": COIL_KEYS,
+  "solid.thread": THREAD_KEYS,
   // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "solid.revolve": ["sketch", "profiles", "axis", "angle", "angle2", "direction", "convention", "to", "operation", "targets", "touching", "name"],
@@ -1683,7 +1685,7 @@ export class PilotCadOps implements CadOps {
      * Upstream solid.hole: drills simple, drilled (with tip_angle), counterbore, or countersink holes at a 3D face point
      * (`position`, or `from_position: true` with `direction`) or at points of a sketch (`sketch` + optional `points`,
      * `flip`, `single`). Supports ISO 273 clearance sizing (`clearance`, `fit`, `head`, `head_gap`) and cosmetic tapped
-     * threads (`thread`, `series`, `hand`, `thread_class`, `thread_depth`; `modeled: true` is refused). Goes through
+     * threads (`thread`, `series`, `hand`, `thread_class`, `thread_depth`; cosmetic, or cut with `modeled: true`). Goes through
      * GeometryKernel.boolean("cut") with stable face roles.
      */
     hole: (params: HoleParams, meta: Meta): Result<OpResult> =>
@@ -1763,6 +1765,23 @@ export class PilotCadOps implements CadOps {
         if ("error" in body) return fail(body.error);
         const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), ...(body.name !== undefined ? { name: body.name } : {}) };
         return this.commitSolidTool(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
+      })),
+    /**
+     * Upstream solid.thread: a screw thread on the round wall of a hole or a shaft (`face`), of the size named or the one
+     * that fits the wall. Cosmetic, it is recorded on the body and changes no geometry (`State.threads`); `modeled: true`
+     * sets the wall to the thread's size and cuts its groove. Tried first: a thread that does not fit, or would not build,
+     * is refused and nothing lands.
+     */
+    thread: (params: ThreadParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.thread", params, meta, () => this.expressed("solid.thread", params, meta, (params, meta) => {
+        const id = "solid.thread";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const face = this.surfaceRefs(id, "/face", "face", [params.face]);
+        if (!face.ok) return face;
+        const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), face: face.value.refs[0], ...(params.from !== undefined ? { from: threadPoint(params.from) } : {}) };
+        return this.landTried(id, p, meta, undefined);
       })),
     /**
      * Upstream solid.sweep: the sketch's profiles (as an extrude picks them; default every profile by the nesting rule)
@@ -4977,6 +4996,7 @@ export class PilotCadOps implements CadOps {
       case "solid.pipe": return this.solid.pipe(params as unknown as PipeParams, meta);
       case "solid.coil": return this.solid.coil(params as unknown as CoilParams, meta);
       case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
+      case "solid.thread": return this.solid.thread(params as unknown as ThreadParams, meta);
       case "surface.thicken": return this.surface.thicken(params as { bodies: string[]; thickness: number }, meta);
       case "file.import_body": return this.file.importBody(params, meta);
       case "file.import_mesh": return this.file.importMesh(params, meta);
@@ -5121,7 +5141,7 @@ export class PilotCadOps implements CadOps {
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         // A surface tool's faces or edges are recorded by role, as the call records them.
-        if (SURFACE_TOOLS.has(target.value.command)) params = this.surfaceRefsByRole(target.value.command, stepId, params);
+        if (SURFACE_TOOLS.has(target.value.command) || target.value.command === "solid.thread") params = this.surfaceRefsByRole(target.value.command, stepId, params);
         // A revolve's axis edge or face and its To face too, checked as the call checks them.
         if (REVOLVES.has(target.value.command) && ("axis" in params || "to" in params)) {
           const sent: Record<string, unknown> = {};
@@ -5200,7 +5220,7 @@ export class PilotCadOps implements CadOps {
             if ("error" in tried) return fail(tried.error);
           }
         }
-        if (step.command === "solid.hole" || step.command === "solid.coil") {
+        if (step.command === "solid.hole" || step.command === "solid.coil" || step.command === "solid.thread") {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -5265,7 +5285,7 @@ export class PilotCadOps implements CadOps {
       const onTo = toObject !== null && !("point" in toObject);
       // A surface tool names faces (an unstitch, a reverse, an offset) or edges (a patch).
       const revolveKind = owner && REVOLVES.has(owner.command) ? revolveRefList(owner.params).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind : undefined;
-      const surfaceKind = revolveKind ?? (owner && SURFACE_TOOLS.has(owner.command) ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
+      const surfaceKind = revolveKind ?? (owner && (SURFACE_TOOLS.has(owner.command) || owner.command === "solid.thread") ? (surfaceRefList(owner).find((x) => x.ref.step === c.ref.step && x.ref.role === c.ref.role && x.ref.index === c.ref.index)?.kind ?? (owner.command === "surface.patch" || owner.command === "surface.extend" ? "edge" : "face")) : undefined);
       const kind = onFace || onLook || onCanvas ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : surfaceKind ?? (owner ? referenceKind(owner, c.ref) : "edge");
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
@@ -8257,7 +8277,7 @@ export class PilotCadOps implements CadOps {
     if (IMPORT_COMMANDS.has(command) && "name" in params && params["name"] !== current["name"] && this.importNamesHeld(stepId).has(String(params["name"]))) {
       return badParams("amend", "/name", "a name no other body uses", params["name"]);
     }
-    if (SURFACE_TOOLS.has(command)) {
+    if (SURFACE_TOOLS.has(command) || command === "solid.thread") {
       const refused = this.surfaceAmendError(command, stepId, params, current, merged, stepComp);
       if (refused) return refused;
     }
@@ -9089,7 +9109,7 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "solid.coil", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -9193,6 +9213,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
     participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",
   },
   "solid.coil": COIL_REFUSED_KEYS,
+  "solid.thread": THREAD_REFUSED_KEYS,
   "solid.sweep": {
     face: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
     face_body: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
@@ -9278,7 +9299,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
     bridge: "absent: 3D-print counterbore bridge layers are not ported yet",
     references: "absent: edge/vertex offset references are not ported yet; place the hole with position or sketch points",
     measure_from: "absent: measure_from is not ported yet",
-    ease_out: "absent: ease_out applies to modeled threads, which are not ported yet",
+    ease_out: "absent: a modelled thread's runout is not ported yet; its groove stops square where the thread ends",
     participants: "absent: use targets to limit which bodies the hole cuts",
     body: "absent: use targets to limit which bodies the hole cuts",
     name: "absent: a hole cuts existing bodies and does not name a body",
@@ -9732,6 +9753,11 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "solid.coil": {
       const wrong = coilParamsError(p);
       return boundedValues(id, p, false) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : solidOpParamsError(id, p));
+    }
+    case "solid.thread": {
+      if (!parseFaceRef(p["face"])) return badParams(id, "/face", "the round wall the thread runs on: {step, role} (or {step, index})", brief(p["face"]));
+      const wrong = threadParamsError(p);
+      return boundedValues(id, p, false) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : null);
     }
     case "solid.sweep": {
       const raw = p["path"];
