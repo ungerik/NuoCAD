@@ -3644,7 +3644,10 @@ export class PilotCadOps implements CadOps {
       const before = { steps: this.folded.steps, state: this.state };
       const sources = [...this.state.bodies].map(([name, b]) => ({ name, maker: b.maker, step: b.step, component: b.component }));
       const fresh = new Map<string, string>();
-      for (const s of landing) fresh.set(s.stepId, this.mintStep());
+      // The copied steps' ids sort as the ids they stand for: roles hold step ids, and where a chamfer's two faces tie, the
+      // face whose role sorts first takes the first distance, in the copy as in the original.
+      const minted = landing.map(() => this.mintStep()).sort();
+      [...landing].sort((a, b) => (a.stepId < b.stepId ? -1 : 1)).forEach((s, k) => fresh.set(s.stepId, minted[k]!));
       // Body names: each body made in the copy (including consumed intermediates whose name is now taken elsewhere) gets
       // a name no body has.
       const taken = new Set(this.state.bodies.keys());
@@ -8286,6 +8289,10 @@ export class PilotCadOps implements CadOps {
     }
     if (body && !this.replayer.measure(body.body).closed) {
       return badParams(id, "/edges", `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet and surface.chamfer work where two surfaces meet)`, edges);
+    }
+    const producer = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step);
+    if (id === "solid.chamfer" && parsed.all && producer?.bodies) {
+      return badParams(id, "/edges", `the edges to chamfer: step ${producer.stepId} changed ${producer.bodies.length} bodies (${producer.bodies.map((b) => b.name).join(", ")}), and {all: <step>} names one`, edges);
     }
     // Each edge once: a role and an index may name the same edge, so compare the edges they resolve to.
     if (!parsed.all) {

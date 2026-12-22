@@ -1343,6 +1343,36 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
   });
 });
 
+describe("Paste New of a chamfer with two distances", () => {
+  it("keeps its sides when the copy's step ids are minted in one instant", () => {
+    let t = Date.UTC(2026, 11, 22), at: number | null = null, drawn = 0;
+    // Once `at` is set every id has the same time, and each sorts before the one minted before it.
+    const ops = new PilotCadOps(kernel, solver, { now: () => at ?? (t += 1000), random: () => (at === null ? 0.5 : 0.99 - Math.floor(drawn++ / 16) / 32) });
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "a part"))).component!;
+    const block = box(ops, "Block");
+    const beside = (x: number, y: number) => {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a narrower one beside it")));
+      must(ops.sketch.rectangleTwoPoint({ p0: [x, 0], p1: [x + 10, y] }, meta(ops, "the outline")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return must(ops.solid.extrude({ distance: 10, operation: "join", targets: ["Block"] }, meta(ops, "joined")));
+    };
+    const first = beside(10, 6), join = beside(20, 3);
+    // The upright edge in the corner of the two joined ones, a face of each beside it: both face sideways, so which comes
+    // first is up to the step ids in their names.
+    const corner = ops.getState().steps.find((s) => s.stepId === join.feature)!.topology!.edges.find((e) => Math.hypot(e.midpoint[0] - 20, e.midpoint[1] - 3, e.midpoint[2] - 5) < 1e-6)!;
+    for (const step of [block, first, join]) expect(corner.role).toContain(step.feature!);
+    must(ops.solid.chamfer({ edges: [{ step: join.feature!, role: corner.role }], distance: 0.5, distance2: 2 }, meta(ops, "a gusset")));
+    at = t + 1000;
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [30, 0, 0] }, meta(ops, "a copy")));
+    const bevel = (component: string) => {
+      const s = stepIn(ops, "solid.chamfer", component);
+      return ops.getState().steps.find((x) => x.stepId === s.stepId)!.topology!.faces.find((f) => f.role.startsWith(`${s.stepId}:blend(`))!.normal;
+    };
+    expectClose(bevel(pasted.component!), bevel(part));
+    expectMovedCopy(ops, "Block", "Block (2)", [30, 0, 0]);
+  });
+});
+
 /** The replayer of `ops`, its state made over by `alter` while `run` runs (a stub for what the copy may do to a design). */
 function withReplay<T>(ops: PilotCadOps, alter: (s: ReplayState) => ReplayState, run: () => T): T {
   const r = (ops as unknown as { replayer: { replay: (...a: unknown[]) => ReplayState } }).replayer;

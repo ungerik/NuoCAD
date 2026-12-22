@@ -224,7 +224,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (p?.sel.kind !== "edge") return;
     const sel = p.sel;
     const view = s.snapshot?.bodies.find((b) => b.name === sel.body)?.edges[sel.index];
-    if (!view?.ref) return s.say(`${d.kind === "fillet" ? "Fillet" : "Chamfer"}: this edge has no stable reference yet (a fillet's own edges are not referencable in the pilot)`, true);
+    if (!view?.ref) return s.say(`${d.kind === "fillet" ? "Fillet" : "Chamfer"}: this edge has no stable reference yet (its step does not name it by a role)`, true);
     const ref = view.ref;
     const same = (e: EdgePick) => picksEdge(e, ref);
     const edges = d.edges.some(same) ? d.edges.filter((e) => !same(e)) : [...d.edges, { body: sel.body, index: sel.index, ref, label: view.label }];

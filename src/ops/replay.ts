@@ -2022,6 +2022,8 @@ export class Replayer {
         }
         if (stepIds.length !== 1) return stepFailed(base, `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`);
         const producer = ctx.bodyOfStep.get(stepIds[0]!)!;
+        // {all} names one body: which of several is not said, and their order moves when that step is amended.
+        if (chamfer && all && producer.parts.length > 1) return stepFailed(base, `step ${effective[0]!.step} changed ${producer.parts.length} bodies (${producer.parts.map((x) => x.name).join(", ")}): name the edges to chamfer instead of {all: <step>}`);
         // The body of the step the edges are on (a cut across two bodies changed both): every edge on one of them.
         const part = all ? producer.parts[0]! : partOf(producer, "edges", effective[0]!);
         const mids: Vec3[] = [];
@@ -2047,7 +2049,7 @@ export class Replayer {
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
           const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
-          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names);
+          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, part.body) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names);
         });
       }
       default:

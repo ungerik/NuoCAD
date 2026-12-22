@@ -16,6 +16,7 @@ import { checkCommand, describeCommand, listCommandSummaries, registryCount } fr
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
 import type { StepResult } from "../ops/replay.js";
+import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import type { Look } from "../ops/appearance.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
@@ -382,7 +383,11 @@ export class CadRuntime {
     // whichever body is current (a join or a combine names the faces of every body it took in). A step that changed
     // several bodies (a cut across two) names each body's faces and edges in its part of its topology.
     const builtBy = new Map<string, StepResult>();
+    // The fillets and chamfers: what they left of an earlier step's edges keeps that step's names, and the edges they
+    // made are named by them.
+    const blends = new Set<string>();
     for (const s of replaySteps(this.viewFor(session))) {
+      if (EDGE_BLENDS.has(s.command) && s.status === "ok") blends.add(s.stepId);
       if (!NAMING_COMMANDS.has(s.command) || s.status !== "ok" || !s.topology) continue;
       if (s.bodyName !== undefined) builtBy.set(s.bodyName, s);
       for (const x of s.bodies ?? []) builtBy.set(x.name, s);
@@ -393,7 +398,7 @@ export class CadRuntime {
       const own = this.meshOf(b.body);
       const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
-      const { faces, edges, vertices } = this.refsOf(b, own.mesh, extrude?.stepId, topology, commit);
+      const { faces, edges, vertices } = this.refsOf(b, own.mesh, extrude?.stepId, topology, blends.has(b.step), commit);
       // A component's body once per place it stands in the world (step A1): the mesh and the points a pick reads moved
       // there; what a pick names (the body, its faces and edges) is the same in every place.
       const worlds = (b.component !== undefined ? placements.bodies.get(b.component) : undefined) ?? [IDENTITY_MAT];
@@ -416,11 +421,11 @@ export class CadRuntime {
    *  to its extrude's costs tens of ms on every snapshot and preview otherwise). Only a committed snapshot stores them:
    *  a preview matches against the committed extrude's topology, which the step it previews may change, and its commit
    *  reuses the preview's Body. */
-  private refsOf(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
+  private refsOf(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blended: boolean, commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
-    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology), vertices: vertexRefs(b, extrudeStep, topology) };
+    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology, blended), vertices: vertexRefs(b, extrudeStep, topology) };
     if (commit) this.refs.set(b.body, refs);
     return refs;
   }
@@ -521,16 +526,21 @@ function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly 
 
 /**
  * Edge `k` of the current body refers to the extrude edge whose midpoint lies on it: the rule the replayer uses to find
- * a role on a later (filleted) body. An edge the extrude did not make (a fillet's own edge) has no stable reference yet.
+ * a role on a later (filleted) body. An edge the extrude did not make is named by the fillet or chamfer that made it, when
+ * that is the body's latest step (`blended`); any other has no stable reference yet.
  */
-function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined): PickRef[] {
+function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blended: boolean): PickRef[] {
   return mesh.edges.map((e, k) => {
     const label = `${b.name} · edge ${k + 1}`;
     if (!extrudeStep || !topology) return { ref: null, label };
     const own = extrudeStep === b.step ? topology.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
     // A curved edge's mesh is a chord polyline within the display tolerance of it.
     const found = own ?? topology.edges.find((t) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * MESH_TOLERANCE));
-    return found ? { ref: { step: extrudeStep, role: found.role }, label } : { ref: null, label };
+    const made = blended ? b.topology?.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
+    // An edge that only ends at the old edge's middle (a chamfer that cut half of it away) is the blend's own.
+    const ends = [e.start, e.start + e.count - 1].map((i): Vec3 => [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!]);
+    if (found && !(made && ends.some((p) => near(p, found.midpoint, 2 * MESH_TOLERANCE)))) return { ref: { step: extrudeStep, role: found.role }, label };
+    return { ref: made ? { step: b.step, role: made.role } : null, label };
   });
 }
 

@@ -91,13 +91,24 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
 - **Names:** a bevel is `<step>:blend(<edge>)` and a corner patch `<step>:blend(<corner>)`, as a fillet's, for every edge
   of a chain, so later steps can use them.
 - **What does not fit** is a committed failure that names the edge, also where OCCT reports success on a body that
-  crosses itself or has lost a hole the bevel ran over. An edge a later step cut at its middle is refused too. A seam,
-  or an edge its faces meet smoothly along, is named as taking no chamfer.
+  crosses itself, has lost a hole the bevel ran over or lets the bevel run into another part of it (a hole from below).
+  A seam, or an edge its faces meet smoothly along, is named as taking no chamfer.
+- **An edge a later step changed** is followed by where it ran, not only by its middle: every piece a slot left of it is
+  chamfered, and so is the longer edge a join grew it into. An edge that is gone is refused, also where another edge
+  crosses the place of its middle.
+- **`{all: <step>}`** of a step that changed several bodies (a cut across two) is refused naming them; name the edges.
 - **Refused by name:** `tangent_chain: false`, point picks, `body`, `name`, and `distance2` together with `angle`.
+- **Paste New keeps a chamfer's sides:** the copied steps' ids now sort as the ones they stand for. Ids minted within one
+  millisecond sorted at random, which could swap the two distances in a tie, or refuse a fillet or chamfer of a joined
+  body with "edge … does not exist".
+- **The edges a fillet or chamfer made can be picked in the view** for the next fillet or chamfer (agents could already
+  name them).
+- **`surface.chamfer` beside a cone** takes its first distance along the face that faces up most, as elsewhere; a
+  wide cone could swap the two.
 - **UI:** Chamfer in SOLID › MODIFY and an edge's right-click menu opens its dialog (Chamfer Type, its sizes, Flip) with a
   live preview; Edit Feature, the timeline and replays show it.
 - **Tests:** upstream's oracle cases `08-chamfer`, `34-chamfer-then-fillet` and `95-plate-rounded-top-chamfer` at 1e-6,
-  `tests/chamfer.test.ts`, `tests/ui-chamfer.test.ts`, the recorded session `chamfer` and a step in the `solid-modeling`
+  `tests/chamfer.test.ts`, `tests/ui-chamfer.test.ts`, the recorded sessions `chamfer` and `chamfer-changed-edges` and a step in the `solid-modeling`
   demo. Eight more BenchCAD cases: four in the core set (a clevis pin and a circlip that get a chamfer, a hexagonal
   nut whose bore widens under one, a turnbuckle that loses one) and four optional. Every body matches BenchCAD's STEP file
   within 1e-8 relative. No case has two different distances: BenchCAD's files for those contradict their

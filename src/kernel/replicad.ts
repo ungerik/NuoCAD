@@ -694,9 +694,9 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames): { body: Body; topology: Topology } {
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn: Body = body): { body: Body; topology: Topology } {
     refuseIfTrapped("chamfer");
-    return chamferedShape(brep(body, "chamfer"), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
+    return chamferedShape(brep(body, "chamfer"), namedOn === body ? null : brep(namedOn, "chamfer"), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
   }
 
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
@@ -3142,6 +3142,7 @@ interface OcSection {
 /** What curveOf reads of a replicad edge. */
 interface ReplicadEdge {
   readonly geomType: string;
+  readonly length: number;
   readonly isClosed: boolean;
   readonly startPoint: { x: number; y: number; z: number };
   readonly endPoint: { x: number; y: number; z: number };
@@ -5120,9 +5121,60 @@ function fairFaceShapes(source: NamedBody, faces: readonly number[] | "all", opt
 /** The most chains tried one by one to name the one a chamfer does not fit. */
 const MAX_CHAINS_TRIED = 50;
 
+/** Whether two edges run along each other for a quarter of one of them or more: one is what a later step left of the
+ *  other, or grew it into. Edges that only cross, touch or end on each other do not. */
+function edgesOverlap(a: Occ, b: Occ): boolean {
+  if (shapeDistance(a, b) >= EPS) return false;
+  const lies = (on: Occ, e: Occ): boolean => {
+    const edge = cast(e as never) as unknown as ReplicadEdge;
+    // Three samples in a row: an arc whose ends lie on a line shares two points with it, and never three.
+    for (let j = 0, run = 0; j <= 8; j++) {
+      const p = edge.pointAt(j / 8);
+      run = pointDistance(on, tuple(p)) < EPS ? run + 1 : 0;
+      free(p);
+      if (run === 3) return true;
+    }
+    return false;
+  };
+  return lies(a, b) || lies(b, a);
+}
+
+/** Whether a face of `faces` that is not in `old` touches a face it shares no corner with: a bevel that runs into a hole or
+ *  a pocket behind it, which OCCT leaves crossing (a chamfer trims only the faces beside its edges and at their ends). */
+function newFaceCrosses(faces: readonly Occ[], old: ReadonlySet<number>): boolean {
+  const o = occ();
+  const temps: Occ[] = [];
+  try {
+    const boxes = faces.map((f) => {
+      const box = new o.Bnd_Box();
+      temps.push(box);
+      o.BRepBndLib.Add(f, box, false);
+      return box;
+    });
+    const corners = new Map<number, Occ[]>();
+    const cornersOf = (k: number): Occ[] => {
+      let c = corners.get(k);
+      if (!c) corners.set(k, (c = explore(faces[k]!, "TopAbs_VERTEX"))), temps.push(...c);
+      return c;
+    };
+    for (let k = 0; k < faces.length; k++) {
+      if (old.has(k)) continue;
+      for (let j = 0; j < faces.length; j++) {
+        if (j === k || (!old.has(j) && j < k) || boxes[k]!.IsOut(boxes[j]!)) continue;
+        if (cornersOf(k).some((v) => cornersOf(j).some((w) => v.IsSame(w)))) continue;
+        if (shapeDistance(faces[k]!, faces[j]!) < EPS) return true;
+      }
+    }
+    return false;
+  } finally {
+    freeAfterFailure(...temps);
+  }
+}
+
 /** chamfer (upstream chamfer and chamfer_sides, crates/kernel-solidcore/src/blend.rs at b01cd951): BRepFilletAPI_MakeChamfer
- *  on the edges at the given points, each with its tangent chain, and the result's faces named from its history. */
-function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology } {
+ *  on the edges at the given points, each with its tangent chain, and the result's faces named from its history. The
+ *  points are the middles of edges of `namedOn`, the body as an earlier step made it (null: of `shape` itself). */
+function chamferedShape(shape: Shape3D, namedOn: Shape3D | null, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology } {
   const o = occ();
   const operation = "chamfer";
   const { distance, distance2, angle } = size;
@@ -5151,13 +5203,17 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
       picked.push(...owners.keys());
       picked.sort((a, b) => (edgeText(a) < edgeText(b) ? -1 : 1));
     } else {
+      const before = namedOn ? explore(namedOn.wrapped as unknown as Occ, "TopAbs_EDGE") : [];
+      temps.push(...before);
+      const beforeMids = before.map(edgeMid);
+      const lengthOf = (e: Occ) => (cast(e as never) as unknown as ReplicadEdge).length;
       edgeMidpoints.forEach((m, i) => {
-        // The edge as it was, else what a later step left of it (measured only then: the distance is OCCT's to find).
         const whole = mids.findIndex((mid) => dist(mid, m) < EPS);
-        const at = whole >= 0 ? [whole] : owners.flatMap((x, k) => (pointDistance(x.edge, m) < EPS ? [k] : []));
-        // A later step that cut the edge right at its middle leaves the point at a corner, where other edges end too:
-        // none of them is known to be the one named, so nothing is cut rather than all of them.
-        if (whole < 0 && at.length > 1) throw new KernelFailure(operation, `reference ${i + 1} of ${edgeMidpoints.length} names an edge that a later step cut at its middle: name what is left of it by the edges of the step that cut it`, `edge at ${JSON.stringify(m)}`);
+        const was = before[beforeMids.findIndex((mid) => dist(mid, m) < EPS)];
+        // The edge as it was, else every piece a later step left of it, or the longer edge it is part of now. A place on
+        // the old edge is not enough: another edge may cross it there.
+        const kept = whole >= 0 && (!was || (Math.abs(lengthOf(was) - lengthOf(owners[whole]!.edge)) < EPS && edgesOverlap(was, owners[whole]!.edge)));
+        const at = kept ? [whole] : was ? owners.flatMap((x, k) => (edgesOverlap(was, x.edge) ? [k] : [])) : [];
         if (!at.length) throw new KernelFailure(operation, `reference ${i + 1} of ${edgeMidpoints.length} names an edge the body no longer has (cut away by an earlier fillet or chamfer?)`, `edge at ${JSON.stringify(m)}`);
         for (const k of at) if (!picked.includes(k)) picked.push(k);
       });
@@ -5210,20 +5266,25 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
           size.flip,
           roleOf,
         );
-    /** Whether every face of the input is still on the result, trimmed or as it was: a chamfer only trims faces. */
-    const keepsFaces = (builder: Occ, result: Shape3D): boolean => {
+    /** Whether every face of the input is still on the result, trimmed or as it was (a chamfer only trims faces), and no
+     *  bevel runs into one of them. */
+    const fitsFaces = (builder: Occ, result: Shape3D): boolean => {
       const own: Occ[] = [];
       try {
         const left = explore(result.wrapped as unknown as Occ, "TopAbs_FACE");
         own.push(...left);
-        return inputFaces.every((f) => {
+        const old = new Set<number>();
+        const kept = inputFaces.every((f) => {
           if (builder.IsDeleted(f)) return false;
           const list = builder.Modified(f);
           own.push(list);
           const items = listItems(list);
           own.push(...items);
-          return (items.length ? items : [f]).some((x) => left.some((r) => r.IsSame(x)));
+          const now = (items.length ? items : [f]).map((x) => left.findIndex((r) => r.IsSame(x))).filter((k) => k >= 0);
+          for (const k of now) old.add(k);
+          return now.length > 0;
         });
+        return kept && !newFaceCrosses(left, old);
       } finally {
         freeAfterFailure(...own);
       }
@@ -5250,8 +5311,8 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
       if (!builder.IsDone()) return null;
       const result = cast(builder.Shape() as never) as unknown as Shape3D;
       // An oversized chamfer can come back "done" with faces that cross each other, or without the hole or boss whose
-      // outline on a face beside the edge it ran over whole.
-      if (validShape(result) && solidCount(result.wrapped) === solidCount(shape.wrapped) && keepsFaces(builder, result)) return { builder, result };
+      // outline on a face beside the edge it ran over whole, or with its bevel through a hole from another side.
+      if (validShape(result) && solidCount(result.wrapped) === solidCount(shape.wrapped) && fitsFaces(builder, result)) return { builder, result };
       free(result);
       return null;
     };
@@ -5273,8 +5334,8 @@ function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", 
       };
       const bad = chains.length === 1 ? 0 : every.slice(0, MAX_CHAINS_TRIED).find((c) => !fits(c));
       const amount = distance2 !== null ? `${distance} × ${distance2} mm` : angle !== null ? `${distance} mm at ${Number(((angle * 180) / Math.PI).toFixed(6))}°` : `${distance} mm`;
-      if (bad !== undefined) throw new KernelFailure(operation, `a chamfer of ${amount} does not fit at ${edgeText(chains[bad]!.find((k) => picked.includes(k)) ?? chains[bad]![0]!)}: it needs more room than the faces beside the edge have; make it smaller${angle !== null ? " or its angle less steep" : ""}`, summary);
-      throw new KernelFailure(operation, every.length > MAX_CHAINS_TRIED ? `the chamfers of ${amount} do not fit: one of them needs more room than the faces beside it have, or they run into each other; make them smaller or chamfer fewer edges` : `the chamfers of ${amount} do not fit together: they run into each other; make them smaller or chamfer fewer edges`, summary);
+      if (bad !== undefined) throw new KernelFailure(operation, `a chamfer of ${amount} does not fit at ${edgeText(chains[bad]!.find((k) => picked.includes(k)) ?? chains[bad]![0]!)}: it needs more room than the faces beside the edge have, or runs into another part of the body; make it smaller${angle !== null ? " or its angle less steep" : ""}`, summary);
+      throw new KernelFailure(operation, every.length > MAX_CHAINS_TRIED ? `the chamfers of ${amount} do not fit: one of them needs more room than the faces beside it have or runs into another part of the body, or they run into each other; make them smaller or chamfer fewer edges` : `the chamfers of ${amount} do not fit together: they run into each other; make them smaller or chamfer fewer edges`, summary);
     }
     made = built.result;
     const { builder } = built;
@@ -5358,12 +5419,13 @@ function edgeOwners(faces: readonly Occ[], temps: Occ[]): { edge: Occ; faces: nu
   return out;
 }
 
-/** The normal of a face at the point on it nearest `at`, turned the way the face faces. */
+/** The unit normal of a face at the point on it nearest `at`, turned the way the face faces. A cone's comes from OCCT with
+ *  the length of its radius, so normals compared with each other must be made unit first. */
 function faceNormalNear(face: Occ, at: Vec3): Vec3 {
   const f = cast(face as never) as unknown as ReplicadFace;
   const n = f.normalAt([...at] as never);
   try {
-    return tuple(n);
+    return unit(tuple(n));
   } finally {
     free(n);
   }
@@ -5625,7 +5687,7 @@ type OccMember =
   | "BRepAlgoAPI_Splitter" | "SetTools" | "OuterWire" | "TopAbs_WIRE" | "ShapeUpgrade_UnifySameDomain" | "AllowInternalEdges" | "Surface_1" | "D1"
   | "D2" | "gp_Pnt2d" | "Geom2d_Line" | "gp_Dir2d" | "gp_Lin2d" | "Geom2dAPI_PointsToBSpline" | "Curve" | "NCollection_Array1_gp_Pnt2d"
   | "NCollection_Array1_gp_Pnt" | "NCollection_Array2_gp_Pnt" | "SetValue" | "GeomAPI_PointsToBSplineSurface" | "GeomAPI_PointsToBSpline"
-  | "Interpolate" | "IsUClosed" | "IsVClosed" | "BRepLib" | "BuildCurves3d" | "EvalD0" | "EvalD1" | "EvalD2" | "D1U" | "D1V" | "D2U" | "D2V" | "UIso"
+  | "Interpolate" | "IsUClosed" | "IsVClosed" | "BRepLib" | "BRepBndLib" | "Bnd_Box" | "IsOut" | "BuildCurves3d" | "EvalD0" | "EvalD1" | "EvalD2" | "D1U" | "D1V" | "D2U" | "D2V" | "UIso"
   | "VIso" | "FirstParameter" | "LastParameter" | "BRepBuilderAPI_MakePolygon" | "Close" | "Edge_1" | "GeomAbs_BSplineSurface"
   | "GeomAbs_BezierSurface" | "gp_Ax1" | "SetRotation" | "BRepPrimAPI_MakeRevol" | "BRepOffsetAPI_MakePipeShell" | "SetTransitionMode"
   | "BRepBuilderAPI_TransitionMode" | "BRepBuilderAPI_RightCorner" | "BRepBuilderAPI_Transformed" | "SetMode" | "gp_Ax2" | "Law_Linear" | "SetLaw"

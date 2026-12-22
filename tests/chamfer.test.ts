@@ -11,7 +11,7 @@ import { box, expectClose, kernel, meta, must, refused, solver } from "./support
 
 const BOX_V = 40 * 30 * 20;
 const newOps = () => new PilotCadOps(kernel, solver);
-const volume = (ops: PilotCadOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3;
+const volume = (ops: PilotCadOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3!;
 const chamfer = (ops: PilotCadOps, params: SolidChamferParams) => ops.solid.chamfer(params, meta(ops, "break the edge"));
 const topologyOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
 /** The edge between two faces of a step, whichever way round its role names them. */
@@ -27,6 +27,14 @@ function boxed() {
   const ops = newOps();
   const { sketch, rect, extrude } = box(ops);
   return { ops, base: extrude.feature!, sketch: sketch.feature!, rect: rect.feature! };
+}
+
+/** Cuts what `draw` sketches on XY out of the targets, `depth` up from the bottom; the cut's step. */
+function cut(ops: PilotCadOps, draw: () => ReturnType<PilotCadOps["sketch"]["finish"]>, depth: number, targets = ["Box"]): string {
+  must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch to cut")));
+  must(draw());
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return must(ops.solid.extrude({ distance: depth, operation: "cut", targets }, meta(ops, "cut it"))).feature!;
 }
 
 describe("solid.chamfer sizes", () => {
@@ -50,6 +58,23 @@ describe("solid.chamfer sizes", () => {
       // legs: how far along the top, then down the side.
       expectClose(normalOf(ops, r.feature!, `${r.feature}:blend(${e.role})`), unit([0, -legs[1], legs[0]]));
     }
+  });
+
+  it.each([5, 8, 30])("measures along the top of a cone of radius %d too, whatever its size", (radius) => {
+    const ops = newOps();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius }, meta(ops, "the base")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const ex = must(ops.solid.extrude({ distance: 10, taper: -10, name: "Cone" }, meta(ops, "narrower to the top"))).feature!;
+    const before = volume(ops, "Cone");
+    const rim = topologyOf(ops, ex).edges.find((x) => x.role.includes("top"))!;
+    must(chamfer(ops, { edges: [{ step: ex, role: rim.role }], distance: 0.5, distance2: 2 }));
+    // The triangle turned round the axis (Pappus): 0.5 mm along the top, 2 mm down the wall.
+    const lean = (10 * Math.PI) / 180;
+    const top = radius - 10 * Math.tan(lean);
+    const area = (0.5 * 2 * Math.cos(lean)) / 2;
+    const centroid = (top + (top - 0.5) + (top + 2 * Math.sin(lean))) / 3;
+    expectClose(volume(ops, "Cone"), before - 2 * Math.PI * centroid * area, 1e-6);
   });
 
   it("takes the side over the bottom, which faces down", () => {
@@ -232,16 +257,86 @@ describe("solid.chamfer refusals", () => {
     expectClose(volume(ops), before - (4 * 4 * 40) / 2);
   });
 
-  it("refuses an edge a later step cut at its middle, instead of cutting every edge that ends there", () => {
+  it("refuses a bevel that runs into a hole from another side, which OCCT leaves crossing it", () => {
+    const { ops, base } = boxed();
+    cut(ops, () => ops.sketch.circleCenter({ center: [20, 5], radius: 3 }, meta(ops, "from below")), 13);
+    // The hole ends at z = 13, 5 mm behind the front face: a bevel of 12 mm passes z = 13 there.
+    const r = must(chamfer(ops, { edges: [edge(ops, base, "top", "side:l1")], distance: 12 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("runs into another part of the body");
+    const before = BOX_V - Math.PI * 9 * 13;
+    must(ops.amend(r.feature!, { distance: 5 }, meta(ops, "clear of the hole")));
+    expectClose(volume(ops), before - (5 * 5 * 40) / 2);
+  });
+
+  it("says that one of many chamfers does not fit without trying each of them", () => {
+    const ops = newOps();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a star")));
+    const points = Array.from({ length: 24 }, (_, k): [number, number] => {
+      const r = k % 2 ? 50 : 60, a = (k * Math.PI) / 12;
+      return [r * Math.cos(a), r * Math.sin(a)];
+    });
+    must(ops.sketch.line({ points, closed: true }, meta(ops, "12 points")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const star = must(ops.solid.extrude({ distance: 15, name: "Star" }, meta(ops, "a prism"))).feature!;
+    // Each fits alone; those above and below one side face meet on it.
+    const r = must(chamfer(ops, { edges: { all: star }, distance: 9 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("one of them needs more room");
+  });
+
+  it("refuses {all} of a step that changed several bodies, when it lands and when an amend makes it so", () => {
+    const { ops, base } = boxed();
+    box(ops, { p0: [60, 0], p1: [100, 30], name: "Other" });
+    const slot = (targets: string[]) => cut(ops, () => ops.sketch.rectangleTwoPoint({ p0: [-5, 0], p1: [105, 5] }, meta(ops, "across both")), 5, targets);
+    const both = slot(["Box", "Other"]);
+    const e = refused(chamfer(ops, { edges: { all: both }, distance: 1 }), "BadParams");
+    expect(e.what).toContain("changed 2 bodies (Box, Other)");
+    must(ops.amend(both, { targets: ["Box"] }, meta(ops, "only the box")));
+    must(chamfer(ops, { edges: { all: both }, distance: 1 }));
+    must(ops.amend(both, { targets: ["Other", "Box"] }, meta(ops, "both again")));
+    expect(JSON.stringify(ops.getState().steps.at(-1))).toContain("name the edges to chamfer instead of {all: <step>}");
+    expect(base).toBeTruthy();
+  });
+});
+
+describe("solid.chamfer on an edge a later step changed", () => {
+  it.each([
+    ["beside its middle", 25, 35],
+    ["from its middle on", 20, 30],
+  ])("cuts every piece a slot %s left of it", (_, from, left) => {
     const { ops, base } = boxed();
     const e = edge(ops, base, "top", "side:l1");
-    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a slot")));
-    must(ops.sketch.rectangleTwoPoint({ p0: [20, 0], p1: [30, 5] }, meta(ops, "from the edge's middle")));
+    cut(ops, () => ops.sketch.rectangleTwoPoint({ p0: [from, 0], p1: [30, 5] }, meta(ops, "a slot")), 20);
+    const before = volume(ops);
+    expect(must(chamfer(ops, { edges: [e], distance: 1 })).evaluation.status).toBe("ok");
+    expectClose(volume(ops), before - left / 2);
+  });
+
+  it("cuts the longer edge a join grew it into", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "more")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [40, 0], p1: [50, 30] }, meta(ops, "beside it")));
     must(ops.sketch.finish({}, meta(ops, "done")));
-    must(ops.solid.extrude({ distance: 20, operation: "cut", targets: ["Box"] }, meta(ops, "cut it")));
+    must(ops.solid.extrude({ distance: 20, operation: "join", targets: ["Box"] }, meta(ops, "longer")));
+    must(chamfer(ops, { edges: [e], distance: 1 }));
+    expectClose(volume(ops), 50 * 30 * 20 - 50 / 2);
+  });
+
+  it("refuses an edge that is gone, though another one crosses the place of its middle", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a block in front")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, -10], p1: [40, 0] }, meta(ops, "10 mm")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 20, operation: "join", targets: ["Box"] }, meta(ops, "forward")));
+    cut(ops, () => ops.sketch.rectangleTwoPoint({ p0: [0, -10], p1: [20, 30] }, meta(ops, "the left half")), 20);
+    const before = volume(ops);
     const r = must(chamfer(ops, { edges: [e], distance: 1 }));
     expect(r.evaluation.status).toBe("failed");
-    expect(JSON.stringify(r.evaluation)).toContain("cut at its middle");
+    expect(JSON.stringify(r.evaluation)).toContain("names an edge the body no longer has");
+    expectClose(volume(ops), before);
   });
 });
 

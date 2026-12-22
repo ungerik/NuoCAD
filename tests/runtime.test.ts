@@ -49,8 +49,8 @@ describe("CadRuntime", () => {
   });
 
   // Value: protects=after a fillet the untouched edges of the new body still pick the extrude's roles (the rule the
-  // replayer uses), and the fillet's own edges pick nothing; fails_when=edges of a filleted body are referenced by
-  // index on the fillet step (refused by the ops) or not at all; why_new=fillet after fillet from the viewport;
+  // replayer uses), and the fillet's own edges pick the fillet's; fails_when=edges of a filleted body are referenced by
+  // index on the fillet step or not at all; why_new=fillet after fillet from the viewport;
   // seam=the protocol; no_claim=references to fillet faces.
   it("keeps extrude roles on a filleted body", () => {
     const rt = new CadRuntime(kernel, solver);
@@ -63,8 +63,11 @@ describe("CadRuntime", () => {
     const roles = filleted.edges.map((e) => e.ref?.role).filter(Boolean);
     expect(roles).toContain("side:l3|side:l4");
     expect(roles).not.toContain(CORNER); // rounded away
-    expect(filleted.edges.some((e) => e.ref === null)).toBe(true); // the fillet's own edges
-    expect(filleted.edges.filter((e) => e.ref).every((e) => e.ref!.step === extrude)).toBe(true);
+    // The round's four edges are the fillet's own; every other one is the extrude's.
+    const own = filleted.edges.filter((e) => e.ref!.step === filleted.step);
+    expect(own).toHaveLength(4);
+    expect(own.every((e) => e.ref!.role!.includes(`:blend(${CORNER})`))).toBe(true);
+    expect(filleted.edges.filter((e) => !own.includes(e)).every((e) => e.ref!.step === extrude)).toBe(true);
   });
 
   // Value: protects=a preview draws the draft with new meshes but commits nothing and leaves the client's held set
@@ -262,6 +265,37 @@ describe("CadRuntime", () => {
     expect(named.every((e) => e.ref!.step === body.step)).toBe(true);
     // The join names the plate's edges after the plate (upstream F<feature>:<role>), so they are still there to fillet.
     expect(named.some((e) => e.ref!.role!.startsWith(`${plateStep}:`))).toBe(true);
+  });
+
+  it.each(["solid.fillet", "solid.chamfer"] as const)("names the edges a %s made by it, and what it left by the extrude", (id) => {
+    const rt = new CadRuntime(kernel, solver);
+    const extrude = plate(rt).bodies[0]!.step;
+    const run = (edges: unknown, size: number) => {
+      const r = mutate(rt, { op: "execute", id, params: { edges, ...(id === "solid.fillet" ? { radius: size } : { distance: size }) } }, "blend it");
+      if (!r.ok) throw new Error(r.error.what);
+      expect(rt.ops.getState().steps.at(-1)!.status).toBe("ok");
+      return r.snapshot.bodies[0]!;
+    };
+    const body = run([{ step: extrude, role: "side:l1|top" }], 2);
+    expect(body.edges.every((e) => e.ref)).toBe(true);
+    const own = body.edges.filter((e) => e.ref!.step === body.step);
+    // The bevel's two long edges and its two ends.
+    expect(own).toHaveLength(4);
+    expect(own.every((e) => e.ref!.role!.includes(`${body.step}:blend(side:l1|top)`))).toBe(true);
+    // One of them picked is one a next blend takes.
+    run([own.find((e) => e.ref!.role!.includes("side:l2"))!.ref], 0.2);
+  });
+
+  it("names an edge that ends at the middle of the one it cut by the chamfer that made it", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const extrude = plate(rt).bodies[0]!.step;
+    // Half of the 40 mm front edge goes: the bevel's top edge ends at that edge's middle.
+    const r = mutate(rt, { op: "execute", id: "solid.chamfer", params: { edges: [{ step: extrude, role: "side:l1|side:l4" }], distance: 20 } }, "a wide bevel");
+    if (!r.ok) throw new Error(r.error.what);
+    const body = r.snapshot.bodies[0]!;
+    const refs = body.edges.map((e) => `${e.ref!.step} ${e.ref!.role}`);
+    expect(new Set(refs).size).toBe(refs.length);
+    expect(body.edges.filter((e) => e.ref!.role!.includes(":blend(")).every((e) => e.ref!.step === body.step)).toBe(true);
   });
 
   // Value: protects=a cut across two bodies names each body's edges by the cut step, not only the primary body's;

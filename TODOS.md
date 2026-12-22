@@ -709,11 +709,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     - Point picks, `{body, index}` picks and `body` are refused as `solid.fillet`'s are (references name edges).
     - A chamfer larger than a face beside its edge fails naming the edge; upstream carries some of these onto the next
       face (`chamfer_carrying_face`, `crates/kernel-solidcore/src/blend.rs`).
-    - **A split edge is chamfered in one piece only** (review of PR #95): when a later step cuts the named edge away from
-      its middle, only the piece that holds the old middle is bevelled, with status ok. On a 40 × 30 × 20 box with a slot
-      through the front face from x = 25 to 30, `top|side:l1` at 1 mm takes 12.5 mm³ (the 25 mm piece) and leaves the
-      10 mm piece from x = 30 to 40 sharp. `replay.ts` hands the kernel middles only; it needs the edge's extent or the
-      names of its pieces, for `solid.fillet` too. (An edge cut *at* its middle is refused.)
+    - **`solid.fillet` rounds a split edge in one piece only** (review of PR #95): when a later step cuts the named edge
+      away from its middle, only the piece that holds the old middle is rounded, with status ok. The chamfer looks the old
+      edge up on the body it was named on and takes every edge that runs along it (`chamferedShape`, `edgesOverlap`); the
+      fillet needs the same, with the caution about saved designs below.
+    - **`{all: <step>}` of a step that changed several bodies** is refused for a chamfer; `solid.fillet` rounds the first
+      of them, and which that is moves when the step's targets are reordered.
     - A chamfer that runs over a whole hole or boss is refused as one that does not fit, because OCCT drops the feature;
       one that would rightly remove a feature lying entirely inside the bevel is refused with it.
     - `solid.vertex_chamfer` (a corner cut by a flat face) is not started.
@@ -723,12 +724,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     - **`solid.fillet` loses a hole its round runs over** (review of PR #95; older than the chamfer): it takes OCCT's
       result unchecked. The same box with a hole of diameter 6 at (20, 8) and a 12 mm round on `top|side:l1`: 8 mm deep,
       status ok with the hole gone; 20 mm deep (through), status ok with a null volume. It needs the chamfer's checks (a
-      valid shape, the same solids, every input face kept: `chamferedShape`), which makes some saved designs that build
+      valid shape, the same solids, every input face kept, no new face through another: `chamferedShape`), which makes some saved designs that build
       today fail.
     - **`solid.fillet` rounds unrelated edges when the named edge was cut at its middle** (the same review): its finder
       takes every edge through the stored middle. The same box with a slot from x = 20 to 30 and a 1 mm round on
-      `top|side:l1`: status ok with 14 faces, against 11 when the slot starts at x = 25. It should refuse, as the chamfer
-      does; the same caution about saved designs.
+      `top|side:l1`: status ok with 14 faces, against 11 when the slot starts at x = 25. It should take only the
+      pieces of that edge, as the chamfer does; the same caution about saved designs.
   - **P2 `solid.move`** (Move/Copy bodies; upstream `solid.move`, with its `about?` and `face` params still to port,
     see "Upstream changes found at 578451de"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
