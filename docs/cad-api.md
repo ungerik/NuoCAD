@@ -274,10 +274,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-22 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 184 params schemas (authored or registry), 381 of 565 fell
-back to a draft from the params doc (582 params were opaque and carry only a description; every draft
-validates as JSON Schema), 728,188 bytes of serialised tool definitions (725,370 on 2026-12-21, before `solid.coil`'s
-and `solid.thread`'s schemas; 717,518 on 2026-12-20 with 177 params
++ 6 non-catalogue), 185 params schemas (authored or registry), 380 of 565 fell
+back to a draft from the params doc (580 params were opaque and carry only a description; every draft
+validates as JSON Schema), 729,300 bytes of serialised tool definitions (725,370 on 2026-12-21, before the
+schemas of `solid.chamfer`, `solid.coil` and `solid.thread`; 717,518 on 2026-12-20 with 177 params
 schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
 schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
@@ -552,8 +552,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 383 of 565 commands in the overlay;
-182 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 380 of 565 commands in the overlay;
+185 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,
