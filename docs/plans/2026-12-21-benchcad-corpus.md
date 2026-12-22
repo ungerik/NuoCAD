@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-21 at the owner's request ("can we lift demo examples from benchcad.com, to be built as
 benchmark but also as tests", then "write the plan"). Nothing built. The features BenchCAD's parts need are in `TODOS.md` (2026-12-21), each with the
-records it lands with. Open decisions at the end.
+records it lands with. Decision 1 (where the corpus lives) decided 2026-12-22; decisions 2 to 4 are open, at the end.
 
 ## Summary
 
@@ -184,7 +184,7 @@ On the edit alone:
 
 | Step | What | Depends on | State |
 |---|---|---|---|
-| B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 | planned; the gap count done once by hand 2026-12-21 (the table above, `TODOS.md`) |
+| B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | planned; the gap count done once by hand 2026-12-21 (the table above, `TODOS.md`) |
 | B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | planned |
 | B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | planned |
 | B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | planned |
@@ -200,12 +200,13 @@ The tests' comparison (`tests/bench/score.ts`) is test code, not a command: no u
 with a reference STEP today. Whether it should become one (an agent or a user asking "how far is my part from this
 STEP") is decision 3. If it does, B4 must withhold it from the agent under test, since it answers the task.
 
-## Open decisions
+## Decisions
 
-1. **Where the corpus lives.** Recommended: the constructions as `tests/sessions/benchcad-*.calls.json`, so each
-   gets the recorded-session checks and counts for the command coverage gate, and the BenchCAD files under
-   `tests/fixtures/benchcad/`. The other way is a folder of its own (`tests/benchcad/`), which keeps BenchCAD's
-   CC-BY files and NuoCAD's recordings apart but runs its own replay checks.
+1. **Where the corpus lives.** *(Decided 2026-12-22)* In this public repository: BenchCAD's files under
+   `tests/fixtures/benchcad/` with an attribution notice (`NOTICE.md`), so the tests run offline, and the
+   constructions as `tests/sessions/benchcad-*.calls.json`, so each gets the recorded-session checks and counts for
+   the command coverage gate. Not taken: downloading the files when the tests run, or a folder of its own
+   (`tests/benchcad/`) with its own replay checks.
 2. **BenchCAD 2.x (B5).** The Public set needs its evaluation-only terms accepted with a Hugging Face account, which
    is the owner's; its scores may not be published. Core needs an application and manual review, and only its scores
    are reportable. Recommended: Public only, after B4, and Core only if a published number is wanted.

@@ -661,8 +661,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** parts NuoCAD did not design, checked exactly; a measured rate of silent damage by edits, where the figure
   the docs cited (about 64%) could not be found in BenchCAD's paper (2026-12-21); a count of real parts waiting for
   each unported command.
-- **Open:** the plan's decisions 1 to 4 (where the corpus lives, BenchCAD 2.x's terms, a comparison command, when the
-  paid runs happen).
+- **Decided 2026-12-22:** the BenchCAD files live in this repository, under `tests/fixtures/benchcad/` with an
+  attribution notice (the plan's decision 1). **Open:** decisions 2 to 4 (BenchCAD 2.x's terms, a comparison command,
+  when the paid runs happen).
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 
