@@ -68,10 +68,7 @@ export type Entry =
        *  reference to an imported body with the file it was picked on (src/ops/sources.ts), so a later change of that
        *  import's file asks again. */ readonly sources?: readonly unknown[];
        /** `moved`: the matching of a changed linked file (component.apply_link_update) rebound the reference to a face it
-        *  found moved within tolerance, not an exact one (decision 55), so the timeline can say so. */ readonly match?: "moved";
-       /** Where the component the rebind reads stood when it was answered, seen from the sketch's own (src/ops/frames.ts
-        *  pickFrame), for the plane or face a sketch lies on: it stands in for the placement the sketch recorded with the
-        *  reference it lost. Null: read where the component stands. Absent: the sketch keeps the placement it recorded. */ readonly placement?: readonly number[] | null } & EntryMeta)
+        *  found moved within tolerance, not an exact one (decision 55), so the timeline can say so. */ readonly match?: "moved" } & EntryMeta)
   | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
 
 /** The checks a requirement entry may carry (design.md §Requirements, the typed form). */
@@ -88,8 +85,10 @@ export interface FoldedRequirement {
 }
 
 export type ResolutionChoice =
-  | { readonly rebind: EntityRef; /** In `decided` only: the placement a mirror's face or an extrude's To face or corner of another component was
-       *  picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the step was made with. */ readonly placement?: readonly number[] }
+  | { readonly rebind: EntityRef; /** In `decided` only: the placement a sketch's face or plane, a mirror's face or an extrude's To face or corner of
+       *  another component was picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the
+       *  step was made with. Null, for a sketch: read where the component stands, though the sketch recorded a placement
+       *  with the reference it lost. */ readonly placement?: readonly number[] | null }
   | { readonly retract: true };
 
 export interface LogEntry {
@@ -138,8 +137,6 @@ export interface Folded {
   readonly resolutionSources?: ReadonlyMap<string, readonly unknown[]>;
   /** Per conflict key whose latest resolution the matching of a changed linked file wrote to a moved face: `moved`. */
   readonly resolutionMatch?: ReadonlyMap<string, "moved">;
-  /** Per conflict key, the placement its latest resolution recorded (null: read live); absent: none recorded. */
-  readonly resolutionPlacements?: ReadonlyMap<string, readonly number[] | null>;
 }
 
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
@@ -291,7 +288,6 @@ export class DocumentLog {
     const retracted = new Set<string>();
     const resolutions = new Map<string, ResolutionChoice>();
     const resolutionSources = new Map<string, readonly unknown[]>();
-    const resolutionPlacements = new Map<string, readonly number[] | null>();
     const resolutionMatch = new Map<string, "moved">();
     const requirements: FoldedRequirement[] = [];
     const byRequirement = new Map<string, number>();
@@ -331,7 +327,6 @@ export class DocumentLog {
               if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsPlane(steps[i]!.params, ref)) continue;
               resolutions.delete(key);
               resolutionSources.delete(key);
-              resolutionPlacements.delete(key);
               resolutionMatch.delete(key);
             }
             const { decided, prior, ...s } = steps[i]!;
@@ -359,15 +354,13 @@ export class DocumentLog {
           else if (choice) resolutionSources.delete(e.conflictKey);
           if (choice && e.match === "moved") resolutionMatch.set(e.conflictKey, "moved");
           else if (choice) resolutionMatch.delete(e.conflictKey);
-          if (choice && e.placement !== undefined) resolutionPlacements.set(e.conflictKey, copy(e.placement));
-          else if (choice) resolutionPlacements.delete(e.conflictKey);
           break;
         }
         case "head":
           break;
       }
     }
-    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(resolutionPlacements.size ? { resolutionPlacements } : {}), ...(requirements.length ? { requirements } : {}) };
+    return { steps, retracted, resolutions, ...(resolutionSources.size ? { resolutionSources } : {}), ...(resolutionMatch.size ? { resolutionMatch } : {}), ...(requirements.length ? { requirements } : {}) };
   }
 }
 
@@ -376,7 +369,7 @@ export class DocumentLog {
 function isRoleRebind(c: unknown): c is ResolutionChoice {
   if (c === null || typeof c !== "object") return false;
   const { placement, ...choice } = c as { placement?: unknown };
-  return (placement === undefined || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
+  return (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
 }
 
 /** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index

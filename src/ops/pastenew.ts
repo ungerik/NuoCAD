@@ -10,10 +10,9 @@ import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedSt
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
 import { isPlaneCommand, PLANE_ROLE, planeRefOf } from "./constructplane.js";
-import { commonAncestor, transformIn } from "./frames.js";
+import { commonAncestor, pickedPlacement, placedPick, transformIn } from "./frames.js";
 import type { OccurrenceState } from "./occurrences.js";
 import type { ReplayState, StepPart } from "./replay.js";
-import { parseFacePlane } from "./sketchplane.js";
 
 /** One body moved by a `component.move_bodies` step that built: the body (by the step that made it, and its name in
  *  the move's params), the component it was in just before the move, and the one it went to. */
@@ -208,8 +207,8 @@ export interface Rebinding {
 
 /**
  * `s` as it stands with the rebinds that answered its references: each one's answer in the reference's place, in its
- * params and its record (an edge blend's edges, a look's faces, the placement a sketch's plane was rebound with), so a
- * copy of it asks nothing again. The step itself when nothing of it was rebound.
+ * params and its record (an edge blend's edges, a look's faces, the placement a sketch's plane, a mirror's face or an
+ * extrude's To was rebound with), so a copy of it asks nothing again. The step itself when nothing of it was rebound.
  */
 export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
   if (![...folded.resolutions].some(([key, r]) => key.startsWith(`${s.stepId}:`) && "rebind" in r)) return s;
@@ -238,18 +237,15 @@ export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
   const onPlane = key ? planeRefOf(params[key]) : null;
   const plane = onPlane && answer(onPlane);
   if (key && plane) params[key] = plane.role === PLANE_ROLE ? plane.step : { face: plane };
-  if (!s.decided) return { ...s, params };
   // What a sketch edit drew and the files its references were picked on (sources.ts) are kept as recorded.
-  const decided = Object.fromEntries(Object.entries(s.decided).map(([k, v]) => [k, k === "sketch" || k === "sources" ? v : walk(v)]));
-  const face = s.command === "sketch.create" ? parseFacePlane(s.params["plane"]) : null;
-  const lay = onPlane ?? face;
-  const placements = folded.resolutionPlacements;
-  const at = lay ? conflictKey(s.stepId, lay) : null;
-  if (at !== null && placements?.has(at)) {
-    if (placements.get(at)) decided["placement"] = placements.get(at);
-    else delete decided["placement"];
+  const decided: Record<string, unknown> = Object.fromEntries(Object.entries(s.decided ?? {}).map(([k, v]) => [k, k === "sketch" || k === "sources" ? v : walk(v)]));
+  const pick = placedPick(s);
+  if (pick && answer(pick.ref)) {
+    const placement = pickedPlacement(folded, s, pick.ref, pick.key);
+    if (placement) decided[pick.key] = placement;
+    else delete decided[pick.key];
   }
-  return { ...s, params, decided };
+  return { ...s, params, ...(s.decided || Object.keys(decided).length ? { decided } : {}) };
 }
 
 /**

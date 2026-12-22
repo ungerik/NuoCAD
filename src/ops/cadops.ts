@@ -77,7 +77,7 @@ import type { ClearanceParams, ClearanceResult } from "./commands/inspect.cleara
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
-import { pickFrame, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
+import { pickedPlacement, pickFrame, placedPick, profileFrame, recordedFrame, toPickFrame, transformIn, worldOf } from "./frames.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
@@ -5476,8 +5476,12 @@ export class PilotCadOps implements CadOps {
       // A rebind to an imported body records the files it was picked on, as an op's references do (src/ops/sources.ts).
       const sources = "rebind" in choice ? sourcesFor(decided ?? choice, this.sourceLookup(), []) : [];
       // A sketch keeps the placement its plane's or face's component had when it was picked (frames.ts): a rebind picks anew.
-      const placement = "rebind" in choice && owner?.command === "sketch.create" ? this.reboundPlacement(owner, (decided && "rebind" in decided ? decided : choice).rebind, ownerComp) : undefined;
-      const entryOf = (m: Meta): Entry => ({ kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), ...(sources.length ? { sources: json(sources) } : {}), ...(placement !== undefined ? { placement } : {}), intent: m.intent, operationId: m.operationId, at: this.stamp() });
+      if ("rebind" in choice && owner?.command === "sketch.create") {
+        const rebind = decided && "rebind" in decided ? decided.rebind : choice.rebind;
+        const placement = this.reboundPlacement(owner, rebind, ownerComp);
+        if (placement !== undefined) decided = { rebind, placement };
+      }
+      const entryOf = (m: Meta): Entry => ({ kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), ...(sources.length ? { sources: json(sources) } : {}), intent: m.intent, operationId: m.operationId, at: this.stamp() });
       const entry = entryOf(meta);
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
@@ -6493,9 +6497,10 @@ export class PilotCadOps implements CadOps {
           const rebind: EntityRef = { step: binding.step, role: mapped.role };
           const choice = { rebind };
           const recorded = sourcesFor(choice, look, []);
-          // The same body in the same component: a placement an earlier rebind recorded stands.
-          const placement = this.folded.resolutionPlacements?.get(key);
-          entries.push({ kind: "resolution", conflictKey: key, choice: json(choice), ...(recorded.length ? { sources: json(recorded) } : {}), ...(placement !== undefined ? { placement } : {}), ...(mapped.moved ? { match: "moved" as const } : {}), ...this.entryMeta(next()) });
+          // The same body in the same component: the placement the step, or an earlier rebind, recorded for it stands.
+          const pick = placedPick(s);
+          const placement = pick && refKey(pick.ref) === refKey(ref) ? pickedPlacement(this.folded, s, ref, pick.key) : undefined;
+          entries.push({ kind: "resolution", conflictKey: key, choice: json(choice), ...(placement !== undefined ? { decided: json({ rebind, placement }) } : {}), ...(recorded.length ? { sources: json(recorded) } : {}), ...(mapped.moved ? { match: "moved" as const } : {}), ...this.entryMeta(next()) });
           done.add(key);
           owner = s.stepId;
           if (mapped.moved) {

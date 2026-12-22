@@ -73,7 +73,7 @@ import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
-import { capturedProfileRel, commonAncestor, recordedFrame, sourceWorld, transformIn } from "./frames.js";
+import { capturedProfileRel, commonAncestor, pickedPlacement, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { dot, normalize, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -396,13 +396,6 @@ export type StepFileRead = StepRead & { readonly missing: number; readonly text:
 /** The measures kept per body for its places (measurePlaced): a part placed this often in one design is read in full
  *  without measuring it again; a place moved since falls out last-read first. */
 const PLACED_MEASURES = 1024;
-
-/** The placement recorded for the face or corner a step reads in another component: the step's own (`decided[key]`), or,
- *  when a rebind answered the reference, the one of that pick, which may be a third component's. */
-function pickedPlacement(folded: Folded, step: FoldedStep, ref: EntityRef, key: "placement" | "to_placement"): unknown {
-  const answer = folded.resolutions.get(conflictKey(step.stepId, ref));
-  return answer && "rebind" in answer ? answer.placement : step.decided?.[key];
-}
 
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
@@ -3600,10 +3593,7 @@ export class Replayer {
       // shape stays live. A construction plane of another component is read the same way.
       // A rebind to another component's plane or face recorded that component's placement: the one the sketch recorded is
       // of the reference it lost.
-      const key = conflictKey(step.stepId, face ?? onPlane!);
-      const answered = folded.resolutionPlacements;
-      const placement = answered?.has(key) ? answered.get(key) : step.decided?.["placement"];
-      const rel = this.pickedFrame(ctx, placement, comp, located.component, facePlanePath(p["plane"]));
+      const rel = this.pickedFrame(ctx, pickedPlacement(folded, step, face ?? onPlane!, "placement"), comp, located.component, facePlanePath(p["plane"]));
       frame = rel ? placeFrame(rel, own) : own;
     } else {
       const local = resolveFrame(p["plane"]);

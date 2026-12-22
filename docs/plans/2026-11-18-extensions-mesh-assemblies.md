@@ -1009,11 +1009,12 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       corner, `profile_frame` on an extrude, surface extrude, sweep or pipe as above. An
       amend keeps them unless it picks again (a sketch.create sending `plane`, a new `to` or
       `refs`, a new `sketch`, or a pipe's new `path_sketch`, for `profile_frame`), which records the placements as they stand
-      then; a step without one reads live. A rebind of the face or plane a sketch lies on records the
-      placement it reads on its `resolution` entry (`placement`, null for one read live; 2026-12-22),
-      which stands in for the sketch's own; a rebind without one keeps the sketch's. A rebind that gives a mirror or an extrude's To another face
-      or corner records that pick's placement, by the same rules, in the resolution's own `decided`
-      (2026-12-22), since the new one may be of a third component.
+      then; a step without one reads live. A rebind that gives a sketch another plane or face, or a
+      mirror or an extrude's To another face or corner, records that pick's placement, by the same
+      rules, in the resolution's own `decided` (`placement`; 2026-12-22), since the new one may be of
+      a third component. For a sketch it is null for one read live, and a rebind without one (an older
+      design's) keeps the sketch's own. The rebind a changed linked file writes keeps the placement
+      the step had.
     - **Writes:** the tool a step makes (a cut, join, hole, emboss or engrave) and a combine's
       tool bodies are moved into each target body's component (`ToolFrames::install`,
       `inv(W(target)) · W(tool)`), live; a hole at sketch points and an emboss with no face build

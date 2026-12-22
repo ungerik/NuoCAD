@@ -186,7 +186,7 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
       if (!str("stepId") || !obj("params") || !optObj("decided")) return bad("a requirement entry has a string stepId, a params object and an optional decided object");
       return e["check"] === undefined || (REQUIREMENT_CHECKS as readonly unknown[]).includes(e["check"]) ? null : bad(`a requirement's check is ${REQUIREMENT_CHECKS.join(" or ")}, or absent (rationale)`);
     case "resolution":
-      return str("conflictKey") && obj("choice") && optObj("decided") && (e["sources"] === undefined || Array.isArray(e["sources"])) && (e["match"] === undefined || e["match"] === "moved") && (e["placement"] === undefined || e["placement"] === null || Array.isArray(e["placement"])) ? null : bad("a resolution entry has a string conflictKey, a choice object, an optional decided object, an optional sources list, an optional match (moved) and an optional placement (12 numbers or null)");
+      return str("conflictKey") && obj("choice") && optObj("decided") && (e["sources"] === undefined || Array.isArray(e["sources"])) && (e["match"] === undefined || e["match"] === "moved") ? null : bad("a resolution entry has a string conflictKey, a choice object, an optional decided object, an optional sources list and an optional match (moved)");
     case "head":
       return Number.isInteger(e["to"]) ? null : bad("a head entry's `to` is an integer");
     default:
