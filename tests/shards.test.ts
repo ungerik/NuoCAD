@@ -3,10 +3,10 @@
 import { describe, expect, it } from "vitest";
 import type { TestSpecification, Vitest } from "vitest/node";
 import { isRecordedPart, shardOf, SuiteSequencer, type Shard } from "./shards.js";
-import { recordings } from "./sessions-recorded.js";
+import { PARTS as RECORDED, recordings } from "./sessions-recorded.js";
 
 const shards = (count: number): Shard[] => Array.from({ length: count }, (_, i) => ({ index: i + 1, count }));
-const PARTS = ["golden", "undo-runtime"].map((p) => `/repo/tests/sessions-${p}.test.ts`);
+const PARTS = Object.keys(RECORDED).map((p) => `/repo/tests/sessions-${p}.test.ts`);
 const OTHERS = ["sessions", "sketch", "mesh", "bridge", "hole", "words", "ui"].map((f) => `/repo/tests/${f}.test.ts`);
 const project = { name: "", config: { sequence: { groupOrder: 0 }, isolate: true } };
 const specs = [...OTHERS, ...PARTS].map((moduleId) => ({ moduleId, project }) as unknown as TestSpecification);

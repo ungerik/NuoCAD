@@ -21,11 +21,19 @@ ROOT=$(cd "$HERE/.." && pwd)
 # shellcheck source=lib/errors.sh
 . "$HERE/lib/errors.sh"
 
+# valid_shard <i>/<n>: two whole numbers, 1 ≤ i ≤ n. An empty one would otherwise run the whole suite.
+valid_shard() {
+  case "$1" in */*) ;; *) return 1 ;; esac
+  case "${1%%/*}" in ''|0*|*[!0-9]*) return 1 ;; esac
+  case "${1#*/}" in ''|0*|*[!0-9]*) return 1 ;; esac
+  [ "${1%%/*}" -le "${1#*/}" ]
+}
+
 LANE=all INTEGRATION=no REPO="" SHARD=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --unit|--docs|--fixtures|--all|--vitest|--no-vitest) LANE=${1#--}; shift ;;
-    --shard) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "--shard takes <i>/<n>"; SHARD=$2; shift 2 ;;
+    --shard) { [ $# -ge 2 ] && valid_shard "$2"; } || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]" "--shard takes <i>/<n>, i from 1 to n"; SHARD=$2; shift 2 ;;
     --bench) LANE=bench; shift; break ;;
     --integration) INTEGRATION=yes; shift ;;
     --repo) [ $# -ge 2 ] || usage_fail "usage: scripts/test.sh [--unit|--docs|--fixtures|--all|--vitest [--shard <i>/<n>]|--no-vitest|--bench [args]] [--integration --repo <path>]"; REPO=$2; shift 2 ;;

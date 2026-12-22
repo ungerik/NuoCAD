@@ -71,7 +71,7 @@ export function designDiff(want: Fingerprint, got: Fingerprint): string[] {
 
 /** What a check of one recording is: its test title, and the test, which reads the recording at `file` itself. `when`
  *  says which recordings it has something to check on: a calls file to record again, a step the final design left out. */
-interface Check {
+export interface Check {
   readonly title: string;
   readonly when?: (file: string) => boolean;
   readonly run: (file: string) => void;
@@ -81,10 +81,16 @@ interface Check {
 const callsOf = (file: string) => file.replace(/\.nuocad$/, ".calls.json");
 
 /** Whether the log holds steps its final design is not built from (undone, or on a branch left behind). Without any, the
- *  path is the whole log, which the backwards check builds cold against the same golden entry. */
+ *  path is the whole log, which the backwards check builds cold against the same golden entry. A recording that does not
+ *  load gets the check, which then fails under its name: thrown here, while vitest collects the tests, the error would
+ *  take every other recording's checks in the file with it. */
 function leftSteps(file: string): boolean {
-  const { log } = load(file);
-  return historyOf(log.entries, "path").length < log.entries.length;
+  try {
+    const { log } = load(file);
+    return historyOf(log.entries, "path").length < log.entries.length;
+  } catch {
+    return true;
+  }
 }
 
 /** Every check every recording gets, by kind (the table in the header). */

@@ -7,7 +7,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 S="$ROOT/scripts"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-fixtures.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT INT TERM
+# An early end waits for the background cases (expect_later): they still write below $TMP.
+trap 'wait; rm -rf "$TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 PASS=0 FAIL=0
 
 # expect <name> <expected-exit> <stderr-substring> -- command...
@@ -218,6 +221,9 @@ done
 # is accepted, and ignored or applied, on a lane that promises every test; why_new=--shard is new (CI's jobs, 2026-12-22);
 # seam=none; no_claim=the split itself (tests/shards.test.ts).
 expect "test.sh: --shard without --vitest exits 2" 2 "--shard needs --vitest" -- "$S/test.sh" --all --shard 1/4
+for share in "" 4 0/4 5/4 1/x; do
+  expect "test.sh: --shard \"$share\" exits 2" 2 "--shard takes <i>/<n>" -- "$S/test.sh" --vitest --shard "$share"
+done
 # Value: protects=what follows test.sh --bench reaches the runner, and its wrong usage exits 2 before a case runs;
 # fails_when=the stage turns a usage error into exit 1, or drops an argument; why_new=the loop above checks test.sh's own
 # flags; seam=none; no_claim=the cases themselves (scripts/test.sh --bench).

@@ -3,7 +3,7 @@
 // NUOCAD_BENCH_CASE names the record.
 
 import { describe, it } from "vitest";
-import { CHECKS, type CheckKind } from "../sessions-recorded.js";
+import { CHECKS, type Check } from "../sessions-recorded.js";
 import { casesIn, CORE, describeCase, describeScorer, OPTIONAL, recordingOf } from "./checks.js";
 
 const id = process.env["NUOCAD_BENCH_CASE"] ?? "";
@@ -12,9 +12,8 @@ if (!dir) throw new Error(`NUOCAD_BENCH_CASE names no case: ${JSON.stringify(id)
 const file = recordingOf(dir, id);
 
 describeCase(dir, id);
-// The recorded-session checks, which every session in tests/sessions/ gets. Every case is made from a calls file, so
-// each kind applies.
+// The recorded-session checks, as a session in tests/sessions/ gets them: each kind that applies to the recording.
 describe("recorded session", () => {
-  for (const kind of Object.keys(CHECKS) as CheckKind[]) it(CHECKS[kind].title, () => CHECKS[kind].run(file));
+  for (const check of Object.values<Check>(CHECKS)) if (!check.when || check.when(file)) it(check.title, () => check.run(file));
 });
 describe("scorer", () => describeScorer(id));
