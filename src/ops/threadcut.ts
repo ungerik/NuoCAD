@@ -41,7 +41,7 @@ export const THREAD_REFUSED_KEYS: Readonly<Record<string, string>> = {
   up_to: "absent: a thread up to a face or a plane is not ported yet; give length",
   ease_out: "absent: a runout is not ported yet; the groove stops square where the thread ends",
   ease_in: "absent: a thread's start runs off its free end",
-  tip: "absent: a chamfered tip is not ported yet; the thread cuts the part's end as it is",
+  tip: "absent: a chamfered tip is not ported yet; chamfer the edge at the part's end with solid.chamfer before the thread",
   chamfer_angle: "absent: a chamfered tip is not ported yet",
   chamfer_depth: "absent: a chamfered tip is not ported yet",
   steep_flank: "absent: buttress threads are not ported yet (the series are ISO metric, UNC, UNF, G and Rp)",
