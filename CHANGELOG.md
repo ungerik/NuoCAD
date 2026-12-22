@@ -14,8 +14,10 @@ auto_project_face, `browser.rs` redefine_in_place, `prefs/sketch.rs`).
   The outline is linked: it follows the body, and one Undo takes it back with the sketch.
 - **What is built on the sketch takes what was drawn.** Extrude's default region is the drawn one. An engrave, a surface
   trim or a hole that names no curves or points leaves the outline out, a bore the body gains later included, unless the
-  sketch holds nothing else. The outline's step says so (`outline`, a new option of `sketch.project`, NuoCAD's own); a
-  face projected by hand counts as drawn for these three, as before.
+  sketch holds nothing else; so do they with a body's edge or corner that a constraint or dimension names. The outline's
+  step says so (`outline`, a new option of `sketch.project`, NuoCAD's own), and `sketch.inspect` marks such links
+  `reference`. A face projected by hand counts as drawn for these three, as before, and so does everything in designs
+  saved before.
 - **For agents:** `sketch.create` takes `project_edges: true` and replies with the link (`projected`). Its default is off,
   unlike upstream's, so calls and scripts written before draw into an empty sketch as they did.
 - **In the history** the outline is a `sketch.project` step of its own, so designs saved before are unchanged. An outline

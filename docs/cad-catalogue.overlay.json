@@ -24428,6 +24428,11 @@
                   "type": "integer",
                   "x-kind": "integer",
                   "description": "the index of the reference in that step's refs"
+                },
+                "reference": {
+                  "const": true,
+                  "x-kind": "literal",
+                  "description": "the geometry is there to draw against (the outline of the sketch's face, or an edge or corner a constraint or dimension names): an engrave, a surface trim or a hole that names no curves or points leaves it out while anything else is drawn"
                 }
               },
               "required": [

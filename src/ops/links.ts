@@ -9,7 +9,7 @@
 
 import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } from "../kernel/types.js";
 import { conflictKey, isRefPath, MAX_REF_PATH, type EntityRef } from "../log/document.js";
-import { addLink, breakLink, geometryPresent, markOutline, type LinkGeom, type LinkKind } from "../sketch/link.js";
+import { addLink, breakLink, geometryPresent, markReference, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
 import { cross, dot, sub } from "../geom/vec3.js";
@@ -225,6 +225,7 @@ export function projectOperands(command: string, p: Record<string, unknown>, m: 
     let made;
     try {
       made = addLink(m, "project", refJson(r), g, i);
+      markReference(m, [made.link], true);
     } catch (e) {
       throw new RangeError(`${describeRef(r)}: ${errorText(e)}`);
     }
@@ -692,7 +693,7 @@ export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: Sk
     }
     added++;
     if (p["construction"] === true) for (const id of made.curves) curveById(m, id).construction = true;
-    if (command === "sketch.project" && p["outline"] === true) markOutline(m, [made.link], true);
+    if (command === "sketch.project" && p["outline"] === true) markReference(m, [made.link], true);
     if (p["projection_link"] === false) breakLink(m, made.link);
   });
   if (!added) throw new RangeError(`already ${kind === "intersect" ? "intersected" : "projected"} into this sketch: ${present.join(", ")}`);

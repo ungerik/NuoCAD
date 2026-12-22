@@ -5,6 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 import { COMMITTED_LIMIT, PilotCadOps, type CadOps, type SketchView } from "../src/ops/cadops.js";
+import { REGISTRY } from "../src/ops/commands/index.js";
+import { sketchHolePoints } from "../src/ops/hole.js";
+import type { SketchModel } from "../src/sketch/model.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const face = (step: string, role = "top") => ({ face: { step, role } });
@@ -429,10 +432,10 @@ describe("features that name nothing on a sketch with an outline", () => {
     expect(outline.params["outline"]).toBe(true);
     const ids = linked(view(ops, sketch)).map((c) => c.id);
     must(ops.amend(outline.stepId, { outline: false }, meta(ops, "drawn geometry from now on")));
-    expect(view(ops, sketch).links!.map((l) => l.outline)).toEqual([undefined]);
+    expect(view(ops, sketch).links!.map((l) => l.reference)).toEqual([undefined]);
     expect(linked(view(ops, sketch)).map((c) => c.id)).toEqual(ids);
     must(ops.amend(outline.stepId, { outline: true }, meta(ops, "the outline again")));
-    expect(view(ops, sketch).links!.map((l) => l.outline)).toEqual([true]);
+    expect(view(ops, sketch).links!.map((l) => l.reference)).toEqual([true]);
     expectClose(24000 - volume(ops, "Box"), round, 1e-6);
   });
 
@@ -441,7 +444,7 @@ describe("features that name nothing on a sketch with an outline", () => {
     must(ops.sketch.line({ points: [[10, 15], [30, 15]] }, meta(ops, "a line")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.sketch.redefine({ sketch, plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "off the face")));
-    expect(view(ops, sketch).links!.map((l) => l.outline)).toEqual([true]);
+    expect(view(ops, sketch).links!.map((l) => l.reference)).toEqual([true]);
     must(ops.execute("solid.engrave", { sketch, tool: V90 }, meta(ops, "engrave")));
     expectClose(24000 - volume(ops, "Box"), engraved("none"), 1e-6);
     must(ops.undo(meta(ops, "no engraving")));
@@ -476,5 +479,64 @@ describe("features that name nothing on a sketch with an outline", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     expect(linked(view(ops, sketch))).toHaveLength(5);
     expectClose(24000 - volume(ops, "Box"), Math.PI * (16 + 4) * 20, 1e-3);
+  });
+
+  /** A plate with a 6 mm bore, and on its top a line and a hole site 24 mm from the bore's rim, which the dimension names
+   *  as the body's edge. */
+  function besideABore() {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 30] }, meta(ops, "the plate")));
+    const bore = must(ops.sketch.circleCenter({ center: [10, 10], radius: 3 }, meta(ops, "a bore"))).created!.curves[0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const plate = must(ops.solid.extrude({ distance: 20, name: "Box" }, meta(ops, "the plate"))).feature;
+    const { feature: sketch } = must(ops.sketch.create({ plane: face(plate), project_edges: true }, meta(ops, "on the top")));
+    const site = must(ops.sketch.point({ point: [30, 20] }, meta(ops, "a hole site"))).created!.points[0]!;
+    const line = must(ops.sketch.line({ points: [[5, 25], [20, 25]] }, meta(ops, "a groove"))).created!.curves;
+    const rim = { edge: { step: plate, role: `side:${bore}|top` } };
+    const dimension = must(ops.sketch.dimension({ entities: [site, rim], value: 24 }, meta(ops, "24 from the bore"))).feature;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    return { ops, plate, sketch, site, line, dimension };
+  }
+
+  it("leaves out a body's edge a dimension names: a hole does not widen the bore it is measured from", () => {
+    const { ops, sketch, line, dimension } = besideABore();
+    const links = () => view(ops, sketch).links!.map((l) => l.reference);
+    expect(links()).toEqual([true, true]);
+    const before = volume(ops, "Box");
+    must(ops.solid.hole({ sketch, diameter: 8 }, meta(ops, "one hole")));
+    expectClose(before - volume(ops, "Box"), Math.PI * 16 * 20, 1e-3);
+    must(ops.undo(meta(ops, "no hole")));
+    must(ops.execute("solid.engrave", { sketch, tool: V90 }, meta(ops, "the default")));
+    const byDefault = volume(ops, "Box");
+    must(ops.undo(meta(ops, "no groove")));
+    must(ops.execute("solid.engrave", { sketch, tool: V90, curves: line }, meta(ops, "the line")));
+    expectClose(byDefault, volume(ops, "Box"), 1e-6);
+    must(ops.amend(dimension, { value: 23 }, meta(ops, "23 from the bore")));
+    expect(links()).toEqual([true, true]);
+    // What a read answers fits the schema it publishes.
+    expect(REGISTRY.get("sketch.inspect")!.result!.check(must(ops.read("sketch.inspect", { sketch })), "")).toBeNull();
+  });
+
+  it("keeps such an edge drawn in a design saved before it was marked, also when its dimension is amended", () => {
+    const { ops, plate, sketch, dimension } = besideABore();
+    must(ops.solid.hole({ sketch, diameter: 8 }, meta(ops, "a hole")));
+    const entries = ops.entries().map((e) => structuredClone(e.entry));
+    for (const e of entries) if (e.kind === "op" && e.stepId === dimension) for (const l of (e.decided!["sketch"] as unknown as { links: { reference?: true }[] }).links) delete l.reference;
+    const old = PilotCadOps.fromEntries(kernel, solver, entries);
+    const both = Math.PI * (16 + 16) * 20; // the hole, and the bore widened to it
+    expectClose(24000 - volume(old, "Box"), both, 1e-3);
+    must(old.amend(dimension, { value: 23 }, meta(old, "a value")));
+    expect(view(old, sketch).links!.map((l) => l.reference)).toEqual([true, undefined]);
+    must(old.amend(dimension, { entities: [view(old, sketch).points.find((p) => p.link === undefined && p.id !== "origin")!.id, { edge: { step: plate, role: "side:l1|top" } }], value: 18 }, meta(old, "from another edge")));
+    expect(view(old, sketch).links!.map((l) => l.reference)).toEqual([true, undefined]);
+  });
+
+  it("drills a point held on a body's corner once", () => {
+    const { ops, plate, sketch } = onTop();
+    const own = must(ops.sketch.point({ point: [35, 25] }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.constraintCoincident({ a: own, b: { vertex: { step: plate, role: "bottom|side:l2|side:l3" } } }, meta(ops, "over the corner")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(sketchHolePoints(view(ops, sketch) as unknown as SketchModel)).toEqual([own]);
   });
 });

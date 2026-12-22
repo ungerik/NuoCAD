@@ -135,29 +135,29 @@ export function linkParts(m: SketchModel, id: string): LinkMade {
   return { link: id, curves: m.curves.filter((c) => c.link === id).map((c) => c.id), points: m.points.filter((p) => p.link === id).map((p) => p.id) };
 }
 
-/** Marks links `ids` as the outline of the sketch's face, or takes the mark off. */
-export function markOutline(m: SketchModel, ids: readonly string[], on: boolean): void {
+/** Marks links `ids` as reference geometry to draw against (SketchLink.reference), or takes the mark off. */
+export function markReference(m: SketchModel, ids: readonly string[], on: boolean): void {
   if (!ids.length) return;
   m.links = linksOf(m).map((l) => {
     if (!ids.includes(l.id)) return l;
-    const { outline: _was, ...rest } = l;
+    const { reference: _was, ...rest } = l;
     void _was;
-    return on ? { ...rest, outline: true as const } : rest;
+    return on ? { ...rest, reference: true as const } : rest;
   });
 }
 
-/** The links that hold the outline of the sketch's face. */
-export function outlineLinks(m: { readonly links?: readonly SketchLink[] }): ReadonlySet<string> {
-  return new Set((m.links ?? []).filter((l) => l.outline).map((l) => l.id));
+/** The links whose geometry is there to draw against. */
+export function referenceLinks(m: { readonly links?: readonly SketchLink[] }): ReadonlySet<string> {
+  return new Set((m.links ?? []).filter((l) => l.reference).map((l) => l.id));
 }
 
 /** The curves a feature that names none takes (an engrave, a trim by a sketch): what is not construction geometry, without
- *  the outline of the sketch's face unless that is all there is, as an extrude takes its profiles (profiles.ts
- *  takenProfiles). */
+ *  what is there to draw against (SketchLink.reference) unless that is all there is, as an extrude takes its profiles
+ *  (profiles.ts takenProfiles). */
 export function featureCurves(m: { readonly curves: readonly SketchCurve[]; readonly links?: readonly SketchLink[] }): SketchCurve[] {
   const all = m.curves.filter((c) => !c.construction);
-  const outline = outlineLinks(m);
-  const own = all.filter((c) => c.link === undefined || !outline.has(c.link));
+  const reference = referenceLinks(m);
+  const own = all.filter((c) => c.link === undefined || !reference.has(c.link));
   return own.length ? own : all;
 }
 

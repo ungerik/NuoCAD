@@ -46,7 +46,7 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
-import { featureCurves, freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
+import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
@@ -3058,6 +3058,9 @@ export class Replayer {
       const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
       const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : params, target.model, solve, read, redundant, owner, target.frame);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
+      // An amended constraint's or dimension's links count as they did when it landed: in a design saved before they were
+      // marked, as drawn. A sketch.project says it in its params.
+      if (command !== "sketch.project") for (const l of prior?.links ?? []) markReference(target.model, [l.id], l.reference === true);
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
     };

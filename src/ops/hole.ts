@@ -9,7 +9,7 @@
 import type { Frame, ProfileLoop, ProfileSegment, Vec2, Vec3 } from "../kernel/types.js";
 import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { cross, normalize } from "../geom/vec3.js";
-import { outlineLinks } from "../sketch/link.js";
+import { referenceLinks } from "../sketch/link.js";
 import { MODEL_RANGE_MM, type SketchModel } from "../sketch/model.js";
 import {
   checkTapDrill,
@@ -717,12 +717,12 @@ export function sketchHolePoints(model: SketchModel): string[] {
   }
 
   const sites = model.points.filter((pt) => !excluded.has(pt.id));
-  // NuoCAD's own: the bores in the outline of the sketch's face (sketch.project's `outline`) are holes already. They are no
-  // sites while there are others, so one bored later is not drilled by a hole that names no points; a circle drawn on a
-  // bore's centre makes it one.
-  const outline = outlineLinks(model);
+  // NuoCAD's own: the bores in what is there to draw against (SketchLink.reference: the outline of the sketch's face, a rim
+  // a dimension names) are holes already. They are no sites while there are others, so one bored later is not drilled by a
+  // hole that names no points; a circle drawn on a bore's centre makes it one.
+  const reference = referenceLinks(model);
   const drawnCentres = new Set(model.curves.flatMap((c) => ((c.type === "circle" || c.type === "ellipse") && c.link === undefined ? [c.center] : [])));
-  const own = sites.filter((pt) => pt.link === undefined || !outline.has(pt.link) || drawnCentres.has(pt.id));
+  const own = sites.filter((pt) => pt.link === undefined || !reference.has(pt.link) || drawnCentres.has(pt.id));
   return (own.length ? own : sites).map((pt) => pt.id);
 }
 
