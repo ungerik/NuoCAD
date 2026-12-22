@@ -1,0 +1,297 @@
+// solid.chamfer (upstream's, at b01cd951): the three sizes, which face the first distance is along, the tangent chain, the
+// roles its bevels get, what it refuses, and how it follows an amend. Volumes and normals are analytic: a bevel with legs
+// a and b along an edge of length L between square faces takes a·b·L/2 off.
+
+import { describe, expect, it } from "vitest";
+import { MAX_FILLET_REFS, PilotCadOps } from "../src/ops/cadops.js";
+import { firstFaces, type ChainEdge } from "../src/kernel/chamferSides.js";
+import type { SolidChamferParams } from "../src/ops/chamfer.js";
+import type { EntityRef } from "../src/log/document.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+const BOX_V = 40 * 30 * 20;
+const newOps = () => new PilotCadOps(kernel, solver);
+const volume = (ops: PilotCadOps, body = "Box") => must(ops.inspect.measure({ body })).bodies[0]!.measures.volume_mm3;
+const chamfer = (ops: PilotCadOps, params: SolidChamferParams) => ops.solid.chamfer(params, meta(ops, "break the edge"));
+const topologyOf = (ops: PilotCadOps, step: string) => ops.getState().steps.find((s) => s.stepId === step)!.topology!;
+/** The edge between two faces of a step, whichever way round its role names them. */
+const edge = (ops: PilotCadOps, step: string, a: string, b: string): { step: string; role: string } => {
+  const e = topologyOf(ops, step).edges.find((x) => x.role === `${a}|${b}` || x.role === `${b}|${a}`);
+  if (!e) throw new Error(`no edge ${a}|${b} among ${topologyOf(ops, step).edges.map((x) => x.role).join(", ")}`);
+  return { step, role: e.role };
+};
+const normalOf = (ops: PilotCadOps, step: string, role: string) => topologyOf(ops, step).faces.find((f) => f.role === role)?.normal ?? null;
+const unit = (v: number[]) => v.map((x) => x / Math.hypot(...v));
+
+function boxed() {
+  const ops = newOps();
+  const { sketch, rect, extrude } = box(ops);
+  return { ops, base: extrude.feature!, sketch: sketch.feature!, rect: rect.feature! };
+}
+
+describe("solid.chamfer sizes", () => {
+  it("cuts an equal chamfer and names its face after the edge", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    const r = must(chamfer(ops, { edges: [e], distance: 2 }));
+    expect(r.evaluation.status).toBe("ok");
+    expectClose(volume(ops), BOX_V - (2 * 2 * 40) / 2);
+    const faces = topologyOf(ops, r.feature!).faces.map((f) => f.role).sort();
+    expect(faces).toEqual(["bottom", "side:l1", "side:l2", "side:l3", "side:l4", "top", `${r.feature}:blend(${e.role})`].sort());
+    expectClose(normalOf(ops, r.feature!, `${r.feature}:blend(${e.role})`), unit([0, -1, 1]));
+  });
+
+  it("measures the first distance along the face that faces up most, and along the other with flip", () => {
+    for (const [flip, legs] of [[undefined, [2, 5]], [false, [2, 5]], [true, [5, 2]]] as const) {
+      const { ops, base } = boxed();
+      const e = edge(ops, base, "top", "side:l1");
+      const r = must(chamfer(ops, { edges: [e], distance: 2, distance2: 5, ...(flip === undefined ? {} : { flip }) }));
+      expectClose(volume(ops), BOX_V - (2 * 5 * 40) / 2);
+      // legs: how far along the top, then down the side.
+      expectClose(normalOf(ops, r.feature!, `${r.feature}:blend(${e.role})`), unit([0, -legs[1], legs[0]]));
+    }
+  });
+
+  it("takes the side over the bottom, which faces down", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "bottom", "side:l1");
+    const r = must(chamfer(ops, { edges: [e], distance: 2, distance2: 5 }));
+    // 2 up the side, 5 along the bottom.
+    expectClose(normalOf(ops, r.feature!, `${r.feature}:blend(${e.role})`), unit([0, -2, -5]));
+  });
+
+  it("cuts at an angle to the first face", () => {
+    for (const angle of [30, 45, 60]) {
+      const { ops, base } = boxed();
+      const e = edge(ops, base, "top", "side:l1");
+      const down = 2 * Math.tan((angle * Math.PI) / 180);
+      const r = must(chamfer(ops, { edges: [e], distance: 2, angle }));
+      expectClose(volume(ops), BOX_V - (2 * down * 40) / 2);
+      expectClose(normalOf(ops, r.feature!, `${r.feature}:blend(${e.role})`), unit([0, -down, 2]));
+    }
+  });
+
+  it("chamfers every edge of the body with {all}", () => {
+    const { ops, base } = boxed();
+    const r = must(chamfer(ops, { edges: { all: base }, distance: 1 }));
+    // 12 edges, 8 corners: 6 faces and 12 bevels, and a triangle at each corner.
+    expect(topologyOf(ops, r.feature!).faces.length).toBe(26);
+    expect(topologyOf(ops, r.feature!).faces.filter((f) => f.role.startsWith("face:"))).toEqual([]);
+    const v = volume(ops)!;
+    expect(v).toBeGreaterThan(BOX_V - (4 * (40 + 30 + 20)) / 2);
+    expect(v).toBeLessThan(BOX_V - (4 * (38 + 28 + 18)) / 2);
+  });
+
+  it("chamfers a cylinder's rim", () => {
+    const ops = newOps();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "the pin")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const ex = must(ops.solid.extrude({ distance: 30, name: "Pin" }, meta(ops, "length")));
+    const rim = topologyOf(ops, ex.feature!).edges.find((x) => x.role.includes("top"))!;
+    must(chamfer(ops, { edges: [{ step: ex.feature!, role: rim.role }], distance: 1, distance2: 3 }));
+    // The rim's ring 3 mm high: the cylinder less the cone frustum from r 10 to r 9.
+    expectClose(volume(ops, "Pin"), Math.PI * (100 * 27 + (3 * (100 + 90 + 81)) / 3));
+  });
+
+  it("takes expressions, and follows the parameter they read", () => {
+    const { ops, base } = boxed();
+    must(ops.execute("parameters.add", { name: "lead", expression: "2 mm" }, meta(ops, "the lead-in")));
+    must(chamfer(ops, { edges: [edge(ops, base, "top", "side:l1")], distance: "lead", distance2: "lead * 2" }));
+    expectClose(volume(ops), BOX_V - (2 * 4 * 40) / 2);
+    must(ops.execute("parameters.change", { name: "lead", expression: "3 mm" }, meta(ops, "longer")));
+    expectClose(volume(ops), BOX_V - (3 * 6 * 40) / 2);
+  });
+});
+
+describe("solid.chamfer tangent chains", () => {
+  /** The box with its four upright edges rounded, so its top edges run on into each other. */
+  function rounded() {
+    const { ops, base } = boxed();
+    const upright = [["side:l1", "side:l2"], ["side:l2", "side:l3"], ["side:l3", "side:l4"], ["side:l1", "side:l4"]].map(([a, b]) => edge(ops, base, a!, b!));
+    const round = must(ops.solid.fillet({ edges: upright, radius: 5 }, meta(ops, "round the corners"))).feature!;
+    return { ops, round };
+  }
+
+  it("follows the edges that run smoothly on, naming each bevel after its own edge", () => {
+    for (const tangent_chain of [undefined, true] as const) {
+      const { ops, round } = rounded();
+      const r = must(chamfer(ops, { edges: [edge(ops, round, "top", "side:l1")], distance: 2, distance2: 1, ...(tangent_chain ? { tangent_chain } : {}) }));
+      const bevels = topologyOf(ops, r.feature!).faces.filter((f) => f.role.startsWith(`${r.feature}:blend(`));
+      expect(bevels.length).toBe(8);
+      expect(new Set(bevels.map((f) => f.role)).size).toBe(8);
+      expect(topologyOf(ops, r.feature!).faces.filter((f) => f.role.startsWith("face:"))).toEqual([]);
+      // 2 mm along the top all the way round, so it is the same outline inset by 2: 36 × 26 with corners of 3.
+      const top = topologyOf(ops, r.feature!).edges.filter((x) => x.role.startsWith("top|") || x.role.endsWith("|top"));
+      expect(Math.min(...top.map((x) => x.midpoint[0]))).toBeCloseTo(2, 6);
+      expect(Math.min(...top.map((x) => x.midpoint[1]))).toBeCloseTo(2, 6);
+    }
+  });
+
+  it("gives the same body from any edge of the chain, and from two of them", () => {
+    const volumes = [["side:l1"], ["side:l2"], ["side:l1", "side:l3"]].map((sides) => {
+      const { ops, round } = rounded();
+      must(chamfer(ops, { edges: sides.map((s) => edge(ops, round, "top", s)), distance: 2, distance2: 1 }));
+      return volume(ops)!;
+    });
+    expectClose(volumes[1]!, volumes[0]!);
+    expectClose(volumes[2]!, volumes[0]!);
+  });
+
+  it("refuses an edge its faces meet smoothly along, by name", () => {
+    const { ops, round } = rounded();
+    const smooth = topologyOf(ops, round).edges.find((x) => x.role.includes("side:l1") && x.role.includes("blend(") && !x.role.includes("top") && !x.role.includes("bottom"))!;
+    const r = must(chamfer(ops, { edges: [edge(ops, round, "top", "side:l1"), { step: round, role: smooth.role }], distance: 1 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("takes no chamfer");
+  });
+});
+
+describe("solid.chamfer refusals", () => {
+  it("refuses bad params before anything lands, naming the key", () => {
+    const { ops, base } = boxed();
+    const edges = [edge(ops, base, "top", "side:l1")];
+    const at = ops.getState().revision;
+    const no = (p: Record<string, unknown>, text: string) => expect(refused(ops.execute("solid.chamfer", { edges, distance: 2, ...p }, meta(ops, "refused")), "BadParams").what).toContain(text);
+    no({ distance: 0 }, "/distance");
+    no({ distance: -1 }, "/distance");
+    no({ distance2: 0 }, "/distance2");
+    no({ distance2: 1, angle: 45 }, "`distance2` or `angle`, not both");
+    for (const angle of [0, 180, -30, Number.NaN]) no({ angle }, "/angle");
+    no({ flip: "yes" }, "/flip");
+    no({ tangent_chain: false }, "/tangent_chain");
+    no({ body: "Box" }, "/body");
+    no({ name: "Lead-in" }, "/name");
+    no({ radius: 2 }, "/radius");
+    no({ edges: [] }, "/edges");
+    no({ edges: [[20, 0, 20]] }, "/edges");
+    no({ edges: [edges[0], edges[0]] }, "each edge once");
+    no({ edges: Array.from({ length: MAX_FILLET_REFS + 1 }, () => edges[0]) }, "at most");
+    refused(chamfer(ops, { edges: [{ step: base, role: "top|side:l9" }], distance: 1 }), "UnresolvedReference");
+    expect(ops.getState().revision).toBe(at);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "open")));
+    refused(chamfer(ops, { edges, distance: 1 }), "Disabled");
+  });
+
+  it("fails a chamfer that does not fit, naming its edge, and is repaired by an amend", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    const r = must(chamfer(ops, { edges: [edge(ops, base, "bottom", "side:l3"), e], distance: 2, distance2: 25 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("does not fit at");
+    must(ops.amend(r.feature!, { distance2: 5 }, meta(ops, "it has to fit")));
+    expectClose(volume(ops), BOX_V - 2 * 200);
+  });
+
+  it("refuses an oversized chamfer of a rim, which OCCT builds crossing itself", () => {
+    const ops = newOps();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "the pin")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const ex = must(ops.solid.extrude({ distance: 30, name: "Pin" }, meta(ops, "length")));
+    const rim = topologyOf(ops, ex.feature!).edges.find((x) => x.role.includes("top"))!;
+    const r = must(chamfer(ops, { edges: [{ step: ex.feature!, role: rim.role }], distance: 11 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("does not fit");
+  });
+});
+
+describe("solid.chamfer in the timeline", () => {
+  it("switches its size through amends, and undo and redo restore it", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    const c = must(chamfer(ops, { edges: [e], distance: 2, distance2: 5 })).feature!;
+    refused(ops.amend(c, { angle: 30 }, meta(ops, "both sizes")), "BadParams");
+    must(ops.amend(c, { distance2: null, angle: 45 }, meta(ops, "by angle")));
+    expectClose(volume(ops), BOX_V - 80);
+    must(ops.undo(meta(ops, "back")));
+    expectClose(volume(ops), BOX_V - 200);
+    must(ops.redo(meta(ops, "again")));
+    expectClose(volume(ops), BOX_V - 80);
+    must(ops.retract(c, meta(ops, "no chamfer")));
+    expectClose(volume(ops), BOX_V);
+  });
+
+  it("follows its edge when the body under it changes, and later steps use its bevel's edges", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    const c = must(chamfer(ops, { edges: [e], distance: 4 })).feature!;
+    const bevel = `${c}:blend(${e.role})`;
+    const f = must(ops.solid.fillet({ edges: [edge(ops, c, "top", bevel)], radius: 1 }, meta(ops, "soften the bevel")));
+    expect(f.evaluation.status).toBe("ok");
+    must(ops.amend(base, { distance: 30 }, meta(ops, "taller")));
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    expect(volume(ops)!).toBeLessThan(40 * 30 * 30 - 320);
+    must(ops.amend(c, { edges: [edge(ops, base, "top", "side:l3")] }, meta(ops, "the other side")));
+    expect(ops.getState().steps.find((s) => s.stepId === f.feature)!.status).toBe("conflict");
+  });
+
+  it("chamfers a filleted body and fillets a chamfered one, by edges of either", () => {
+    const { ops, base } = boxed();
+    const f = must(ops.solid.fillet({ edges: [edge(ops, base, "side:l1", "side:l2")], radius: 5 }, meta(ops, "round"))).feature!;
+    const c = must(chamfer(ops, { edges: [edge(ops, base, "bottom", "side:l3")], distance: 1 })).feature!;
+    expectClose(volume(ops), BOX_V - 20 - 20 * (25 - (Math.PI * 25) / 4));
+    expect(must(ops.solid.fillet({ edges: [edge(ops, c, "side:l3", "side:l4")], radius: 2 }, meta(ops, "round"))).evaluation.status).toBe("ok");
+    expect(f).not.toBe(c);
+  });
+
+  it("asks for an edge that is gone, and takes the one a rebind names", () => {
+    const { ops, base } = boxed();
+    const first = edge(ops, base, "top", "side:l1"), third = edge(ops, base, "top", "side:l3");
+    const a = must(chamfer(ops, { edges: [first], distance: 4 })).feature!;
+    const b = must(chamfer(ops, { edges: [edge(ops, a, "top", `${a}:blend(${first.role})`)], distance: 0.5 })).feature!;
+    must(ops.amend(a, { edges: [third] }, meta(ops, "the other side")));
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === b)!;
+    must(ops.resolve(conflict.conflictKey, { rebind: edge(ops, a, "top", `${a}:blend(${third.role})`) }, meta(ops, "its edge now")));
+    expect(ops.getState().steps.find((s) => s.stepId === b)!.status).toBe("ok");
+  });
+
+  it("keeps an index pick on the edge it named, and never builds on itself", () => {
+    const { ops, base } = boxed();
+    const index = topologyOf(ops, base).edges.find((x) => x.role === edge(ops, base, "top", "side:l1").role)!.index;
+    const c = must(chamfer(ops, { edges: [{ step: base, index }], distance: 2, distance2: 5 })).feature!;
+    expect(ops.foldedSteps().find((s) => s.stepId === c)!.picks).toEqual([edge(ops, base, "top", "side:l1")]);
+    refused(ops.amend(c, { edges: { all: c } }, meta(ops, "on itself")), "BadParams");
+  });
+
+  it("replays from its log to the same body", () => {
+    const { ops, base } = boxed();
+    must(chamfer(ops, { edges: { all: base }, distance: 1, angle: 40 }));
+    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(volume(again), volume(ops)!);
+    expect(again.getState().steps.at(-1)!.topology!.faces.map((f) => f.role)).toEqual(ops.getState().steps.at(-1)!.topology!.faces.map((f) => f.role));
+  });
+});
+
+describe("the face the first distance is along", () => {
+  const names = ["a", "b", "c", "d"];
+  const role = (k: number) => names[k]!;
+  const e = (faces: [number, number], up: [number, number] = [0, 0], picked = true): ChainEdge => ({ faces, up, picked });
+
+  it("is the one that leans up more, by the chain's first picked edge that says", () => {
+    expect(firstFaces([[e([0, 1], [0, 1])]], false, role)).toEqual([{ edge: 0, face: 1 }]);
+    expect(firstFaces([[e([0, 1], [0, 1])]], true, role)).toEqual([{ edge: 0, face: 0 }]);
+    expect(firstFaces([[e([0, 1], [0, 1], false), e([1, 2], [0, 0]), e([2, 3], [1, 0])]], false, role)).toEqual([{ edge: 2, face: 2 }]);
+  });
+
+  it("goes by name in a tie, and stays on one side of the faces tied edges share", () => {
+    // The four upright edges of a box: a|b, b|c, c|d, d|a.
+    const ring = [[e([0, 1])], [e([1, 2])], [e([2, 3])], [e([3, 0])]];
+    const faces = firstFaces(ring, false, role).map((x) => x.face);
+    expect(faces[0]).toBe(0);
+    expect(firstFaces([[e([1, 0])]], false, role)[0]!.face).toBe(0);
+    expect(firstFaces(ring, true, role).map((x) => x.face)).toEqual(ring.map((c, k) => c[0]!.faces.find((f) => f !== faces[k])));
+    // Every face is the first face of both its edges, or of neither.
+    names.forEach((_, f) => expect(new Set(ring.flatMap((c, k) => (c[0]!.faces.includes(f) ? [faces[k] === f] : []))).size).toBe(1));
+  });
+
+  it("does so on a box: opposite sides are 2 mm in, the others 5", () => {
+    const { ops, base } = boxed();
+    const upright = [["side:l1", "side:l2"], ["side:l2", "side:l3"], ["side:l3", "side:l4"], ["side:l1", "side:l4"]].map(([a, b]) => edge(ops, base, a!, b!)) as EntityRef[];
+    const r = must(chamfer(ops, { edges: upright, distance: 2, distance2: 5 }));
+    expectClose(volume(ops), BOX_V - 4 * 5 * 20);
+    const top = topologyOf(ops, r.feature!).edges.filter((x) => x.role.includes("top") && x.role.includes("blend("));
+    // Every bevel runs 2 along x (l1 and l3 come first) and 5 along y.
+    for (const x of top) expectClose([Math.min(x.midpoint[0], 40 - x.midpoint[0]), Math.min(x.midpoint[1], 30 - x.midpoint[1])], [1, 2.5]);
+  });
+});

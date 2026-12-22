@@ -5112,13 +5112,14 @@ describe("replay edge cases found in review", () => {
       { rev: 1, t: 0, kind: "camera", camera: { target: [0, 0], yaw: "x" } },
       { rev: 1, t: 0, kind: "dialog", dialog: { kind: "fillet" } },
       { rev: 1, t: 0, kind: "dialog", dialog: { kind: "chamfer" } },
+      { rev: 1, t: 0, kind: "dialog", dialog: { kind: "nonsense" } },
       { rev: 1, t: 0, kind: "selection", selection: [{ kind: "nonsense" }] },
       { rev: 1, t: 0, kind: "teleport" },
       mid,
     ] as never);
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual([good, mid]);
-    expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
+    expect(dialogFields({ kind: "nonsense" } as never)).toEqual([]);
   });
 
   // Value: protects=recorded vertex, origin and axis selections and the Redefine and Intersect dialogs survive a save and

@@ -1,0 +1,29 @@
+{
+  "description": "solid.chamfer on a plate: an equal chamfer of an edge picked by its number, amended to two distances, then flipped, then to an angle; a rounded outline chamfered whole from one pick, with the first distance on the face that faces up; every edge of a second body; what it refuses; undo and redo.",
+  "calls": [
+    { "intent": "a sketch on the XY plane", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Outline" } } },
+    { "intent": "the outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [60, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Plate" } } },
+    { "intent": "both sizes at once", "refused": "BadParams", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": [{ "step": "$3", "role": "side:l1|top" }], "distance": 2, "distance2": 3, "angle": 30 } } },
+    { "intent": "only the picked edge", "refused": "BadParams", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": [{ "step": "$3", "role": "side:l1|top" }], "distance": 2, "tangent_chain": false } } },
+    { "intent": "an edge by its place", "refused": "BadParams", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": [[30, 0, 20]], "distance": 2 } } },
+    { "intent": "an edge the plate has not", "refused": "UnresolvedReference", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": [{ "step": "$3", "role": "side:l9|top" }], "distance": 2 } } },
+    { "intent": "an upright edge by its number", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": [{ "step": "$3", "index": 0 }], "distance": 3 } } },
+    { "intent": "3 mm one way, 6 the other", "call": { "op": "amend", "stepId": "$8", "params": { "distance2": 6 } } },
+    { "intent": "the other way round", "call": { "op": "amend", "stepId": "$8", "params": { "flip": true } } },
+    { "intent": "by an angle instead", "call": { "op": "amend", "stepId": "$8", "params": { "distance2": null, "flip": null, "angle": 60 } } },
+    { "intent": "back to two distances", "call": { "op": "undo" } },
+    { "intent": "the angle after all", "call": { "op": "redo" } },
+    { "intent": "no chamfer there", "call": { "op": "retract", "stepId": "$8" } },
+    { "intent": "round the corners", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$3", "role": "side:l1|side:l2" }, { "step": "$3", "role": "side:l2|side:l3" }, { "step": "$3", "role": "side:l3|side:l4" }, { "step": "$3", "role": "side:l1|side:l4" }], "radius": 8 } } },
+    { "intent": "a long lead-in round the whole top", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": [{ "step": "$15", "role": "side:l1|top" }], "distance": 4, "distance2": "2 mm / 2", "tangent_chain": true } } },
+    { "intent": "a shorter one", "call": { "op": "amend", "stepId": "$16", "params": { "distance": 3 } } },
+    { "intent": "a second body beside it", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Pin" } } },
+    { "intent": "the pin's circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [100, 0], "radius": 10 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the pin", "call": { "op": "solid.extrude", "params": { "distance": 40, "name": "Pin" } } },
+    { "intent": "both rims of the pin", "call": { "op": "execute", "id": "solid.chamfer", "params": { "edges": { "all": "$21" }, "distance": 2, "angle": 30 } } },
+    { "intent": "a longer pin keeps them", "call": { "op": "amend", "stepId": "$21", "params": { "distance": 50 } } }
+  ]
+}

@@ -5,6 +5,7 @@
 // references onto a body's snapshot, what happened to each body while the copied tree held it, and folding; step PN5:
 // which outside steps are brought into the copy as its own steps, and the frames they and the copied steps keep.
 
+import { EDGE_BLENDS } from "./edgeRefs.js";
 import { ROOT_COMPONENT, type Folded, type FoldedStep } from "../log/document.js";
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
@@ -133,7 +134,7 @@ export function retainedOf(steps: readonly FoldedStep[], fresh: ReadonlyMap<stri
       if (v === null || typeof v !== "object") return;
       const o = v as Record<string, unknown>;
       if (outside(o["step"])) reference(o["step"], true);
-      if (s.command === "solid.fillet" && outside(o["all"])) reference(o["all"], true);
+      if (EDGE_BLENDS.has(s.command) && outside(o["all"])) reference(o["all"], true);
       for (const x of Object.values(o)) walk(x);
     };
     walk(s.params);
@@ -600,7 +601,7 @@ export interface Brought {
 }
 
 /** Upstream classify_kind_mode (cce 39) for NuoCAD's commands: `bodies` (a removal, by its bodies, upstream BodyFrame),
- *  `single` (a fillet, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
+ *  `single` (a fillet or chamfer, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
  *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe or sweep,
  *  ComponentFrame), `identity` (only where the frame change is none: a hole up to a face, corner or point, an extrude up
  *  to a face or corner, MixedIdentityOnly). Any other command (an emboss, an engrave, a thicken, a new body, a
@@ -611,7 +612,8 @@ function bringModeOf(s: FoldedStep): BringMode | null {
   const p = s.params;
   switch (s.command) {
     case "solid.remove": return "bodies";
-    case "solid.fillet": return "single";
+    case "solid.fillet":
+    case "solid.chamfer": return "single";
     case "solid.combine": return "combine";
     case "solid.hole": return p["to"] !== undefined && p["to"] !== null ? "identity" : "component";
     case "solid.extrude":

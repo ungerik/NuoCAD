@@ -37,7 +37,8 @@ import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, refOfConflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, facePlanePath, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
-import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { chamferSize } from "./chamfer.js";
+import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { blendContinuity, blendSeams, boundaryContinuity, CORNER_TRIMS, cornerSide, networkEntries, ruledMode } from "./surfaceshape.js";
 import { CROWN_MAX, CROWN_MIN, cuttingPlane, extendUpTo, keepPoints, OFFSET_TOLERANCE, parseEdgeRefs, parseFaceRefs, patchContinuity, patchPoints, SURFACE_MODIFIERS, SURFACE_TOOLS, surfaceRefList, surfaceToolRefs, trimTool } from "./surfacetools.js";
 import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, regionCentroid, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
@@ -1060,7 +1061,8 @@ export class Replayer {
         }
         return withComp([...own, ...bodyStepsBefore(step, folded)]);
       }
-      case "solid.fillet": {
+      case "solid.fillet":
+      case "solid.chamfer": {
         const edgeSteps = (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
           return res && "rebind" in res ? res.rebind.step : ref.step;
@@ -1977,9 +1979,12 @@ export class Replayer {
       case "surface.fair":
       case "surface.match":
         return this.surfaceTool(step, folded, ctx, ownComp);
-      case "solid.fillet": {
+      case "solid.fillet":
+      case "solid.chamfer": {
+        const chamfer = step.command === "solid.chamfer" ? chamferSize(p) : null;
+        if (chamfer && !chamfer.ok) return stepFailed(base, `${chamfer.pointer.slice(1)} must be ${chamfer.expected}`);
         const radius = p["radius"];
-        if (!(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`);
+        if (!chamfer && !(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return stepFailed(base, `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`);
         const parsed = parseFilletEdges(p["edges"]);
         if (!parsed) return stepFailed(base, "edges must be a list of {step, role|index} references or {all: <step>}");
         const { refs, all } = parsed;
@@ -2030,12 +2035,13 @@ export class Replayer {
         if (!current) return stepFailed(base, `body ${part.name} is gone (step ${ctx.consumed.get(part.name) ?? "?"} removed it): name the edges of the step that combined it`);
         if (current.maker !== part.maker) return stepFailed(base, `body ${part.name} is now a different body (made by step ${current.maker}, not ${part.maker})`);
         const ownResolutions = refs.map((r) => folded.resolutions.get(conflictKey(step.stepId, r)) ?? null);
-        const key = hash([step.stepId, radius, all ? "all" : mids, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
+        const key = hash([step.stepId, chamfer ? chamfer.size : radius, all ? "all" : mids, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
         return this.buildBody(step, ctx, key, part.name, current.maker, () => {
           // Faces the fillet did not replace keep their roles; a round is `<fillet step>:blend(<edge>)`, qualified by the
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
-          return this.kernel.fillet(current.body, all ? "all" : mids, radius, { topology, blend: (replaced) => `${step.stepId}:blend(${replaced})` });
+          const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
+          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names);
         });
       }
       default:
@@ -5849,14 +5855,14 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || SURFACE_TOOLS.has(s.command) || EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
 
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
-  if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || SURFACE_MODIFIERS.has(s.command)) return true;
+  if (EDGE_BLENDS.has(s.command) || s.command === "solid.combine" || s.command === "solid.remove" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || SURFACE_MODIFIERS.has(s.command)) return true;
   // A blend stitched onto its two bodies takes them in.
   if (s.command === "surface.blend") return s.params["stitch"] === true;
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
@@ -5905,7 +5911,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     closure.add(id);
     const s = byId.get(id);
     if (!s) continue;
-    if (s.command === "solid.fillet") {
+    if (EDGE_BLENDS.has(s.command)) {
       for (const r of parseFilletEdges(s.params["edges"])?.refs ?? []) {
         const res = folded.resolutions.get(conflictKey(s.stepId, r));
         queue.push(res && "rebind" in res ? res.rebind.step : r.step);
@@ -6276,6 +6282,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "sketch.create": "Sketch",
   "solid.extrude": "Extrude",
   "solid.fillet": "Fillet",
+  "solid.chamfer": "Chamfer",
   "solid.combine": "Combine",
   "solid.remove": "Remove",
   "solid.emboss": "Emboss",

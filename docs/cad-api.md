@@ -176,7 +176,7 @@ result face the role of the operand face it came from, qualified by the maker st
 (`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
 those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
 the edge it replaced, `<filletStep>:blend(<edgeRole>)`, and a corner patch after its corner,
-`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`). A role that holds a number by position
+`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`); a chamfer (2026-12-22) names its bevels the same way. A role that holds a number by position
 (`face:<k>` for a face the kernel's history did not explain, `edge:<k>` for an edge between other than two faces, as a
 cylinder's seam), alone or inside another role, moves when an earlier step is amended, so a fillet, a projection
 source, a sketch's face and a rebind of any of them refuse it (`BadParams`, 2026-11-21). References resolve by `role`

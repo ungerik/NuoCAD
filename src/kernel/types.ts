@@ -165,6 +165,16 @@ export interface FilletNames {
   readonly blend: (replaced: string) => string;
 }
 
+/** The size of a chamfer of a solid's edges (upstream solid.chamfer): `distance` back from the edge along both faces, or
+ *  along the first face with `distance2` along the second or the bevel at `angle` (radians) to the first. The first face is
+ *  the one that faces up most (+Z), the other with `flip` (chamferSides.ts firstFaces). */
+export interface ChamferSize {
+  readonly distance: number;
+  readonly distance2: number | null;
+  readonly angle: number | null;
+  readonly flip: boolean;
+}
+
 export interface RoledBody {
   readonly body: Body;
   readonly faceRoles: readonly string[];
@@ -481,6 +491,10 @@ export interface GeometryKernel {
    *  edge it replaced and a corner patch `names.blend(<corner role>)` (upstream `F<feature>:blend(<edge>)`); a face the
    *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`. */
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames): { body: Body; topology: Topology };
+  /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
+   *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
+   *  name. A KernelFailure when a given edge takes no chamfer (a seam, faces that meet smoothly) or the size does not fit. */
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames): { body: Body; topology: Topology };
   /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
    *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure

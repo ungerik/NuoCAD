@@ -13,8 +13,9 @@ import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
+import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
-import { extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
+import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
@@ -106,6 +107,12 @@ export function dialogOf(call: OpCall): Dialog | null {
     }
     case "execute": {
       if (call.id === "solid.pipe" || call.id === "solid.sweep") return pathDialogOf(call.id, (call.params ?? {}) as Record<string, unknown>);
+      if (call.id === "solid.chamfer") {
+        const p = (call.params ?? {}) as Record<string, unknown>;
+        const picked = parseFilletEdges(p["edges"]);
+        const edges = picked && !picked.all ? picked.refs.map((ref, i) => ({ body: "", index: i, ref, label: `Edge ${i + 1}` })) : [];
+        return { kind: "chamfer", edges, ...chamferFields(p), ...(picked?.all ? { all: picked.refs[0]!.step } : {}) };
+      }
       if (call.id !== "sketch.redefine") return null;
       const p = (call.params ?? {}) as { sketch?: unknown; plane?: unknown; flip?: unknown };
       const flip = p.flip === "x" || p.flip === "y" ? p.flip : p.flip === false ? "plane" : "keep";
@@ -267,6 +274,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       break;
     case "execute":
       if (call.id === "sketch.redefine") out.push(at(p["plane"]));
+      if (call.id === "solid.chamfer") for (const e of Array.isArray(p["edges"]) ? p["edges"] : []) out.push(at(e));
       // Thicken's surface body and its targets, picked in the model as Combine's bodies are.
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));
       // A pipe's or a sweep's path curves, each at its middle, then its target bodies.

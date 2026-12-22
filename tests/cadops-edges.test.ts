@@ -240,6 +240,7 @@ describe("execute as the generic entry", () => {
       "sketch.solve",
       "solid.extrude",
       "solid.fillet",
+      "solid.chamfer",
       "solid.combine",
       "solid.remove",
       "solid.emboss",

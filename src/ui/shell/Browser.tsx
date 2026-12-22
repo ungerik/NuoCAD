@@ -26,7 +26,7 @@ import { parseFilletEdges } from "../../ops/edgeRefs";
 import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
-import { extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
+import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
@@ -793,8 +793,9 @@ export async function editFeature(step: string): Promise<void> {
     });
     return;
   }
-  if (params.command === "solid.fillet") {
+  if (params.command === "solid.fillet" || params.command === "solid.chamfer") {
     const p = params.params;
+    const size = params.command === "solid.fillet" ? ({ kind: "fillet", radius: fieldText(p["radius"], "mm") } as const) : ({ kind: "chamfer", ...chamferFields(p) } as const);
     // The edges as the step names them (picks it keeps keep what they mean), labelled with and found on the body by what
     // they mean now: the edge an index pick recorded, or the edge a rebind answering a pick names.
     const meant = params.picks as readonly EdgePick["ref"][] | undefined;
@@ -803,7 +804,7 @@ export async function editFeature(step: string): Promise<void> {
     // {all} back as it is (a rebind answering it stays keyed to it). Clear makes the selection explicit.
     const parsed = parseFilletEdges(p["edges"]);
     if (parsed?.all) {
-      s.openDialog({ kind: "fillet", edges: [], radius: fieldText(p["radius"], "mm"), editing: step, all: parsed.refs[0]!.step });
+      s.openDialog({ ...size, edges: [], editing: step, all: parsed.refs[0]!.step });
       return;
     }
     const edges = Array.isArray(p["edges"])
@@ -813,7 +814,7 @@ export async function editFeature(step: string): Promise<void> {
           return { body: "", index: -1, ref, label: match?.role ?? ref.role ?? `#${ref.index}`, ...(match ? { match } : {}) };
         })
       : [];
-    s.openDialog({ kind: "fillet", edges, radius: fieldText(p["radius"], "mm"), editing: step });
+    s.openDialog({ ...size, edges, editing: step });
     return;
   }
   if (params.command === "solid.combine") {

@@ -47,6 +47,7 @@ import { displayMesh } from "../mesh/display.js";
 import { mapMesh, measureMesh, orientMesh, weldMesh, type TriMesh } from "../mesh/trimesh.js";
 import { planarFacets } from "../mesh/facets.js";
 import { meshStepText } from "../mesh/step.js";
+import { firstFaces } from "./chamferSides.js";
 import { combinedReport, FairError, fairNet, fairOptionsError, type FairOptions, type FairReport } from "./fair.js";
 import {
   KernelFailure,
@@ -57,6 +58,7 @@ import {
   type BooleanResult,
   type BodyDistance,
   type RoledBody,
+  type ChamferSize,
   type FilletNames,
   type EdgeCurve,
   type EdgeInfo,
@@ -687,6 +689,11 @@ export class ReplicadKernel implements GeometryKernel {
       if (e instanceof KernelFailure) throw e;
       throw explain("fillet", e, summary);
     }
+  }
+
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames): { body: Body; topology: Topology } {
+    refuseIfTrapped("chamfer");
+    return chamferedShape(brep(body, "chamfer"), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
   }
 
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
@@ -5105,6 +5112,201 @@ function fairFaceShapes(source: NamedBody, faces: readonly number[] | "all", opt
   }
 }
 
+// ---- Chamfer: a flat bevel on a solid's edges ----
+
+/** The most chains tried one by one to name the one a chamfer does not fit. */
+const MAX_CHAINS_TRIED = 50;
+
+/** chamfer (upstream chamfer and chamfer_sides, crates/kernel-solidcore/src/blend.rs at b01cd951): BRepFilletAPI_MakeChamfer
+ *  on the edges at the given points, each with its tangent chain, and the result's faces named from its history. */
+function chamferedShape(shape: Shape3D, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names: FilletNames): { body: Body; topology: Topology } {
+  const o = occ();
+  const operation = "chamfer";
+  const { distance, distance2, angle } = size;
+  const summary = `distance ${distance}${distance2 !== null ? ` and ${distance2}` : ""}${angle !== null ? ` at ${(angle * 180) / Math.PI}°` : ""} on ${edgeMidpoints === "all" ? "all" : edgeMidpoints.length} edges`;
+  for (const d of distance2 === null ? [distance] : [distance, distance2])
+    if (!(Number.isFinite(d) && d >= MIN_LENGTH_MM)) throw new KernelFailure(operation, `a distance must be finite and at least ${MIN_LENGTH_MM} mm`, summary);
+  if (angle !== null && !(angle > 0 && angle < Math.PI)) throw new KernelFailure(operation, "the angle must be more than 0° and less than 180°", summary);
+  if (distance2 !== null && angle !== null) throw new KernelFailure(operation, "the second side is set by a distance or an angle, not both", summary);
+  const temps: Occ[] = [];
+  let made: Shape3D | null = null;
+  try {
+    const source = shape.wrapped as unknown as Occ;
+    const inputFaces = explore(source, "TopAbs_FACE");
+    temps.push(...inputFaces);
+    const roles = new Map(names.topology.faces.map((f) => [f.index, f.role]));
+    const roleOf = (k: number) => roles.get(k) ?? `face:${k}`;
+    const owners = edgeOwners(inputFaces, temps);
+    const mids = owners.map((x) => edgeMid(x.edge));
+    const edgeRole = (k: number) => names.topology.edges.find((x) => dist(x.midpoint, mids[k]!) < EPS)?.role;
+    const edgeText = (k: number) => edgeRole(k) ?? `the edge at ${pointText(mids[k]!)} mm`;
+
+    // Every named edge must still be on the body, as a fillet's must.
+    const picked: number[] = [];
+    if (edgeMidpoints === "all") {
+      // In the order of their names: the body's own order moves when an earlier step is amended.
+      picked.push(...owners.keys());
+      picked.sort((a, b) => (edgeText(a) < edgeText(b) ? -1 : 1));
+    } else {
+      edgeMidpoints.forEach((m, i) => {
+        // The edge as it was, else what a later step left of it (measured only then: the distance is OCCT's to find).
+        const whole = mids.findIndex((mid) => dist(mid, m) < EPS);
+        const at = whole >= 0 ? [whole] : owners.flatMap((x, k) => (pointDistance(x.edge, m) < EPS ? [k] : []));
+        if (!at.length) throw new KernelFailure(operation, `reference ${i + 1} of ${edgeMidpoints.length} names an edge the body no longer has (cut away by an earlier fillet or chamfer?)`, `edge at ${JSON.stringify(m)}`);
+        for (const k of at) if (!picked.includes(k)) picked.push(k);
+      });
+    }
+    const chamferer = (): Occ => {
+      const b = new o.BRepFilletAPI_MakeChamfer(source);
+      temps.push(b);
+      return b;
+    };
+    const asEdge = (k: number): Occ => {
+      const e = o.TopoDS.Edge(owners[k]!.edge);
+      temps.push(e);
+      return e;
+    };
+    // The chains: an equal chamfer finds them, each picked edge with the edges that run smoothly on from it. OCCT leaves
+    // out an edge it cannot chamfer without a word (or throws when it is the first), so each is looked up after.
+    const finder = chamferer();
+    const taken: number[] = [];
+    for (const k of picked) {
+      const e = asEdge(k);
+      try {
+        if (owners[k]!.faces.length === 2) finder.Add(distance, e);
+      } catch (err) {
+        if (err instanceof WebAssembly.RuntimeError) throw err;
+      }
+      if (Number(finder.Contour(e)) > 0) taken.push(k);
+      else if (edgeMidpoints !== "all") throw new KernelFailure(operation, `${edgeText(k)} takes no chamfer: it is ${owners[k]!.faces.length === 2 ? "an edge its two faces meet smoothly along" : "a seam of one face, not an edge between two"}`, summary);
+    }
+    if (!taken.length) throw new KernelFailure(operation, "no edge to chamfer", summary);
+    const chains: number[][] = [];
+    for (let c = 1; c <= Number(finder.NbContours()); c++) {
+      const chain: number[] = [];
+      for (let i = 1; i <= Number(finder.NbEdges(c)); i++) {
+        const e = finder.Edge(c, i);
+        temps.push(e);
+        const k = owners.findIndex((x) => x.edge.IsSame(e));
+        if (k >= 0) chain.push(k);
+      }
+      chains.push(chain);
+    }
+    // Which face the first distance is along, once per chain: OCCT carries it round the chain.
+    const equal = distance2 === null && angle === null;
+    const sides = equal
+      ? null
+      : firstFaces(
+          chains.map((chain) => chain.map((k) => {
+            const [a, b] = owners[k]!.faces as [number, number];
+            return { faces: [a, b] as const, up: [faceNormalNear(inputFaces[a]!, mids[k]!)[2], faceNormalNear(inputFaces[b]!, mids[k]!)[2]] as const, picked: picked.includes(k) };
+          })),
+          size.flip,
+          roleOf,
+        );
+    const build = (which: readonly number[]): { builder: Occ; result: Shape3D } | null => {
+      const builder = chamferer();
+      for (const c of which) {
+        if (!sides) {
+          builder.Add(distance, asEdge(chains[c]![0]!));
+          continue;
+        }
+        const face = o.TopoDS.Face(inputFaces[sides[c]!.face]!);
+        temps.push(face);
+        const e = asEdge(chains[c]![sides[c]!.edge]!);
+        if (angle !== null) builder.AddDA(distance, angle, e, face);
+        else builder.Add(distance, distance2, e, face);
+      }
+      const range = new o.Message_ProgressRange();
+      try {
+        builder.Build(range);
+      } finally {
+        range.delete();
+      }
+      if (!builder.IsDone()) return null;
+      const result = cast(builder.Shape() as never) as unknown as Shape3D;
+      // An oversized chamfer can come back "done" with faces that cross each other.
+      if (validShape(result) && solidCount(result.wrapped) === solidCount(shape.wrapped)) return { builder, result };
+      free(result);
+      return null;
+    };
+    const tried = (which: readonly number[]) => {
+      try {
+        return build(which);
+      } catch (e) {
+        if (e instanceof WebAssembly.RuntimeError) throw e;
+        return null;
+      }
+    };
+    const every = chains.map((_, c) => c);
+    const built = tried(every);
+    if (!built) {
+      const fits = (c: number) => {
+        const alone = tried([c]);
+        if (alone) free(alone.result);
+        return alone !== null;
+      };
+      const bad = chains.length === 1 ? 0 : every.slice(0, MAX_CHAINS_TRIED).find((c) => !fits(c));
+      const amount = distance2 !== null ? `${distance} × ${distance2} mm` : angle !== null ? `${distance} mm at ${Number(((angle * 180) / Math.PI).toFixed(6))}°` : `${distance} mm`;
+      if (bad !== undefined) throw new KernelFailure(operation, `a chamfer of ${amount} does not fit at ${edgeText(chains[bad]!.find((k) => picked.includes(k)) ?? chains[bad]![0]!)}: it needs more room than the faces beside the edge have; make it smaller`, summary);
+      throw new KernelFailure(operation, `the chamfers of ${amount} do not fit together: they run into each other; make them smaller or chamfer fewer edges`, summary);
+    }
+    made = built.result;
+    const { builder } = built;
+    const resultFaces = explore(made.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...resultFaces);
+    const resultRoles: (string | null)[] = resultFaces.map(() => null);
+    const claim = (images: readonly Occ[], role: string) => {
+      for (const image of images) {
+        const at = resultFaces.findIndex((r) => r.IsSame(image));
+        if (at >= 0 && resultRoles[at] === null) resultRoles[at] = role;
+      }
+    };
+    const images = (l: Occ): Occ[] => {
+      temps.push(l);
+      const out = listItems(l);
+      temps.push(...out);
+      return out;
+    };
+    // A face of the input keeps its role, trimmed or as it was.
+    inputFaces.forEach((f, k) => {
+      if (builder.IsDeleted(f)) return;
+      const modified = images(builder.Modified(f));
+      claim(modified.length ? modified : [f], roleOf(k));
+    });
+    // A bevel is named after the edge it replaced, picked or of its chain, and the patch where bevels meet after its corner.
+    for (const k of chains.flat()) {
+      const role = edgeRole(k);
+      if (role !== undefined) claim(images(builder.Generated(owners[k]!.edge)), names.blend(role));
+    }
+    for (const k of chains.flat()) {
+      const ends = explore(owners[k]!.edge, "TopAbs_VERTEX");
+      temps.push(...ends);
+      for (const v of ends) {
+        const vertex = o.TopoDS.Vertex(v);
+        const p = o.BRep_Tool.Pnt(vertex);
+        temps.push(vertex, p);
+        const at: Vec3 = [Number(p.X()), Number(p.Y()), Number(p.Z())];
+        const corner = names.topology.vertices?.find((x) => dist(x.point, at) < EPS);
+        if (corner) claim(images(builder.Generated(v)), names.blend(corner.role));
+      }
+    }
+    const raw = resultFaces.map((f, index) => {
+      const r = cast(f as never) as unknown as ReplicadFace;
+      return { index, role: resultRoles[index] ?? `face:${index}`, center: tuple(r.center), normal: tuple(r.normalAt()) };
+    });
+    const out = { body: { __brand: "Body", shape: made } as ReplicadBody as Body, topology: namedTopology(made, raw) };
+    made = null;
+    return out;
+  } catch (e) {
+    if (made) freeAfterFailure(made);
+    if (e instanceof KernelFailure) throw e;
+    throw explain(operation, e, summary);
+  } finally {
+    if (!trapped) for (const t of temps.reverse()) t.delete();
+  }
+}
+
 // ---- Surface fillet and chamfer: a round or bevel where two bodies meet ----
 
 /** The faces of `shape` beside each of its distinct edges: for each edge, the indices (in `faces`) of the faces that
@@ -5403,7 +5605,7 @@ type OccMember =
   | "BRepBuilderAPI_TransitionMode" | "BRepBuilderAPI_RightCorner" | "BRepBuilderAPI_Transformed" | "SetMode" | "gp_Ax2" | "Law_Linear" | "SetLaw"
   | "MakeSolid" | "FirstShape" | "LastShape" | "AddVertex" | "CheckCompatibility" | "GeneratedFace" | "ShapeType" | "BRepFilletAPI_MakeFillet"
   | "BRepFilletAPI_MakeChamfer" | "ChFi3d_FilletShape" | "ChFi3d_Rational" | "IsDeleted" | "AddDA" | "Geom_BSplineSurface" | "NbUPoles" | "NbVPoles"
-  | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance";
+  | "NbContours" | "Contour" | "NbEdges" | "UDegree" | "VDegree" | "UKnotSequence" | "VKnotSequence" | "Pole" | "SetPole" | "Lower" | "Upper" | "SameParameter" | "LowerDistance";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;
@@ -5421,7 +5623,7 @@ function listItems(l: Occ): Occ[] {
 }
 
 /** The sub-shapes of `shape` of one type (TopAbs_FACE, TopAbs_EDGE, TopAbs_SHELL, TopAbs_SOLID), in explorer order, repeats kept. */
-function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_WIRE" | "TopAbs_SHELL" | "TopAbs_SOLID"): Occ[] {
+function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_WIRE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_VERTEX"): Occ[] {
   const o = occ();
   const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum[type], o.TopAbs_ShapeEnum.TopAbs_SHAPE);
   const out: Occ[] = [];

@@ -111,6 +111,7 @@ export function kernelReads(k: typeof kernel): Pick<
   | "boundaryLoop"
   | "boundaryNetwork"
   | "surfaceCorner"
+  | "chamfer"
   | "fairFaces"
   | "matchSurface"
 > {
@@ -157,6 +158,7 @@ export function kernelReads(k: typeof kernel): Pick<
     boundaryLoop: k.boundaryLoop.bind(k),
     boundaryNetwork: k.boundaryNetwork.bind(k),
     surfaceCorner: k.surfaceCorner.bind(k),
+    chamfer: k.chamfer.bind(k),
     fairFaces: k.fairFaces.bind(k),
     matchSurface: k.matchSurface.bind(k),
     extend: k.extend.bind(k),

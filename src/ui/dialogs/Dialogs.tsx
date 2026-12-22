@@ -25,6 +25,7 @@ import { InsertMeshDialog } from "./InsertMeshDialog";
 import { InterferenceDialog } from "./InterferenceDialog";
 import { UpdateLinksDialog } from "./UpdateLinksDialog";
 import { AppearanceDialog } from "./AppearanceDialog";
+import { ChamferDialog } from "./ChamferDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
@@ -1056,6 +1057,7 @@ export function DialogDock() {
     case "createSketch": return <CreateSketchDialog key={gen} />;
     case "extrude": return <ExtrudeDialog key={gen} d={d} />;
     case "fillet": return <FilletDialog key={gen} d={d} />;
+    case "chamfer": return <ChamferDialog key={gen} d={d} />;
     case "combine": return <CombineDialog key={gen} d={d} />;
     case "emboss": return <EmbossDialog key={gen} d={d} />;
     case "engrave": return <EngraveDialog key={gen} d={d} />;

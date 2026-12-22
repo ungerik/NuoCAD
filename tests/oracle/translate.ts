@@ -137,6 +137,9 @@ function extent(f: Obj, p: Obj): void {
   if (e["taper_deg"] !== undefined) p["taper"] = e["taper_deg"];
 }
 
+/** recipe.rs edge_points: each picked edge's point on it. */
+const edgePoints = (f: Obj): Json[] => arr(f["edges"]).map((e) => obj(e)["point"] ?? obj(e)["mid"] ?? e);
+
 /** recipe.rs to_script, for the ops NuoCAD's cases use: parameters, sketches, extrudes and combines. Any other feature op
  *  is RecipeUnsupported here (upstream knows thirty; they are ported with the solid cases of milestone 2). */
 export function toScript(recipe: Json): Step[] {
@@ -156,6 +159,15 @@ export function toScript(recipe: Json): Step[] {
       }
       case "combine":
         out.push({ command: "solid.combine", params: { target: f["target_body"] ?? f["target"] ?? null, tools: f["tool_bodies"] ?? f["tools"] ?? null, operation: f["operation"] ?? "new", keep_tools: f["keep_tools"] ?? false, name: f["name"] ?? null } });
+        break;
+      case "fillet": {
+        const other = ["radius2", "start", "mid", "smooth", "fit", "radii", "knots"].find((k) => f[k] !== undefined);
+        if ((f["type"] !== undefined && f["type"] !== "constant_radius") || other) throw new RecipeUnsupported(`recipe: a fillet other than a constant radius (${other ?? String(f["type"])}) is not in the translator yet`);
+        out.push({ command: "solid.fillet", params: { edges: edgePoints(f), radius: f["radius"] ?? null, name: f["name"] ?? null } });
+        break;
+      }
+      case "chamfer":
+        out.push({ command: "solid.chamfer", params: { edges: edgePoints(f), distance: f["distance"] ?? null, name: f["name"] ?? null } });
         break;
       case "hole": {
         const fc = obj(f["face"]);
@@ -221,8 +233,20 @@ export const DIALECT = [
   { what: "solid.combine `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.hole `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "sketch.constraint.coincident of two points the sketch already ties (a line drawn from the origin is tied to it as it is drawn)", how: "skipped: upstream answers `existing` and adds nothing (CoincidentMade::Existing), NuoCAD refuses it", owner: "the sketch port, if NuoCAD takes upstream's `existing` answer" },
+  { what: "solid.fillet and solid.chamfer `edges` as points, and their `name` (a feature name)", how: "each point becomes `{step, role}`: the edge of the newest body step whose middle it is; the name dropped", owner: "nobody: NuoCAD names geometry by reference, and steps carry no feature names" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
+
+/** The edges at the recipe's points, as references to the newest step that built or changed a body. */
+function edgesAt(points: readonly Json[], ops: PilotCadOps): Obj[] {
+  const step = ops.getState().steps.filter((s) => s.topology).at(-1);
+  return points.map((pt) => {
+    const p = arr(pt).map(Number);
+    const edge = step?.topology!.edges.find((e) => Math.hypot(...e.midpoint.map((x, i) => x - p[i]!)) < 1e-3);
+    if (!edge) throw new RecipeUnsupported(`recipe: no edge has its middle at ${JSON.stringify(pt)}`);
+    return { step: step!.stepId, role: edge.role };
+  });
+}
 
 /** The recipe's names (entity ids, sketch names) and what NuoCAD called them. */
 interface Names {
@@ -272,6 +296,10 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
     }
   }
   if (step.command === "solid.combine") delete p["name"];
+  if (step.command === "solid.fillet" || step.command === "solid.chamfer") {
+    delete p["name"];
+    p["edges"] = edgesAt(arr(p["edges"]), ops);
+  }
   if (step.command === "solid.hole") {
     delete p["name"];
     if (typeof p["sketch"] === "string") p["sketch"] = names.sketches.get(p["sketch"]) ?? p["sketch"];

@@ -16,6 +16,30 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
   also when the two lines do not meet (#15610).
 - **An angle too narrow for its arrows** has them outside, pointing in. An unplaced text sits 48 px out (was 40).
 
+## Unreleased: chamfers on a solid's edges (`solid.chamfer`), ported from b01cd951 (2026-12-22)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). Step 3 of
+`docs/plans/2026-11-14-workshop-plate-slice.md` and the largest gap BenchCAD's parts showed (5,010 of 17,900 need it).
+
+- **`solid.chamfer`** cuts a flat bevel along edges picked as `solid.fillet` picks them (`{step, role}`, an index
+  recorded as the role it means, or `{all: <step>}`): `distance` back on both faces; `distance` and `distance2`; or
+  `distance` and `angle` (degrees, between 0 and 180). `distance` runs along the face that faces up most, as upstream;
+  `flip` takes the other. The side is set once per tangent chain, and every chain is cut whole from one pick. The three
+  sizes take expressions, and an amend switches between them (`{"distance2": null, "angle": 30}`).
+- **NuoCAD's own rule for a tie** (the upright edges of a box, whose faces lean alike): the face whose role sorts first
+  is the first face, and edges that share a face stay consistent. Upstream goes by its kernel's face order, which here
+  would move when an earlier step is amended.
+- **Names:** a bevel is `<step>:blend(<edge>)` and a corner patch `<step>:blend(<corner>)`, as a fillet's, for every edge
+  of a chain, so later steps can use them.
+- **What does not fit** is a committed failure that names the edge, also where OCCT reports success on a body that
+  crosses itself. A seam, or an edge its faces meet smoothly along, is named as taking no chamfer.
+- **Refused by name:** `tangent_chain: false`, point picks, `body`, `name`, and `distance2` together with `angle`.
+- **UI:** Chamfer in SOLID › MODIFY and an edge's right-click menu opens its dialog (Chamfer Type, its sizes, Flip) with a
+  live preview; Edit Feature, the timeline and replays show it.
+- **Tests:** upstream's oracle cases `08-chamfer`, `34-chamfer-then-fillet` and `95-plate-rounded-top-chamfer` at 1e-6,
+  `tests/chamfer.test.ts`, `tests/ui-chamfer.test.ts`, the recorded session `chamfer` and a step in the `solid-modeling`
+  demo. No BenchCAD cases yet: their corpus is not on `main`.
+
 ## Unreleased: the T3 Code UI stack and themes (stages T0 to T5) (2026-12-21)
 
 Stages **T0** to **T5** of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, a new plan with the owner's decisions of

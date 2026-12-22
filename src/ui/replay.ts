@@ -322,11 +322,11 @@ export async function play(): Promise<boolean> {
   return true;
 }
 
-/** Entry `upTo` growing to its size (an extrude's distance, a fillet's radius) over GROW_MS, drawn as a preview over
+/** Entry `upTo` growing to its size (an extrude's distance, a fillet's radius, a chamfer's distances) over GROW_MS, drawn as a preview over
  *  the design before it; other entries, or a step the runtime cannot build small, do not grow. */
 export async function grow(upTo: number, stopped: () => boolean = () => false): Promise<void> {
   const e = entries()[upTo - 1];
-  if (e?.command !== "solid.extrude" && e?.command !== "solid.fillet") return;
+  if (e?.command !== "solid.extrude" && e?.command !== "solid.fillet" && e?.command !== "solid.chamfer") return;
   for (const f of GROW_FRACTIONS) {
     if (stopped()) break;
     const t0 = now();

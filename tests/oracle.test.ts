@@ -90,6 +90,19 @@ describe("the boolean oracle cases, built from their recipes", () => {
   }
 });
 
+/** The cases that chamfer: a box's top edges, a chamfered box whose top is rounded, and the workshop plate's rounded top
+ *  chamfered whole from one picked edge (step 3 of docs/plans/2026-11-14-workshop-plate-slice.md). */
+const CHAMFER_CASES: readonly string[] = ["08-chamfer", "34-chamfer-then-fillet", "95-plate-rounded-top-chamfer"];
+
+describe("the chamfer oracle cases, built from their recipes", () => {
+  for (const name of CHAMFER_CASES) {
+    it(name, () => {
+      const { got } = build(name);
+      expect(compareTotals(got, read(name, "expected.json")).filter((x) => !x.ok)).toEqual([]);
+    });
+  }
+});
+
 describe("the workshop plate's parameter edits (step P1's acceptance)", () => {
   // Value: protects=the acceptance of step P1 (docs/plans/2026-11-18-extensions-mesh-assemblies.md decisions, workshop
   // plate cases 85 and 86): the plate built at its starting values, then ONE parameters.change, measures as the case
@@ -301,7 +314,7 @@ describe("the copied cases", () => {
   // here is copied whole; fails_when=a value or the source field is edited by hand, or a case loses a file; why_new=the
   // gate rests on copied data; seam=none; no_claim=that the copy matches the checkout (the sync's job, §13.3).
   it("keeps upstream's source field and both files", () => {
-    const all = [...CASES.map((c) => c.name), ...BOOLEAN_CASES];
+    const all = [...CASES.map((c) => c.name), ...BOOLEAN_CASES, ...CHAMFER_CASES];
     for (const name of all) {
       const want = read(name, "expected.json") as { source?: string };
       expect(want.source, name).toMatch(/^(analytic|freecad 1\.1\.4)$/);

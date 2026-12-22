@@ -291,11 +291,11 @@ export class CadRuntime {
         const e = list?.[req.upTo - 1];
         if (!rp || !e || !(req.fraction > 0 && req.fraction <= 1)) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "a running replay, an entry of its history and a fraction in (0, 1]", [req.history, req.upTo, req.fraction]) };
         const call = growCall(e, req.fraction);
-        if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude or fillet entry", e.kind === "op" ? e.command : e.kind) };
+        if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude, fillet or chamfer entry", e.kind === "op" ? e.command : e.kind) };
         const before = rp.player.at(list!, req.upTo - 1);
         const stepComp = e.kind === "op" ? (e.component ?? ROOT_COMPONENT) : ROOT_COMPONENT;
         before.setActiveComponent(stepComp);
-        const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
+        const r = this.guard(() => before.preview((m) => (call.op === "execute" ? before.execute(call.id, call.params, m) : call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
         return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), bodies, meshes } };
@@ -470,12 +470,15 @@ export class CadRuntime {
   }
 }
 
-/** An extrude or fillet entry's call at `fraction` of its distance or radius (how it grows in a replay), or null. */
-export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "solid.extrude" | "solid.fillet" }> | null {
+/** An extrude, fillet or chamfer entry's call at `fraction` of its size (how it grows in a replay), or null: a chamfer's
+ *  two distances shrink alike and its angle stays, so the bevel keeps its slope. */
+export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "solid.extrude" | "solid.fillet" | "execute" }> | null {
   if (e.kind !== "op") return null;
   const p = e.params as Record<string, unknown>;
   if (e.command === "solid.extrude" && typeof p["distance"] === "number") return { op: "solid.extrude", params: { ...(p as Extract<OpCall, { op: "solid.extrude" }>["params"]), distance: p["distance"] * fraction } };
   if (e.command === "solid.fillet" && typeof p["radius"] === "number") return { op: "solid.fillet", params: { ...(p as Extract<OpCall, { op: "solid.fillet" }>["params"]), radius: p["radius"] * fraction } };
+  if (e.command === "solid.chamfer" && typeof p["distance"] === "number" && (p["distance2"] === undefined || typeof p["distance2"] === "number"))
+    return { op: "execute", id: "solid.chamfer", params: { ...p, distance: p["distance"] * fraction, ...(typeof p["distance2"] === "number" ? { distance2: p["distance2"] * fraction } : {}) } };
   return null;
 }
 

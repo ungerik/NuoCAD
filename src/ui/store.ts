@@ -279,6 +279,19 @@ export type Dialog =
        *  alone; a pick or a clear drops it (patchDialog), as Extrude's `all`. */
       readonly all?: string;
     }
+  | {
+      /** Chamfer (dialogs.rs Kind::Chamfer, src/ui/dialogs/ChamferDialog.tsx): the edges and `all` as Fillet's, Chamfer
+       *  Type, each size as typed (kept while another type is shown), and Flip. */
+      readonly kind: "chamfer";
+      readonly edges: readonly EdgePick[];
+      readonly size: "equal" | "two" | "angle";
+      readonly distance: string;
+      readonly distance2: string;
+      readonly angle: string;
+      readonly flip: boolean;
+      readonly editing?: string;
+      readonly all?: string;
+    }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
   /** Interference (ui-egui dialogs_assembly.rs Asm::Interference, src/ui/interference.ts): the bodies picked (all when
    *  none), the clearance as typed, the listed pair chosen (by its "a · b" label), why it is meant as typed, and NuoCAD's
@@ -523,7 +536,7 @@ export interface AppState {
    *  overtaken by a later one is not adopted. */
   showReplay(upTo: number, history?: History): Promise<boolean>;
   setReplayPlaying(playing: boolean): void;
-  /** Draws entry `upTo` of the history shown (an extrude or fillet) at `fraction` of its size, as the preview over the
+  /** Draws entry `upTo` of the history shown (an extrude, fillet or chamfer) at `fraction` of its size, as the preview over the
    *  design before it; false when the runtime could not build it. `null` clears it. */
   growReplay(upTo: number, fraction: number | null): Promise<boolean>;
   /** Sets the replay's track (null: keeps it) and whether the view follows it. */

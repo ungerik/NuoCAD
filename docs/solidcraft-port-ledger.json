@@ -4541,11 +4541,11 @@
       "id": "solid.chamfer",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:248",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.chamfer",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: distance on both faces, distance2 along the second, or angle (degrees) to the first, flip; edges by {step, role|index} or {all: step}; the first face faces up most (+Z), once per tangent chain, as upstream; decision: where both faces lean alike the face whose role sorts first is taken (upstream goes by its kernel's face order, which an amend moves); tangent_chain: false, point picks, body and name refused; every edge of a chain names its bevel <step>:blend(<edge>); verified against oracle cases 08-chamfer, 34-chamfer-then-fillet and 95-plate-rounded-top-chamfer, tests/chamfer.test.ts, tests/ui-chamfer.test.ts and recorded session chamfer; no BenchCAD cases yet (its corpus is not on main)"
     },
     {
       "id": "solid.coil",
@@ -6041,11 +6041,11 @@
       "id": "Chamfer",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.chamfer",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: an op entry solid.chamfer {edges, distance, distance2 | angle, flip}, built by GeometryKernel.chamfer (OCCT BRepFilletAPI_MakeChamfer); a size that does not fit is a committed EvaluationFailed naming its edge"
     },
     {
       "id": "Coil",
@@ -6768,6 +6768,16 @@
       "notes": "analytic values copied as data; passes to 1e-9; 26 faces as upstream; e9b1a077: unchanged; 22aa00d00726: recipe and expected.json unchanged"
     },
     {
+      "id": "tests/oracle/08-chamfer",
+      "kind": "fixture",
+      "source": "tests/oracle/08-chamfer/expected.json",
+      "target": "tests/oracle.test.ts#08-chamfer",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: expected values and recipe copied as data; passes at 1e-6 through PilotCadOps"
+    },
+    {
       "id": "tests/oracle/18-hole-features",
       "kind": "fixture",
       "source": "tests/oracle/18-hole-features/expected.json",
@@ -6828,6 +6838,16 @@
       "notes": "578451de9388: analytic values copied as data with the recipe (tests/oracle/27-sketch-trapezoid); built by the recipe translator (tests/oracle/translate.ts) through ops.execute; midpoint, perpendicular, parallel, symmetric circles, a construction axis and a point-to-line distance; passes to 1e-6, dof 0"
     },
     {
+      "id": "tests/oracle/34-chamfer-then-fillet",
+      "kind": "fixture",
+      "source": "tests/oracle/34-chamfer-then-fillet/expected.json",
+      "target": "tests/oracle.test.ts#34-chamfer-then-fillet",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: expected values and recipe copied as data; passes at 1e-6 through PilotCadOps"
+    },
+    {
       "id": "tests/oracle/57-hole-pattern-sketch-points",
       "kind": "fixture",
       "source": "tests/oracle/57-hole-pattern-sketch-points/expected.json",
@@ -6886,6 +6906,16 @@
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
       "notes": "b01cd9515700: analytic values and recipe copied as data; the workshop plate with Bore1 at 12 mm (bore1_d); passes to upstream tolerances, and the plate built with bore1_d 10 then changed to 12 in one parameters.change measures the same (step P1's acceptance). The translator skips the recipe's coincident of l1.start with the origin, which NuoCAD already ties as the line is drawn (DIALECT)"
+    },
+    {
+      "id": "tests/oracle/95-plate-rounded-top-chamfer",
+      "kind": "fixture",
+      "source": "tests/oracle/95-plate-rounded-top-chamfer/expected.json",
+      "target": "tests/oracle.test.ts#95-plate-rounded-top-chamfer",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: expected values and recipe copied as data; passes at 1e-6 through PilotCadOps"
     }
   ]
 }

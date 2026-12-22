@@ -3,7 +3,8 @@
 Written 2026-11-14 after the sync to solidcraft `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (0.42.0). Status: proposed;
 step 5 (parameters and expressions, cases 85 and 86) built 2026-12-20 as step P1 of
 `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, and `solid.hole` built 2026-12-18 there as step K4 (without
-this slice's cases 84 and 88); the chamfer, the delete and cases 84, 87, 88, 94 and 95 not started. It cuts across milestones 2 ("Solids by hand") and 3 ("Edit by hand") of the porting guide's roadmap (§16),
+this slice's cases 84 and 88); step 3 (`solid.chamfer`, case 95) built 2026-12-22, with two distances, an angle and `flip` as
+well; the delete and cases 84, 87, 88 and 94 not started. It cuts across milestones 2 ("Solids by hand") and 3 ("Edit by hand") of the porting guide's roadmap (§16),
 because one part a person can make and then change by hand is a better test than either milestone alone.
 
 ## Why this slice
@@ -46,7 +47,7 @@ person can try in the app.
 3. **`solid.chamfer`, equal distance (case 95).** The subset is `distance` on edges picked by role. OCCT's chamfer, like
    its fillet, follows tangent chains (checked 2026-11-14 through replicad: one pick beside a rounded corner gives the same
    10 faces and volume as picking the three chain edges, for both), so
-   upstream's default `tangent_chain: true` is what NuoCAD does; `false`, `distance2` and `angle` are refused at first.
+   upstream's default `tangent_chain: true` is what NuoCAD does; `false` is refused. *Built 2026-12-22 with `distance2`, `angle` and `flip` too, which fitted the same unit.*
    `Chamfer` feature-kind subset. UI: a Chamfer tool next to Fillet. Test: case 95.
 4. **`timeline.delete` (case 87).** Deleting a feature appends a retract entry (the log is append-only, guide §3). Its
    dependents fail or are skipped with the §7 outcomes visible, and undo brings it back. Bore2's references must not move
@@ -85,7 +86,7 @@ person can try in the app.
 
 ## Not in this slice
 
-Threaded, clearance and counterbored holes; chamfer by two distances or an angle; parameter folders, favourites,
+Threaded, clearance and counterbored holes; parameter folders, favourites,
 comments and configurations; Drawing acceptance (W23a's drawing half: upstream has not built it).
 
 ## Effort

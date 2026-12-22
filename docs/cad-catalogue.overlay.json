@@ -28682,12 +28682,168 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "edges: [{step, role}] (references by role)",
+        "edges: {all: <step>}",
+        "distance alone: the same distance back along both faces",
+        "distance and distance2: distance along the first face, distance2 along the second",
+        "distance and angle: distance along the first face, the bevel at angle degrees to it",
+        "flip: the first face is the one that faces up most (+Z); true takes the other",
+        "tangent_chain: true or absent (each picked edge with its whole tangent chain)",
+        "faces named <step>:blend(<edge role>), for every edge of a chain, as a fillet's",
+        "distance, distance2 and angle: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "edges as [x,y,z] points or {body, index} picks (NuoCAD references entities by (stepId, index, role), never by a point)",
+        "distance2 together with angle (upstream refuses it too)",
+        "tangent_chain: false (only the picked edges; OCCT chamfers each picked edge's tangent chain, upstream's default true)",
+        "body (a pick's body; picks are references here)",
+        "name (a feature has no name of its own in NuoCAD)",
+        "a size that does not fit, a seam and an edge its faces meet smoothly along are a committed EvaluationFailed that names the edge"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edges",
+          "distance"
+        ],
+        "properties": {
+          "edges": {
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "step"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "step": {
+                      "type": "string"
+                    },
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "role": {
+                      "type": "string"
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "required": [
+                        "step",
+                        "role"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "step",
+                        "index"
+                      ]
+                    }
+                  ]
+                },
+                "maxItems": 1000,
+                "uniqueItems": true
+              },
+              {
+                "type": "object",
+                "required": [
+                  "all"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "all": {
+                    "type": "string",
+                    "description": "stepId of the body's producing step"
+                  }
+                }
+              }
+            ]
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000,
+                "minimum": 0.000001
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm back from the edge: along both faces, or along the first with distance2 or angle"
+          },
+          "distance2": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000,
+                "minimum": 0.000001
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm along the second face; not with angle"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "exclusiveMaximum": 180
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "degrees between the bevel and the first face; not with distance2"
+          },
+          "flip": {
+            "type": "boolean",
+            "description": "take the other face as the first: by default it is the one that faces up most (+Z), decided once per tangent chain, and by role order where both face up alike"
+          },
+          "tangent_chain": {
+            "const": true,
+            "description": "always so: the edges that run smoothly on from a picked one are chamfered with it"
+          }
+        },
+        "not": {
+          "required": [
+            "distance2",
+            "angle"
+          ]
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation"
+        ]
+      },
+      "authored": true
     },
     "solid.coil": {
       "canonicalId": "solid.coil",
