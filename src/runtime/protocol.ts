@@ -5,7 +5,7 @@
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
 import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
-import type { BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
+import type { BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
@@ -105,6 +105,9 @@ export interface Snapshot {
   readonly state: State;
   readonly steps: readonly StepParams[];
   readonly sketches: readonly SketchView[];
+  /** The construction planes where they are drawn (a component's at its placement, as its sketches); absent when the
+   *  design has none. `state.planes` holds them in their component's own coordinates. */
+  readonly planes?: readonly PlaneView[];
   readonly bodies: readonly BodyView[];
   /** Meshes the client does not have yet, by id. */
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;
@@ -131,6 +134,7 @@ export interface PreviewSnapshot {
   /** Of a solid.mirror that makes new bodies: whether an image touches or overlaps the body it was made from. */
   readonly mirrorMeets?: boolean;
   readonly sketches: readonly SketchView[];
+  readonly planes?: readonly PlaneView[];
   readonly bodies: readonly BodyView[];
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;
 }

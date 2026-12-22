@@ -29,6 +29,8 @@ Then `scripts/test.sh --unit` as for any change.
 
 - CadQuery centres `box` and `cylinder` on the origin. Start the sketch on an explicit frame at the lower face:
   `"plane": {"origin": [0, 0, -8.6], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}`.
+- When the edit moves an offset workplane, put the sketch on a `construct.plane.offset` step, as `t2med_table` does: the
+  edit is one amend of the plane's distance, and the sketch follows.
 - On NuoCAD's XZ plane y is −Z, so CadQuery's `(x, z)` there is `[x, -z]`.
 - `polygon(6, d)` is `sketch.polygon.inscribed` with `diameter: d` and `angle: 0`.
 - `extrude(d, taper=t)` is a `distance` of d · cos t and a `taper` of −t.

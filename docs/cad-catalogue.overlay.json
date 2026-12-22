@@ -6672,12 +6672,308 @@
       "namespace": "construct",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "base: XY|XZ|YZ, a construction plane by step id or name, {face: {step, role}} (flat); absent, the plane goes through the axis",
+        "axis: X|Y|Z, {origin, dir}, {edge: {step, role}} (straight or circular), {face: {step, role}} (cylindrical, with base), {sketch, curve} (a line)",
+        "angle (degrees by the right-hand rule; a number or an expression)",
+        "through_axis: true (the base is first brought onto the axis)",
+        "direction_only: true with pivot (the axis's direction laid into the base, through pivot or the base's origin)",
+        "name"
+      ],
+      "rejectedModes": [
+        "base: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point, and its frozen pick; NuoCAD names the face by its step and role)",
+        "base: a sketch, a datum, a flipped plane or a component's origin plane",
+        "axis: a construction axis by name, or a component's origin axis (construct.axis.* first)",
+        "axis: a cone or torus face",
+        "pivot: a construction point, or a raw [x, y, z] (construct.point.* first)",
+        "a plane, face, edge, sketch or corner of another component (make the plane in that component; a sketch of any component may use it)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "axis",
+          "angle"
+        ],
+        "properties": {
+          "base": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name (recorded by its step id, so a rename leaves the reference alone)"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                },
+                "description": "a flat face of a body; the plane follows it"
+              }
+            ],
+            "description": "the plane the angle is measured from. Absent: for a sketch line, the plane through it square to its sketch; for a straight edge, a flat face along it; for a cylindrical face or a world or explicit axis, XY brought onto it (XZ for an upright one). A circular edge has none: give a base"
+          },
+          "axis": {
+            "oneOf": [
+              {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "origin",
+                  "dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "dir": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "description": "a line in space, mm"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "edge"
+                ],
+                "properties": {
+                  "edge": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                },
+                "description": "a straight edge, or a circular edge: through its centre along its normal"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                },
+                "description": "a cylindrical face's axis; needs base"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "curve"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "curve": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "description": "a line of a sketch"
+              }
+            ],
+            "description": "what the plane turns about. An edge, face or sketch line gives the same axis whichever way it runs: its largest component is positive"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "degrees about the axis, by the right-hand rule"
+          },
+          "direction_only": {
+            "type": "boolean",
+            "description": "with base: turn about the axis's direction laid into the base, through pivot, not about the axis where it is"
+          },
+          "pivot": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "point"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            ],
+            "description": "with direction_only: a corner of a body or a sketch point the turn goes through (default the base's origin)"
+          },
+          "through_axis": {
+            "type": "boolean",
+            "description": "with base (default false): first bring the base onto the axis by the smallest turn, so the plane goes through the axis even when it is off the base; not with direction_only"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the plane's name (default Plane<n>), unique among the component's planes with ASCII case ignored; XY, XZ, YZ, Top, Front and Right are reserved"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "name",
+          "evaluation"
+        ],
+        "properties": {
+          "feature": {
+            "type": "string",
+            "description": "the plane's step id: what a sketch's `plane` takes"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951. The step keeps what the plane is measured from, never the frame it came to: the plane, and every sketch on it, is worked out again on every replay."
     },
     "construct.plane.axis_point": {
       "canonicalId": "construct.plane.axis_point",
@@ -6714,12 +7010,191 @@
       "namespace": "construct",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "base: XY|XZ|YZ, a construction plane by step id or name, {face: {step, role}} (flat), {sketch: id|name} (its plane, centred on what is drawn)",
+        "offset (mm along the base's normal, negative the other way; a number or an expression)",
+        "through: {vertex: {step, role}} or {sketch, point}, instead of offset",
+        "centred: false (a face's plane keeps the world origin laid onto it instead of the face's centre)",
+        "name"
+      ],
+      "rejectedModes": [
+        "base: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point, and its frozen pick; NuoCAD names the face by its step and role)",
+        "base: a datum, a flipped plane or a component's origin plane",
+        "through: a construction point, or a raw [x, y, z] (construct.point.* first)",
+        "a plane, face, sketch or corner of another component (make the plane in that component; a sketch of any component may use it)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "base"
+        ],
+        "properties": {
+          "base": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name (recorded by its step id, so a rename leaves the reference alone)"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                },
+                "description": "a flat face of a body; the plane follows it"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "description": "the plane a sketch is on, its origin at the middle of what is drawn"
+              }
+            ],
+            "description": "what the plane is parallel to"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm along the base's normal; give offset or through"
+          },
+          "through": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "description": "{step, role} (or {step, index}, recorded by its role)"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "point"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "point": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            ],
+            "description": "a point the plane goes through, instead of offset: a corner of a body, or a sketch point (its id, or <curve>.start, .end, .center)"
+          },
+          "centred": {
+            "type": "boolean",
+            "description": "for a face: the plane's origin at the face's centre (default true), else where the world origin lands on the face"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the plane's name (default Plane<n>), unique among the component's planes with ASCII case ignored; XY, XZ, YZ, Top, Front and Right are reserved"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "name",
+          "evaluation"
+        ],
+        "properties": {
+          "feature": {
+            "type": "string",
+            "description": "the plane's step id: what a sketch's `plane` takes"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951. The step keeps what the plane is measured from, never the frame it came to: the plane, and every sketch on it, is worked out again on every replay."
     },
     "construct.plane.perpendicular": {
       "canonicalId": "construct.plane.perpendicular",
@@ -19709,16 +20184,16 @@
       "batchable": true,
       "supportedVariants": [
         "plane: XY|XZ|YZ",
+        "plane: a construction plane by its step id or name (recorded by its step id: the sketch moves when the plane's distance, angle or base changes, and a rename leaves it alone)",
         "plane: {origin, x_dir, y_dir}",
         "plane: {face: {step, role|index}, path?} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face; `path` names the placement of a part placed more than once, refused when it names none of the face's part)",
-        "flip: true|false|x|y (origin and explicit planes only: a face already faces outward)",
+        "flip: true|false|x|y (origin, construction and explicit planes only: a face already faces outward)",
         "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)",
         "project_edges: true on a face projects the face's outline into the sketch, linked to the body (logged as a sketch.create and a sketch.project of the face that one undo takes back; the reply's `projected` is the link, null with a warning for an outline with ellipses or splines). Default false: upstream's default is its session's sketch.auto_project choice, which here is the app's preference and reaches the command as this key"
       ],
       "rejectedModes": [
         "plane: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point; NuoCAD names the face by its step and role, with `path` beside it) and a face of a step other than an extrude (a fillet numbers its faces by position)",
         "offset",
-        "construction plane by name or id (needs construct.* first)",
         "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)",
         "activate_part (activate another component's body to sketch on it; components are not ported)",
         "plane: a datum, through-point, axis-and-point or turned tangent plane (PlaneRef variants added at 22aa00d00726; construct.* first)"
@@ -19734,11 +20209,10 @@
           "plane": {
             "oneOf": [
               {
-                "enum": [
-                  "XY",
-                  "XZ",
-                  "YZ"
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name (recorded by its step id; the sketch moves with the plane)"
               },
               {
                 "type": "object",
@@ -22615,11 +23089,10 @@
           "plane": {
             "oneOf": [
               {
-                "enum": [
-                  "XY",
-                  "XZ",
-                  "YZ"
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name (recorded by its step id; the sketch moves with the plane)"
               },
               {
                 "type": "object",
@@ -22850,11 +23323,10 @@
           "plane": {
             "oneOf": [
               {
-                "enum": [
-                  "XY",
-                  "XZ",
-                  "YZ"
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name (recorded by its step id; the sketch moves with the plane)"
               },
               {
                 "type": "object",
@@ -27423,11 +27895,10 @@
           "plane": {
             "oneOf": [
               {
-                "enum": [
-                  "XY",
-                  "XZ",
-                  "YZ"
-                ]
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "XY, XZ, YZ, or a construction plane by its step id or name (recorded by its step id; the sketch moves with the plane)"
               },
               {
                 "type": "object",

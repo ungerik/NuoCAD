@@ -982,9 +982,9 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       `capture_face_anchor` in face_anchor.rs and `capture_link_sketch_placements` in project.rs
       63; a parent reading its child included), record the whole source-to-reader transform when
       made and keep it, so moving either part later leaves the sketch where it was in its own
-      part; the face's own shape stays live. A plane of another component
-      (`capture_sketch_plane_placement`) has no NuoCAD counterpart: NuoCAD's planes are a
-      component's own.
+      part; the face's own shape stays live. A sketch on another component's
+      construction plane (`capture_sketch_plane_placement`) records its placement the same way
+      (2026-12-22); a construction plane itself is measured from its own component's geometry only.
     - **Pinned at the To pick** (`PickedPlacement`, `pin_picked_placements_in` in
       crates/engine/src/cmd/component.rs 2443): an extrude To another component's face or corner
       records that component's placement relative to the extrude's own, a step in the root
@@ -1002,16 +1002,19 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       pipe's or sweep's 3D wires stored in world space are read through `inv(W(reader))`
       (`path_with_frame`). NuoCAD has no revolve that builds a body.
     - **Recorded** (`src/ops/frames.ts`): the step's `decided` holds each frame as a placement of
-      12 numbers (row-major 3×4): `placement` on a sketch.create on a face and on a solid.mirror in
+      12 numbers (row-major 3×4): `placement` on a sketch.create on a face or a construction plane and on a solid.mirror in
       one (2026-12-22), `placements` on a
       projection or a constraint on model geometry (by the reference's place in `refs`, null for a
       reference read live; left out when every one is), `to_placement` on an extrude's To face or
       corner, `profile_frame` on an extrude, surface extrude, sweep or pipe as above. An
       amend keeps them unless it picks again (a sketch.create sending `plane`, a new `to` or
       `refs`, a new `sketch`, or a pipe's new `path_sketch`, for `profile_frame`), which records the placements as they stand
-      then; a step without one reads live. A rebind that gives a mirror or an extrude's To another face
-      or corner records that pick's placement, by the same rules, in the resolution's own `decided`
-      (2026-12-22), since the new one may be of a third component.
+      then; a step without one reads live. A rebind that gives a sketch another plane or face, or a
+      mirror or an extrude's To another face or corner, records that pick's placement, by the same
+      rules, in the resolution's own `decided` (`placement`; 2026-12-22), since the new one may be of
+      a third component. For a sketch it is null for one read live, and a rebind without one (an older
+      design's) keeps the sketch's own. The rebind a changed linked file writes keeps the placement
+      the step had.
     - **Writes:** the tool a step makes (a cut, join, hole, emboss or engrave) and a combine's
       tool bodies are moved into each target body's component (`ToolFrames::install`,
       `inv(W(target)) · W(tool)`), live; a hole at sketch points and an emboss with no face build

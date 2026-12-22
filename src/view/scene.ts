@@ -6,11 +6,13 @@ import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { Snapshot } from "../runtime/protocol.js";
 
 export interface ViewScene {
-  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies"> | null;
+  readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes"> | null;
   /** The display meshes by id. */
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   /** Bodies the user hid: not drawn, not picked. */
   readonly hiddenBodies: ReadonlySet<string>;
+  /** Construction planes the user hid, by step id. */
+  readonly hiddenPlanes?: ReadonlySet<string>;
 }
 
 export interface Bounds {
@@ -23,8 +25,9 @@ export function sceneOfSnapshot(snapshot: Snapshot, hiddenBodies: ReadonlySet<st
   return { snapshot, meshes: new Map(Object.entries(snapshot.meshes)), hiddenBodies };
 }
 
-/** The box of what is drawn: the shown bodies (or only those of `only`), and the points of every sketch unless `only`
- *  is given; null for an empty design. The viewport frames and clips with it. */
+/** The box of what is drawn: the shown bodies (or only those of `only`), and the points of every sketch
+ *  unless `only` is given; null for an empty design. The viewport frames and clips with it. Construction planes are not in
+ *  it, as upstream's view_bounds: the camera sizes them. */
 export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>): Bounds | null {
   const snap = s.snapshot;
   if (!snap) return null;

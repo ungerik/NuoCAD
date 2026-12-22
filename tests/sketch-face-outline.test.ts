@@ -20,8 +20,9 @@ function extent(v: SketchView): number[] {
 }
 
 /** A 40 × 30 × 20 plate and a sketch open on its top, with the top's outline. */
-function onTop() {
+function onTop(first?: (ops: PilotCadOps) => void) {
   const ops = new PilotCadOps(kernel, solver);
+  first?.(ops);
   const { extrude, rect } = box(ops);
   const before = ops.entries().length;
   const made = must(ops.sketch.create({ plane: face(extrude.feature), project_edges: true }, meta(ops, "on the top")));
@@ -217,6 +218,28 @@ describe("the face's outline when the sketch moves", () => {
     expect(extent(view(ops, sketch))).toEqual([0, 0, 10, 12]);
     must(ops.undo(meta(ops, "back")));
     expect(ops.getState().conflicts.map((x) => x.conflictKey)).toEqual([c!.conflictKey]);
+  });
+
+  it("moves onto a construction plane as it stands, and follows the plane", () => {
+    const { ops, sketch } = onTop((o) => must(o.execute("construct.plane.offset", { base: "XZ", offset: 7, name: "Shelf" }, meta(o, "a plane"))));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const plane = ops.getState().planes![0]!.id;
+    const was = view(ops, sketch);
+    must(ops.sketch.redefine({ sketch, plane: "Shelf" }, meta(ops, "onto the shelf")));
+    expectClose(view(ops, sketch).frame.origin, [0, 7, 0]);
+    expect(view(ops, sketch).points).toEqual(was.points);
+    must(ops.amend(plane, { offset: 9 }, meta(ops, "further")));
+    expectClose(view(ops, sketch).frame.origin, [0, 9, 0]);
+    expect(view(ops, sketch).points).toEqual(was.points);
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+  });
+
+  // TODOS.md, "Construction planes: what the 2026-12-22 port left": a sketch made on a face is answered with a face.
+  it("does not take a construction plane as the answer to its lost face", () => {
+    const { ops, plate } = onTop((o) => must(o.execute("construct.plane.offset", { base: "XY", offset: 7 }, meta(o, "a plane"))));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.retract(plate, meta(ops, "no plate")));
+    refused(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: { step: ops.getState().planes![0]!.id, role: "plane" } }, meta(ops, "the plane")), "UnresolvedReference");
   });
 
   it("stays frozen when another option of it is amended, also with its face gone", () => {

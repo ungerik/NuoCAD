@@ -646,4 +646,33 @@ describe("a rebind to a face of a third component", () => {
     expectBox(ops, "Post", [200, 0, 10], [210, 10, 50]);
     expectBox(cold(ops), "Post", [200, 0, 10], [210, 10, 50]);
   });
+
+  it("is copied by Paste New with where that component stood, for an extrude's To face and a mirror's plane", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const wall = (name: string, x: number) => {
+      must(ops.component.create({ name, transform: [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 50] }, meta(ops, name)));
+      const { extrude } = box(ops, 0, 0, 10, 10, 10, `${name} box`);
+      must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+      return { extrude, left: ops.getState().steps.find((s) => s.stepId === extrude)!.topology!.faces.find((f) => f.normal[0] < -0.9)!.role };
+    };
+    const a = wall("A", 100), b = wall("B", 200);
+    const part = must(ops.component.create({ name: "Part" }, meta(ops, "the part"))).component!;
+    const { sketch } = box(ops, 0, 0, 10, 10, 5, "Block");
+    must(ops.solid.extrude({ sketch, to: { face: { step: a.extrude, role: "bottom" } }, operation: "new", name: "Post" }, meta(ops, "up to A")));
+    must(ops.solid.mirror({ bodies: ["Block"], plane: { face: { step: a.extrude, role: a.left } }, name: "Image" }, meta(ops, "across A's side")));
+    must(ops.retract(a.extrude, meta(ops, "A's box is gone")));
+    for (const role of ["bottom", b.left]) {
+      const conflict = ops.getState().conflicts.find((c) => c.ref.role === (role === "bottom" ? role : a.left))!;
+      must(ops.resolve(conflict.conflictKey, { rebind: { step: b.extrude, role } }, meta(ops, "B's instead")));
+    }
+    must(ops.occurrence.move({ occurrence: "B:1", translate: [7, 0, 5], move_grounded: true }, meta(ops, "B moves on")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    must(ops.execute("component.paste_new", { component: part }, meta(ops, "a copy of the part")));
+    expect(ops.getState().conflicts).toEqual([]);
+    const all = (must(ops.read("component.properties", { component: "root" })) as ComponentPropertiesResult).bodies;
+    const posts = all.filter((x) => x.name.startsWith("Post")), images = all.filter((x) => x.name.startsWith("Image"));
+    expect([posts.length, images.length]).toEqual([2, 2]);
+    for (const x of posts) expectClose(x.bbox.max, [10, 10, 50], 1e-6);
+    for (const x of images) expectClose(x.bbox.min, [390, 0, 0], 1e-6);
+  });
 });

@@ -114,6 +114,25 @@ describe("component.apply_link_update", () => {
     expect(ops.getState().conflicts).toEqual([]);
   });
 
+  it("keeps where the linked part stood when an extrude was raised to its face", () => {
+    const first = stepOf(twoBoxes);
+    const turned = first.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const { ops, other, r } = linked(first, turned);
+    const block = r.generated!["body-1"]!;
+    must(ops.execute("component.activate", { component: "root" }, meta(ops, "work beside it")));
+    const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a post's outline"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [200, 0], p1: [210, 10] }, meta(ops, "10 square")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ sketch, to: { face: { step: block, role: topOf(ops, block) } }, name: "Post" }, meta(ops, "as tall as the box")));
+    const occurrence = ops.getState().occurrences!.find((o) => o.component === r.component)!.id;
+    must(ops.occurrence.move({ occurrence, translate: [0, 0, 30], move_grounded: true }, meta(ops, "lift the part")));
+    const height = () => ops.getState().bodies.find((b) => b.name === "Post")!.measures.bbox.max[2];
+    expect(height()).toBeCloseTo(20, 6);
+    must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other, link: LINK }] }, meta(ops, "the supplier's new file")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(height()).toBeCloseTo(20, 6);
+  });
+
   // Value: protects=decision 55's moved tier: a revision whose hole moved a little moves the top face's centroid, which
   // matches within tolerance; the sketch on it is rebound with match "moved" and reported in moved_refs;
   // fails_when=the top face is not found (a conflict) or it is rebound silently without the report naming it.

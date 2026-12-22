@@ -297,6 +297,23 @@ describe("a tapped hole of a depth", () => {
   });
 });
 
+describe("a thread whose lost face was answered by another", () => {
+  it("is copied on that one by Paste New, and asks nothing again", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.component.create({ name: "Part" }, meta(ops, "a part")));
+    const other = shaft(ops, 5, 12, 40);
+    const face = shaft(ops, 5, 30);
+    must(thread(ops, { face, modeled: true, designation: "M10" }));
+    must(ops.retract(face.step, meta(ops, "no shaft")));
+    must(ops.resolve(ops.getState().conflicts[0]!.conflictKey, { rebind: other }, meta(ops, "on the other shaft")));
+    const v = ops.getState().bodies.map((b) => b.measures.volume_mm3!);
+    must(ops.component.pasteNew({ component: "Part", translate: [50, 0, 0] }, meta(ops, "a second part")));
+    expect(ops.getState().conflicts).toEqual([]);
+    expect(ops.getState().threads).toMatchObject([{ designation: "M10", modeled: true }, { designation: "M10", modeled: true }]);
+    expectClose(ops.getState().bodies.map((b) => b.measures.volume_mm3!), [...v, ...v], 1e-6);
+  });
+});
+
 describe("a modelled thread beside what else the body has", () => {
   it("and a coil's groove leave a part with a spline outline its volume and its centre of mass", () => {
     // OCCT integrates helical walls adaptively and is off by up to 13 % that way over an extruded spline.

@@ -7,6 +7,7 @@
 
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { defineCommand } from "../registry.js";
+import { isPlaneCommand } from "../constructplane.js";
 import { FEATURE_COMMANDS, featureNamesOf } from "../replay.js";
 import { isIdentityMat } from "../../geom/placement.js";
 import { occurrenceName } from "../occurrences.js";
@@ -78,6 +79,7 @@ export const componentList = defineCommand({
 
     const sketchesOf = new Map<string, string[]>();
     const featuresOf = new Map<string, string[]>();
+    const planesOf = new Map<string, string[]>();
     const retractedByRes = new Set(state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
     const namesById = featureNamesOf(folded, state.deletedSteps, retractedByRes);
     for (const s of folded.steps) {
@@ -85,7 +87,9 @@ export const componentList = defineCommand({
       if (!FEATURE_COMMANDS.has(s.command)) continue;
       const comp = state.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
       const label = namesById.get(s.stepId) ?? s.stepId;
-      if (s.command === "sketch.create") {
+      if (isPlaneCommand(s.command)) {
+        planesOf.set(comp, [...(planesOf.get(comp) ?? []), label]);
+      } else if (s.command === "sketch.create") {
         if (!state.sketches.has(s.stepId)) continue;
         const list = sketchesOf.get(comp);
         if (list) list.push(label);
@@ -116,6 +120,7 @@ export const componentList = defineCommand({
       const bodies = bodiesOf.get(id) ?? [];
       const features = featuresOf.get(id) ?? [];
       const sketches = sketchesOf.get(id) ?? [];
+      const planes = planesOf.get(id) ?? [];
       return {
         id,
         name,
@@ -123,7 +128,7 @@ export const componentList = defineCommand({
         bodies: bodyNames ? bodies : bodies.length,
         features: compact ? features.length : features,
         sketches: compact ? sketches.length : sketches,
-        construction: compact ? 0 : [],
+        construction: compact ? planes.length : planes,
         children: childrenOf.get(id) ?? [],
         occurrences: placementsOf.get(id) ?? [],
       };

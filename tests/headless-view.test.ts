@@ -162,7 +162,7 @@ describe("the colours of a picture without a browser", () => {
   it("are the dark theme's, as the viewport draws them", () => {
     const { THEMES, FIXED } = theme;
     for (const k of ["viewport_top", "body", "body_edge", "sketch", "sketch_fixed", "grid", "grid_major"] as const) expect(PALETTE[k], k).toBe(THEMES.dark[k]);
-    for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
+    for (const k of ["axis_x", "axis_y", "axis_z", "origin_plane", "origin_plane_edge", "construction_plane"] as const) expect(PALETTE[k], k).toBe(FIXED[k]);
   });
 });
 

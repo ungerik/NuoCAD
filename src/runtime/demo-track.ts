@@ -5,7 +5,7 @@
 //
 // Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
 // its caption (`say`); the tool, when it changes (a sketch command's own id, none outside a sketch); the dialog the step
-// is made in (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
+// is made in (Create Sketch, Extrude, Fillet, Combine, Pipe, Sweep, Offset Plane, Plane at Angle, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
 // again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
@@ -13,11 +13,13 @@ import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
+import { isPlaneCommand } from "../ops/constructplane.js";
 import { parseFilletEdges } from "../ops/edgeRefs.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { mirrorBodiesFromParams, moveBodiesFromParams } from "../ui/dialogs/bodyMotion.js";
 import { chamferFields, extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import { coilDialogFromParams, threadDialogFromParams } from "../ui/dialogs/helixCalls.js";
+import { editPlaneDialog } from "../ui/dialogs/planes.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
@@ -119,6 +121,10 @@ export function dialogOf(call: OpCall): Dialog | null {
         const { editing: _new, ...made } = d;
         void _new;
         return made;
+      }
+      if (isPlaneCommand(call.id)) {
+        const { editing: _editing, ...card } = editPlaneDialog("", call.id, (call.params ?? {}) as Record<string, unknown>, null);
+        return card as Dialog;
       }
       if (call.id === "solid.chamfer") {
         const p = (call.params ?? {}) as Record<string, unknown>;
@@ -229,7 +235,7 @@ function refLabel(ref: unknown): string {
 function planeLabel(plane: unknown, flip: string): string | null {
   if (plane === null || plane === undefined) return null;
   const turned = flip === "x" || flip === "y" ? `, turned about ${flip}` : "";
-  if (typeof plane === "string") return `${plane} plane${turned}`;
+  if (typeof plane === "string") return plane.length === 2 ? `${plane} plane${turned}` : `a construction plane${turned}`;
   if (typeof plane === "object" && "face" in plane) return `face ${(plane as { face: { role?: string } }).face.role ?? "?"}`;
   return `a fixed plane${turned}`;
 }
@@ -237,7 +243,7 @@ function planeLabel(plane: unknown, flip: string): string | null {
 /** Where a person points to pick what a call names in the model, as the design stood before it (`before`, with every
  *  mesh drawn so far): a face at its centre, an edge at its midpoint, a body at the middle of its bounds, and an
  *  extrude's region picked by a point at that point on its sketch. A Create Sketch or Redefine Sketch Plane on a face,
- *  Project and Intersect, an extrude's regions and target bodies, a fillet's edges, a combine's target and tools. A
+ *  Project and Intersect, an extrude's regions and target bodies, a fillet's edges, a combine's target and tools, a construction plane's base, axis and point. A
  *  reference no body answers is left out: the pointer does not go where nothing is drawn. */
 export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<string, DisplayTessellation>): V3[] {
   const v3 = (v: readonly number[]): V3 => [v[0]!, v[1]!, v[2]!];
@@ -269,12 +275,32 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
     return [0, 1, 2].map((i) => (lo[i]! + hi[i]!) / 2) as V3;
   };
   const at = (ref: unknown): V3 | null => {
+    // A construction plane, by step id or name: the middle of the face it covers, else its origin.
+    if (typeof ref === "string") {
+      const plane = (before.planes ?? []).find((q) => q.id === ref) ?? (before.planes ?? []).find((q) => q.name === ref);
+      if (!plane) return null;
+      const [x0, y0, x1, y1] = plane.face ?? [0, 0, 0, 0];
+      return v3(toWorld(plane.frame, [(x0 + x1) / 2, (y0 + y1) / 2]));
+    }
     if (ref === null || typeof ref !== "object") return null;
     const r = ref as Record<string, unknown>;
     const o = (v: unknown) => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
     if ("face" in r) return part("faces", o(r["face"]));
     if ("edge" in r) return part("edges", o(r["edge"]));
     if ("body" in r) return middle(bodyBuiltBy(before, o(r["body"])["step"]));
+    if ("vertex" in r) {
+      const want = o(r["vertex"]);
+      const v = before.bodies.flatMap((b) => b.vertices ?? []).find((x) => x.ref?.step === want["step"] && x.ref?.role === want["role"]);
+      return v ? v3(v.point) : null;
+    }
+    // A sketch's line or point, as a construction plane's axis or the point it goes through.
+    if (typeof r["sketch"] === "string") {
+      const sk = sketchOf(before, r["sketch"]);
+      if (!sk) return null;
+      if (typeof r["curve"] === "string") return curveMiddle(sk, r["curve"]);
+      const pt = sk.points.find((q) => q.id === r["point"]);
+      return pt ? v3(toWorld(sk.frame, [pt.pos[0], pt.pos[1]])) : null;
+    }
     if ("step" in r) return part("edges", r); // a fillet names its edges bare
     return null;
   };
@@ -287,6 +313,8 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       break;
     case "execute":
       if (call.id === "sketch.redefine") out.push(at(p["plane"]));
+      // A construction plane's inputs, in the order its dialog asks for them.
+      if (isPlaneCommand(call.id)) out.push(at(p["base"]), at(p["axis"]), at(p["through"]), at(p["pivot"]));
       if (call.id === "solid.chamfer") for (const e of Array.isArray(p["edges"]) ? p["edges"] : []) out.push(at(e));
       // Thicken's surface body and its targets, picked in the model as Combine's bodies are.
       if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));

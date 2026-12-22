@@ -115,6 +115,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
   along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, with their Pipe and Sweep dialogs), moving, turning and
   copying whole bodies and mirroring them in a plane (`solid.move`, `solid.mirror`, with their Move/Copy and Mirror dialogs),
+  construction planes at a distance or an angle (`construct.plane.offset`, `construct.plane.at_angle`, with their Offset
+  Plane and Plane at Angle dialogs) that the sketches on them follow,
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
@@ -133,8 +135,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
-  `w = 80`, in the extrude's, fillet's, chamfer's, hole's, coil's, thread's, move's, thicken's and sketch dimension's values, in extension steps and in the
-  registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
+  `w = 80`, in the extrude's, fillet's, chamfer's, hole's, coil's, thread's, move's, thicken's, construction
+  plane's and sketch dimension's values, in extension steps and in the registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…).
 - **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)): zero-thickness surface bodies
@@ -198,16 +200,16 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, recorded
-  `.nuocad` sessions checked against golden files on every run, and twenty-six parts of the public BenchCAD dataset, built and
+  `.nuocad` sessions checked against golden files on every run, and twenty-nine parts of the public BenchCAD dataset, built and
   edited with NuoCAD's commands and compared with its STEP files
-  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); nineteen run every time, the others
+  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); twenty-two run every time, the others
   with `scripts/test.sh --bench`).
 
 ### Planned / in progress
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid modelling**: shell, patterns and construction geometry. Of the surface commands,
+- **Broader 3D solid modelling**: shell, patterns, and construction axes and points. Of the surface commands,
   `surface.morph`, `surface.offset_curve` and `surface.midsurface` are not ported yet, with the reasons in
   [docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md).
 - **Assemblies, part libraries & mesh primitives**: part libraries, linked designs with parameter values, and
@@ -217,7 +219,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: seventeen scripted demos that together show every construction command but the plan-scan ones (SVG and
+- **Feature demos**: eighteen scripted demos that together show every construction command but the plan-scan ones (SVG and
   DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the

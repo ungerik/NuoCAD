@@ -22,8 +22,12 @@
 //   live), so the body follows the sketch's component and not its own.
 
 import { IDENTITY_MAT, invertRigid, MAX_PLACEMENT_DEPTH, mulMat, type Mat34 } from "../geom/placement.js";
-import { ROOT_COMPONENT } from "../log/document.js";
+import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
+import { motionRefs } from "./bodyMotion.js";
+import { planeRefOf } from "./constructplane.js";
+import { parseToObject } from "./extent.js";
 import { componentWorld, firstOccurrence, pathWorld, type OccurrenceState } from "./occurrences.js";
+import { parseFacePlane } from "./sketchplane.js";
 
 type Occurrences = ReadonlyMap<string, Readonly<OccurrenceState>>;
 
@@ -92,6 +96,28 @@ export function pickFrame(state: { readonly occurrences: Occurrences }, reader: 
 export function toPickFrame(state: { readonly occurrences: Occurrences }, reader: string, source: string): Mat34 | null {
   if (reader === source) return null;
   return mulMat(invertRigid(worldOf(state.occurrences, reader)), worldOf(state.occurrences, source));
+}
+
+/** The one reference of a step whose placement it records when it is picked in another component, and the `decided` key
+ *  it stands under: the face or plane a sketch lies on, a mirror's face, an extrude's To face or corner. */
+export function placedPick(step: Pick<FoldedStep, "command" | "params">): { readonly ref: EntityRef; readonly key: "placement" | "to_placement" } | null {
+  const p = step.params;
+  if (step.command === "sketch.create" || step.command === "solid.mirror") {
+    const ref = step.command === "solid.mirror" ? motionRefs(step.command, p)[0]?.ref : (planeRefOf(p["plane"]) ?? parseFacePlane(p["plane"]));
+    return ref ? { ref, key: "placement" } : null;
+  }
+  const to = step.command === "solid.extrude" ? parseToObject(p["to"]) : null;
+  return !to || "point" in to ? null : { ref: "face" in to ? to.face : to.vertex, key: "to_placement" };
+}
+
+/** The placement recorded for `ref`, the face, plane or corner a step reads in another component: the step's own
+ *  (`decided[key]`) or, when a rebind answered the reference, the one of that pick, which may be a third component's. A
+ *  sketch's answer that recorded none (null is one: read live) leaves the sketch the placement it was made with. */
+export function pickedPlacement(folded: Pick<Folded, "resolutions">, step: FoldedStep, ref: EntityRef, key: "placement" | "to_placement"): readonly number[] | null | undefined {
+  const answer = folded.resolutions.get(conflictKey(step.stepId, ref));
+  const own = step.decided?.[key] as readonly number[] | undefined;
+  if (!answer || !("rebind" in answer)) return own;
+  return answer.placement === undefined && step.command === "sketch.create" ? own : answer.placement;
 }
 
 /** What an extrude of `owner`'s sketch made now by a step of `consumer` records (upstream Feature::profile_frame):

@@ -5,6 +5,7 @@
 // counts them. Projection and depth come from screenFor, so a pixel here is the pixel view.pick picks and the tab draws.
 // Unlike the tab's agent canvas, the grid is laid out for this picture's camera, not the user's.
 
+import { planeQuad, planesInScene, shownPlanes, type Quad } from "./planes.js";
 import { PALETTE } from "./palette.js";
 import { axes, fovOf, originSize, type OrbitCamera } from "./orbit.js";
 import { toWorld } from "../geom/frame.js";
@@ -239,6 +240,10 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
     }
   }
 
+  // The construction planes the viewport shows (ConstructionPlanes.tsx).
+  const { square } = overlay(r, color, depth, ends, bias);
+  for (const p of planesInScene(shownPlanes(s.snapshot?.planes, s.hiddenPlanes), originSize(c), s)) square(planeQuad(p), t.construction_plane);
+
   if (o.axes) origin(r, c, color, depth, ends, bias);
 
   const img: Rgba = { data: new Uint8Array(width * height * 4), width, height };
@@ -255,11 +260,8 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   return { img, pixels: ids ? idPass(s, screen, perspective, ids, bias) : null };
 }
 
-/** The origin as the viewport draws it (scene.tsx Origin), at originSize: each positive half-axis solid to the size
- *  and dashed on to 1.8 times it, the three plane squares filled and edged, all behind the model where it is in front,
- *  and the origin's point on top. */
-function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number): void {
-  const size = originSize(c);
+/** Draws see-through lines and plane squares over the picture, behind the model where it is in front. */
+function overlay(r: Raster, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number) {
   const over = (px: number, d: number, colour: RGB, a: number) => {
     if (d > depth[px]! + bias) return;
     for (let k = 0; k < 3; k++) color[3 * px + k] = color[3 * px + k]! * (1 - a) + colour[k]! * a;
@@ -268,15 +270,28 @@ function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Ar
     const e = ends(p, q);
     if (e) segment(r, e[0], e[1], (width / 2) * SS, (px, d) => over(px, d, colour, a));
   };
-  const fill = rgba(PALETTE.origin_plane), edge = rgba(PALETTE.origin_plane_edge);
-  const planes: [Vec3, Vec3][] = [[[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]]];
-  for (const [u, v] of planes) {
-    const q = (a: number, b: number): Vec3 => [(u[0] * a + v[0] * b) * size, (u[1] * a + v[1] * b) * size, (u[2] * a + v[2] * b) * size];
-    const corners = [q(0, 0), q(1, 0), q(1, 1), q(0, 1)];
+  const edge = rgba(PALETTE.origin_plane_edge);
+  /** A plane's square: filled, with the edge every plane has. */
+  const square = (corners: Quad, css: string) => {
+    const fill = rgba(css);
     const at = corners.map((p) => r.at(p));
     if (at.every((p) => p))
       for (const [i, j, k] of [[0, 1, 2], [0, 2, 3]] as const) triangle(r, at[i]!, at[j]!, at[k]!, (px, d) => over(px, d, fill.rgb, fill.a));
     for (let i = 0; i < 4; i++) line(corners[i]!, corners[(i + 1) % 4]!, edge.rgb, edge.a, 1.2);
+  };
+  return { line, square };
+}
+
+/** The origin as the viewport draws it (scene.tsx Origin), at originSize: each positive half-axis solid to the size
+ *  and dashed on to 1.8 times it, the three plane squares filled and edged, all behind the model where it is in front,
+ *  and the origin's point on top. */
+function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number): void {
+  const size = originSize(c);
+  const { line, square } = overlay(r, color, depth, ends, bias);
+  const planes: [Vec3, Vec3][] = [[[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]]];
+  for (const [u, v] of planes) {
+    const q = (a: number, b: number): Vec3 => [(u[0] * a + v[0] * b) * size, (u[1] * a + v[1] * b) * size, (u[2] * a + v[2] * b) * size];
+    square([q(0, 0), q(1, 0), q(1, 1), q(0, 1)], PALETTE.origin_plane);
   }
   const axesOf: [string, Vec3][] = [[PALETTE.axis_x, [1, 0, 0]], [PALETTE.axis_y, [0, 1, 0]], [PALETTE.axis_z, [0, 0, 1]]];
   for (const [css, d] of axesOf) {

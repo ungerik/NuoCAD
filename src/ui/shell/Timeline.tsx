@@ -12,6 +12,7 @@ import { exportSketchDxf } from "../dxfExport";
 import { Menu, type MenuItem } from "./Menu";
 import { resetToolPending } from "../sketch/tools";
 import { openRedefine } from "../actions";
+import { deletePlane, planeById } from "../planeActions";
 import { scrollSideways } from "./scroll";
 import { SHOW_UNPORTED, unported } from "../unported";
 
@@ -66,7 +67,7 @@ export function Timeline() {
       : []),
     "sep",
     ...(f.error ? [{ label: "Copy Error Message", run: () => void navigator.clipboard.writeText(f.error ?? "") } as MenuItem] : []),
-    { label: "Delete", key: "Del", run: () => (resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, `delete ${f.name}`)) },
+    { label: "Delete", key: "Del", run: () => (resetToolPending(), void (planeById(f.step) ? deletePlane(f.step) : s.mutate({ op: "retract", stepId: f.step }, `delete ${f.name}`))) },
   ];
 
   return (

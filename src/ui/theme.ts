@@ -52,6 +52,7 @@ export const FIXED = {
   hover_profile_edge: LIGHT.hover_profile_edge,
   origin_plane: LIGHT.origin_plane,
   origin_plane_edge: LIGHT.origin_plane_edge,
+  construction_plane: LIGHT.construction_plane,
   origin_plane_hover: LIGHT.origin_plane_hover,
   axis_x: LIGHT.axis_x,
   axis_y: LIGHT.axis_y,

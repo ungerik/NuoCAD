@@ -98,8 +98,8 @@ export interface RenderAnswer {
 
 /** What the user has selected, one item each, as the commands that take it name it. */
 export interface SelectionItem {
-  /** body, face, edge, vertex, feature, sketch, sketch_point, sketch_curve, sketch_constraint, sketch_midpoint, plane,
-   *  axis, origin, canvas or component. */
+  /** body, face, edge, vertex, feature, sketch, sketch_point, sketch_curve, sketch_constraint, sketch_midpoint, plane
+   *  (an origin plane or, with its step id, a construction plane), axis, origin, canvas or component. */
   readonly kind: string;
   /** How the app names it ("Plate · face 3"). */
   readonly label: string;
@@ -485,7 +485,7 @@ export function moveRequest(id: "view.apply" | "view.fit" | "view.home", p: Reco
   if (id === "view.home") to = { view: "home" };
   else if (id === "view.fit") {
     const refs = p["refs"];
-    if (refs !== undefined && !(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities: a body's name, {step, role} (or {step, index}) of a face, edge or corner, or {sketch: step id}", "/params/refs", refs);
+    if (refs !== undefined && !(Array.isArray(refs) && refs.length > 0 && refs.length <= 200)) return bad("refs is a list of 1 to 200 entities: a body's name, {step, role} (or {step, index}) of a face, edge or corner, {sketch: step id} or {plane: step id or name}", "/params/refs", refs);
     to = { fit: (refs as unknown[] | undefined) ?? null };
   } else {
     if ((p["view"] === undefined) === (p["camera"] === undefined)) return bad("give view or camera, one of them", "/params", p);
@@ -540,7 +540,7 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
     },
     { id: "view.render", does: "a picture, with the params screenshot takes", run: (p, ctx) => render(p, ctx) },
     { id: "view.apply", does: "turns a camera to a standard view (fitted) or to a camera: {view | camera, target?, why?}", run: (p, ctx, e) => move("view.apply", p, ctx, e) },
-    { id: "view.fit", does: "frames entities, or the whole design: {refs?: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}], target?, why?}", run: (p, ctx, e) => move("view.fit", p, ctx, e) },
+    { id: "view.fit", does: "frames entities, or the whole design: {refs?: [a body's name, {step, role} of a face, edge or corner, {sketch: step id}, {plane: step id or name}], target?, why?}", run: (p, ctx, e) => move("view.fit", p, ctx, e) },
     { id: "view.home", does: "Home: the iso view, fitted: {target?, why?}", run: (p, ctx, e) => move("view.home", p, ctx, e) },
     {
       id: "view.pick",

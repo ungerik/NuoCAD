@@ -153,9 +153,9 @@ describe("the entities an agent names", () => {
 
   it("bounds what refs name from the meshes, and lists what it found nothing for", () => {
     const s = store();
-    expect(refsBounds([{ step: "s4", role: "top" }], s)).toEqual({ box: { min: [10, 10, 12], max: [20, 20, 12] }, found: 1, missing: [] });
-    expect(refsBounds([{ sketch: "s9" }, "Nothing"], s)).toEqual({ box: { min: [-5, -5, 5], max: [5, 5, 5] }, found: 1, missing: ["Nothing"] });
-    expect(refsBounds(["Nothing"], s).box).toBeNull();
+    expect(refsBounds([{ step: "s4", role: "top" }], s, DEFAULT_CAMERA)).toEqual({ box: { min: [10, 10, 12], max: [20, 20, 12] }, found: 1, missing: [] });
+    expect(refsBounds([{ sketch: "s9" }, "Nothing"], s, DEFAULT_CAMERA)).toEqual({ box: { min: [-5, -5, 5], max: [5, 5, 5] }, found: 1, missing: ["Nothing"] });
+    expect(refsBounds(["Nothing"], s, DEFAULT_CAMERA).box).toBeNull();
   });
 });
 

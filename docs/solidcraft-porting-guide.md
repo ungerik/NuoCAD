@@ -321,7 +321,7 @@ Every angle-bearing parameter in scope at the pin [measured over the registry's 
 | `occurrence.move` | `angle`, `to.angle` | **radians** (a bare number, answered with `angle_note`) | degrees; `"0.5 rad"` still reads as radians |
 | `solid.pattern.circular` | `angle` (default 360) | degrees | degrees |
 | `solid.fillet` | `fit: taper` (a mode, no angle) | – | – |
-| `construct.plane.at_angle` | `angle` | expr | degrees |
+| `construct.plane.at_angle` | `angle` | expr | degrees (a number or an expression) |
 | `view.apply` | `camera.yaw`, `camera.pitch`, `camera.fov` | **radians** (`view.apply` params doc) | degrees; the adapter converts |
 | `view.navigate` | `degrees` (0..180, default 90) | degrees | degrees |
 | `expr.evaluate` | result `value` for `kind: angle` | **radians** (`→ ok, value (mm/rad)`) | degrees in `ExpressionEvaluator.evaluate`'s result, with `unit: "deg"` |
@@ -415,6 +415,10 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way, and gives
   every edge of a picked edge's tangent chain a bevel named after that edge. Upstream's `inner:<face>` (a shell's
   inner wall) waits for shell.
+- **A construction plane exposes one role, `plane`** (2026-12-22; `src/ops/constructplane.ts`). A sketch's `plane` and
+  another plane's `base` name it by its bare step id. When it is gone, the step that names it is a `conflict` keyed
+  `owner:<plane step>:plane`, answered by another construction plane, a flat face or a retract. A plane measured from a face,
+  edge or corner refers to it by step and role, as above, in its own component only.
 - **Roles a move, a copy and a mirror expose** (2026-12-22; `src/ops/bodyMotion.ts`, `Replayer.runMotion`): a body moved
   in place keeps its identity (its maker step) and every name, as upstream's does. The step exposes the moved body's
   roles as they are, and the steps before it are read through the move: replay keeps each body's motions in log order,
@@ -445,8 +449,9 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   consumer (the repair "retract the extrude, extrude again, point the fillet at the new one"): the
   replayer defers a step until its declared producers have run, so the dependency graph, not the
   log order, decides execution (design.md "Replay": each op declares the entity set it consumes;
-  `Replayer.producersOf`). A rebind of a projection or of a sketch's face is tried before it lands and refused when the
-  step would fail or be skipped there (a sketch rebound onto a curved face; 2026-11-21).
+  `Replayer.producersOf`). A rebind of a projection, of a sketch's face or plane, or of what a construction plane is measured
+  from is tried before it lands and refused when the step would fail or be skipped there (a sketch rebound onto a curved
+  face; 2026-11-21, construction planes 2026-12-22).
 - Sketch entity ids are ported as-is: `p1`, `l1`, `c1`, `d1`, per-kind counters, never reused.
 
 ## 7. Behavioural invariants to port as rules
@@ -612,7 +617,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Sweep` | `solid.sweep`, `solid.pipe` via `Pipe` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweepPath`: OCCT's `BRepOffsetAPI_MakePipeShell` along a `SpacePath`) | `op solid.sweep {sketch, profiles, path_sketch, path, orientation, operation, targets, name}` (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`); `twist`, `scale` and `rails` refused |
 | `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`) | `op solid.shell {faces: refs, thickness}` |
 | `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
-| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane` |
+| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`): references, never a frame; a sketch's `plane` is the plane's step id |
 | `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
 | `ConstructionPoint` | `construct.point.*` (6; `construct.rs`) | none | `op construct.point.<kind>`; role `point` |
 | `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane | tool | sketch, line}` |
@@ -1178,7 +1183,7 @@ as an implementation commitment.
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
-| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13), the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), and `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), and `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`), and `solid.chamfer`, `solid.coil` and `solid.thread` (2026-12-22) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13), the extrude's taper, Through All, Two Sides and To Object (2026-12-14), `solid.hole` (2026-12-18), and `solid.pipe` and `solid.sweep` along planar and 3D sketch curves (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`), and `solid.revolve` and `solid.loft` with `surface.revolve`, `surface.sweep` and `surface.loft` (2026-12-20, slice T3 of `docs/plans/2026-12-07-surfaces.md`), and `solid.chamfer`, `solid.coil`, `solid.thread`, `construct.plane.offset` and `construct.plane.at_angle` (2026-12-22) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md); landed ahead of the rest: STL and 3MF export (`file.save_mesh`, 2026-12-16), STEP export and import (`file.export_step`, `file.insert_step`, 2026-12-20), and STL, OBJ, PLY, 3MF and glTF import as mesh bodies (`file.insert_mesh`, 2026-12-20) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |

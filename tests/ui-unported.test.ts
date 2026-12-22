@@ -272,7 +272,8 @@ describe("the wording for features not ported yet", () => {
         import("../src/ui/store.js"),
       ]);
 
-      expect(prodCommands.SOLID_PANELS).not.toContain("CONSTRUCT");
+      // CONSTRUCT is shown for the construction planes that are ported, and only for them.
+      expect(prodCommands.panelCommands("SOLID", "CONSTRUCT").map((c) => c.id)).toEqual(["construct.plane.offset", "construct.plane.at_angle"]);
       expect(prodCommands.SOLID_PANELS).not.toContain("SELECT");
       expect(prodCommands.SKETCH_PANELS).not.toContain("SELECT");
       for (const [tab, panels] of [["SOLID", prodCommands.SOLID_PANELS], ["SKETCH", prodCommands.SKETCH_PANELS]] as const) {

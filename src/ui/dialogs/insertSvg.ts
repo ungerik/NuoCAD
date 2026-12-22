@@ -13,8 +13,9 @@ import { gunzipSync } from "fflate";
 import { create } from "zustand";
 import type { Frame, Vec2 } from "../../kernel/types";
 import type { EntityRef } from "../../log/document";
-import type { SketchView } from "../../ops/cadops";
+import type { PlaneView, SketchView } from "../../ops/cadops";
 import type { DrawingBounds } from "../../ops/commands/sketch.drawing_bounds";
+import { NAMED_FRAMES } from "../../ops/sketchplane";
 import type { OpCall } from "../../runtime/protocol";
 import { conicCubic, drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planDrawingInsert, type DrawingFormat, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
 import { splinePolyline } from "../../sketch/curves";
@@ -30,9 +31,14 @@ import { reloadOnHotUpdate } from "../hot";
 /** Largest scale the window takes (upstream MAX_SCALE). */
 export const MAX_SCALE = 1e5;
 
-/** The plane a new sketch is made on when none is open: an origin plane or a flat face, as Create Sketch takes them, or
- *  an explicit plane (a canvas's, for a drawing Unlimited-SVG made of it: src/ui/vectorize.ts). */
-export type InsertPlane = "XY" | "XZ" | "YZ" | { readonly face: EntityRef } | ExplicitPlane;
+/** The plane a new sketch is made on when none is open: an origin plane, a construction plane (its step id) or a flat
+ *  face, as Create Sketch takes them, or an explicit plane (a canvas's, for a drawing Unlimited-SVG made of it:
+ *  src/ui/vectorize.ts). */
+export type InsertPlane = string | { readonly face: EntityRef } | ExplicitPlane;
+
+/** Where the plane named `plane` is drawn: an origin plane, else the construction plane of `planes` with that step id. */
+export const namedPlaneFrame = (plane: string, planes: readonly PlaneView[] | undefined): Frame | null =>
+  Object.hasOwn(NAMED_FRAMES, plane) ? NAMED_FRAMES[plane]! : (planes?.find((p) => p.id === plane)?.frame ?? null);
 
 /** A plane by its origin and axes, as sketch.create takes it. */
 export interface ExplicitPlane {
