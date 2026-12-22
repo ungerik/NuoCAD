@@ -11,8 +11,8 @@ import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { holeCall, holeDialogFromParams, newHoleDialog } from "../src/ui/dialogs/calls.js";
-import { dialogComponent, worldInto } from "../src/ui/dialogs/frames.js";
-import { coilCall, coilFromWall, threadCall, threadDialogFromParams, threadPick } from "../src/ui/dialogs/helixCalls.js";
+import { dialogComponent, intoBody, pickFrames } from "../src/ui/dialogs/frames.js";
+import { coilCall, coilFromWall, onThreadWall, threadCall, threadDialogFromParams, threadPick } from "../src/ui/dialogs/helixCalls.js";
 import { CoilDialog, ThreadDialog } from "../src/ui/dialogs/HelixDialogs.js";
 import { dialogOf } from "../src/runtime/demo-track.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -20,6 +20,9 @@ import { featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import { dialogFields, eventShapeOk } from "../src/ui/track.js";
 import type { OpCall } from "../src/runtime/protocol.js";
+import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import { pickAt } from "../src/ui/viewport/pick.js";
+import { project, syncCamera, view as viewport } from "../src/ui/viewport/view.js";
 import { connected, mutated } from "./ui-support.js";
 
 const dialog = <K extends Dialog["kind"]>(kind: K) => {
@@ -89,7 +92,9 @@ describe("the Coil dialog", () => {
     useStore.setState({ selection: [{ kind: "face", body: "Rod", index: face }] });
     await start("solid.coil");
     expect(dialog("coil")).toMatchObject({ axis: "Z", diameter: "10 mm" });
-    expect(coilFromWall({ origin: [1, 2, 3], axis: [0, 0.6, 0.8], radius: 2 })).toMatchObject({ axis: [0, 0.6, 0.8], base: ["1 mm", "2 mm", "3 mm"] });
+    // The kernel's axis of this rod's wall points down; the coil goes up it.
+    expect(snapshot().bodies[0]!.faces[face]!.wall!.axis[2]).toBeCloseTo(-1, 9);
+    expect(coilFromWall("Rod", { origin: [1, 2, 3], axis: [0, 0.6, 0.8], radius: 2 })).toMatchObject({ axis: [0, 0.6, 0.8], base: ["1 mm", "2 mm", "3 mm"] });
     patch({ base: ["0", "0", "10 mm"], revolutions: "2", pitch: "4 mm", sectionSize: "2 mm", operation: "cut", pickTargets: true });
     expect(takesBodies(dialog("coil"))).toBe(true);
     pickBody("Rod");
@@ -116,6 +121,64 @@ describe("the Coil dialog", () => {
     expect(dialog("coil")).toMatchObject({ sizeBy: "height_pitch", height: "4 mm * 2", pitch: "4 mm" });
     patch({ base: ["0", "width", "0"] });
     expect(coilCall(dialog("coil"))).toMatch(/Base X, Y and Z must be lengths/);
+  });
+
+  /** A component of this name under `parent` with a rod 10 across and 30 high in it. */
+  const part = async (name: string, parent?: string) => {
+    const made = (await mutated({ op: "execute", id: "component.create", params: { name, ...(parent !== undefined ? { parent } : {}) } }, "a part")).component!;
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a circle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 30, name: "Rod" } }, "a rod");
+    return made;
+  };
+  /** The coil dialog with the rod's wall clicked at its place `k`, over two turns. */
+  const about = async (k: number) => {
+    const snap = snapshot(), view = snap.bodies.filter((b) => b.name === "Rod")[k]!, wall = view.faces.find((f) => f.wall)!.wall!;
+    useStore.setState({ dialog: null, selection: [] });
+    await start("solid.coil");
+    patch({ revolutions: "2", pitch: "4 mm", sectionSize: "2 mm", ...coilFromWall("Rod", wall, pickFrames(snap, view, dialogComponent(snap, undefined))) });
+    expect(recorded()).toBe(true);
+    return wall;
+  };
+
+  it("stands where a further placement of a part was clicked, and cuts the part itself", async () => {
+    await connected();
+    const made = await part("Motor");
+    await mutated({ op: "execute", id: "occurrence.copy", params: { component: made, translate: [200, 0, 0] } }, "again beside it");
+    await mutated({ op: "execute", id: "component.activate", params: { component: "root" } }, "work in the design");
+    await about(1);
+    expect(dialog("coil").base[0]).toBe("200 mm");
+    await mutated(coilCall(dialog("coil")) as OpCall, "a coil there");
+    const coil = snapshot().state.bodies.find((b) => b.name !== "Rod")!.measures.bbox;
+    expect((coil.min[0] + coil.max[0]) / 2).toBeCloseTo(200, 0);
+    // A cut of the part shows at each of its places; a base changed by hand goes along.
+    await about(1);
+    patch({ base: ["200", "0", "10"], operation: "cut", targets: ["Rod"] });
+    const before = volume("Rod");
+    await mutated(coilCall(dialog("coil")) as OpCall, "a groove in the part");
+    expect(volume("Rod")).toBeLessThan(before - 30);
+  });
+
+  it("reaches a part by its first placement in the design's order, not by the one nearest the design", async () => {
+    await connected();
+    const frame = (await mutated({ op: "execute", id: "component.create", params: { name: "Frame" } }, "a frame")).component!;
+    await mutated({ op: "execute", id: "occurrence.move", params: { occurrence: snapshot().state.occurrences![0]!.id, move_grounded: true, translate: [0, 0, 50] } }, "lifted");
+    const made = await part("Motor", frame);
+    await mutated({ op: "execute", id: "component.activate", params: { component: "root" } }, "work in the design");
+    await mutated({ op: "execute", id: "occurrence.copy", params: { component: made, translate: [200, 0, 0], parent: "root" } }, "one in the design itself");
+    // Drawn first: the copy, a level up from the one in the frame.
+    const places = snapshot().bodies.filter((b) => b.name === "Rod").map((b) => b.faces.find((f) => f.wall)!.wall!.origin);
+    expect(places.map((o) => Math.round(o[0]))).toEqual([200, 0]);
+    for (const k of [0, 1]) {
+      await about(k);
+      const [x, y, z] = dialog("coil").base.map(parseFloat);
+      patch({ base: [`${x}`, `${y}`, `${z! + 10}`], operation: "cut", targets: ["Rod"] });
+      expect(coilCall(dialog("coil"))).toMatchObject({ params: { base: [0, 0, 60] } });
+    }
+    const before = volume("Rod");
+    await mutated(coilCall(dialog("coil")) as OpCall, "a groove in the part");
+    expect(volume("Rod")).toBeLessThan(before - 30);
   });
 });
 
@@ -152,8 +215,9 @@ describe("the Thread dialog", () => {
 
   /** A click on a body's face in the Thread dialog, at a world point: what the viewport patches in, or says. */
   const clicked = (body: string, face: number, at: readonly [number, number, number]) => {
-    const snap = snapshot(), view = snap.bodies.find((b) => b.name === body)!, ref = view.faces[face]!.ref!, d = dialog("thread");
-    return threadPick(d, { ref: { step: ref.step, role: ref.role! }, label: "a face" }, applyPoint(worldInto(snap, view, dialogComponent(snap, d.editing)), at), snap.steps);
+    const snap = snapshot(), view = snap.bodies.find((b) => b.name === body)!, { ref, wall } = view.faces[face]!, d = dialog("thread");
+    const threaded = wall !== undefined && snap.state.threads?.some((t) => t.step === d.editing && onThreadWall(t, body, wall, useStore.getState().meshes.get(view.meshId), face, intoBody(snap, view))) === true;
+    return threadPick(d, { ref: { step: ref!.step, role: ref!.role! }, label: "a face" }, applyPoint(pickFrames(snap, view, dialogComponent(snap, d.editing)).read, at), snap.steps, threaded);
   };
 
   /** From which height to which the one thread runs, in its body's own coordinates. */
@@ -204,15 +268,28 @@ describe("the Thread dialog", () => {
     await mutated({ op: "execute", id: "component.activate", params: { component: part } }, "work in the part");
     const snap = snapshot(), places = snap.bodies.filter((b) => b.name === "Rod");
     expect(places.map((b) => b.placement)).toEqual([undefined, 1]);
+    // A click over each place's top side says which one it is on.
+    camera.set({ ...DEFAULT_CAMERA, target: [15, 25, 100], distance: 200 });
+    Object.assign(viewport, { width: 800, height: 600, bounds: null });
+    syncCamera(camera.get());
+    const { meshes } = useStore.getState();
+    for (const [y, placement] of [[0, undefined], [50, 1]] as const) {
+      const at = project([15, y, 105]);
+      const hit = pickAt(at.x, at.y, { bodies: snap.bodies, meshes, hidden: new Set(), planeSize: 0, accept: new Set(["face"]), planesXray: false });
+      expect(hit?.sel).toMatchObject({ kind: "face", body: "Rod" });
+      expect(hit?.placement).toBe(placement);
+    }
     const face = places[0]!.faces.findIndex((f) => f.wall);
     expect(places[0]!.faces[face]!.wall!.axis[0]).not.toBeCloseTo(0, 6);
     for (const [k, y] of [[0, 0], [1, 50]] as const) {
-      const own = applyPoint(worldInto(snap, places[k]!, part), [28, y + 5, 100]);
+      const own = applyPoint(pickFrames(snap, places[k]!, part).seen, [28, y + 5, 100]);
       [0, 5, 28].forEach((x, i) => expect(own[i]).toBeCloseTo(x, 9));
     }
-    // Read from the design itself, the point stays where it was clicked; from there onto the second place's own it is
-    // the point of the first, which replay reads a body of another component at.
-    applyPoint(worldInto(snap, places[1]!, "root"), [28, 55, 100]).forEach((x, i) => expect(x).toBeCloseTo([28, 5, 100][i]!, 9));
+    // From the design itself, what is made there stays where it was clicked, and what changes the body goes to the same
+    // point of its first place, which replay reads a body of another component at.
+    const far = pickFrames(snap, places[1]!, "root");
+    applyPoint(far.seen, [28, 55, 100]).forEach((x, i) => expect(x).toBeCloseTo([28, 55, 100][i]!, 9));
+    applyPoint(far.read, [28, 55, 100]).forEach((x, i) => expect(x).toBeCloseTo([28, 5, 100][i]!, 9));
 
     useStore.setState({ selection: [{ kind: "face", body: "Rod", index: face }] });
     await start("solid.coil");
@@ -225,6 +302,64 @@ describe("the Thread dialog", () => {
     patch({ extent: "length", length: "6" });
     patch(clicked("Rod", face, [28, 5, 100]) as Partial<Dialog>);
     await mutated(threadCall(dialog("thread")) as OpCall, "a thread at the top");
+    expect(threadedZ()).toEqual([24, 30]);
+  });
+
+  it("keeps to the wall the thread is on: not another part of the shaft, and back again from another wall", async () => {
+    // A shaft 10 across with a wider collar from 12 to 18, and a rod beside it, made before the thread.
+    await rod();
+    const cylinder = async (x: number, r: number, z: number, height: number, rest: object) => {
+      await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [x, 0], radius: r } }, "a circle");
+      await mutated({ op: "sketch.finish", params: {} }, "done");
+      await mutated({ op: "solid.extrude", params: { distance: height, ...rest } }, "a cylinder");
+    };
+    await cylinder(0, 6, 12, 6, { operation: "join", targets: ["Rod"] });
+    await cylinder(40, 5, 0, 30, { name: "Other" });
+    /** The body's 10 mm wall that holds this height. */
+    const wallAt = (body: string, z: number) => {
+      const view = snapshot().bodies.find((b) => b.name === body)!, mesh = useStore.getState().meshes.get(view.meshId)!;
+      return view.faces.findIndex((f, k) => {
+        if (!f.wall || Math.abs(f.wall.radius - 5) > 0.1) return false;
+        const range = mesh.faces[k]!, zs = Array.from({ length: range.count }, (_, i) => mesh.positions[3 * mesh.indices[range.start + i]! + 2]!);
+        return Math.min(...zs) < z && z < Math.max(...zs);
+      });
+    };
+    useStore.setState({ selection: [{ kind: "face", body: "Rod", index: wallAt("Rod", 5) }] });
+    await start("solid.thread");
+    patch({ modeled: true, extent: "length", length: "6", from: [5, 0, 1] });
+    const step = (await mutated(threadCall(dialog("thread")) as OpCall, "a thread on the lower end")).feature;
+    expect(threadedZ()).toEqual([0, 6]);
+    const recorded = snapshot().steps.find((x) => x.stepId === step)!.params["face"];
+
+    await editFeature(step);
+    expect(clicked("Rod", wallAt("Rod", 28), [5, 0, 28])).toMatch(/click the wall the thread runs on/);
+    patch(clicked("Other", wallAt("Other", 28), [45, 0, 28]) as Partial<Dialog>);
+    expect(dialog("thread").face!.ref).not.toEqual(recorded);
+    patch(clicked("Rod", wallAt("Rod", 8), [5, 0, 11]) as Partial<Dialog>);
+    expect(dialog("thread")).toMatchObject({ face: { ref: recorded }, from: [5, 0, 11] });
+    await mutated(threadCall(dialog("thread")) as OpCall, "from the collar down");
+    expect(threadedZ()).toEqual([6, 12]);
+  });
+
+  it("takes a click on the wall a rebind put the thread on", async () => {
+    await rod();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [40, 0], radius: 5 } }, "a circle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const second = (await mutated({ op: "solid.extrude", params: { distance: 30, name: "Other" } }, "another rod")).feature;
+    const round = (body: string) => snapshot().bodies.find((b) => b.name === body)!.faces.findIndex((f) => f.wall);
+    useStore.setState({ selection: [{ kind: "face", body: "Other", index: round("Other") }] });
+    await start("solid.thread");
+    patch({ modeled: true, extent: "length", length: "6", from: [45, 0, 1] });
+    const step = (await mutated(threadCall(dialog("thread")) as OpCall, "a thread on it")).feature;
+    const first = snapshot().bodies.find((b) => b.name === "Rod")!.faces[round("Rod")]!.ref!;
+    await mutated({ op: "retract", stepId: second }, "without it");
+    await mutated({ op: "resolve", conflictKey: snapshot().state.conflicts[0]!.conflictKey, choice: { rebind: { step: first.step, role: first.role! } } }, "on the first rod");
+    expect(threadedZ()).toEqual([0, 6]);
+    await editFeature(step);
+    patch(clicked("Rod", snapshot().bodies[0]!.faces.findIndex((f) => f.wall && f.ref!.role!.includes("side:")), [5, 0, 28]) as Partial<Dialog>);
+    await mutated(threadCall(dialog("thread")) as OpCall, "from its other end");
     expect(threadedZ()).toEqual([24, 30]);
   });
 

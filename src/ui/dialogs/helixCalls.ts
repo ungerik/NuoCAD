@@ -2,8 +2,11 @@
 // Kind::Thread, dialogs_thread.rs, at b01cd9515700fedc2f2bc2051b472dc93859d65e), and an Edit Coil's or Edit Thread's
 // dialog from the step's params.
 
-import { applyDir, applyPoint, IDENTITY_MAT, type Mat34 } from "../../geom/placement";
+import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, type Mat34 } from "../../geom/placement";
+import { dot, sub } from "../../geom/vec3";
+import type { DisplayTessellation } from "../../kernel/types";
 import { coilAxis } from "../../ops/coil";
+import type { ThreadInfo } from "../../ops/hole";
 import { readThread } from "../../ops/threadcut";
 import { seriesNamed, type ThreadSeriesKey } from "../../ops/threads";
 import type { OpCall, StepParams } from "../../runtime/protocol";
@@ -30,24 +33,39 @@ export function newCoilDialog(over: Partial<Omit<CoilDialogState, "kind">> = {})
   };
 }
 
-/** The coil a round face gives: about its axis, as wide as it, its foot where the face's own axis starts (upstream
- *  coil_diameter_from_pick). `into` carries the wall from the world into the coil's component (worldInto). */
-export function coilFromWall(wall: { readonly origin: V3; readonly axis: V3; readonly radius: number }, into: Mat34 = IDENTITY_MAT): Partial<CoilDialogState> {
-  const origin = applyPoint(into, wall.origin), axis = applyDir(into, wall.axis);
-  const k = axis.findIndex((x) => Math.abs(x) > 1 - 1e-9);
+/** A direction as the dialog holds it: X, Y or Z along one of these, else itself. */
+function axisOf(v: V3): CoilDialogState["axis"] {
+  const k = v.findIndex((x) => Math.abs(x) > 1 - 1e-9);
+  if (k < 0) return v;
+  return v[k]! > 0 ? (["X", "Y", "Z"] as const)[k]! : ([0, 1, 2].map((i) => (i === k ? -1 : 0)) as unknown as V3);
+}
+
+/** The coil a round face of `body` gives: about its axis, as wide as it, its foot where the face's own axis starts
+ *  (upstream coil_diameter_from_pick). Which way a wall's axis points is the kernel's own choice (down, for a circle
+ *  extruded up), so along X, Y or Z the coil goes up it. `frames` carry the wall from the world into the coil's
+ *  component (pickFrames). */
+export function coilFromWall(body: string, wall: { readonly origin: V3; readonly axis: V3; readonly radius: number }, frames: { readonly seen: Mat34; readonly read: Mat34 } = { seen: IDENTITY_MAT, read: IDENTITY_MAT }): Partial<CoilDialogState> {
+  const origin = applyPoint(frames.seen, wall.origin), axis = applyDir(frames.seen, wall.axis), carry = mulMat(frames.read, invertRigid(frames.seen));
   return {
-    axis: k >= 0 ? (["X", "Y", "Z"] as const)[k]! : axis,
+    axis: axis.some((x) => x < -1 + 1e-9) ? axisOf([-axis[0], -axis[1], -axis[2]]) : axisOf(axis),
     base: [`${text(origin[0])} mm`, `${text(origin[1])} mm`, `${text(origin[2])} mm`],
     diameter: `${text(2 * wall.radius)} mm`,
     pickAxis: false,
+    picked: isIdentityMat(carry, 1e-9) ? null : { body, carry },
   };
 }
 
 /** The Coil dialog's call: the two sizes chosen of revolutions, height and pitch, everything at its default left out. */
 export function coilCall(d: CoilDialogState): OpCall | string {
   const len = (t: string) => valueOrExpr(t, parseLength);
-  const base = d.base.map(parseLength);
+  let base = d.base.map(parseLength), axis = typeof d.axis === "string" ? d.axis : ([...d.axis] as unknown as V3);
   if (base.some((x) => x === null)) return "Base X, Y and Z must be lengths such as 10 or 10 mm";
+  // A step that changes the body picked reads it where that body stands first, not where it was clicked.
+  if (d.picked && d.operation !== undefined && d.operation !== "new" && d.targets?.includes(d.picked.body)) {
+    const carry = d.picked.carry as unknown as Mat34;
+    base = applyPoint(carry, base as unknown as V3).map((x) => +x.toFixed(9));
+    axis = axisOf(applyDir(carry, coilAxis(axis)!));
+  }
   const positive = (t: string, what: string): number | string => {
     const v = len(t);
     if (v === null || (typeof v === "number" && v <= 0)) throw new RangeError(`${what} must be a positive length such as 10 or 10 mm${OR_EXPR}`);
@@ -56,7 +74,7 @@ export function coilCall(d: CoilDialogState): OpCall | string {
   try {
     const params: Record<string, unknown> = {
       base,
-      axis: typeof d.axis === "string" ? d.axis : [...d.axis],
+      axis,
       ...(d.reversed ? { reversed: true } : {}),
       diameter: positive(d.diameter, "Diameter"),
       section_size: positive(d.sectionSize, "Section Size"),
@@ -123,20 +141,33 @@ export function newThreadDialog(over: Partial<Omit<ThreadDialogState, "kind">> =
   return { kind: "thread", face: null, from: null, series: "iso_metric_coarse", size: "", threadClass: "", hand: "right", starts: 1, modeled: false, toBottom: false, extent: "full", length: "10 mm", offset: "", ...over };
 }
 
-/** A round face clicked in the Thread dialog: the face, and the point that says which end a thread starts from. In Edit
- *  Thread a body's faces are named by its last step, the thread itself or a later one, which the thread can't name: a
- *  click on the wall it runs on keeps the face it has (or had, when the field was cleared), one on another wall is
- *  refused (the string). */
-export function threadPick(d: ThreadDialogState, face: NonNullable<ThreadDialogState["face"]>, from: V3, steps: readonly Pick<StepParams, "stepId" | "params">[]): Partial<ThreadDialogState> | string {
-  const at = (id: string) => steps.findIndex((s) => s.stepId === id);
-  if (!d.editing || at(face.ref.step) < at(d.editing)) return { face, from };
-  const own = d.face ?? threadDialogFromParams(d.editing, steps[at(d.editing)]?.params ?? {}).face;
-  return own && wallName(face.ref) === wallName(own.ref) ? { face: own, from } : "Thread: this face is named by the thread being edited or by a later step; click the wall the thread runs on, or delete the thread and make one on this wall";
+/** Whether a face of `body` is the wall the thread `t` runs on: on its cylinder, over some of its length. `into` carries
+ *  the world, in which `mesh` and the wall lie, into the body's own coordinates (intoBody). */
+export function onThreadWall(t: ThreadInfo, body: string, wall: { readonly origin: V3; readonly axis: V3; readonly radius: number; readonly convex: boolean }, mesh: DisplayTessellation | undefined, face: number, into: Mat34): boolean {
+  if (t.body !== body || t.internal !== !wall.convex || Math.abs(wall.radius - t.drill_diameter / 2) > 1e-2) return false;
+  const range = mesh?.faces[face];
+  if (!mesh || !range) return false;
+  const along = (p: V3) => dot(sub(applyPoint(into, p), t.axis_point), t.axis);
+  const d = sub(applyPoint(into, wall.origin), t.axis_point), h = dot(d, t.axis);
+  if (Math.abs(dot(applyDir(into, wall.axis), t.axis)) < 1 - 1e-6 || Math.hypot(...sub(d, [h * t.axis[0], h * t.axis[1], h * t.axis[2]])) > 1e-2) return false;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = range.start; i < range.start + range.count; i++) {
+    const v = 3 * mesh.indices[i]!, x = along([mesh.positions[v]!, mesh.positions[v + 1]!, mesh.positions[v + 2]!]);
+    lo = Math.min(lo, x), hi = Math.max(hi, x);
+  }
+  return Math.min(hi, t.end) - Math.max(lo, t.start) > 1e-3;
 }
 
-/** A wall by the step and role it was made with, without the number that tells apart the pieces it was cut into: a role
- *  that a later step keeps carries its maker's step id. */
-const wallName = (ref: { readonly step: string; readonly role: string }) => (/^[0-9A-HJKMNP-TV-Z]{26}:/.test(ref.role) ? ref.role : `${ref.step}:${ref.role}`).replace(/#\d+$/, "");
+/** A round face clicked in the Thread dialog: the face, and the point that says which end a thread starts from. In Edit
+ *  Thread a body's faces are named by its last step, the thread itself or a later one, which the thread can't name: a
+ *  click on the wall it runs on (`threaded`, onThreadWall) takes the face its step names, one on another wall is refused
+ *  (the string). */
+export function threadPick(d: ThreadDialogState, face: NonNullable<ThreadDialogState["face"]>, from: V3, steps: readonly Pick<StepParams, "stepId" | "params">[], threaded: boolean): Partial<ThreadDialogState> | string {
+  const at = (id: string) => steps.findIndex((s) => s.stepId === id);
+  if (!d.editing || at(face.ref.step) < at(d.editing)) return { face, from };
+  const own = threaded ? threadDialogFromParams(d.editing, steps[at(d.editing)]?.params ?? {}).face : null;
+  return own ? { face: own, from } : "Thread: this face is named by the thread being edited or by a later step; click the wall the thread runs on, or delete the thread and make one on this wall";
+}
 
 /** The Thread dialog's call. The point the face was clicked at says which end a thread over a length, or with an offset,
  *  starts from. */

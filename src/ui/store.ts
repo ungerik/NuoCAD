@@ -234,6 +234,9 @@ export type Dialog =
       readonly pickTargets?: boolean;
       /** Round Face is the active input: a click takes the axis, the base and the diameter of a round wall. */
       readonly pickAxis?: boolean;
+      /** The wall picked is on another component's body, at a place replay does not read that body at: what carries the
+       *  axis and the base there, for a coil that joins, cuts or intersects that body. */
+      readonly picked?: { readonly body: string; readonly carry: readonly number[] } | null;
       readonly editing?: string;
     }
   | {

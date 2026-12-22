@@ -334,7 +334,7 @@ export class CadRuntime {
     // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { state, steps, sketches, bodies, meshes, undoRedo, ...(moved.length ? { placements: Object.fromEntries(moved) } : {}) };
+    return { state, steps, sketches, bodies, meshes, undoRedo, ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
   }
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */

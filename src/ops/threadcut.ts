@@ -301,6 +301,8 @@ export interface ThreadAsk {
   readonly offset?: number | undefined;
   /** Where along the axis the point lies that says which end the thread starts at. */
   readonly from?: number | undefined;
+  /** Where along the axis the thread runs, in place of `length`, `offset` and `from`; past an end of the wall it stops there. */
+  readonly span?: readonly [number, number] | undefined;
 }
 
 /** Where the thread runs on the wall and how its ends meet the part (upstream thread_on_in). A RangeError refuses. */
@@ -325,7 +327,10 @@ export function planThread(k: GeometryKernel, body: Body, w: ThreadWall, g: Thre
     throw new RangeError(`${free(0) ? "both ends of the face are free" : "material goes on past both ends of the face"}: say which end the thread starts from (\`from\`, a point near that end)`);
   };
   let a = lo, b = hi;
-  if (offset > 0 || (ask.length !== undefined && ask.length < hi - lo - e)) {
+  if (ask.span) {
+    if (ask.span[0] > lo + e) a = ask.span[0];
+    if (ask.span[1] < hi - e) b = ask.span[1];
+  } else if (offset > 0 || (ask.length !== undefined && ask.length < hi - lo - e)) {
     const s = side(), l = ask.length ?? Infinity;
     if (s === 0) [a, b] = [lo + offset, lo + offset + l >= hi - e ? hi : lo + offset + l];
     else [a, b] = [hi - offset - l <= lo + e ? lo : hi - offset - l, hi - offset];

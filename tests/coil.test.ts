@@ -187,4 +187,25 @@ describe("solid.coil refuses what it cannot make", () => {
       }
     }
   });
+
+  it("but not a last turn that stops short of it, however wide the wire", () => {
+    // The wire reaches round to where it started, but at the pitch of 1 mm the parts that would meet are close to the
+    // axis, where they span 0.053 rad at the most: less than the 0.063 rad (0.99 turns) or 0.082 rad (0.987) left.
+    const wide: CoilParams = { diameter: 6, section_size: 4, pitch: 1, end_cut: "square", start_angle: 180 };
+    for (const revolutions of [0.987, 0.99]) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(coil(ops, { ...wide, revolutions }));
+      expect(rel(measured(ops, "Body1").volume_mm3!, Math.PI * 4 * Math.hypot(6 * Math.PI, 1) * revolutions)).toBeLessThan(1e-4);
+    }
+    const r = coil(new PilotCadOps(kernel, solver), { ...wide, revolutions: 0.995 });
+    expect(r.ok ? "built" : JSON.stringify(r.error)).toMatch(/runs into itself/);
+  });
+
+  it("turns of a large coil that overlap by a fraction of a µm", () => {
+    // 0.19 µm of overlap on a wire 500 mm thick: less than chords of a five-hundredth of a quarter turn cut off.
+    const large: CoilParams = { diameter: 614, section_size: 500, pitch: 517.987, revolutions: 2, end_cut: "square" };
+    const r = coil(new PilotCadOps(kernel, solver), large);
+    expect(r.ok ? "built" : JSON.stringify(r.error)).toMatch(/runs into itself/);
+    must(coil(new PilotCadOps(kernel, solver), { ...large, pitch: 518.1 }));
+  });
 });

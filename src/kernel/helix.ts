@@ -11,7 +11,7 @@
 // crates/kernel/src/stub/ops.rs (require_unfolded_screw_section) at b01cd9515700fedc2f2bc2051b472dc93859d65e (MIT OR
 // Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): the rules, not the Rust.
 
-import { add, cross, dot, sub } from "../geom/vec3.js";
+import { add, cross, dot, scale, sub } from "../geom/vec3.js";
 import type { Vec2, Vec3 } from "../geom/types.js";
 import type { ProfileLoop } from "./types.js";
 
@@ -130,13 +130,16 @@ function sampled(c: SectionCurve, perSpan: number): Vec2[] {
 /** How far a chord of sectionPolygon may lie from its curve: well under TURN_GAP_MM, so that turns that overlap by less
  *  than a coarse chord cuts off are still seen to. */
 const CHORD_MM = 1e-5;
+/** The most chords a piece of a section is cut into: enough for CHORD_MM on a circle of 45 m radius. */
+const MAX_CHORDS = 40_000;
 
 /** The section as a polygon (curves in short chords), for the checks that need no exact curve. */
 export function sectionPolygon(curves: readonly SectionCurve[]): Vec2[] {
   return curves.flatMap((c) => {
     // A Bézier piece in n chords lies within d (d - 1) / 8 n² of the greatest second difference of its poles.
-    const bend = Math.max(0, ...c.poles.slice(2).map((p, i) => Math.hypot(p[0] - 2 * c.poles[i + 1]![0] + c.poles[i]![0], p[1] - 2 * c.poles[i + 1]![1] + c.poles[i]![1])));
-    return sampled(c, Math.min(512, Math.max(16, Math.ceil(Math.sqrt((c.degree * (c.degree - 1) * bend) / 8 / CHORD_MM)))));
+    let bend = 0;
+    for (let i = 2; i < c.poles.length; i++) bend = Math.max(bend, Math.hypot(c.poles[i]![0] - 2 * c.poles[i - 1]![0] + c.poles[i - 2]![0], c.poles[i]![1] - 2 * c.poles[i - 1]![1] + c.poles[i - 2]![1]));
+    return sampled(c, Math.min(MAX_CHORDS, Math.max(16, Math.ceil(Math.sqrt((c.degree * (c.degree - 1) * bend) / 8 / CHORD_MM)))));
   });
 }
 
@@ -198,33 +201,105 @@ export function screwWalls(f: ScrewFrame, curves: readonly SectionCurve[], place
   return out;
 }
 
-/** Whether two closed polygons share more than a touch within `tol`: an edge of one crosses the other, or one holds the
- *  other. */
-function polygonsMeet(a: readonly Vec2[], b: readonly Vec2[], tol: number): boolean {
-  const side = (p: Vec2, q: Vec2, r: Vec2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  const near = (p: Vec2, q: Vec2, r: Vec2) => {
-    const d: Vec2 = [q[0] - p[0], q[1] - p[1]], l2 = d[0] * d[0] + d[1] * d[1];
-    const t = l2 > 0 ? Math.min(1, Math.max(0, ((r[0] - p[0]) * d[0] + (r[1] - p[1]) * d[1]) / l2)) : 0;
-    return Math.hypot(p[0] + d[0] * t - r[0], p[1] + d[1] * t - r[1]) <= tol;
+/** A section's outline carried round the axis to one half-plane by the motion: at each of its points the distance from the
+ *  axis, the height there, and the angle it was carried back by. */
+type TracePoint = readonly [r: number, z: number, angle: number];
+
+/** The outline's trace, `at` its points in the screw's frame. A straight piece of the outline is a curve there, so a side
+ *  is split until its trace lies within CHORD_MM of the chords. */
+function traced(at: readonly Vec3[], pitch: number): TracePoint[] {
+  const start = Math.atan2(at[0]![1], at[0]![0]);
+  const carried = (q: Vec3, near: number): TracePoint => {
+    let a = Math.atan2(q[1], q[0]);
+    while (a - near > Math.PI) a -= TAU;
+    while (near - a > Math.PI) a += TAU;
+    return [Math.hypot(q[0], q[1]), q[2] - (pitch * (a - start)) / TAU, a];
   };
-  const inside = (poly: readonly Vec2[], p: Vec2) => {
-    let odd = false;
-    poly.forEach((q, i) => {
-      const r = poly[(i + 1) % poly.length]!;
-      if (q[1] > p[1] !== r[1] > p[1] && p[0] < q[0] + ((p[1] - q[1]) / (r[1] - q[1])) * (r[0] - q[0])) odd = !odd;
-    });
-    return odd;
+  const out: TracePoint[] = [];
+  const side = (p: Vec3, from: TracePoint, q: Vec3, to: TracePoint, depth: number): void => {
+    const m = scale(add(p, q), 0.5), mid = carried(m, from[2]);
+    if (depth < 12 && Math.hypot(mid[0] - (from[0] + to[0]) / 2, mid[1] - (from[1] + to[1]) / 2) > CHORD_MM) {
+      side(p, from, m, mid, depth + 1);
+      side(m, mid, q, to, depth + 1);
+    } else out.push(from);
   };
-  const ends = a.map((p, i) => [p, a[(i + 1) % a.length]!] as const), others = b.map((p, i) => [p, b[(i + 1) % b.length]!] as const);
-  for (const [p, q] of ends) {
+  let from = carried(at[0]!, start);
+  for (let i = 0; i < at.length; i++) {
+    const q = at[(i + 1) % at.length]!, to = carried(q, from[2]);
+    side(at[i]!, from, q, to, 0);
+    from = to;
+  }
+  return out;
+}
+
+/** How much further round the axis, at the most, the outline lies where a turn meets the one before it than where the
+ *  one before does, over the places where the trace and itself moved by `pitch` cross or come within `tol`; null when
+ *  they clear each other. Two outlines of one shape and size hold neither the other, so they meet on their sides. */
+function turnsMeet(trace: readonly TracePoint[], pitch: number, tol: number): number | null {
+  type Side = readonly [TracePoint, TracePoint];
+  const moved = (p: TracePoint): TracePoint => [p[0], p[1] + pitch, p[2]];
+  let [r0, r1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [r, z] of trace) r0 = Math.min(r0, r), r1 = Math.max(r1, r), z0 = Math.min(z0, z), z1 = Math.max(z1, z);
+  // Only what lies in the heights both share can meet, sorted into bands of height.
+  const lo = Math.max(z0, z0 + pitch) - tol, hi = Math.min(z1, z1 + pitch) + tol;
+  if (!(lo <= hi)) return null;
+  const sides = trace.map((p, i): Side => [p, trace[(i + 1) % trace.length]!]);
+  const shared = (l: readonly Side[]) => l.filter(([p, q]) => Math.max(p[1], q[1]) >= lo && Math.min(p[1], q[1]) <= hi);
+  const own = shared(sides), next = shared(sides.map(([p, q]): Side => [moved(p), moved(q)]));
+  const bands = Math.max(1, Math.min(next.length, 20_000)), band = (z: number) => Math.min(bands - 1, Math.max(0, Math.floor(((z - lo) / (hi - lo)) * bands)));
+  const sorted: Side[][] = Array.from({ length: bands }, () => []);
+  for (const s of next) for (let b = band(Math.min(s[0][1], s[1][1])), e = band(Math.max(s[0][1], s[1][1])); b <= e; b++) sorted[b]!.push(s);
+
+  const cross = (p: TracePoint, q: TracePoint, r: TracePoint) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  /** Where on p–q (0 to 1) `r` lies nearest, and how far off. */
+  const foot = (p: TracePoint, q: TracePoint, r: TracePoint): readonly [number, number] => {
+    const x = q[0] - p[0], y = q[1] - p[1], l2 = x * x + y * y;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((r[0] - p[0]) * x + (r[1] - p[1]) * y) / l2)) : 0;
+    return [t, Math.hypot(p[0] + x * t - r[0], p[1] + y * t - r[1])];
+  };
+  const angle = ([p, q]: Side, t: number) => p[2] + (q[2] - p[2]) * t;
+  let most: number | null = null;
+  const met = (a: Side, t: number, b: Side, u: number) => { most = Math.max(most ?? -Infinity, angle(b, u) - angle(a, t)); };
+  for (const a of own) {
+    const [p, q] = a;
     const x0 = Math.min(p[0], q[0]) - tol, x1 = Math.max(p[0], q[0]) + tol, y0 = Math.min(p[1], q[1]) - tol, y1 = Math.max(p[1], q[1]) + tol;
-    for (const [r, s] of others) {
-      if ((r[0] < x0 && s[0] < x0) || (r[0] > x1 && s[0] > x1) || (r[1] < y0 && s[1] < y0) || (r[1] > y1 && s[1] > y1)) continue;
-      if (side(p, q, r) > 0 !== side(p, q, s) > 0 && side(r, s, p) > 0 !== side(r, s, q) > 0) return true;
-      if (near(p, q, r) || near(r, s, p)) return true;
+    for (let k = band(y0), e = band(y1); k <= e; k++) {
+      for (const b of sorted[k]!) {
+        const [r, s] = b;
+        if ((r[0] < x0 && s[0] < x0) || (r[0] > x1 && s[0] > x1) || (r[1] < y0 && s[1] < y0) || (r[1] > y1 && s[1] > y1)) continue;
+        const cr = cross(p, q, r), cs = cross(p, q, s), cp = cross(r, s, p), cq = cross(r, s, q);
+        if (cr > 0 !== cs > 0 && cp > 0 !== cq > 0) met(a, cp / (cp - cq), b, cr / (cr - cs));
+        const [t, dr] = foot(p, q, r), [u, dp] = foot(r, s, p);
+        if (dr <= tol) met(a, t, b, 0);
+        if (dp <= tol) met(a, 0, b, u);
+      }
     }
   }
-  return inside(a, b[0]!) || inside(b, a[0]!);
+  return most;
+}
+
+/** Whether the section, at the start of the sweep and where the motion has taken it after `angle`, shares a point: both
+ *  are flat, so on the line their planes meet in. */
+function endsMeet(at: readonly Vec3[], n: Vec3, pitch: number, angle: number, tol: number): boolean {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const turn = (q: Vec3): Vec3 => [q[0] * c - q[1] * s, q[0] * s + q[1] * c, q[2]];
+  const end = at.map((q) => add(turn(q), [0, 0, 1], (pitch * angle) / TAU)), m = turn(n), along = cross(n, m), l = Math.hypot(...along);
+  if (l < 1e-12 * dot(n, n)) return false;
+  const d = scale(along, 1 / l), size = Math.hypot(...n);
+  /** Where the outline `own` crosses the plane through `o` square to `v`, along the line, as spans that lie inside it. */
+  const spans = (own: readonly Vec3[], o: Vec3, v: Vec3): [number, number][] => {
+    const off = own.map((q) => dot(sub(q, o), v) / size), cuts: number[] = [], out: [number, number][] = [];
+    own.forEach((q, i) => {
+      const j = (i + 1) % own.length;
+      if (off[i]! > 0 !== off[j]! > 0) cuts.push(dot(add(q, sub(own[j]!, q), off[i]! / (off[i]! - off[j]!)), d));
+      if (Math.abs(off[i]!) <= tol) out.push([dot(q, d), dot(q, d)]);
+    });
+    cuts.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < cuts.length; i += 2) out.push([cuts[i]!, cuts[i + 1]!]);
+    return out;
+  };
+  const a = spans(at, end[0]!, m), b = spans(end, at[0]!, n);
+  return a.some(([p, q]) => b.some(([r, t]) => p <= t + tol && r <= q + tol));
 }
 
 /** Turns nearer than this count as touching. */
@@ -241,20 +316,14 @@ export function screwCheck(f: ScrewFrame, polygon: readonly Vec2[], place: (p: V
   // How fast the motion leaves the section's plane, per radian: affine over the plane.
   const speed = (q: Vec3) => n[1] * q[0] - n[0] * q[1] + (pitch / TAU) * n[2];
   const speeds = at.map(speed);
-  const size = Math.max(...at.map((q) => Math.hypot(q[0], q[1])), Math.abs(pitch));
+  const size = at.reduce((m, q) => Math.max(m, Math.hypot(q[0], q[1])), Math.abs(pitch));
   if (at.some((q) => Math.hypot(q[0], q[1]) < 1e-6)) return { error: "the section reaches the axis" };
   if (!(speeds.every((v) => v > 1e-9 * size) || speeds.every((v) => v < -1e-9 * size))) return { error: "the section's plane holds the direction of the screw motion somewhere on it (or the section crosses the axis), so the sweep folds over itself" };
-  // Each point carried back round the axis to the half-plane of the first: the section's trace there.
-  let before = Math.atan2(at[0]![1], at[0]![0]), least = before, most = before;
-  const start = before;
-  const trace = at.map((q): Vec2 => {
-    let a = Math.atan2(q[1], q[0]);
-    while (a - before > Math.PI) a -= TAU;
-    while (before - a > Math.PI) a += TAU;
-    before = a, least = Math.min(least, a), most = Math.max(most, a);
-    return [Math.hypot(q[0], q[1]), q[2] - (pitch * (a - start)) / TAU];
-  });
-  if (turns + (most - least) / TAU >= 1 - 1e-9 && polygonsMeet(trace, trace.map(([r, z]) => [r, z + pitch]), TURN_GAP_MM)) {
+  // Turns meet where the trace meets itself one pitch on. The point of the later turn lies `most` radians further back in
+  // the section there, at the most, so it comes round after a turn less that angle. A sweep that stops short of it still
+  // meets itself if its two ends do: the angles at which its turns meet are one span, which then holds its last.
+  const most = turnsMeet(traced(at, pitch), pitch, TURN_GAP_MM);
+  if (most !== null && (turns * TAU >= TAU - most - 1e-9 || endsMeet(at, n, pitch, turns * TAU, TURN_GAP_MM))) {
     return { error: "the sweep runs into itself: each turn overlaps or touches the one before; use a larger pitch or a smaller section" };
   }
   // ∫ speed dA over the polygon (the speed is affine: exact per triangle by its mean), times the turn.

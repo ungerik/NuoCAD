@@ -4988,12 +4988,15 @@ export class Replayer {
             const wall = index < 0 ? null : threadWall(this.kernel, drilled, surfaces, index);
             if (!wall) throw new RangeError(`the hole leaves no round wall to model a ${threadSpec.parsed.designation} thread in; make the thread cosmetic`);
             const groove = threadGroove(threadSpec.parsed, true);
+            // The hole may start or end in an older bore of its diameter, whose wall runs on from its own: the thread keeps
+            // to the hole. Without one the wall's own ends are the hole's: in a slanted face it starts before the point.
+            const along = (x: number) => dot(sub(add(axisAt, axisDir, x), wall.origin), wall.axis), out = dot(wall.axis, axisDir) * Infinity;
+            const older = this.reads.faceSurfaces(t.body).some((s) => { const at = wallSpan(s, axisAt, axisDir, diameter / 2, true); return at !== null && at[0] < wallStart - 1e-6; });
+            const near = older ? along(wallStart) : -out, far = threadSpec.threadDepth !== undefined || sd.finiteDepth ? along(end) : out;
             const plan = planThread(this.kernel, drilled, wall, groove, {
               modeled: true,
               toBottom: false,
-              // A hole of a depth may stand over an older bore of the same diameter, whose wall this one's runs on into.
-              length: threadSpec.threadDepth !== undefined || sd.finiteDepth ? end - wallStart : undefined,
-              from: dot(sub(add(axisAt, axisDir, wallStart), wall.origin), wall.axis),
+              span: [Math.min(near, far), Math.max(near, far)],
             });
             cuts.push({ wall, groove, plan, role: made.topology.faces.find((f) => f.index === index)!.role, designation: threadSpec.parsed.designation, starts: 1, hand: threadSpec.hand, own: (r) => `${t.maker}:${step.stepId}:${sd.spot.point === null ? "" : `${holePointRole(sd.spot.point)}:`}thread:${r}` });
           }

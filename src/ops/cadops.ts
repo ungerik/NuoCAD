@@ -105,7 +105,7 @@ import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
-import { componentInstances, componentNameOf as componentNameIn, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
+import { componentInstances, componentNameOf as componentNameIn, componentWorld, instanceAt, pathWorld, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, MAX_PLACEMENT_DEPTH, mulMat, orthogonalityError, orthonormalised, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
 import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js";
 import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
@@ -604,6 +604,8 @@ export interface Preview {
 export interface DisplayPlacements {
   readonly bodies: ReadonlyMap<string, readonly Mat34[]>;
   readonly sketches: ReadonlyMap<string, Mat34>;
+  /** Each component's first placement in the design's order (componentWorld), which references are read through. */
+  readonly first: ReadonlyMap<string, Mat34>;
 }
 
 export type OperationStatus =
@@ -5608,14 +5610,16 @@ export class PilotCadOps implements CadOps {
     const instances = this.instancesOf(state);
     const bodies = new Map<string, Mat34[]>();
     const sketches = new Map<string, Mat34>();
+    const first = new Map<string, Mat34>();
     const active = this.activePath;
     for (const [c, list] of instances) {
       if (c === ROOT_COMPONENT || !list.length) continue;
       bodies.set(c, list.map((i) => i.world));
+      first.set(c, componentWorld(state.occurrences, c));
       const at = c === this._activeComponent && active.length ? list.find((i) => samePath(i.path, active)) : undefined;
       sketches.set(c, (at ?? list[0]!).world);
     }
-    return { bodies, sketches };
+    return { bodies, sketches, first };
   }
 
   /** The sketches on the path, for a UI runtime to draw. */

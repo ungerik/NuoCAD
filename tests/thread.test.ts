@@ -252,6 +252,48 @@ describe("a tapped hole of a depth", () => {
     expect(r.threads).toMatchObject([{ modeled: true, start: 0, end: 10 }]);
     expect(rel(measured(ops).volume_mm3!, 8000 - Math.PI * (minor / 2) ** 2 * 20 - 8 * 8.32555)).toBeLessThan(1e-4);
   });
+
+  it("cuts it where it is recorded when it starts in an older bore of its diameter", () => {
+    const minor = 8 - 1.25 * 1.25 * (Math.sqrt(3) / 2);
+    // From the older bore's floor on, and from a point inside it.
+    for (const p of [{ position: [10, 10, 14], depth: 12 }, { position: [10, 10, 16], from_position: true, depth: 10 }] as const) {
+      const build = (thread: object) => {
+        const ops = new PilotCadOps(kernel, solver);
+        box(ops, { p1: [20, 20], distance: 20, name: "Body1" });
+        must(ops.solid.hole({ position: [10, 10, 20], direction: [0, 0, -1], diameter: minor, depth: 6 }, meta(ops, "a bore")));
+        const r = must(ops.solid.hole({ ...p, position: [...p.position], direction: [0, 0, -1], ...thread }, meta(ops, "a hole on from it")));
+        return { threads: r.threads, volume: measured(ops).volume_mm3!, z: measured(ops).center_of_mass![2] };
+      };
+      const tapped = build({ thread: "M8", modeled: true }), plain = build({ diameter: minor });
+      const [t] = tapped.threads!, [from, to] = [t!.start, t!.end].map((x) => t!.axis_point[2] + x * t!.axis[2]);
+      expect([from, to]).toEqual([p.position[2], p.position[2] - p.depth]);
+      // The height of what the groove takes away: the middle of the threaded length, a little up as it stops clear of the bottom.
+      const middle = (plain.volume * plain.z - tapped.volume * tapped.z) / (plain.volume - tapped.volume) - (from! + to!) / 2;
+      expect(middle).toBeGreaterThan(0);
+      expect(middle).toBeLessThan(0.7);
+    }
+  });
+
+  it("starts where the bore opens in a slanted face, and keeps its depth", () => {
+    // How many turns' worth of groove a hole 12 mm deep takes from a block whose top rises by `slope` along x: above the
+    // point on the axis the bore's wall goes on up one side.
+    const turns = (slope: number) => {
+      const volume = (modeled: boolean) => {
+        const ops = new PilotCadOps(kernel, solver);
+        must(ops.sketch.create({ plane: { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] } }, meta(ops, "a side view")));
+        must(ops.sketch.line({ points: [[-15, 0], [15, 0], [15, 20 + 15 * slope], [-15, 20 - 15 * slope]], closed: true }, meta(ops, "the outline")));
+        must(ops.sketch.finish({}, meta(ops, "done")));
+        must(ops.solid.extrude({ distance: 15, distance2: 15, name: "Body1" }, meta(ops, "a wedge")));
+        const minor = 8 - 1.25 * 1.25 * (Math.sqrt(3) / 2);
+        must(ops.solid.hole({ position: [0, 0, 20], direction: [0, 0, -1], depth: 12, ...(modeled ? { thread: "M8", modeled } : { diameter: minor }) }, meta(ops, "a hole")));
+        return measured(ops).volume_mm3!;
+      };
+      return (volume(false) - volume(true)) / 8.32555;
+    };
+    const flat = turns(0);
+    expect(flat).toBeCloseTo(9.17, 1);
+    for (const slope of [0.3, 0.6]) expect(Math.abs(turns(slope) - flat)).toBeLessThan(0.15);
+  });
 });
 
 describe("a modelled thread beside what else the body has", () => {
