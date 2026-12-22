@@ -489,12 +489,15 @@ export interface GeometryKernel {
   /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). Faces of
    *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend(<edge role>)` of the
    *  edge it replaced and a corner patch `names.blend(<corner role>)` (upstream `F<feature>:blend(<edge>)`); a face the
-   *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`. */
-  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames): { body: Body; topology: Topology };
+   *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`.
+   *  Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left of
+   *  such an edge now is rounded, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or
+   *  takes no fillet (a seam, faces that meet smoothly). */
+  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
    *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left
-   *  of such an edge now is chamfered, every piece of it. A KernelFailure when a given edge is gone or takes no chamfer (a
+   *  of such an edge now is chamfered, every piece of it. A KernelFailure for a surface body, and when a given edge is gone or takes no chamfer (a
    *  seam, faces that meet smoothly) or the size does not fit. */
   chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
   /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's

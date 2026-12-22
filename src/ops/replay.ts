@@ -2052,13 +2052,14 @@ export class Replayer {
         if (!current) return stepFailed(base, `body ${part.name} is gone (step ${ctx.consumed.get(part.name) ?? "?"} removed it): name the edges of the step that combined it`);
         if (current.maker !== part.maker) return stepFailed(base, `body ${part.name} is now a different body (made by step ${current.maker}, not ${part.maker})`);
         const ownResolutions = refs.map((r) => folded.resolutions.get(conflictKey(step.stepId, r)) ?? null);
-        const key = hash([step.stepId, chamfer ? { ...chamfer.size, namedBy } : radius, all ? "all" : mids, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
+        // The body too: one step may have changed several, and {all} of another one is the same but for that.
+        const key = hash([step.stepId, chamfer ? chamfer.size : radius, all ? "all" : mids, namedBy, current.maker, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
         return this.buildBody(step, ctx, key, part.name, current.maker, () => {
           // Faces the fillet did not replace keep their roles; a round is `<fillet step>:blend(<edge>)`, qualified by the
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
           const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
-          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, namedOn) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names);
+          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, namedOn) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names, namedOn);
         });
       }
       default:

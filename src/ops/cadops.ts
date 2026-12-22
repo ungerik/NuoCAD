@@ -5295,7 +5295,7 @@ export class PilotCadOps implements CadOps {
         const named = this.namedRebind(kind, to) ?? (to === choice.rebind ? undefined : to);
         if (named) decided = { rebind: named };
       } else if ("rebind" in choice) {
-        const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step);
+        const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step) ?? (owner && EDGE_BLENDS.has(owner.command) ? this.notSolidError("resolve", "/choice/rebind", choice.rebind.step, choice.rebind) : null);
         if (refused) return fail(refused);
         // A rebind by index records the edge it means, as a fillet's own index picks do.
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
@@ -8283,16 +8283,8 @@ export class PilotCadOps implements CadOps {
     const first = parsed.refs[0]!;
     const away = parsed.refs.find((r) => r.step !== first.step && !this.sameBodySteps(first.step, r.step));
     if (away) return badParams(id, "/edges", "edges of one body", edges);
-    // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
-    // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
-    const target = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)?.bodyName;
-    const body = target === undefined ? undefined : this.state.bodies.get(target);
-    if (body && isMeshBody(body.body)) {
-      return badParams(id, "/edges", `edges of a solid body: ${target} is a mesh body (mesh bodies have no edges); mesh.convert makes a solid of a closed one`, edges);
-    }
-    if (body && !this.replayer.measure(body.body).closed) {
-      return badParams(id, "/edges", `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet and surface.chamfer work where two surfaces meet)`, edges);
-    }
+    const open = this.notSolidError(id, "/edges", first.step, edges);
+    if (open) return open;
     const producer = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step);
     if (id === "solid.chamfer" && parsed.all && producer?.bodies) {
       return badParams(id, "/edges", `the edges to chamfer: step ${producer.stepId} changed ${producer.bodies.length} bodies (${producer.bodies.map((b) => b.name).join(", ")}), and {all: <step>} names one`, edges);
@@ -8306,6 +8298,21 @@ export class PilotCadOps implements CadOps {
         if (seen.has(key)) return badParams(id, "/edges", "each edge once", ref);
         seen.add(key);
       }
+    }
+    return null;
+  }
+
+  /** A fillet or chamfer takes the edges of a solid: the refusal when step `step`'s body is a mesh or a surface body. */
+  private notSolidError(id: string, pointer: string, step: string, got: unknown): ErrorBase | null {
+    // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
+    // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
+    const target = this.state.steps.find((s) => s.stepId === step)?.bodyName;
+    const body = target === undefined ? undefined : this.state.bodies.get(target);
+    if (body && isMeshBody(body.body)) {
+      return badParams(id, pointer, `edges of a solid body: ${target} is a mesh body (mesh bodies have no edges); mesh.convert makes a solid of a closed one`, got);
+    }
+    if (body && !this.replayer.measure(body.body).closed) {
+      return badParams(id, pointer, `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet and surface.chamfer work where two surfaces meet)`, got);
     }
     return null;
   }

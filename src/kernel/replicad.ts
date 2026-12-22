@@ -619,22 +619,16 @@ export class ReplicadKernel implements GeometryKernel {
     return namedTopology(shape, raw);
   }
 
-  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, given?: FilletNames): { body: Body; topology: Topology } {
+  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, given?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology } {
     refuseIfTrapped("fillet");
     const shape = brep(body, "fillet");
     if (!(radius >= MIN_LENGTH_MM) || !Number.isFinite(radius)) throw new KernelFailure("fillet", `radius must be finite and at least ${MIN_LENGTH_MM} mm`, `radius ${radius}`);
     const summary = `radius ${radius} on ${edgeMidpoints === "all" ? "all" : edgeMidpoints.length} edges`;
     try {
+      refuseOpen("fillet", shape, summary);
       // Every referenced edge must still be on the body: an earlier fillet may have rounded it away, and a
       // silent drop would build a different part than the one asked for.
-      if (edgeMidpoints !== "all") {
-        const missing = edgeMidpoints.findIndex((m) => new EdgeFinder().containsPoint([...m]).find(shape as never).length === 0);
-        if (missing >= 0) throw new KernelFailure("fillet", `reference ${missing + 1} of ${edgeMidpoints.length} names an edge the body no longer has (rounded by an earlier fillet?)`, `edge at ${JSON.stringify(edgeMidpoints[missing])}`);
-      }
-      const picked =
-        edgeMidpoints === "all"
-          ? shape.edges
-          : (new EdgeFinder().either(edgeMidpoints.map((m) => (f: EdgeFinder) => f.containsPoint([...m]))).find(shape as never) as unknown as Edge[]);
+      const picked = edgeMidpoints === "all" ? shape.edges : namedEdges("fillet", shape, edgeMidpoints, earlierBodies("fillet", body, namedOn));
       const names: FilletNames = given ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` };
       const o = getOC() as unknown as OcFillet;
       // replicad's own fillet builder (filletShape), kept here for its history.
@@ -643,6 +637,13 @@ export class ReplicadKernel implements GeometryKernel {
       try {
         if (!picked.length) throw new KernelFailure("fillet", "no edge to round", summary);
         for (const e of picked) builder.Add(radius, e.wrapped);
+        // OCCT leaves out an edge it cannot round without a word: a picked one is refused by name.
+        const left = edgeMidpoints === "all" ? undefined : picked.find((e) => !(Number(builder.Contour(e.wrapped)) > 0));
+        if (left) {
+          const mid = tuple(left.pointAt(0.5));
+          const role = names.topology.edges.find((x) => dist(x.midpoint, mid) < EPS)?.role;
+          throw new KernelFailure("fillet", `${role ?? `the edge at ${pointText(mid)} mm`} takes no fillet: its faces meet smoothly along it, or it is a seam of one face`, summary);
+        }
         const made = cast(builder.Shape() as never) as unknown as Shape3D;
         const resultFaces = made.faces;
         try {
@@ -696,7 +697,7 @@ export class ReplicadKernel implements GeometryKernel {
 
   chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology } {
     refuseIfTrapped("chamfer");
-    return chamferedShape(brep(body, "chamfer"), edgeMidpoints === "all" ? [] : (namedOn ?? []).map((b) => (b === body ? null : brep(b, "chamfer"))), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
+    return chamferedShape(brep(body, "chamfer"), earlierBodies("chamfer", body, namedOn), edgeMidpoints, size, names ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` });
   }
 
   boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
@@ -3977,6 +3978,8 @@ interface OcBooleanBuilder {
 interface OcFillet {
   BRepFilletAPI_MakeFillet: new (s: unknown, shape: unknown) => {
     Add(radius: number, edge: unknown): void;
+    /** The chain an edge is rounded with, from 1; 0 for an edge that was left out. */
+    Contour(edge: unknown): unknown;
     Shape(): unknown;
     Modified(s: unknown): OcShapeList;
     Generated(s: unknown): OcShapeList;
@@ -5121,29 +5124,45 @@ function fairFaceShapes(source: NamedBody, faces: readonly number[] | "all", opt
 /** The most chains tried one by one to name the one a chamfer does not fit. */
 const MAX_CHAINS_TRIED = 50;
 
-/** A place two edges run along together, and which way they run there: one is what a later step left of the other, or grew
- *  it into. Null for edges that only cross, touch or end on each other. */
+/** The middle of the stretch two edges run along together, and which way they run there: one is what a later step left of
+ *  the other, or grew it into. However short, the stretch ends where one of the edges does. Null for edges that only
+ *  cross, touch or end on each other. */
 function sharedStretch(a: Occ, b: Occ): { at: Vec3; along: Vec3 } | null {
   if (shapeDistance(a, b) >= EPS) return null;
   const [ea, eb] = [a, b].map((e) => cast(e as never) as unknown as ReplicadEdge) as [ReplicadEdge, ReplicadEdge];
-  const shorter = Math.min(ea.length, eb.length);
   const at = (e: ReplicadEdge, t: number) => tuple(e.pointAt(t));
-  // A stretch they share ends at two of their four ends (closed edges may share all of themselves).
-  const ends: Vec3[] = [];
-  let found: { at: Vec3; along: Vec3 } | null = null;
+  const shared: { e: ReplicadEdge; other: Occ; end: 0 | 1; p: Vec3 }[] = [];
   for (const [e, other] of [[ea, b], [eb, a]] as const) {
-    for (const end of [0, 1]) {
+    for (const end of [0, 1] as const) {
       const p = at(e, end);
-      if (pointDistance(other, p) >= EPS) continue;
-      if (!ends.some((q) => dist(p, q) < EPS)) ends.push(p);
-      // From that end inward: a little way on the other edge too, and then as far as half of the shorter one.
-      const inward = (part: number) => Math.abs(end - (part * shorter) / e.length);
-      if (found || pointDistance(other, at(e, inward(0.001))) >= EPS) continue;
-      const t = [0.5, 0.25, 0.1, 0.03, 0.01, 0.001].map(inward).find((x) => pointDistance(other, at(e, x)) < EPS)!;
-      found = { at: at(e, t), along: unit(tuple(e.tangentAt(t))) };
+      if (pointDistance(other, p) < EPS) shared.push({ e, other, end, p });
     }
   }
-  return ends.length > 1 || (ea.isClosed && eb.isClosed) ? found : null;
+  const closed = ea.isClosed && eb.isClosed;
+  if (!closed && !shared.some((x) => dist(x.p, shared[0]!.p) >= EPS)) return null;
+  for (const { e, other, end, p } of shared) {
+    const inward = (part: number) => Math.abs(end - part);
+    const on = (part: number) => pointDistance(other, at(e, inward(part))) < EPS;
+    // How far from this end the edge stays on the other one: all of it, or up to where it leaves (found by halving).
+    let far = 1;
+    const off = [1, 0.75, 0.5, 0.25].filter((part) => !on(part));
+    if (off.length) {
+      let near = 0;
+      far = Math.min(...off);
+      while ((far - near) * e.length > EPS / 10) {
+        const half = (near + far) / 2;
+        if (on(half)) near = half;
+        else far = half;
+      }
+      far = near;
+    }
+    const stop = at(e, inward(far));
+    const whole = closed && far === 1;
+    if (!whole && !shared.some((x) => dist(x.p, p) >= EPS && dist(x.p, stop) < 10 * EPS)) continue;
+    if (!on(far / 2)) continue;
+    return { at: at(e, inward(far / 2)), along: unit(tuple(e.tangentAt(inward(far / 2)))) };
+  }
+  return null;
 }
 
 /** Whether edge `b` is edge `a` or a piece of it, or the longer edge it is part of now: they run along each other, and the
@@ -5162,6 +5181,61 @@ function sameCorner(a: { readonly edge: Occ; readonly beside: readonly Occ[] }, 
   const [as, bs] = [a.beside.map(lay), b.beside.map(lay)];
   const alike = (x: { normal: Vec3; away: Vec3 }, y: { normal: Vec3; away: Vec3 }) => dot(x.normal, y.normal) > 0 && dot(x.away, y.away) > 0;
   return as.every((x, k) => alike(x, bs[k]!)) || as.every((x, k) => alike(x, bs[bs.length - 1 - k]!));
+}
+
+/** A solid's edges are what a fillet and a chamfer take: an open surface comes back open, and with a face too many. */
+function refuseOpen(operation: string, shape: Shape3D, summary: string): void {
+  if (solidCount(shape.wrapped) === 0) throw new KernelFailure(operation, "the body is a surface body (open edges), not a solid: thicken it first", summary);
+}
+
+/** The shapes of the bodies edges are named on, null where that is `body` itself. */
+function earlierBodies(operation: string, body: Body, namedOn: readonly Body[] | undefined): (Shape3D | null)[] {
+  return (namedOn ?? []).map((b) => (b === body ? null : brep(b, operation)));
+}
+
+/** The edges (by index in `owners`) that are now what each named edge was: midpoint `i` is of an edge of `namedOn[i]`, the
+ *  body as an earlier step made it (none: of the body itself). The edge as it was, else every piece a later step left of
+ *  it, or the longer edge it is part of now. A place on the old edge is not enough: another edge may cross it there, or
+ *  run on along it in the corner of a new block. */
+function edgesNow(operation: string, faces: readonly Occ[], owners: readonly { edge: Occ; faces: number[] }[], midpoints: readonly Vec3[], namedOn: readonly (Shape3D | null | undefined)[], temps: Occ[]): number[] {
+  type Corner = { readonly edge: Occ; readonly beside: readonly Occ[]; readonly mid: Vec3 };
+  const cornersOf = (fs: readonly Occ[], edges: readonly { edge: Occ; faces: number[] }[]): Corner[] => edges.map((x) => ({ edge: x.edge, beside: x.faces.map((f) => fs[f]!), mid: edgeMid(x.edge) }));
+  const now = cornersOf(faces, owners);
+  const earlier = new Map<Shape3D, Corner[]>();
+  const cornersBefore = (body: Shape3D): Corner[] => {
+    let out = earlier.get(body);
+    if (!out) {
+      const fs = explore(body.wrapped as unknown as Occ, "TopAbs_FACE");
+      temps.push(...fs);
+      earlier.set(body, (out = cornersOf(fs, edgeOwners(fs, temps))));
+    }
+    return out;
+  };
+  const lengthOf = (e: Occ) => (cast(e as never) as unknown as ReplicadEdge).length;
+  const picked: number[] = [];
+  midpoints.forEach((m, i) => {
+    const whole = now.findIndex((x) => dist(x.mid, m) < EPS);
+    const body = namedOn[i];
+    const was = body ? cornersBefore(body).find((x) => dist(x.mid, m) < EPS) : undefined;
+    const kept = whole >= 0 && (!was || (Math.abs(lengthOf(was.edge) - lengthOf(now[whole]!.edge)) < EPS && sameCorner(was, now[whole]!)));
+    const at = kept ? [whole] : was ? now.flatMap((x, k) => (sameCorner(was, x) ? [k] : [])) : [];
+    if (!at.length) throw new KernelFailure(operation, `reference ${i + 1} of ${midpoints.length} names an edge the body no longer has (cut away by an earlier fillet or chamfer?)`, `edge at ${JSON.stringify(m)}`);
+    for (const k of at) if (!picked.includes(k)) picked.push(k);
+  });
+  return picked;
+}
+
+/** `edgesNow` on a shape, as edges of their own (the caller frees them). */
+function namedEdges(operation: string, shape: Shape3D, midpoints: readonly Vec3[], namedOn: readonly (Shape3D | null)[]): Edge[] {
+  const temps: Occ[] = [];
+  try {
+    const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+    temps.push(...faces);
+    const owners = edgeOwners(faces, temps);
+    return edgesNow(operation, faces, owners, midpoints, namedOn, temps).map((k) => cast(occ().TopoDS.Edge(owners[k]!.edge) as never) as unknown as Edge);
+  } finally {
+    freeAfterFailure(...temps);
+  }
 }
 
 /** Whether a face of `faces` that is not in `old` touches a face it shares no corner with: a bevel that runs into a hole or
@@ -5208,6 +5282,7 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
     if (!(Number.isFinite(d) && d >= MIN_LENGTH_MM)) throw new KernelFailure(operation, `a distance must be finite and at least ${MIN_LENGTH_MM} mm`, summary);
   if (angle !== null && !(angle > 0 && angle < Math.PI)) throw new KernelFailure(operation, "the angle must be more than 0° and less than 180°", summary);
   if (distance2 !== null && angle !== null) throw new KernelFailure(operation, "the second side is set by a distance or an angle, not both", summary);
+  refuseOpen(operation, shape, summary);
   const temps: Occ[] = [];
   let made: Shape3D | null = null;
   try {
@@ -5221,38 +5296,13 @@ function chamferedShape(shape: Shape3D, namedOn: readonly (Shape3D | null | unde
     const edgeRole = (k: number) => names.topology.edges.find((x) => dist(x.midpoint, mids[k]!) < EPS)?.role;
     const edgeText = (k: number) => edgeRole(k) ?? `the edge at ${pointText(mids[k]!)} mm`;
 
-    // Every named edge must still be on the body, as a fillet's must.
     const picked: number[] = [];
     if (edgeMidpoints === "all") {
       // In the order of their names: the body's own order moves when an earlier step is amended.
       picked.push(...owners.keys());
       picked.sort((a, b) => (edgeText(a) < edgeText(b) ? -1 : 1));
     } else {
-      type Corner = { readonly edge: Occ; readonly beside: readonly Occ[]; readonly mid: Vec3 };
-      const cornersOf = (faces: readonly Occ[], edges: readonly { edge: Occ; faces: number[] }[]): Corner[] => edges.map((x) => ({ edge: x.edge, beside: x.faces.map((f) => faces[f]!), mid: edgeMid(x.edge) }));
-      const now = cornersOf(inputFaces, owners);
-      const earlier = new Map<Shape3D, Corner[]>();
-      const cornersBefore = (body: Shape3D): Corner[] => {
-        let out = earlier.get(body);
-        if (!out) {
-          const faces = explore(body.wrapped as unknown as Occ, "TopAbs_FACE");
-          temps.push(...faces);
-          earlier.set(body, (out = cornersOf(faces, edgeOwners(faces, temps))));
-        }
-        return out;
-      };
-      const lengthOf = (e: Occ) => (cast(e as never) as unknown as ReplicadEdge).length;
-      edgeMidpoints.forEach((m, i) => {
-        const whole = mids.findIndex((mid) => dist(mid, m) < EPS);
-        const body = namedOn[i];
-        const was = body ? cornersBefore(body).find((x) => dist(x.mid, m) < EPS) : undefined;
-        // The edge as it was, else every piece a later step left of it, or the longer edge it is part of now. A place on
-        // the old edge is not enough: another edge may cross it there, or run on along it in the corner of a new block.
-        const kept = whole >= 0 && (!was || (Math.abs(lengthOf(was.edge) - lengthOf(now[whole]!.edge)) < EPS && sameCorner(was, now[whole]!)));
-        const at = kept ? [whole] : was ? now.flatMap((x, k) => (sameCorner(was, x) ? [k] : [])) : [];
-        if (!at.length) throw new KernelFailure(operation, `reference ${i + 1} of ${edgeMidpoints.length} names an edge the body no longer has (cut away by an earlier fillet or chamfer?)`, `edge at ${JSON.stringify(m)}`);
-        for (const k of at) if (!picked.includes(k)) picked.push(k);
-      });
+      picked.push(...edgesNow(operation, inputFaces, owners, edgeMidpoints, namedOn, temps));
     }
     const chamferer = (): Occ => {
       const b = new o.BRepFilletAPI_MakeChamfer(source);

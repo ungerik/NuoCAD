@@ -103,13 +103,21 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
   body with "edge … does not exist".
 - **The edges a fillet or chamfer made can be picked in the view** for the next fillet or chamfer (agents could already
   name them), and **one fillet or chamfer takes edges that several steps name**, as long as they are on one body.
+- **`solid.fillet` finds its edges by the chamfer's rule**, so some designs whose fillet reported success on the wrong
+  edges change when opened: a fillet rounds every piece a later step left of its edge (before: only the piece at the old
+  middle, and also any other edge that met or crossed it there). A selected edge that takes no fillet (its faces meet
+  smoothly along it) fails the step by name, where it was left out without a word.
+- **An amended fillet or chamfer moves to the body it names now:** when one step had changed both bodies, an amend from
+  `{all: <step>}` of one to `{all: <step>}` of the other showed the first body's shape until the design was reopened.
+- **A rebind to an edge of a surface body is refused** for a fillet or chamfer, as the direct call is, and a saved design
+  that has one shows a failed step.
 - **`surface.chamfer` beside a cone** takes its first distance along the face that faces up most, as elsewhere; a
   wide cone could swap the two.
 - **UI:** Chamfer in SOLID › MODIFY and an edge's right-click menu opens its dialog (Chamfer Type, its sizes, Flip) with a
   live preview; Edit Feature, the timeline and replays show it.
 - **Tests:** upstream's oracle cases `08-chamfer`, `34-chamfer-then-fillet` and `95-plate-rounded-top-chamfer` at 1e-6,
-  `tests/chamfer.test.ts`, `tests/ui-chamfer.test.ts`, the recorded sessions `chamfer` and `chamfer-changed-edges` and a step in the `solid-modeling`
-  demo. Eight more BenchCAD cases: four in the core set (a clevis pin and a circlip that get a chamfer, a hexagonal
+  `tests/chamfer.test.ts`, `tests/blend-edges.test.ts`, `tests/ui-chamfer.test.ts`, the recorded sessions `chamfer`,
+  `chamfer-changed-edges` and `blend-edges`, and a step in the `solid-modeling` demo. Eight more BenchCAD cases: four in the core set (a clevis pin and a circlip that get a chamfer, a hexagonal
   nut whose bore widens under one, a turnbuckle that loses one) and four optional. Every body matches BenchCAD's STEP file
   within 1e-8 relative. No case has two different distances: BenchCAD's files for those contradict their
   instructions (`tests/fixtures/benchcad/selection.md`).
