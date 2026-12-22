@@ -101,8 +101,10 @@ export function gridIou(kernel: GeometryKernel, a: Body, b: Body, n = 200): numb
   const boxes = meshes.map((m) => boxOf(m.positions));
   const lo = [0, 1].map((i) => Math.min(boxes[0]!.min[i]!, boxes[1]!.min[i]!));
   const step = [0, 1].map((i) => (Math.max(boxes[0]!.max[i]!, boxes[1]!.max[i]!) - lo[i]!) / n);
-  // Off the grid's middle by an odd part of a step, so no line runs along a wall or through a vertex.
-  const at = (axis: number, k: number) => lo[axis]! + (k + 0.4871) * step[axis]!;
+  // Off the grid's middle by an odd part of a step, so no line runs along a wall or through a vertex; another part on each
+  // axis, or the lines on the box's diagonal would run through the edge between a rectangle's two triangles and cross both.
+  const off = [0.4871, 0.5239];
+  const at = (axis: number, k: number) => lo[axis]! + (k + off[axis]!) * step[axis]!;
   const crossings = meshes.map(({ positions: p, indices }) => {
     const lines: number[][] = Array.from({ length: n * n }, () => []);
     for (let t = 0; t < indices.length; t += 3) {
@@ -110,7 +112,7 @@ export function gridIou(kernel: GeometryKernel, a: Body, b: Body, n = 200): numb
       const [x0, y0, x1, y1, x2, y2] = [p[i]!, p[i + 1]!, p[j]!, p[j + 1]!, p[k]!, p[k + 1]!];
       const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
       if (area === 0) continue;
-      const first = (axis: number, v: number) => Math.max(0, Math.floor((v - lo[axis]!) / step[axis]! - 0.4871));
+      const first = (axis: number, v: number) => Math.max(0, Math.floor((v - lo[axis]!) / step[axis]! - off[axis]!));
       for (let u = first(0, Math.min(x0, x1, x2)); u < n && at(0, u) <= Math.max(x0, x1, x2); u++) {
         for (let v = first(1, Math.min(y0, y1, y2)); v < n && at(1, v) <= Math.max(y0, y1, y2); v++) {
           const [x, y] = [at(0, u), at(1, v)];

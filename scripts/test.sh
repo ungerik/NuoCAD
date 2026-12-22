@@ -36,13 +36,13 @@ need_tool python3 "brew install python (≥ 3.11)"
 need_tool git "brew install git (≥ 2.40)"
 [ -d "$ROOT/node_modules" ] || fail E_PREREQ "run: bun install --frozen-lockfile (network, once)" "node_modules"
 
-FAILED=0
+FAILED=0 LAST=0 # LAST: the last stage's exit code
 stage() { # name, command...
   local name=$1; shift
   local t0 t1
   t0=$(date +%s)
-  if "$@"; then t1=$(date +%s); printf '✓ %s (%ss)\n' "$name" "$((t1 - t0))" >&2
-  else t1=$(date +%s); printf '✗ %s (%ss)\n' "$name" "$((t1 - t0))" >&2; FAILED=$((FAILED + 1)); fi
+  if "$@"; then LAST=0; t1=$(date +%s); printf '✓ %s (%ss)\n' "$name" "$((t1 - t0))" >&2
+  else LAST=$?; t1=$(date +%s); printf '✗ %s (%ss)\n' "$name" "$((t1 - t0))" >&2; FAILED=$((FAILED + 1)); fi
 }
 
 cd "$ROOT"
@@ -80,6 +80,7 @@ case "$LANE" in
   bench)
     # What follows --bench is the runner's.
     stage "BenchCAD cases" bun tests/bench/run.ts "$@"
+    [ "$LAST" -ne 2 ] || exit 2
     ;;
 esac
 case "$LANE" in

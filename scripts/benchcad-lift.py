@@ -82,7 +82,10 @@ def open_gaps() -> list[tuple[str, list[str]]]:
     """The gaps no port has closed: a gap's units are read from the port ledger."""
     ledger = json.loads(LEDGER.read_text())
     status = {u["id"]: u["status"] for u in ledger["units"]}
-    return [(name, methods) for name, units, methods in GAPS if not units or any(status.get(u) == "not_started" for u in units)]
+    unknown = [u for _, units, _ in GAPS for u in units if u not in status]
+    if unknown:
+        refuse(f"GAPS names units the ledger does not have: {', '.join(unknown)}")
+    return [(name, methods) for name, units, methods in GAPS if not units or any(status[u] == "not_started" for u in units)]
 
 
 def fetch() -> Path:
@@ -195,11 +198,21 @@ def cmd_lift(ids: list[str], every: bool, out: Path) -> None:
 
 
 def notes() -> dict[str, str]:
-    """The notes people wrote in selection.md, by record: the only part of the file that is not generated."""
+    """The notes people wrote in selection.md, by record: the only part of the file that is not generated. Two rows of one
+    record with different notes (both sides of a merge conflict) are refused, or writing the file would drop one."""
     if not SELECTION.exists():
         return {}
-    rows = (re.fullmatch(r"\| `(\w+)` \| [^|]* \| [^|]* \| (.*) \|", line) for line in SELECTION.read_text().splitlines())
-    return {m[1]: m[2].strip() for m in rows if m and m[2].strip()}
+    found: dict[str, str] = {}
+    for line in SELECTION.read_text().splitlines():
+        m = re.fullmatch(r"\|\s*`(\w+)`\s*\|[^|]*\|[^|]*\|(.*)\|\s*", line)
+        if not m:
+            if re.match(r"\|\s*`", line):
+                refuse(f"selection.md has a row that is no `| record | edit | state | note |`: {line}")
+            continue
+        note = m[2].strip()
+        if note and found.setdefault(m[1], note) != note:
+            refuse(f"selection.md has two notes on {m[1]}: put them in one row")
+    return found
 
 
 def cmd_selection() -> None:

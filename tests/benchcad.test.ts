@@ -64,6 +64,8 @@ describe("the BenchCAD scorer", () => {
     expect(exactIou(kernel, a, half).extra).toBeCloseTo(500, 6);
     expect(gridIou(kernel, a, half)).toBeCloseTo(1 / 3, 2);
     expect(exactIou(kernel, a, big).iou).toBeCloseTo(1 / 8, 9);
+    // Corner on corner: the lines on the shared diagonal count like the others.
+    expect(gridIou(kernel, a, big)).toBeCloseTo(1 / 8, 9);
     expect(benchcadIou(kernel, a, big)).toBe(1);
     expect(exactIou(kernel, a, apart).iou).toBe(0);
     expect(gridIou(kernel, a, apart)).toBe(0);

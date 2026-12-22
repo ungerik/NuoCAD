@@ -86,10 +86,12 @@ interface Built {
 }
 
 const STEP_ID = "[0-9A-Z]{26}";
+/** A position number in a role, alone or inside another (`blend(face:3|…)`): POSITIONAL_ROLE of src/ops/cadops.ts. */
+const POSITIONAL = /(^|[:|(])(face|edge|vertex):\d+(?=$|[|)#])/;
 /** A face's lasting name: the step that made its body, and its role on it. A later step that keeps the face reports it as
  *  its own, with the maker in the role (`<maker>:top`). Null for a role that counts by position, which names nothing. */
 function faceName(ref: { readonly step: string; readonly role?: string }): string | null {
-  if (ref.role === undefined || /(^|:)face:\d/.test(ref.role)) return null;
+  if (ref.role === undefined || POSITIONAL.test(ref.role)) return null;
   return new RegExp(`^${STEP_ID}:`).test(ref.role) ? ref.role : `${ref.step}:${ref.role}`;
 }
 

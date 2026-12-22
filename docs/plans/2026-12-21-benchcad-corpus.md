@@ -188,8 +188,8 @@ On the edit alone:
 5. **The edit is NuoCAD's own way of making it.** T1 is an `amend` of the dimension or parameter the instruction
    names, T3 an amend to an expression (`parameters`, P1 of the extensions plan), T4 adding a `solid.hole` or a cut
    extrude, or retracting the step that made the feature. Never a rebuild from scratch: a case whose edit cannot be
-   made that way is a finding, written in `selection.md`. The test holds the part of this a program can see: the edit
-   keeps the original's steps.
+   made that way is a finding, written in `selection.md`. The test holds the part of this a program can see: a
+   rebuilt part has new faces, so check 6 fails unless `case.json` lists the old ones as lost.
 6. **Preservation.** Replaying the edited log leaves no orphan and no suspect row, unless `case.json` lists the ones
    expected (removing a hole a later fillet used is meant to orphan that fillet's edge). Every role a face had before
    the edit still resolves after it, unless `case.json` lists it as a face the edit takes away (`lost_faces`).

@@ -53,7 +53,7 @@ const casesIn = (dir: string) => {
 const sets = { core: casesIn("tests/sessions"), optional: casesIn("tests/bench/sessions") };
 const unknown = asked.filter((id) => !sets.core.includes(id) && !sets.optional.includes(id));
 if (unknown.length) usage(`no case ${unknown.join(", ")}`);
-const cases = asked.length ? asked : core ? sets.core : sets.optional;
+const cases = asked.length ? [...new Set(asked)] : core ? sets.core : sets.optional;
 
 interface Outcome {
   readonly id: string;
@@ -63,6 +63,7 @@ interface Outcome {
   readonly text: string;
 }
 
+const reports = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-bench-"));
 const running = new Set<number>();
 /** Stops a case: its process group, which this script made, so vitest's worker goes too. */
 const stop = (pid: number) => {
@@ -72,17 +73,21 @@ const stop = (pid: number) => {
     // It ended by itself in the meantime.
   }
 };
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+// The cases run detached, so nothing else ends them when this script goes: a closed terminal (SIGHUP) included.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(signal, () => {
     for (const pid of running) stop(pid);
+    fs.rmSync(reports, { recursive: true, force: true });
     process.exit(1);
   });
 }
 
 function runCase(id: string, dir: string): Promise<Outcome> {
   const report = path.join(dir, `${id}.json`);
+  // vitest fails a test over its own timeout (60 s in the config), which would keep a longer --limit from counting.
+  const timeouts = [`--testTimeout=${limit * 1000}`, `--hookTimeout=${limit * 1000}`];
   return new Promise((done) => {
-    const child = spawn("bun", ["x", "vitest", "run", "--config", "vitest.bench.config.ts", "--reporter=default", "--reporter=json", `--outputFile.json=${report}`], {
+    const child = spawn("bun", ["x", "vitest", "run", "--config", "vitest.bench.config.ts", "--reporter=default", "--reporter=json", `--outputFile.json=${report}`, ...timeouts], {
       cwd: ROOT,
       env: { ...process.env, NUOCAD_BENCH_CASE: id },
       detached: true,
@@ -115,7 +120,6 @@ function runCase(id: string, dir: string): Promise<Outcome> {
   });
 }
 
-const reports = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-bench-"));
 const queue = [...cases];
 const outcomes: Outcome[] = [];
 await Promise.all(
