@@ -80,6 +80,7 @@ import { isMeshBody, meshBody } from "../kernel/meshbody.js";
 import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, meshWarning, readMeshFile, type MeshImport, type MeshImportOptions, type MeshUnit } from "../mesh/import.js";
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
+import { coilParamsError, coilSweep } from "./coil.js";
 import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
 /** Who a step result is for. */
@@ -972,6 +973,9 @@ export class Replayer {
         const own = finish ? [sk, finish.stepId] : [sk];
         return withComp((p["operation"] ?? "new") === "new" ? [...own, ...movesAffecting(step, folded, [sk]), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
       }
+      case "solid.coil":
+        // A new coil reads nothing but a deleted body's name; a join, cut or intersect the bodies as they stand.
+        return withComp((p["operation"] ?? "new") === "new" ? deletesForName(step, folded) : bodyStepsBefore(step, folded));
       case "solid.sweep": {
         // As solid.pipe, for the profile's sketch and every sketch the path names.
         const sketches = [...new Set([p["sketch"], p["path_sketch"], ...(Array.isArray(p["path"]) ? p["path"].map((e) => (typeof e === "object" && e !== null ? (e as Record<string, unknown>)["sketch"] : undefined)) : [])].filter((x): x is string => typeof x === "string"))];
@@ -1883,6 +1887,8 @@ export class Replayer {
       }
       case "solid.pipe":
         return this.pipe(step, folded, ctx);
+      case "solid.coil":
+        return this.coil(step, folded, ctx);
       case "solid.sweep":
         return this.sweep(step, folded, ctx, noSketch);
       case "solid.revolve":
@@ -4231,6 +4237,35 @@ export class Replayer {
   }
 
   /**
+   * Upstream solid.coil (crates/doc/src/eval.rs at b01cd951, FeatureKind::Coil): a round, square or triangular section
+   * wound about `axis` through `base` (src/ops/coil.ts works out the section and the motion). Faces `start` and `end` (the
+   * wire's ends) and one a section side and turn: `side:wire` for a round wire, `side:bottom`, `side:outer`, `side:top`
+   * and `side:inner` for the others, `#2` and on for the turns after the first. New body, or applied to the targets as an
+   * extrude's tool is.
+   */
+  private coil(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const wrong = coilParamsError(p);
+    if (wrong) return stepFailed(base, `${wrong[0]}: ${wrong[1]}`);
+    const operation = p["operation"] ?? "new";
+    if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return stepFailed(base, `unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
+    const { section, frame, axis, pitch, turns } = coilSweep(p);
+    const tool = () => this.kernel.screwSweep(section, frame, axis, pitch, turns);
+    const shape = [step.stepId, section, frame, axis, pitch, turns];
+    const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
+    if (scope && "result" in scope) return scope;
+    if (!scope || (operation === "join" && !scope.targets.length)) {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
+      return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+    }
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+  }
+
+  /**
    * Upstream solid.sweep (crates/doc/src/eval.rs at b01cd951, FeatureKind::Sweep): the sketch's profiles (as an extrude
    * picks them) swept along `path`, curves of `path_sketch` or `{sketch, curve}` of other sketches, chained end to end
    * from the end nearest the first profile's centroid. The profile is swept where it lies: one drawn part way along the
@@ -5898,7 +5933,7 @@ function isBodyModifier(s: FoldedStep): boolean {
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
   if (s.command === "surface.fillet" || s.command === "surface.chamfer") return s.params["trim"] !== "none";
   if (s.command === "solid.revolve" || s.command === "solid.loft") return s.params["operation"] !== undefined && s.params["operation"] !== "new";
-  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") {
+  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
   return false;
@@ -5958,7 +5993,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
         const res = folded.resolutions.get(conflictKey(s.stepId, r));
         queue.push(res && "rebind" in res ? res.rebind.step : r.step);
       }
-    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.revolve" || s.command === "solid.loft") && Array.isArray(s.decided?.["targets"])) {
+    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "solid.revolve" || s.command === "solid.loft") && Array.isArray(s.decided?.["targets"])) {
       for (const t of s.decided["targets"] as unknown[]) if (typeof t === "string") queue.push(t);
     }
     if (REVOLVES.has(s.command)) {
@@ -6326,6 +6361,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.engrave": "Engrave",
   "solid.hole": "Hole",
   "solid.pipe": "Pipe",
+  "solid.coil": "Coil",
   "solid.sweep": "Sweep",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
@@ -6487,7 +6523,7 @@ function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
 }
 
 /** The commands that make a new body and name it with their `name` param. */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer"]);
 
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an

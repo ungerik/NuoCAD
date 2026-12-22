@@ -243,7 +243,7 @@ export function screwCheck(f: ScrewFrame, polygon: readonly Vec2[], place: (p: V
   });
   const angles = at.map((q) => Math.atan2(q[1], q[0]));
   const wide = Math.max(...angles) - Math.min(...angles);
-  if (turns + (wide < Math.PI ? wide : TAU - wide) / TAU >= 1 - 1e-9 && polygonsMeet(trace, trace.map(([r, z]) => [r, z + pitch]), 1e-3)) {
+  if (turns + (wide < Math.PI ? wide : TAU - wide) / TAU >= 1 - 1e-9 && polygonsMeet(trace, trace.map(([r, z]) => [r, z + pitch]), 1e-4)) {
     return { error: "the sweep runs into itself: each turn overlaps or touches the one before; use a larger pitch or a smaller section" };
   }
   // ∫ speed dA over the polygon (the speed is affine: exact per triangle by its mean), times the turn.

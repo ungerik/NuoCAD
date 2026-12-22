@@ -602,7 +602,7 @@ export interface Brought {
 
 /** Upstream classify_kind_mode (cce 39) for NuoCAD's commands: `bodies` (a removal, by its bodies, upstream BodyFrame),
  *  `single` (a fillet or chamfer, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
- *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe or sweep,
+ *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe, coil or sweep,
  *  ComponentFrame), `identity` (only where the frame change is none: a hole up to a face, corner or point, an extrude up
  *  to a face or corner, MixedIdentityOnly). Any other command (an emboss, an engrave, a thicken, a new body, a
  *  component step) is not brought: its change is frozen (step PN4). */
@@ -625,6 +625,12 @@ function bringModeOf(s: FoldedStep): BringMode | null {
       // NuoCAD records the frame of a To face or corner of another component (`to_placement`): one is brought only
       // within one frame.
       return to !== undefined && to !== null && typeof to === "object" && !Array.isArray(to) && !("point" in to) ? "identity" : "component";
+    }
+    case "solid.coil": {
+      const op = p["operation"];
+      if (op !== "join" && op !== "cut" && op !== "intersect") return null;
+      // A turned frame changes the start angle (movedCoil), which an expression is not rewritten for.
+      return typeof p["start_angle"] === "string" ? "identity" : "component";
     }
     default: return null;
   }

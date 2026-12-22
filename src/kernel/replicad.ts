@@ -400,20 +400,45 @@ const SCREW_MEASURE_EPS = 1e-7;
  *  every inner knot three times). OCCT's own sweeps, lofts and fits make none such. */
 function screwSurface(f: ReplicadFace): boolean {
   if (f.geomType !== "BSPLINE_SURFACE") return false;
-  const o = getOC() as unknown as OcPatch;
-  const temps: { delete(): void }[] = [];
+  const o = getOC() as unknown as OcRational;
+  // Through the adaptor: a face a boolean merged lies on a trimmed surface, which wraps the B-spline.
+  const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
   try {
-    const face = o.TopoDS.Face(f.wrapped), loc = new o.TopLoc_Location();
-    temps.push(face, loc);
-    const s = o.BRep_Tool.Surface(face, loc);
-    temps.push(s);
-    const knots = s.NbVKnots();
-    if (s.VDegree() !== 5 || knots < 3) return false;
-    for (let k = 2; k < knots; k++) if (s.VMultiplicity(k) !== 3) return false;
-    return true;
+    if (adaptor.VDegree() !== 5 || adaptor.NbVKnots() < 3) return false;
+    const s = adaptor.BSpline();
+    try {
+      for (let k = s.NbVKnots() - 1; k > 1; k--) if (s.VMultiplicity(k) !== 3) return false;
+      return true;
+    } finally {
+      s.delete();
+    }
   } finally {
-    for (const t of temps.reverse()) t.delete();
+    adaptor.delete();
   }
+}
+
+/** How near two surfaces count as one in a boolean on a helical sweep: a helical wall lies this close to the cylinder it
+ *  stands for, and with no tolerance OCCT loses a groove whose inner wall lies on its bore. */
+const SCREW_FUZZY_MM = 1e-5;
+
+/** Whether a shape has a wall of screwSweep. */
+function hasScrewWall(shape: Shape3D): boolean {
+  const faces = shape.faces;
+  try {
+    return faces.some(screwSurface);
+  } finally {
+    free(...faces);
+  }
+}
+
+/** Whether a boolean's volume lies within what its operands allow. OCCT can lose a body at a helical face and answer a
+ *  valid solid of the wrong size, with no error. */
+function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
+  const volume = (s: Shape3D) => volumeProperties(s).volume;
+  const a = args.map(volume), t = tools.map(volume), sum = (v: readonly number[]) => v.reduce((x, y) => x + y, 0);
+  const v = solidCount(made.wrapped) === 0 ? 0 : volume(made), off = 1e-5 * (sum(a) + sum(t));
+  const [least, most] = kind === "fuse" ? [Math.max(...a, ...t), sum(a) + sum(t)] : kind === "cut" ? [sum(a) - sum(t), sum(a)] : [0, Math.min(sum(a), sum(t))];
+  return v >= least - off && v <= most + off;
 }
 
 /** The surfaces OCCT's fixed-order integration measures exactly. */
@@ -451,6 +476,8 @@ function untrimmedPatch(f: ReplicadFace): boolean {
     temps.push(face, loc);
     const s = o.BRep_Tool.Surface(face, loc);
     temps.push(s);
+    // A face a boolean merged can lie on a trimmed surface, which has no knots to read and is no patch of its own sides.
+    if (!s.NbUKnots) return false;
     if (s.IsURational() || s.IsVRational() || s.IsUPeriodic() || s.IsVPeriodic() || s.NbUKnots() !== 2 || s.NbVKnots() !== 2) return false;
     if (s.UDegree() > PATCH_MAX_DEGREE || s.VDegree() > PATCH_MAX_DEGREE) return false;
     const { U1, U2, V1, V2 } = s.Bounds(0, 0, 0, 0);
@@ -488,7 +515,7 @@ interface OcPatch {
   TopLoc_Location: new () => { delete(): void };
   BRep_Tool: {
     Surface(face: unknown, loc: unknown): {
-      IsURational(): boolean; IsVRational(): boolean; IsUPeriodic(): boolean; IsVPeriodic(): boolean; NbUKnots(): number; NbVKnots(): number; UDegree(): number; VDegree(): number; VMultiplicity(k: number): number;
+      IsURational(): boolean; IsVRational(): boolean; IsUPeriodic(): boolean; IsVPeriodic(): boolean; NbUKnots(): number; NbVKnots(): number; UDegree(): number; VDegree(): number;
       Bounds(u1: number, u2: number, v1: number, v2: number): { U1: number; U2: number; V1: number; V2: number };
       delete(): void;
     };
@@ -498,7 +525,7 @@ interface OcPatch {
 
 /** The OCCT surface adaptor rationalSpline reads (replicad wraps only the surface type). */
 interface OcRational {
-  BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => { IsURational(): boolean; IsVRational(): boolean; delete(): void };
+  BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => { IsURational(): boolean; IsVRational(): boolean; VDegree(): number; NbVKnots(): number; BSpline(): { NbVKnots(): number; VMultiplicity(k: number): number; delete(): void }; delete(): void };
 }
 
 /** The OCCT property classes volumeProperties uses (replicad wraps only the fixed-order ones). */
@@ -4085,6 +4112,11 @@ interface OcTransform {
   BRepBuilderAPI_Transform: new (s: unknown, t: unknown, copyGeom: boolean, copyMesh: boolean) => { IsDone(): boolean; Shape(): unknown; delete(): void };
 }
 
+/** What removes edges that lie inside a face and bound nothing. */
+interface OcInternals {
+  BRepTools: { RemoveInternals(shape: unknown, force: boolean): void };
+}
+
 /** The OCCT classes the boolean builds with (replicad wraps the operations, not their history). */
 interface OcBoolean {
   BRepAlgoAPI_Fuse: new () => OcBooleanBuilder;
@@ -4118,6 +4150,7 @@ interface OcBooleanBuilder {
   SetArguments(l: OcShapeList): void;
   SetTools(l: OcShapeList): void;
   SetRunParallel(f: boolean): void;
+  SetFuzzyValue(mm: number): void;
   Build(): void;
   HasErrors(): boolean;
   SimplifyResult(edges?: boolean, faces?: boolean, angular?: number): void;
@@ -4195,12 +4228,22 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     builder.SetTools(t);
     // The WASM module runs one thread.
     builder.SetRunParallel(false);
+    const helical = [...args, ...tools].some((x) => hasScrewWall(x.shape));
+    if (helical) builder.SetFuzzyValue(SCREW_FUZZY_MM);
     builder.Build();
     if (builder.HasErrors()) throw new Error(`the ${kind} did not build (OCCT reported errors)`);
     // Faces a boolean leaves side by side on one surface (a join's flush bottoms) become one; the builder's history
     // follows the merge.
     builder.SimplifyResult(true, true, UNIFY_ANGLE);
-    const shape = cast(builder.Shape() as never) as unknown as Shape3D;
+    const answer = builder.Shape();
+    // A helical body's end that is flush with a flat face leaves its edge inside that face, where it bounds nothing, and
+    // the body would read as open. Removed in place: the faces stay the builder's own, so its history still finds them.
+    if (helical) (o as unknown as OcInternals).BRepTools.RemoveInternals(answer, false);
+    const shape = cast(answer as never) as unknown as Shape3D;
+    if (helical && !plausibleBoolean(kind, args.map((x) => x.shape), tools.map((x) => x.shape), shape)) {
+      free(shape);
+      throw new KernelFailure("boolean", "the kernel lost part of a body at the helical faces; move the helix or change its size a little", `a ${kind} with a helical body`);
+    }
     const resultFaces = shape.faces;
     const roles: (string | null)[] = resultFaces.map(() => null);
     try {
