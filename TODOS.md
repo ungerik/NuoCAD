@@ -731,10 +731,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A helix: `solid.coil`, `solid.thread` and `solid.hole`'s `modeled: true` are ported** (2026-12-22): CadQuery's
     `makeHelix` swept, in 405 parts of 4 families; 13 edit records. In the corpus's optional set:
     `torsion_spring_circle_radius_f130` (T1, the wire radius) and `torsion_spring_circle_radius_f130_compute` (T4, the
-    legs removed). `t2med_torsion_spring` is dropped, its file contradicts its instruction. **Left:** a threaded original:
-    the only records of a threaded `bolt` and `pan_head_screw` (`t5hard_bolt_U_a`, `t5hard_pan_head_screw_U_a`) have
-    STEP files of 2 MB, ten times the corpus's limit, and the bolt waits for `solid.chamfer`; `worm_screw`'s records
-    (`topup_worm_screw_top_slot`) have files of 371 kB, over the limit too. Each needs the limit raised for it.
+    legs removed). `t2med_torsion_spring` is dropped, its file contradicts its instruction. The records of a threaded
+    `bolt` and `pan_head_screw` are dropped too: their groove is no screw thread (the plan's "What B1 found"). **Left:**
+    `worm_screw`, true screws of a trapezoid, which wait for a sketch's profile as `solid.coil`'s section ("Coils and
+    threads: what is left"). Lands with: `topup_worm_screw_top_slot` and `topup_worm_screw_top_slot_rev` (T4, a slot
+    added and removed); their files, 371 kB, are inside the 500 kB accepted for threads (owner, 2026-12-22).
   - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
     with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
     the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
@@ -782,7 +783,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `solid.coil`, `solid.thread` and `solid.hole` with `modeled: true` are ported from `b01cd951`. Each option
   below is refused by name, or differs from upstream as said:
-  - **Coil:** a sketch's profile as the section (`sketch`, `profiles`); an axis taken from an edge, a face or a sketch line
+  - **Coil:** a sketch's profile as the section (`sketch`, `profiles`), which a worm's trapezoid needs (BenchCAD's
+    `worm_screw`; the kernel's `screwSweep` takes any closed section already); an axis taken from an edge, a face or a sketch line
     (give `base` and `axis`); `keep_removed`; `new_component`. All three of `revolutions`, `height` and `pitch` together
     are refused.
   - **Thread:** several faces in one step (`faces`), a thread up to a face or a plane (`up_to`), runouts (`ease_out`,
@@ -800,7 +802,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     dialogs show it.
   - A thread pasted into another component without its body is frozen (it does not bring the body along).
 - **Why:** runouts and chamfered tips are what a turned bolt has; a class and a clearance are what a printed thread needs.
-- **Effort:** human M / CC M in all. **Priority:** P3; the class and `clearance` first. **Depends on:** nothing.
+- **Effort:** human M / CC M in all. **Priority:** P2 for the coil's sketch profile, P3 for the rest, the class and `clearance` first. **Depends on:** nothing.
 
 ## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
 

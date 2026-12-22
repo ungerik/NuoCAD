@@ -122,7 +122,8 @@ the index of the first call of the edit; the test reads the design after the cal
 
 **Choosing records.** A record is kept when NuoCAD's ported commands can build both parts (today: sketches with
 constraints, dimensions and sketch patterns; extrude with its extents, revolve, sweep, loft, pipe, fillet, hole with
-counterbores and countersinks, combine, remove) and its two STEP files together stay under 200 kB. On 2026-12-21 that
+counterbores and countersinks, combine, remove) and its two STEP files together stay under 200 kB (500 kB for a part with a screw
+thread: owner, 2026-12-22). On 2026-12-21 that
 left 469 edit records in 90 families (T1 148, T3 94, T4 142, T5 85, T2 none), 388 of them under 200 kB (the median
 pair is 77 kB). The families with the most: `cruciform` 11, `dovetail_slide` 10, `dog_bone`, `flat_link`,
 `gusseted_bracket` and `keyhole_plate` 9 each, `rect_frame` 8, then `bevel_gear`, `circlip`, `eyebolt`,
@@ -243,6 +244,11 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
   `chamfer(a, b)` with two different distances (found with the port of `solid.chamfer`, 2026-12-22): CadQuery lays `a` on
   whichever face the kernel lists first, so some or all of their bevels are the wrong way round, and one bevels other
   edges. Compare the new vertices in `gt.step` with the instruction before choosing such a record.
+- **The threads of BenchCAD's bolts and pan head screws are no screw threads** (found 2026-12-22, with the port of
+  `solid.thread`). Their code sweeps the V along the helix with `isFrenet=False`, so it turns 20° about its path in every
+  turn: measured in `t5hard_pan_head_screw_U_a`, the groove is 0.28 mm deep in the first turn, 0.03 mm in the ninth and
+  0.28 mm again in the seventeenth. No screw motion makes that, so both records are dropped. The worm screws
+  (`isFrenet=True`) are true screws; they wait for a sketch's profile as `solid.coil`'s section.
 - **A bug in NuoCAD, fixed with this:** a circle extruded with a taper was refused once its radius × sin(taper) passed
   about 1 mm (a radius of 8 mm at 9°, of 100 mm at 1°), because its conical wall was taken for a cap (`extrudeTopology`).
   A tapered round hole in a larger profile was not refused: its wall got a cap's name.

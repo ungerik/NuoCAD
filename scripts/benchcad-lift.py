@@ -51,14 +51,24 @@ CACHE = Path(os.environ.get("NUOCAD_BENCHCAD_CACHE") or Path.home() / ".cache/nu
 
 # A record's two STEP files together stay under this (the plan's "Choosing records").
 MAX_STEP_BYTES = 200_000
+# A screw thread's walls take more room in a STEP file (owner, 2026-12-22: larger files are accepted for threads).
+THREAD_FAMILIES = {"bolt", "pan_head_screw", "worm_screw"}
+MAX_THREAD_STEP_BYTES = 500_000
+
+
+def max_step_bytes(r: dict) -> int:
+    threaded = r["family"] in THREAD_FAMILIES and "makeHelix" in calls(r["orig_code"])
+    return MAX_THREAD_STEP_BYTES if threaded else MAX_STEP_BYTES
+
 
 # What NuoCAD needs before it can build a part whose CadQuery calls these methods. The first list is the ledger units
 # that close the gap: a record waits while any of them is not_started, so a port moves its records by itself. A gap
-# that is a missing parameter of a ported command names no unit and stays until its line goes.
+# that is a missing parameter of a ported command names no unit and stays until its line goes. "a+b": both are called.
 GAPS = [
     ("solid.chamfer", ["solid.chamfer"], ["chamfer"]),
     ("solid.move", ["solid.move"], ["rotate", "translate"]),
     ("solid.coil, solid.thread (a helix)", ["solid.coil", "solid.thread"], ["makeHelix"]),
+    ("a sketch's profile as solid.coil's section", [], ["makeHelix+polyline"]),
     ("solid.shell", ["solid.shell"], ["shell"]),
     ("twist on solid.sweep", [], ["twistExtrude"]),
     ("solid.mirror", ["solid.mirror"], ["mirror"]),
@@ -77,6 +87,10 @@ def refuse(what: str) -> None:
 def calls(code: str) -> set[str]:
     """The method names a CadQuery program calls (`.name(`)."""
     return set(re.findall(r"\.(\w+)\(", code))
+
+
+def needs(used: set[str], methods: list[str]) -> bool:
+    return any(set(m.split("+")) <= used for m in methods)
 
 
 def open_gaps() -> list[tuple[str, list[str]]]:
@@ -138,10 +152,10 @@ def state(r: dict, gaps: list[tuple[str, list[str]]], note: str = "") -> str:
     if note.startswith("Dropped:"):
         return "dropped"
     used = calls(r["orig_code"]) | calls(r["gt_code"])
-    waits = [name for name, methods in gaps if used & set(methods)]
+    waits = [name for name, methods in gaps if needs(used, methods)]
     if waits:
         return "waiting for " + "; ".join(waits)
-    if r["step_bytes"] > MAX_STEP_BYTES:
+    if r["step_bytes"] > max_step_bytes(r):
         return f"too large ({r['step_bytes'] // 1000} kB)"
     return "candidate"
 
@@ -245,7 +259,7 @@ def cmd_selection() -> None:
         "  alone: read its code before choosing it.",
         "- **dropped**: looked at and not taken; the note starts with `Dropped:` and says why.",
         "- **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).",
-        f"- **too large**: its two STEP files are over {MAX_STEP_BYTES // 1000} kB together.",
+        f"- **too large**: its two STEP files are over {MAX_STEP_BYTES // 1000} kB together ({MAX_THREAD_STEP_BYTES // 1000} kB for a part with a screw thread).",
         "",
         "Counts: " + ", ".join(f"{n} {k}" for k, n in sorted(count.items(), key=lambda x: -x[1])) + ".",
     ]
@@ -273,14 +287,14 @@ def cmd_gaps() -> None:
     for name, methods in [*gaps, *NOT_BLOCKING]:
         using: dict[str, int] = {}
         for f, used in part_calls:
-            if used & set(methods):
+            if needs(used, methods):
                 using[f] = using.get(f, 0) + 1
         whole = sum(1 for f, n in using.items() if n == size[f])
-        hit = sum(1 for _, used in edits if used & set(methods))
+        hit = sum(1 for _, used in edits if needs(used, methods))
         print(f"| {name} | {', '.join(methods)} | {sum(using.values()):,} | {len(using)} ({whole} / {len(using) - whole}) | {hit} |")
-    missing = {m for _, methods in gaps for m in methods}
-    free = sum(1 for _, used in part_calls if not used & missing)
-    free_edits = sum(1 for _, used in edits if not used & missing)
+    missing = [m for _, methods in gaps for m in methods]
+    free = sum(1 for _, used in part_calls if not needs(used, missing))
+    free_edits = sum(1 for _, used in edits if not needs(used, missing))
     print(f"\nNothing missing: {free:,} of {len(parts):,} parts, {free_edits} of {len(edits)} edit records.")
 
 

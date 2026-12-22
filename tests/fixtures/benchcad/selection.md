@@ -9,9 +9,9 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
   alone: read its code before choosing it.
 - **dropped**: looked at and not taken; the note starts with `Dropped:` and says why.
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
-- **too large**: its two STEP files are over 200 kB together.
+- **too large**: its two STEP files are over 200 kB together (500 kB for a part with a screw thread).
 
-Counts: 407 candidate, 136 too large, 134 waiting for a command, 51 dropped, 13 kept (core), 7 kept (optional).
+Counts: 407 candidate, 137 waiting for a command, 131 too large, 53 dropped, 13 kept (core), 7 kept (optional).
 
 ## ball_knob
 
@@ -82,7 +82,7 @@ Counts: 407 candidate, 136 too large, 134 waiting for a command, 51 dropped, 13 
 | `bolt_circle_radius_f130` | T1 dim | candidate |  |
 | `topup_bolt_top_slot` | T4 add_slot | candidate |  |
 | `topup_bolt_top_slot_rev` | T4 remove_slot | candidate |  |
-| `t5hard_bolt_U_a` | T5 rebuild | too large (1985 kB) |  |
+| `t5hard_bolt_U_a` | T5 rebuild | dropped | Dropped: its groove is no screw thread: BenchCAD sweeps the V with `isFrenet=False`, so it turns 20° about its path in every turn. |
 | `t3medplus_bolt_rot_diag45` | T2 rotate | waiting for solid.move |  |
 | `t2medplus_bolt_shaftlen_3x_headfaf` | T3 dim | candidate |  |
 
@@ -715,7 +715,7 @@ Counts: 407 candidate, 136 too large, 134 waiting for a command, 51 dropped, 13 
 | `pan_head_screw_extrude_f130` | T1 dim | candidate |  |
 | `t3med_pan_head_screw` | T2 rotate | waiting for solid.move |  |
 | `t2med_pan_head_screw` | T3 dim | candidate |  |
-| `t5hard_pan_head_screw_U_a` | T5 rebuild | too large (2015 kB) |  |
+| `t5hard_pan_head_screw_U_a` | T5 rebuild | dropped | Dropped: its groove is no screw thread: BenchCAD sweeps the V with `isFrenet=False`, so it turns 20° about its path in every turn (0.28 mm deep in the first, 0.03 mm in the ninth). |
 
 ## parallel_key
 
@@ -1274,11 +1274,11 @@ Counts: 407 candidate, 136 too large, 134 waiting for a command, 51 dropped, 13 
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_rot_worm_screw_rotate_X90` | T2 rotate | waiting for solid.move |  |
-| `topup_worm_screw_top_slot` | T4 add_slot | too large (371 kB) |  |
-| `topup_worm_screw_top_slot_rev` | T4 remove_slot | too large (371 kB) |  |
-| `t5hard_worm_screw_U_a` | T5 rebuild | too large (409 kB) |  |
-| `t3medplus_worm_screw_compound_y90_z45` | T2 rotate | waiting for solid.move |  |
+| `topup_rot_worm_screw_rotate_X90` | T2 rotate | waiting for solid.move; a sketch's profile as solid.coil's section |  |
+| `topup_worm_screw_top_slot` | T4 add_slot | waiting for a sketch's profile as solid.coil's section |  |
+| `topup_worm_screw_top_slot_rev` | T4 remove_slot | waiting for a sketch's profile as solid.coil's section |  |
+| `t5hard_worm_screw_U_a` | T5 rebuild | waiting for a sketch's profile as solid.coil's section |  |
+| `t3medplus_worm_screw_compound_y90_z45` | T2 rotate | waiting for solid.move; a sketch's profile as solid.coil's section |  |
 
 ## z_bracket
 
