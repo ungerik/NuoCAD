@@ -449,8 +449,9 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   consumer (the repair "retract the extrude, extrude again, point the fillet at the new one"): the
   replayer defers a step until its declared producers have run, so the dependency graph, not the
   log order, decides execution (design.md "Replay": each op declares the entity set it consumes;
-  `Replayer.producersOf`). A rebind of a projection or of a sketch's face is tried before it lands and refused when the
-  step would fail or be skipped there (a sketch rebound onto a curved face; 2026-11-21).
+  `Replayer.producersOf`). A rebind of a projection, of a sketch's face or plane, or of what a construction plane is measured
+  from is tried before it lands and refused when the step would fail or be skipped there (a sketch rebound onto a curved
+  face; 2026-11-21, construction planes 2026-12-22).
 - Sketch entity ids are ported as-is: `p1`, `l1`, `c1`, `d1`, per-kind counters, never reused.
 
 ## 7. Behavioural invariants to port as rules
