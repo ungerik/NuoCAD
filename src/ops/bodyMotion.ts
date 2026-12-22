@@ -101,12 +101,12 @@ export function movedThread(t: ThreadInfo, m: Mat34): ThreadInfo {
   return { ...t, axis_point: applyPoint(m, t.axis_point), axis: applyDir(m, t.axis), ...(determinant(m) < 0 ? { hand: t.hand === "right" ? "left" as const : "right" as const } : {}) };
 }
 
-/** Whether two cosmetic threads mark the same bore the same way (upstream dedup_threads): on one body, of one size and hand,
+/** Whether two threads mark the same wall the same way (upstream dedup_threads): on one body, of one size and hand,
  *  at one place. Which step listed each does not count. */
 export function sameThread(a: ThreadInfo, b: ThreadInfo): boolean {
   const near = (x: number, y: number) => Math.abs(x - y) <= 1e-8;
   const at = (x: Vec3, y: Vec3) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) <= 1e-8;
-  return a.maker === b.maker && a.designation === b.designation && a.series === b.series && a.class === b.class && a.hand === b.hand
+  return a.maker === b.maker && a.designation === b.designation && a.series === b.series && a.class === b.class && a.hand === b.hand && a.starts === b.starts && a.modeled === b.modeled
     && near(a.major_diameter, b.major_diameter) && near(a.pitch, b.pitch) && near(a.start, b.start) && near(a.end, b.end)
     && at(a.axis_point, b.axis_point) && at(a.axis, b.axis);
 }

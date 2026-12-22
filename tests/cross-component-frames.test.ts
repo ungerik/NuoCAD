@@ -138,6 +138,22 @@ describe("frames across components (A2 stage 1, live)", () => {
     expectBox(ops, "Housing", [100, 0, 0], [120, 20, 10]);
   });
 
+  it("cuts a modeled thread from the root into a turned component's body, along the body's own axis", () => {
+    // The motor is turned a quarter about X, so its top faces −y in the root: the hole goes in along +y there, and down
+    // the housing's own z. By ISO 68-1 an M8 is drilled at its minor diameter, 6.646835 mm, and its groove takes 8.32555
+    // mm³ a turn (as in tests/thread.test.ts): eight turns through 10 mm.
+    const { ops } = movedMotor();
+    must(ops.occurrence.move({ occurrence: "Motor:1", axis: [1, 0, 0], angle: 90, move_grounded: true }, meta(ops, "turn the motor")));
+    expectBox(ops, "Housing", [100, -10, 0], [120, 0, 20]);
+    must(ops.solid.hole({ position: [110, -10, 10], direction: [0, 1, 0], thread: "M8", modeled: true, targets: ["Housing"] }, meta(ops, "a tapped hole through the motor")));
+    expectClose(world(ops, "Housing").volume_mm3!, 20 * 20 * 10 - Math.PI * (6.646835 / 2) ** 2 * 10 - 8 * 8.32555, 1e-6);
+    const t = ops.getState().threads!;
+    expect(t).toMatchObject([{ body: "Housing", designation: "M8", modeled: true, start: 0 }]);
+    expectClose(t[0]!.axis_point, [10, 10, 10], 1e-9);
+    expectClose(t[0]!.axis, [0, 0, -1], 1e-9);
+    expectClose(t[0]!.end, 10, 1e-9);
+  });
+
   it("fillets a moved component's body from the root: its edges are its own", () => {
     // Value: a fillet names edges of the body itself, so it needs no move and still rounds the body where it stands.
     const { ops, housing } = movedMotor();
@@ -536,6 +552,40 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
     expectBox(ops, "Housing", [100, 0, 0], [120, 20, 10]);
   });
 
+  it("cuts a component's body again when the component moves under a root coil, pipe, sweep, revolve or loft", () => {
+    // Value: these steps kept what they had built when the body they cut moved: their memo keys left the placement out.
+    const tools: Record<string, (ops: PilotCadOps) => unknown> = {
+      coil: (ops) => must(ops.solid.coil({ base: [110, 10, 2], diameter: 8, section_size: 2, revolutions: 2, pitch: 3, operation: "cut", targets: ["Housing"] }, meta(ops, "a coil"))),
+      pipe: (ops) => {
+        const at = polyline(ops, { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [[95, 10], [125, 10]]);
+        return must(ops.solid.pipe({ path_sketch: at.sketch, path: at.curves, diameter: 4, operation: "cut", targets: ["Housing"] }, meta(ops, "a bore")));
+      },
+      sweep: (ops) => {
+        const square = polyline(ops, "XY", [[105, 5], [115, 5], [115, 15], [105, 15]], true), up = polyline(ops, XZ_UP, [[110, 0], [110, 6]]);
+        return must(ops.solid.sweep({ sketch: square.sketch, path_sketch: up.sketch, path: up.curves, operation: "cut", targets: ["Housing"] }, meta(ops, "a pocket")));
+      },
+      revolve: (ops) => {
+        const half = polyline(ops, XZ_UP, [[0, 0], [110, 0], [110, 4], [0, 4]], true);
+        return must(ops.solid.revolve({ sketch: half.sketch, axis: "Z", operation: "cut", targets: ["Housing"] }, meta(ops, "a round step")));
+      },
+      loft: (ops) => {
+        const [a, b] = [0, 6].map((z) => polyline(ops, { origin: [0, 0, z], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [[105, 5], [115, 5], [115, 15], [105, 15]], true));
+        return must(ops.solid.loft({ sections: [{ sketch: a!.sketch }, { sketch: b!.sketch }], operation: "cut", targets: ["Housing"] } as never, meta(ops, "a lofted pocket")));
+      },
+    };
+    for (const [name, tool] of Object.entries(tools)) {
+      const { ops } = movedMotor();
+      box(ops, -50, -50, 5, 5, 5, "Base"); // a revolve or a loft cuts only while the root has a body too
+      tool(ops);
+      const before = world(ops, "Housing").volume_mm3!;
+      expect(before, name).toBeLessThan(3990);
+      must(ops.occurrence.move({ occurrence: "Motor:1", translate: [12, 0, 0], move_grounded: true }, meta(ops, "move the motor")));
+      const after = world(ops, "Housing").volume_mm3!;
+      expect(after, name).toBeGreaterThan(before + 1);
+      expect(after, name).toBeCloseTo(world(cold(ops), "Housing").volume_mm3!, 6);
+    }
+  });
+
   it("sweeps a moved component's profile along a root path where the placement puts the profile", () => {
     // Value: a root sweep reads another component's profile sketch through the placement (upstream
     // profile_with_transform), so a 10 × 10 square of the motor swept up a root line at x 100 makes a bar on the line.
@@ -567,6 +617,37 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
     must(ops.occurrence.move({ occurrence: "Holder:1", translate: [0, 0, 5], move_grounded: true }, meta(ops, "lift the holder")));
     expectBox(ops, "Bar", [95, -5, 35], [105, 5, 75]);
     expectBox(cold(ops), "Bar", [95, -5, 35], [105, 5, 75]);
+  });
+
+  it("winds the motor's profile from the root, and from a placed holder through the frame it records", () => {
+    // Value: a coil reads another component's profile sketch as a sweep does (upstream constructor_profile_sketch): the
+    // root's follows the motor, the holder's also keeps its place in the holder when the holder moves.
+    const profile = () => motorWith((o) => ({ square: polyline(o, XZ_UP, [[10, -0.5], [11, -0.5], [11, 0.5], [10, 0.5]], true) }));
+    const zs = (o: PilotCadOps) => [world(o, "Coil").bbox.min[2], world(o, "Coil").bbox.max[2]];
+    const wound = 2 * 2 * Math.PI * 10.5;
+    const { ops, square } = profile();
+    must(ops.solid.coil({ sketch: square.sketch, base: [100, 0, 0], revolutions: 2, pitch: 3, name: "Coil" }, meta(ops, "a coil from the root")));
+    expectClose(world(ops, "Coil").volume_mm3!, wound, 1e-6);
+    expectClose(zs(ops), [-0.5, 6.5], 1e-5);
+    must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 0, 30], move_grounded: true }, meta(ops, "lift the motor")));
+    expectClose(zs(ops), [29.5, 36.5], 1e-5);
+    expectClose(zs(cold(ops)), [29.5, 36.5], 1e-5);
+
+    const held = profile(), h = held.ops;
+    const holder = must(h.component.create({ name: "Holder" }, meta(h, "holder component"))).component!;
+    must(h.occurrence.move({ occurrence: "Holder:1", translate: [0, 50, 0], move_grounded: true }, meta(h, "the holder beside the motor")));
+    must(h.component.activate({ component: holder }, meta(h, "into the holder")));
+    const coil = must(h.solid.coil({ sketch: held.square.sketch, base: [100, -50, 0], revolutions: 2, pitch: 3, name: "Coil" }, meta(h, "a coil in the holder"))).feature;
+    expect(decidedOf(h, coil)?.["profile_frame"]).toEqual([1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1, 0]);
+    expectClose(world(h, "Coil").volume_mm3!, wound, 1e-6);
+    must(h.occurrence.move({ occurrence: "Motor:1", translate: [0, 0, 30], move_grounded: true }, meta(h, "lift the motor")));
+    expectClose(zs(h), [29.5, 36.5], 1e-5);
+    must(h.occurrence.move({ occurrence: "Holder:1", translate: [0, 0, 5], move_grounded: true }, meta(h, "lift the holder")));
+    expectClose(zs(h), [34.5, 41.5], 1e-5);
+    expectClose(zs(cold(h)), [34.5, 41.5], 1e-5);
+    // A section given by numbers reads no other component: the frame goes with the sketch.
+    must(h.amend(coil!, { sketch: null, diameter: 20, section_size: 1 }, meta(h, "a wire")));
+    expect(decidedOf(h, coil)?.["profile_frame"]).toBeUndefined();
   });
 });
 

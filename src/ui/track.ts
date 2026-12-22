@@ -220,6 +220,28 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Color", d.color],
         ["Opacity", d.opacity],
       ];
+    case "coil":
+      return [
+        ...(d.sketch ? ([["Profile", d.all ? "All profiles" : String(d.profiles?.length ?? 0)]] as [string, string][]) : []),
+        ["Axis", typeof d.axis === "string" ? d.axis : d.axis.join(", ")],
+        ...(d.sketch ? [] : ([["Diameter", d.diameter]] as [string, string][])),
+        ...(d.sizeBy !== "height_pitch" ? ([["Revolutions", d.revolutions]] as [string, string][]) : []),
+        ...(d.sizeBy !== "pitch" ? ([["Height", d.height]] as [string, string][]) : []),
+        ...(d.sizeBy !== "height" ? ([["Pitch", d.pitch]] as [string, string][]) : []),
+        ...(d.sketch ? [] : ([["Section", `${d.section === "square" ? "Square" : d.section === "triangle" ? "Triangular" : "Circular"} ${d.sectionSize}`]] as [string, string][])),
+        ...(d.clockwise ? ([["Direction", "Left Hand"]] as [string, string][]) : []),
+        ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
+      ];
+    case "thread":
+      return [
+        ["Face", d.face?.label ?? "none"],
+        ["Size", d.size ? (d.threadClass && !d.modeled ? `${d.size} ${d.threadClass}` : d.size) : "The one that fits"],
+        ["Thread Type", d.modeled ? "Modeled" : "Cosmetic"],
+        ...(d.hand === "left" ? ([["Direction", "Left Hand"]] as [string, string][]) : []),
+        ...(d.starts > 1 ? ([["Starts", String(d.starts)]] as [string, string][]) : []),
+        ["Extent", d.extent === "length" ? d.length : "Full"],
+        ...(d.offset.trim() ? ([["Offset", d.offset]] as [string, string][]) : []),
+      ];
     case "hole":
       return [
         ["Placement", d.placement === "sketch" ? `Sketch (${d.sketch ?? "none"})` : (d.positionLabel ?? "none")],
@@ -227,7 +249,7 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.tapType === "clearance"
           ? ([["Clearance", `${d.clearanceSize} (${d.clearanceFit})`], ...(d.head ? ([["Head", d.head]] as [string, string][]) : [])] as [string, string][])
           : d.tapType === "tapped"
-            ? ([["Thread", d.threadClass ? `${d.thread} ${d.threadClass}` : d.thread]] as [string, string][])
+            ? ([["Thread", d.modeled ? `${d.thread}, modeled` : d.threadClass ? `${d.thread} ${d.threadClass}` : d.thread]] as [string, string][])
             : ([["Diameter", d.diameter]] as [string, string][])),
         ["Extent", d.extent === "all" ? "All" : d.extent === "to" ? (d.to?.label ?? "To Object") : d.depth],
       ];
@@ -250,6 +272,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   engrave: "Engrave",
   pipe: "Pipe",
   sweep: "Sweep",
+  coil: "Coil",
+  thread: "Thread",
   hole: "Hole",
   measure: "Measure",
   sketchPattern: "Sketch Pattern",
@@ -419,6 +443,23 @@ function dialogShapeOk(d: unknown): boolean {
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
         && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean"
         && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+    case "coil":
+      return (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || v3(d["axis"]))
+        && Array.isArray(d["base"]) && d["base"].length === 3 && [...d["base"], ...["diameter", "revolutions", "height", "pitch", "sectionSize", "startAngle"].map((k) => d[k])].every((t) => str(t) && (t as string).length <= 200)
+        && typeof d["reversed"] === "boolean" && typeof d["clockwise"] === "boolean"
+        && (d["sizeBy"] === "pitch" || d["sizeBy"] === "height" || d["sizeBy"] === "height_pitch")
+        && (d["section"] === "circular" || d["section"] === "square" || d["section"] === "triangle")
+        && (d["position"] === "inside" || d["position"] === "on_center" || d["position"] === "outside")
+        && (d["pickAxis"] === undefined || typeof d["pickAxis"] === "boolean") && (d["pickProfile"] === undefined || typeof d["pickProfile"] === "boolean")
+        && (d["sketch"] === undefined || d["sketch"] === null || str(d["sketch"])) && (d["profiles"] === undefined || list(d["profiles"])) && (d["defaults"] === undefined || list(d["defaults"])) && (d["all"] === undefined || d["all"] === true)
+        && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
+    case "thread":
+      return (d["face"] === null || (obj(d["face"]) && str(d["face"]["label"]) && (d["face"]["label"] as string).length <= 200 && obj(d["face"]["ref"]) && str(d["face"]["ref"]["step"]) && str(d["face"]["ref"]["role"])))
+        && (d["from"] === null || v3(d["from"]))
+        && ["series", "size", "threadClass", "length", "offset"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && (d["hand"] === "right" || d["hand"] === "left") && Number.isInteger(d["starts"]) && (d["starts"] as number) >= 1 && (d["starts"] as number) <= 8
+        && typeof d["modeled"] === "boolean" && typeof d["toBottom"] === "boolean" && (d["extent"] === "full" || d["extent"] === "length")
+        && (d["editing"] === undefined || str(d["editing"]));
     case "hole":
       return (d["placement"] === "point" || d["placement"] === "sketch")
         && (d["position"] === null || (Array.isArray(d["position"]) && d["position"].length === 3 && d["position"].every(num)))
@@ -434,6 +475,8 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["clearanceFit"] === "close" || d["clearanceFit"] === "normal" || d["clearanceFit"] === "loose")
         && (d["head"] === "" || d["head"] === "ISO 4762" || d["head"] === "ISO 7380-1" || d["head"] === "ISO 10642")
         && typeof d["threadFullDepth"] === "boolean"
+        // A track recorded before modelled threads has none.
+        && (d["modeled"] === undefined || typeof d["modeled"] === "boolean")
         && (d["hand"] === "right" || d["hand"] === "left")
         && (d["to"] === null || (obj(d["to"]) && str(d["to"]["label"]) && obj(d["to"]["ref"])))
         && (d["pickTo"] === undefined || typeof d["pickTo"] === "boolean")

@@ -29352,12 +29352,451 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "base (a point on the axis) + axis (X, Y, Z or a direction; default Z) + reversed, clockwise (a left-hand coil)",
+        "a section by numbers: diameter (across the coil, to section_position) + section_size; section: circular|square|triangle; section_position: inside|center|outside; start_angle",
+        "a section drawn: sketch (step id or name) + profiles (one closed profile without holes; default the sketch's own when it has one), wound from where it lies, so its place sets the radius and the start; in a plane that holds the axis, square to it, or beside it",
+        "two of revolutions, height and pitch; height_measure: center_line|overall",
+        "end_cut: axial (ends in a plane through the axis) | square (across the wire)",
+        "operation: new|join|cut|intersect, targets, name: as solid.pipe",
+        "diameter, section_size, revolutions, height, pitch, start_angle: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "all three of revolutions, height and pitch, or fewer than two",
+        "more than 200 turns, or 100 joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
+        "a section that reaches the axis or folds over itself as it turns, or turns that touch or overlap (upstream unites them for a sketch's profile)",
+        "with sketch: diameter, section_size, section, section_position, start_angle, end_cut, height_measure overall",
+        "a sketch's profile with holes, several profiles, or more than 800 walls (its curves times the turns; 400 joined to, cut from or intersected with a body)",
+        "axis as a reference to an edge, a face or a sketch line (give base and axis)",
+        "keep_removed, new_component, component_name, turns, body_name, body_names, participants"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "diameter",
+              "section_size"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "sketch"
+                  ]
+                },
+                {
+                  "required": [
+                    "profiles"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "sketch"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "diameter"
+                  ]
+                },
+                {
+                  "required": [
+                    "section_size"
+                  ]
+                },
+                {
+                  "required": [
+                    "section"
+                  ]
+                },
+                {
+                  "required": [
+                    "section_position"
+                  ]
+                },
+                {
+                  "required": [
+                    "start_angle"
+                  ]
+                },
+                {
+                  "required": [
+                    "end_cut"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "base": {
+            "description": "where the coil starts, on its axis, in mm; default the origin",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "z": {
+                    "type": "number"
+                  }
+                }
+              }
+            ]
+          },
+          "axis": {
+            "description": "the axis: X, Y, Z or a direction [x, y, z] or {x, y, z}; default Z",
+            "anyOf": [
+              {
+                "enum": [
+                  "X",
+                  "Y",
+                  "Z"
+                ]
+              },
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "z": {
+                    "type": "number"
+                  }
+                }
+              }
+            ]
+          },
+          "reversed": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: the coil climbs against the axis, its hand kept"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "instead of diameter and section_size: the sketch whose closed profile is the section, by its step id or its name (recorded by step id); it is wound from where it is drawn, so its distance from the axis is the coil's radius"
+          },
+          "profiles": {
+            "description": "which profile of `sketch` to wind: one, without holes; by default its only one. Picks as solid.sweep's: an index, {curves} or {point}",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "diameter": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the coil's diameter in mm, measured where section_position says"
+          },
+          "section_size": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the round section's diameter, or the square's or triangle's side, in mm"
+          },
+          "section": {
+            "enum": [
+              "circular",
+              "square",
+              "triangle"
+            ],
+            "default": "circular",
+            "description": "the wire's section; a triangle points at the axis"
+          },
+          "section_position": {
+            "enum": [
+              "inside",
+              "center",
+              "outside"
+            ],
+            "default": "center",
+            "description": "where the section sits on the diameter: inside it, centred on it or outside it"
+          },
+          "revolutions": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the number of turns, more than 0; give two of revolutions, height and pitch"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the rise from the first section to the last in mm (height_measure)"
+          },
+          "pitch": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the rise a turn in mm; negative winds down"
+          },
+          "height_measure": {
+            "enum": [
+              "center_line",
+              "overall"
+            ],
+            "default": "center_line",
+            "description": "height only: between the end sections' middles, or end to end over the wire"
+          },
+          "start_angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "degrees about the axis to where the coil starts; 0 is the direction of X seen along the axis (Y when the axis is X)"
+          },
+          "clockwise": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: a left-hand coil"
+          },
+          "end_cut": {
+            "enum": [
+              "axial",
+              "square"
+            ],
+            "default": "axial",
+            "description": "the ends' planes: through the axis, or square to the wire"
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own; join, cut or intersect: the coil applied to the targets as an extrude's tool is"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each). Omitted: every body before the step in the log"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new body's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/coil.test.ts, tests/coil-sketch.test.ts, upstream's oracle values). The section is swept by an exact screw motion: walls are rational B-spline surfaces. Faces: start, end, side (a round wire's wall) or one per side of the section, side:<curve> for a sketch's. A spring about any axis; as a cut, a worm's or a leadscrew's groove."
     },
     "solid.combine": {
       "canonicalId": "solid.combine",
@@ -30323,12 +30762,13 @@
         "depth modes: through all (omit `depth` and `to`), blind (`depth` mm), or To Object (`to`: [x,y,z], {point}, {face}, {vertex})",
         "ISO 273 clearance hole (`clearance`: M1.6–M64, `fit`: close|normal|loose or fine|medium|coarse) with optional screw head recess (`head`: ISO 4762 / socket, ISO 7380-1 / button, ISO 10642 / countersunk; `head_gap`, default 0.5 mm)",
         "cosmetic tapped hole (`thread`: ISO metric coarse/fine, UNC/UNF, G/Rp; `series`, `hand`, `thread_class`, `thread_depth`; drills tabulated tap drill and records cosmetic thread metadata without modelling thread geometry)",
+        "modeled tapped hole (`thread` with `modeled: true`): drilled at the thread's minor diameter and its groove cut, as solid.thread cuts one",
         "targets: optional list of body names (recorded by maker step; defaults to face-sketch body or all bodies before the step)",
         "face roles via GeometryKernel.boolean(\"cut\"): bore, floor, tip, cbore, cbore:floor, csink, csink:wall, prefixed with point:<id>: for multi-point sketch holes",
         "diameter, head_gap, depth, tip_angle, cb_diameter, cb_depth, cs_diameter, cs_angle, head_clearance, thread_depth: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "modeled: true (modelled helical threads wait on solid.thread)",
+        "a class (thread_class) with modeled: true, which is cut at the thread's basic size; modeled without thread; more than 100 turns a hole or 200 a step",
         "off-face `position` snapping along `direction` onto the first face hit (use a point on the face, or `from_position: true`)",
         "ease_out, far (far-side counterbore/countersink), bridge (3D-print bridge layers), references (edge/vertex offset placement), measure_from",
         "participants, body, name, body_name, body_names, old_surface_start, mirror_outward"
@@ -30793,7 +31233,7 @@
           "modeled": {
             "type": "boolean",
             "default": false,
-            "description": "must be false or absent; modelled threads are not ported yet"
+            "description": "true: cut the thread's groove (needs thread, without thread_class); false: a cosmetic thread, recorded only"
           },
           "targets": {
             "type": "array",
@@ -32617,12 +33057,188 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "face (one round wall: a shaft's or a hole's)",
+        "designation: ISO metric coarse/fine, UNC/UNF, G/Rp, with a class and a hand after it (`M8x1-6g-LH`); without it the size of the series that fits the wall",
+        "series, class, hand: right|left, starts (1 to 8)",
+        "the whole face, or length and offset from the end nearest `from`",
+        "cosmetic (default): recorded with the body, its shape unchanged; modeled: true cuts the ISO 68-1 or ISO 228-1 groove, a wall of another diameter sized to the thread first; to_bottom cuts it to the bottom of a blind hole",
+        "length, offset: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+      ],
+      "rejectedModes": [
+        "faces (several at once), single_face_selection",
+        "extent up_to, up_to (a thread up to a face or a plane)",
+        "ease_out, ease_in, tip, chamfer_angle, chamfer_depth (runouts and chamfered tips)",
+        "hand both (a groove each way), steep_flank (buttress), taper threads (R, Rc, NPT), trapezoidal and other series",
+        "a class on a modeled thread (it is cut at the basic size), clearance (3D-print fit)",
+        "more than 100 turns modeled, counted once a start: 25 turns with 4 starts (OCCT's boolean cannot be stopped once it runs)",
+        "a length or an offset without `from` on a wall with two free ends, or none",
+        "form, old_auto_size, face_as_drawn, continuous_flanks, cone_tip (keys of older upstream designs)"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "face"
+        ],
+        "properties": {
+          "face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "description": "the round wall of a shaft or a hole: {step, role} (or {step, index}, recorded by its role)"
+          },
+          "designation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "the thread, e.g. M8, M10x1.25, M8-6g, 1/4-20 UNC, G 1/2, M10-LH; default the size of `series` that fits the wall"
+          },
+          "series": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "iso_metric_coarse (default), iso_metric_fine, unc, unf, bspp_g, bspt_r, or the catalogue's name; with a designation, a check of it"
+          },
+          "class": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "cosmetic only: the tolerance class (6g or 5g6g on a shaft, 6H in a hole, 2A or 2B for Unified); needs designation"
+          },
+          "hand": {
+            "enum": [
+              "right",
+              "left"
+            ],
+            "default": "right",
+            "description": "the thread's hand"
+          },
+          "starts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "default": 1,
+            "description": "the number of starts, each of the thread's own pitch"
+          },
+          "extent": {
+            "enum": [
+              "full",
+              "length"
+            ],
+            "description": "the whole face or `length`; default length when one is given, else full"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "the thread's length in mm from the end it starts at"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm from that end to where the thread begins; default 0"
+          },
+          "from": {
+            "description": "a point in mm near the end the thread starts at; needed with length or offset unless exactly one end of the wall is free",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "z": {
+                    "type": "number"
+                  }
+                }
+              }
+            ]
+          },
+          "modeled": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: cut the thread's groove; false: a cosmetic thread, recorded only"
+          },
+          "to_bottom": {
+            "type": "boolean",
+            "default": false,
+            "description": "modeled only: cut to the bottom of a blind hole, without the clearance kept there otherwise"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true,
+      "note": "Ported from solidcraft b01cd951 (tests/thread.test.ts, upstream's oracle values). get_state's `threads` lists each thread with its size, hand and whether it is modeled. Faces of a modeled thread: root, lower, upper (`#n` per turn, `start<n>:` before them with several starts)."
     },
     "solid.torus": {
       "canonicalId": "solid.torus",

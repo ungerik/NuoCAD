@@ -1,6 +1,6 @@
-// What the Pipe and Sweep dialogs pick in the view (upstream ui-egui selection.rs:306-333, dialogs.rs:2932-2974 and
+// What the Pipe, Sweep and Coil dialogs pick in the view (upstream ui-egui selection.rs:306-333, dialogs.rs:2932-2974 and
 // :4015-4042 at b01cd951): path curves (a drawn planar curve or a 3D wire, toggled in the order clicked) and the sweep's
-// profile regions (one sketch's; a region of another sketch starts over there).
+// profile regions (one sketch's; a region of another sketch starts over there); a coil's one profile region.
 
 import { pickSketch, profileAt } from "../../sketch/geom";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
@@ -12,11 +12,12 @@ import { toScreen } from "../viewport/view";
 import type { Dialog, PathPick } from "../store";
 
 type PathDialog = Extract<Dialog, { kind: "pipe" | "sweep" }>;
+type CoilDialog = Extract<Dialog, { kind: "coil" }>;
 
-/** The sketches a Pipe or a Sweep dialog picks from, as the view shows them: its own first (the sweep's profile sketch,
- *  the path's sketches), then every finished sketch no feature has used up. */
-export function pathDialogSketches(d: PathDialog, sketches: readonly SketchView[], used: ReadonlySet<string>): SketchView[] {
-  const own = [...new Set([...(d.kind === "sweep" && d.sketch ? [d.sketch] : []), ...d.path.map((p) => p.sketch)])];
+/** The sketches a Pipe, a Sweep or a Coil dialog picks from, as the view shows them: its own first (the sweep's or the
+ *  coil's profile sketch, the path's sketches), then every finished sketch no feature has used up. */
+export function pathDialogSketches(d: PathDialog | CoilDialog, sketches: readonly SketchView[], used: ReadonlySet<string>): SketchView[] {
+  const own = [...new Set([...(d.kind !== "pipe" && d.sketch ? [d.sketch] : []), ...(d.kind !== "coil" ? d.path.map((p) => p.sketch) : [])])];
   const all = sketches.filter((k) => k.finished && (own.includes(k.stepId) || !used.has(k.stepId)));
   // In `own`'s order, not the design's: a click inside the profile's region is the profile sketch's even where an
   // earlier path sketch's region lies under it (sweepRegionAt takes the first sketch with a region there).
@@ -38,7 +39,7 @@ export function pathCurveAt(d: PathDialog, sketches: readonly SketchView[], x: n
   return null;
 }
 
-/** The region under (x, y) for the Sweep's Profile: the profile sketch's first, then any shown sketch's. */
+/** The region under (x, y) for the Sweep's or the Coil's Profile: the profile sketch's first, then any shown sketch's. */
 export function sweepRegionAt(sketches: readonly SketchView[], x: number, y: number): { sketch: SketchView; index: number } | null {
   for (const k of sketches) {
     const p = toSketch(k, x, y);
@@ -62,4 +63,10 @@ export function sweepRegionPatch(d: Extract<Dialog, { kind: "sweep" }>, sketch: 
   const key = pickKey(pick);
   const has = d.profiles.some((c) => pickKey(c) === key);
   return { profiles: has ? d.profiles.filter((c) => pickKey(c) !== key) : [...d.profiles, pick] };
+}
+
+/** The Coil dialog's change for a click on region `index` of `sketch`: a coil winds one profile, so it takes the place of
+ *  the one picked before. */
+export function coilRegionPatch(sketch: SketchView, index: number, defaults: readonly ProfilePick[]): Partial<Dialog> {
+  return { sketch: sketch.stepId, profiles: [sketch.profiles[index]!.pick], defaults };
 }

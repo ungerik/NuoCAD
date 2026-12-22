@@ -4,6 +4,46 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## v0.3.0 (2026-12-22): coils and screw threads
+
+- **Modeling:** springs, worms and helical grooves, of a wire or of a shape drawn in a sketch, and screw threads on shafts
+  and in holes, shown as a note on the part or really cut.
+- **Fixed:** cuts by a tool wholly inside some bodies were refused or skipped, and some features kept their old result
+  when another component moved.
+
+Everything between this heading and `v0.2.0` is in this release.
+
+### Coils and screw threads, ported from b01cd951 (2026-12-22)
+
+Springs, worms and real screw threads. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features_more.rs`
+coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against the volumes upstream's own kernel cases record.
+
+- **Coil** (`solid.coil`, SOLID › CREATE › Coil): a round, square or triangular wire wound about an axis, sized by two of
+  revolutions, height and pitch, left- or right-handed, with ends cut along the axis or square to the wire. It is a body
+  of its own, or it joins, cuts or intersects others. A cut makes a worm's or a leadscrew's groove.
+- **A shape drawn in a sketch can be the wire** (`sketch`, `profiles`; Profile in the Coil dialog): its one closed profile
+  is wound from where it is drawn, and the coil follows the sketch when it changes. BenchCAD's worm screws, a trapezoid
+  wound round a shaft, build this way.
+- **Thread** (`solid.thread`, SOLID › CREATE › Thread) on the round wall of a shaft or a hole: ISO metric coarse and fine,
+  UNC, UNF, G and Rp, right- or left-handed, with up to 8 starts, over the whole wall or a length from one end. Without a
+  size it takes the one that fits the wall. A thread is cosmetic by default (recorded with the body, its shape
+  unchanged); `modeled: true` cuts the groove, and first brings a wall of another diameter to the thread's size.
+- **Hole** takes `modeled: true` with a `thread`: the hole is drilled at the thread's minor diameter and its groove cut.
+- **Limits:** a boolean on a helix takes 50 to 80 ms a turn and cannot be stopped, so a coil has at most 200 turns, 100
+  when it joins, cuts or intersects a body, and a modelled thread at most 100 (200 for all the holes of one step). A
+  modelled thread's turns count once a start, as its time does: 25 turns with 4 starts. More is refused with the reason.
+- **Not ported yet**, each refused by name: an axis taken from an edge or a face;
+  several faces a thread, a thread up to a face, runouts, chamfered tips, a groove each way, buttress and taper threads,
+  a tolerance class on a modelled thread. `TODOS.md` has the list.
+- **In the kernel:** the helical walls are B-splines of the screw motion itself, since OCCT's own sweep along a helix is
+  some µm off and its booleans fail on it. Volume and area of such walls are integrated adaptively.
+- **Fixed:** a tool wholly inside a body that an earlier boolean had left as a compound counted as not touching it, so a
+  cut there was refused or skipped.
+- **Fixed:** a revolve, loft, pipe or sweep that cuts, joins or intersects a body of another component is built again when
+  that component moves. It kept its old result until the design was opened again.
+- **BenchCAD:** two torsion springs and two worm screws are built, edited and held to the reference (the optional set,
+  `--bench`).
+
 ## v0.2.0 (2026-12-22): desktop apps, STEP files, surfaces and assemblies
 
 The first release with NuoCAD as a desktop app for macOS, Windows and Linux. The apps are not signed with a developer

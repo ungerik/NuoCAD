@@ -207,6 +207,13 @@ A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` w
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
+A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>` (a sketch's curve ids
+when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on; a spline or an ellipse has
+one for each of its Bézier pieces a turn, so with two or more pieces its `#2` is still in the first turn). A modelled thread (`solid.thread` with
+`modeled: true`) cuts its groove as a hole does, so its faces are `<makerStep>:<threadStep>:root`, `:lower` and
+`:upper`, numbered `#n` a turn, with `start<n>:` before them when it has several starts; a hole's own thread has `thread:` before them, after the hole's prefix. The wall
+the groove leaves keeps its role. A cosmetic thread changes no geometry: `get_state`'s `threads` lists it.
+
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
 face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its
 maker, `{step: <the move>, role: "<makerStep>:top"}`. A body keeps the form it had when the move landed, also when an
@@ -282,10 +289,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-22 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 187 params schemas (authored or registry), 378 of 565 fell
-back to a draft from the params doc (587 params were opaque and carry only a description; every draft
-validates as JSON Schema), 735,964 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
-schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `construct.plane.offset` and
++ 6 non-catalogue), 189 params schemas (authored or registry), 376 of 565 fell
+back to a draft from the params doc (569 params were opaque and carry only a description; every draft
+validates as JSON Schema), 738,934 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
+schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and
 `construct.plane.at_angle` and the face-outline options of `sketch.create` and `sketch.project`; 717,518 on
 2026-12-20 with 177 params schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
@@ -371,7 +378,7 @@ upstream at `b01cd951`):
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
-  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20) and revolve
+  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction), sweepPath (a section with holes along a `SpacePath` of lines, arcs and rational Bézier pieces in space, perpendicular, parallel or held on a direction, which `solid.pipe` and `solid.sweep` build on; 2026-12-20), screwSweep (a closed section carried by a screw motion, which `solid.coil` and modelled threads build on; 2026-12-22) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body), and readStep and writeStep (a STEP file's solids and surface bodies read, bodies written as named
@@ -561,8 +568,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 378 of 565 commands in the overlay;
-187 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 376 of 565 commands in the overlay;
+189 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

@@ -3,6 +3,7 @@
 // carries the messages in the browser; tests call CadRuntime directly.
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
+import type { Mat34 } from "../geom/placement.js";
 import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
 import type { BatchStep, BodyLookView, ExtrudeParams, HistoryLine, HistoryStepView, OperationStatus, OpResult, PlaneView, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
@@ -95,6 +96,9 @@ export interface StepParams {
   /** Current body names for a combine's target/tools, an extrude's or a thicken's explicit targets and a thicken's
    *  surface, resolved from their recorded maker steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
   readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[]; readonly bodies?: readonly string[] };
+  /** A thread's axis where its wall lay when the step ran, in its body's own coordinates; `State.threads` has it where
+   *  later moves of the body carried it. */
+  readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
 }
 
 export interface Snapshot {
@@ -110,6 +114,19 @@ export interface Snapshot {
   /** What Undo and Redo would change next (the app bar's Undo and Redo tooltips name it, upstream a9de4af40e); null when
    *  there is nothing to undo or redo. Absent from a snapshot a client built itself. */
   readonly undoRedo?: { readonly undo: HistoryStepView | null; readonly redo: HistoryStepView | null };
+  /** Where each component stands in the world, by component id; one that stands only where it is built is absent. A picked
+   *  point goes through it into the frame a command reads (pickFrames, src/ui/dialogs/frames.ts). */
+  readonly placements?: Readonly<Record<string, PlacementsView>>;
+}
+
+export interface PlacementsView {
+  /** Every place its bodies are drawn at, in the order of BodyView.placement. */
+  readonly at: readonly Mat34[];
+  /** Its first placement in the design's order (componentWorld), which references across components are read through: not
+   *  always the first of `at`, whose order is by depth. */
+  readonly first: Mat34;
+  /** Where its sketches are drawn: the placement being worked in, else the first of `at`. */
+  readonly drawn: Mat34;
 }
 
 export interface PreviewSnapshot {

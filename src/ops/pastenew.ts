@@ -650,7 +650,7 @@ export interface Brought {
 
 /** Upstream classify_kind_mode (cce 39) for NuoCAD's commands: `bodies` (a removal, by its bodies, upstream BodyFrame),
  *  `single` (a fillet or chamfer, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
- *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe or sweep,
+ *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe, coil or sweep,
  *  ComponentFrame), `identity` (only where the frame change is none: a hole up to a face, corner or point, an extrude up
  *  to a face or corner, MixedIdentityOnly). Any other command (an emboss, an engrave, a thicken, a new body, a
  *  component step) is not brought: its change is frozen (step PN4). */
@@ -666,7 +666,8 @@ function bringModeOf(s: FoldedStep): BringMode | null {
     case "solid.hole": return p["to"] !== undefined && p["to"] !== null ? "identity" : "component";
     case "solid.extrude":
     case "solid.pipe":
-    case "solid.sweep": {
+    case "solid.sweep":
+    case "solid.coil": {
       const op = p["operation"];
       if (op !== "join" && op !== "cut" && op !== "intersect") return null;
       const to = p["to"];
@@ -678,10 +679,10 @@ function bringModeOf(s: FoldedStep): BringMode | null {
   }
 }
 
-/** A step's own profile sketch (upstream constructor_profile_sketch): an extrude's, a surface extrude's and a sweep's
- *  `sketch`, a pipe's `path_sketch`. */
+/** A step's own profile sketch (upstream constructor_profile_sketch): an extrude's, a surface extrude's, a sweep's and a
+ *  coil's `sketch` (a coil may have none), a pipe's `path_sketch`. */
 export function profileSketchKey(command: string): "sketch" | "path_sketch" | null {
-  if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep") return "sketch";
+  if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep" || command === "solid.coil") return "sketch";
   if (command === "solid.pipe") return "path_sketch";
   return null;
 }

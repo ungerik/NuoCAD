@@ -90,8 +90,9 @@ export interface Fingerprint {
   /** The design properties (metadata.ts), when the design has any: the metadata object as saved. Absent without them, so
    *  a golden file of a design without them reads as before. */
   readonly metadata?: Readonly<Record<string, unknown>>;
-  /** Cosmetic tapped threads recorded on live bodies (solid.hole). Absent without them. */
-  readonly threads?: readonly { readonly step: string; readonly body: string; readonly designation: string; readonly drill_diameter: number; readonly start: number; readonly end: number; readonly hand: string; readonly class?: string }[];
+  /** Threads recorded on live bodies (solid.hole, solid.thread), `starts` and `modeled` where a thread has them. Absent
+   *  without threads. */
+  readonly threads?: readonly { readonly step: string; readonly body: string; readonly designation: string; readonly drill_diameter: number; readonly start: number; readonly end: number; readonly hand: string; readonly class?: string; readonly starts?: number; readonly modeled?: true }[];
   /** Non-root components (C1), when the design has any. Absent when all-root so pre-C1 golden files read as before. */
   readonly components?: readonly { readonly id: string; readonly name: string; readonly parent: string; readonly metadata?: Readonly<Record<string, unknown>>; readonly properties?: Readonly<Record<string, string>> }[];
   /** Root component name when renamed from "Untitled" (C1). Absent otherwise. */
@@ -127,7 +128,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),
     ...(s.requirements ? { requirements: s.requirements } : {}),
-    ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}) })) } : {}),
+    ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}), ...(t.starts ? { starts: t.starts } : {}), ...(t.modeled ? { modeled: true as const } : {}) })) } : {}),
     ...(s.components?.length ? { components: s.components.map((c) => ({ id: c.id, name: c.name, parent: c.parent, ...(c.metadata ? { metadata: c.metadata } : {}), ...(c.properties ? { properties: c.properties } : {}) })) } : {}),
     ...(s.occurrences?.length ? { occurrences: s.occurrences.map((o) => ({ id: o.id, component: o.component, parent: o.parent, name: o.name, grounded: o.grounded, transform: [...o.transform] })) } : {}),
     ...(s.rootName ? { rootName: s.rootName } : {}),

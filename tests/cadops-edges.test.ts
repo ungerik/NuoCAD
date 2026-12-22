@@ -251,6 +251,8 @@ describe("execute as the generic entry", () => {
       "solid.hole",
       "solid.pipe",
       "solid.sweep",
+      "solid.coil",
+      "solid.thread",
       "solid.engrave",
       "solid.revolve",
       "solid.loft",

@@ -1,0 +1,26 @@
+{
+  "description": "solid.coil and solid.thread (upstream at b01cd951), and a hole with a modeled thread: a 10 mm stud; a round spring wound round it, amended to a square left-hand wire; a cosmetic M10-6g over 6 mm from the stud's free end, undone, redone and amended to a modeled thread without a class; a triangular groove cut into the stud's lower end by a coil; refused: a coil given its turns, height and pitch together, a thread of a hand each way, a class on a modeled thread; the stud made longer, its thread following the free end; a small nut whose M6 hole has its thread modeled; the stud renamed",
+  "calls": [
+    { "intent": "the stud's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "10 mm across", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 0], "radius": 5 } } },
+    { "intent": "finish the stud's sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the stud, 20 mm long", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Stud" } } },
+    { "intent": "a spring round the stud", "call": { "op": "execute", "id": "solid.coil", "params": { "base": [0, 0, 1], "axis": "Z", "diameter": 14, "section_size": 1.5, "revolutions": 2, "pitch": 4, "name": "Spring" } } },
+    { "intent": "a square wire, wound left-handed", "call": { "op": "amend", "stepId": "$4", "params": { "section": "square", "clockwise": true } } },
+    { "intent": "a cosmetic M10-6g over the top 6 mm", "call": { "op": "execute", "id": "solid.thread", "params": { "face": { "step": "$3", "role": "side:c1" }, "designation": "M10", "class": "6g", "length": 6, "from": [0, 0, 20] } } },
+    { "intent": "undo the thread", "call": { "op": "undo" } },
+    { "intent": "redo the thread", "call": { "op": "redo" } },
+    { "intent": "cut the thread's groove", "call": { "op": "amend", "stepId": "$6", "params": { "modeled": true, "class": null } } },
+    { "intent": "a triangular groove round the lower end", "call": { "op": "execute", "id": "solid.coil", "params": { "base": [0, 0, 4], "diameter": 10, "section": "triangle", "section_size": 1.5, "revolutions": 2, "height": 5, "operation": "cut", "targets": ["Stud"] } } },
+    { "intent": "refuse a coil given all three of its sizes", "refused": "BadParams", "call": { "op": "execute", "id": "solid.coil", "params": { "diameter": 14, "section_size": 1.5, "revolutions": 2, "height": 9, "pitch": 4 } } },
+    { "intent": "refuse a groove each way", "refused": "BadParams", "call": { "op": "execute", "id": "solid.thread", "params": { "face": { "step": "$3", "role": "side:c1" }, "hand": "both" } } },
+    { "intent": "refuse a class on a modeled thread", "refused": "BadParams", "call": { "op": "execute", "id": "solid.thread", "params": { "face": { "step": "$3", "role": "side:c1" }, "class": "6g", "modeled": true } } },
+    { "intent": "a longer stud", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 24 } } },
+    { "intent": "the nut's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a 12 mm square beside the stud", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [20, -6], "p1": [32, 6] } } },
+    { "intent": "finish the nut's sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the nut, 3 mm thick", "call": { "op": "solid.extrude", "params": { "distance": 3, "name": "Nut" } } },
+    { "intent": "its M6 hole, the thread modeled", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [26, 0, 3], "thread": "M6", "modeled": true, "targets": ["Nut"] } } },
+    { "intent": "rename the stud", "call": { "op": "amend", "stepId": "$3", "params": { "name": "Bolt" } } }
+  ]
+}

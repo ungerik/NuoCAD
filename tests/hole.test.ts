@@ -245,8 +245,8 @@ describe("solid.hole: ISO 273 clearance and screw heads", () => {
 });
 
 describe("solid.hole: tapped holes and thread tables", () => {
-  // Value: protects=ISO 2306 metric coarse/fine + off-list, UNC/UNF, G/Rp tap drills, ISO 965-1 drill limits, and refusal of modeled:true;
-  // fails_when=tap drill sizes, class validation, or cosmetic-only rule breaks; why_new=tapped hole contract;
+  // Value: protects=ISO 2306 metric coarse/fine + off-list, UNC/UNF, G/Rp tap drills, ISO 965-1 drill limits, and what modeled:true refuses;
+  // fails_when=tap drill sizes, or class validation breaks; why_new=tapped hole contract;
   // seam=src/ops/threads.ts + PilotCadOps.solid.hole; no_claim=modeled threads.
   it("resolves metric coarse/fine, UNC/UNF and pipe tap drills and enforces class drill limits", () => {
     const req = (s: string) => {
@@ -306,15 +306,11 @@ describe("solid.hole: tapped holes and thread tables", () => {
     expect(badCustom.ok).toBe(false);
     if (!badCustom.ok) expect(badCustom.error.code).toBe("BadParams");
 
-    // modeled: true is refused (cosmetic threads only; solid.thread is out of scope).
-    const badModeled = ops.solid.hole(
-      { position: [50, 20, 20], thread: "M8", modeled: true, depth: 12 },
-      meta(ops, "modeled thread refused"),
-    );
-    expect(badModeled.ok).toBe(false);
-    if (!badModeled.ok) {
-      expect(badModeled.error.code).toBe("BadParams");
-      expect(badModeled.error.what).toMatch(/modeled/i);
+    // A modelled thread has no class, and needs a thread (tests/thread.test.ts cuts them).
+    for (const [p, why] of [[{ thread: "M8", thread_class: "6H" }, /absent with modeled: true/], [{ diameter: 8 }, /`modeled` needs `thread`/]] as const) {
+      const r = ops.solid.hole({ position: [50, 20, 20], modeled: true, depth: 12, ...p }, meta(ops, "no such modelled thread"));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error.what).toMatch(why);
     }
   });
 });

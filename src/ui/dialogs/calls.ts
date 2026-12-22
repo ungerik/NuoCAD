@@ -17,7 +17,7 @@ export function fieldText(v: unknown, unit: string, fallback = ""): string {
 }
 
 /** What a field takes, for its refusal: a length or an angle, or an expression. */
-const OR_EXPR = ", or an expression such as width / 2";
+export const OR_EXPR = ", or an expression such as width / 2";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
   const extent = d.extent ?? "distance";
@@ -200,8 +200,8 @@ export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | s
   return { op: "execute", id: "solid.engrave", params: { sketch: d.sketch, ...params } };
 }
 
-/** Operation and Target Bodies as a pipe or a sweep takes them: New Body sends neither; none picked is All (no targets). */
-function operationParams(d: { readonly operation?: "new" | "join" | "cut" | "intersect"; readonly targets?: readonly string[] }): { operation?: string; targets?: string[] } {
+/** Operation and Target Bodies as a pipe, a sweep or a coil takes them: New Body sends neither; none picked is All (no targets). */
+export function operationParams(d: { readonly operation?: "new" | "join" | "cut" | "intersect"; readonly targets?: readonly string[] }): { operation?: string; targets?: string[] } {
   const operation = d.operation ?? "new";
   if (operation === "new") return {};
   return { operation, ...(d.targets?.length ? { targets: [...d.targets] } : {}) };
@@ -275,6 +275,7 @@ export function newHoleDialog(overrides: Partial<Omit<HoleDialogState, "kind">> 
     headGap: `${HEAD_GAP_MM} mm`,
     thread: "M8",
     threadClass: "6H",
+    modeled: false,
     threadFullDepth: true,
     threadDepth: "10 mm",
     hand: "right",
@@ -369,6 +370,7 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
     headGap: num(p["head_gap"], "mm", `${HEAD_GAP_MM} mm`),
     thread: rawThread || "M8",
     threadClass: typeof p["thread_class"] === "string" ? p["thread_class"] : "",
+    modeled: p["modeled"] === true,
     threadFullDepth: typeof p["thread_depth"] !== "number" && typeof p["thread_depth"] !== "string",
     threadDepth: num(p["thread_depth"], "mm", "10 mm"),
     hand: p["hand"] === "left" ? "left" : "right",
@@ -381,7 +383,7 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
 }
 
 /** The Hole dialog's call (upstream dialogs.rs Hole apply): simple, counterbore or countersink, with Simple, Clearance
- *  (ISO 273 + optional screw head recess) or Tapped (cosmetic) sizing, placed on a face point or at sketch points. */
+ *  (ISO 273 + optional screw head recess) or Tapped (cosmetic or modeled) sizing, placed on a face point or at sketch points. */
 export function holeCall(
   d: HoleDialogState,
   shown: readonly string[] | null = null,
@@ -451,7 +453,9 @@ export function holeCall(
     if (!parsed.ok) return parsed.error;
     params["thread"] = t;
     if (d.series) params["series"] = d.series;
-    if (d.threadClass.trim()) params["thread_class"] = d.threadClass.trim();
+    // A modelled thread is cut at its basic size: it has no class (solid.hole refuses one).
+    if (d.modeled) params["modeled"] = true;
+    else if (d.threadClass.trim()) params["thread_class"] = d.threadClass.trim();
     if (d.hand === "left") params["hand"] = "left";
     if (!d.threadFullDepth) {
       const td = len(d.threadDepth);
@@ -533,6 +537,7 @@ export function holeCall(
       series: null,
       thread_class: null,
       thread_depth: null,
+      modeled: null,
       hand: null,
       ...params,
     };
@@ -553,12 +558,12 @@ export function holeCall(
 }
 
 /** Region picks as the commands take them. */
-function profilePicks(picks: readonly ProfilePick[]): unknown[] {
+export function profilePicks(picks: readonly ProfilePick[]): unknown[] {
   return picks.map((p) => ("curves" in p ? { curves: [...p.curves] } : { point: [p.point[0], p.point[1]] }));
 }
 
 /** Whether two region selections name the same regions (each by its pick), in any order. */
-function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]): boolean {
+export function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]): boolean {
   const ka = a.map(pickKey).sort(), kb = b.map(pickKey).sort();
   return ka.length === kb.length && ka.every((k, i) => k === kb[i]);
 }

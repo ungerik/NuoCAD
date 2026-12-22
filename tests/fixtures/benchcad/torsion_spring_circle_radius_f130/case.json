@@ -1,0 +1,20 @@
+{
+  "record_id": "torsion_spring_circle_radius_f130",
+  "family": "torsion_spring",
+  "standard": "DIN 2088",
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "Increase the coil wire radius from 0.80 mm to 1.04 mm.",
+  "iou": 0.7565325591041062,
+  "edit_from": 9,
+  "loosened": {
+    "why": "A helix has no exact B-spline: by the wire's section times its length, the volume of the file's swept wall is off by 6e-8 and NuoCAD's by 4e-7, and the file's box by 1.5e-6 mm. OCCT's booleans fail on two coils whose walls coincide, and the meshes the points are taken from lie 0.05 mm off a wire of 0.8 mm (0.982; 0.999 with meshes 0.002 mm off). NuoCAD winds one wall a turn, the file one for all three.",
+    "relative": 5e-7,
+    "iou": 0.98,
+    "mm": 2e-6,
+    "counts": {
+      "orig": [7, 13],
+      "gt": [9, 13]
+    }
+  }
+}

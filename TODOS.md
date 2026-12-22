@@ -158,8 +158,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
 - **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies), M3 (mesh import) and M5 (tessellated STEP, `file.stl_to_step`) are done (2026-12-20, below); M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. A2 (references across components) was designed 2026-12-20 with the owner's decisions 61 to 63; its part that needs no placements (reads and named writes across components, `component.delete` keeping the steps other components use) was built 2026-12-20, with the STEP case (a part in another component built on an import's faces; `tests/step-cross-component.test.ts`). The frame mapping, the occurrence path and the resolved transforms were built after A1, 2026-12-20 (the plan's "Frames, as upstream at `b01cd951`"). Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built. A3 (linked files) is planned (2026-12-20, decisions 54 to 57, section "Linked files (A3)"): A3a, linked STEP files with Update Links, faces matched by geometry when a file changes and the copy kept when the file is gone, is built (2026-12-20, "A3a as built"); A3b, linked designs with parameter values, is planned in full (decisions 64 to 67, decided 2026-12-20), not yet built.
-- **Holes: what K4 left (2026-12-18):** `solid.hole` refuses `modeled: true` and `ease_out` (waiting on `solid.thread`), `far` (far-side counterbore/countersink seats), `bridge` (3D-print counterbore bridge layers), `references` (edge/vertex offset placement) and `measure_from` (`position` vs `entry_face`). Expression strings for hole dimensions wait on parameters (P1).
-- **Occurrences: what A1 left (2026-12-20):** a 3D point picked on a placement away from the design's origin reaches a command in world coordinates, where the command reads it in the active component's frame: a sketch on a face and every pick by reference are right, a typed or picked 3D point in a placed component (a canvas's corners, an emboss handle's drag) is offset by the placement (convert world to the active placement in the UI before such a call). `component.move_bodies` and `.move_features` refuse to move geometry between components that stand in different places, or out of one placed more than once (moving the geometry with its placement is not ported, nor are `move_bodies`' `component_path`/`from_path` params). `component.paste_new` copies moved work as upstream (Paste New of moved work, steps PN1 to PN6 of the extensions plan, built 2026-12-21) and leaves: an extrude up to a face or corner made outside is brought into the copy only within one frame (upstream moves its To pick by the frame change; across frames it is frozen), a move made outside the copied component, which is frozen into the copy (upstream brings it in as a step; see "Moving and mirroring bodies"), and upstream's Paste from another design and into an existing component (`component.paste_new` takes neither), and `component.mirror` refuses `follow: false` (every mirror follows its source). The Move dialog takes typed values; upstream drags a gizmo. Every placement action in the browser runs a registry command, so none waits for agent parity. The overlap, clearance and gap checks and the requirements see every placement (a further one by its world name, "Block (Bracket:2)", its whole occurrence path for a nested part); a side of `exclude_pairs` or of an intended contact names a body, not an occurrence, and a requirement names a body and holds over all its placements (one placement cannot be named). STEP assemblies (built 2026-12-20, the plan's "STEP assemblies (after A1)") leave: colours, the occurrences' names from the file (NuoCAD numbers them), MAPPED_ITEM placements (such a file comes in flat, with a warning), upstream's rigid group around an import, and a product with both bodies and components, which the export writes as a part of its own name inside it (XCAF). Not started: `occurrence.align`, `.drag`, `.enable`, `.bom_type`, `component.copy_bodies`, Capture Position (`capture: false`), `until_contact`, joints.
+- **Holes: what K4 left (2026-12-18):** `solid.hole` refuses `ease_out` (a runout, see "Coils and threads: what is left"), `far` (far-side counterbore/countersink seats), `bridge` (3D-print counterbore bridge layers), `references` (edge/vertex offset placement) and `measure_from` (`position` vs `entry_face`).
+- **Occurrences: what A1 left (2026-12-20):** a 3D point picked on a placement away from the design's origin reaches a command in world coordinates, where the command reads it in the active component's frame: a sketch on a face and every pick by reference are right, a picked 3D point in a placed component (a hole's position, a canvas's corners, an emboss handle's drag) is offset by the placement. The Coil and Thread dialogs take it into the component's frame first (`pickFrames` in `src/ui/dialogs/frames.ts`, 2026-12-22); the others are to do the same. A selection holds a body's name and not the placement it was clicked on, so a coil started with a face selected goes to the first placement (a face picked in the open dialog keeps its own). `component.move_bodies` and `.move_features` refuse to move geometry between components that stand in different places, or out of one placed more than once (moving the geometry with its placement is not ported, nor are `move_bodies`' `component_path`/`from_path` params). `component.paste_new` copies moved work as upstream (Paste New of moved work, steps PN1 to PN6 of the extensions plan, built 2026-12-21) and leaves: an extrude up to a face or corner made outside is brought into the copy only within one frame (upstream moves its To pick by the frame change; across frames it is frozen), a move made outside the copied component, which is frozen into the copy (upstream brings it in as a step; see "Moving and mirroring bodies"), and upstream's Paste from another design and into an existing component (`component.paste_new` takes neither), and `component.mirror` refuses `follow: false` (every mirror follows its source). The Move dialog takes typed values; upstream drags a gizmo. Every placement action in the browser runs a registry command, so none waits for agent parity. The overlap, clearance and gap checks and the requirements see every placement (a further one by its world name, "Block (Bracket:2)", its whole occurrence path for a nested part); a side of `exclude_pairs` or of an intended contact names a body, not an occurrence, and a requirement names a body and holds over all its placements (one placement cannot be named). STEP assemblies (built 2026-12-20, the plan's "STEP assemblies (after A1)") leave: colours, the occurrences' names from the file (NuoCAD numbers them), MAPPED_ITEM placements (such a file comes in flat, with a warning), upstream's rigid group around an import, and a product with both bodies and components, which the export writes as a part of its own name inside it (XCAF). Not started: `occurrence.align`, `.drag`, `.enable`, `.bom_type`, `component.copy_bodies`, Capture Position (`capture: false`), `until_contact`, joints.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
@@ -729,12 +729,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (`t3medplus_pipe_flange_compound_z45_x30`, `t3medplus_stepped_shaft_rot_diag60`) and a copy joined to the part
     (`t3medplus_tee_nut_array_x2_close`), and with a chamfer before the move `topup_rot_hex_nut_rotate_X90` and
     `t3med_gridfinity_bin`.
-  - **P2 a helix: `solid.coil` and `solid.thread`** (and `solid.hole`'s `modeled: true`, which waits for the thread,
-    see "Holes: what K4 left"): CadQuery's `makeHelix` swept, in **405 parts of 4 families**, every part of
-    `torsion_spring` and `worm_screw`, the threaded ones of `bolt` and `pan_head_screw`; 13 edit records. Lands with:
-    a `torsion_spring` and a `bolt` original, `torsion_spring_circle_radius_f130` (T1, the wire radius),
-    `t2med_torsion_spring` (T3, the wire radius from the pitch) and `torsion_spring_circle_radius_f130_compute` (T4,
-    the legs removed).
+  - **A helix: `solid.coil`, `solid.thread` and `solid.hole`'s `modeled: true` are ported** (2026-12-22): CadQuery's
+    `makeHelix` swept, in 405 parts of 4 families; 13 edit records. In the corpus's optional set:
+    `torsion_spring_circle_radius_f130` (T1, the wire radius) and `torsion_spring_circle_radius_f130_compute` (T4, the
+    legs removed). `t2med_torsion_spring` is dropped, its file contradicts its instruction. The records of a threaded
+    `bolt` and `pan_head_screw` are dropped too: their groove is no screw thread (the plan's "What B1 found").
+    `worm_screw`, a true screw of a trapezoid, is wound from a sketch's profile
+    (`topup_worm_screw_top_slot` and `topup_worm_screw_top_slot_rev`, T4, a slot added and removed; optional set, their
+    files, 371 kB, inside the 500 kB accepted for threads, owner, 2026-12-22). Three more of its records are candidates.
   - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
     with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
     the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
@@ -759,8 +761,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (B4 of the plan counts calls) and the hand-written calls files. Lands with: two originals rebuilt from primitives,
     whose measures must not move.
 - **To confirm, not a gap:** CadQuery's `sweep(isFrenet=True)` (986 parts, 7 families) against NuoCAD's
-  `orientation: "perpendicular"` on a helix or other non-planar path; B1 of the plan checks one before such cases are
-  kept. Partial revolves (`revolve(180)`, 545 parts), `both=True` (symmetric extrude), `taper=`, counterbored and
+  `orientation: "perpendicular"` on a non-planar path other than a helix (a helix is `solid.coil` with `end_cut: square`,
+  confirmed 2026-12-22). Partial revolves (`revolve(180)`, 545 parts), `both=True` (symmetric extrude), `taper=`, counterbored and
   countersunk holes (`cboreHole`, `cskHole`) and sketch patterns (`rarray`, `polarArray`) are ported.
 - **Why:** real parts chosen by others say which missing commands matter most, beside the ledger's order: chamfer
   blocks more parts than all other gaps together. And each port then proves itself on parts it did not design.
@@ -811,12 +813,52 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`,
   both ported 2026-12-22; the move lines up an imported part, since the command does no aligning. Its own pull request.
 
+## P3 — Coils and threads: what is left (2026-12-22)
+
+- **What:** `solid.coil`, `solid.thread` and `solid.hole` with `modeled: true` are ported from `b01cd951`. Each option
+  below is refused by name, or differs from upstream as said:
+  - **Coil:** an axis taken from an edge, a face or a sketch line (give `base` and `axis`); `keep_removed`;
+    `new_component`. All three of `revolutions`, `height` and `pitch` together are refused. A sketch's profile whose
+    turns touch or overlap is refused as a wire's are (upstream unites them), and so is one of more than 800 walls,
+    its curves times the turns (400 when it joins, cuts or intersects).
+  - **Thread:** several faces in one step (`faces`), a thread up to a face or a plane (`up_to`), runouts (`ease_out`,
+    `ease_in`), chamfered tips (`tip`, `chamfer_angle`, `chamfer_depth`), a groove each way (`hand: both`), buttress
+    flanks (`steep_flank`), a printed thread's `clearance`, taper threads (R, Rc, NPT) and the trapezoidal series. A
+    length or an offset without `from` on a wall with two free ends, or none, is refused.
+  - **A class on a modelled thread** is refused: the groove is cut at the basic size. Upstream sizes it to the middle of
+    the class.
+  - **Turns:** at most 200 for a coil of its own, 100 for a coil that joins, cuts or intersects and for a modelled thread,
+    200 for all the grooves of one step (upstream: 190 turns a thread). OCCT's boolean takes 50 to 80 ms a turn, the
+    picture as much again, and it cannot be stopped. A thread's turns count once a start (owner, 2026-12-22): M10, 50
+    turns took 4 s with one start and 26 s with four, so 4 starts have 25 turns at most. Cutting the starts one after
+    another was no faster.
+  - **A shaft turned down to the thread's size** keeps a tiny step at a chamfered end, where upstream moves the face; a
+    wall that is not a whole cylinder is not filled up to a larger thread.
+  - **A cosmetic thread is not drawn** in the viewport, as a tapped hole's is not; `get_state`, the feature list and the
+    dialogs show it.
+  - **Edit Coil on a coil moved since** (`solid.move`): an axis taken from a wall in the view is read where that wall is
+    now, not where it was when the coil was made. Edit Thread takes the end clicked back before the move.
+  - A thread pasted into another component without its body is frozen (it does not bring the body along).
+  - **A modelled tapped hole that ends exactly where an older bore of the same diameter begins** is refused by the
+    kernel's boolean ("Courbes non jointives"); a hole that overlaps the bore by a little builds.
+- **Why:** runouts and chamfered tips are what a turned bolt has; a class and a clearance are what a printed thread needs.
+- **Effort:** human M / CC M in all. **Priority:** P3, the class and `clearance` first. **Depends on:** nothing.
+
+## P2 — Paste New copies what a step holds now, not how it was given (2026-12-22)
+
+- **What:** `component.paste_new` writes a copied step's parameters as the numbers they have at that moment, so a copy no
+  longer follows a parameter its original follows (`diameter: "shaft_d"` lands as `8`). It holds for every command (holes,
+  fillets, coils, threads alike) since Paste New was built.
+- **Fix:** copy the parameters as the log holds them where the copy lands in the same design (the parameters are the
+  design's). Check upstream's `paste_new` first.
+- **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
+
 ## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 405 units once each: 367 commands and 38 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 401 units once each: 365 commands and 36 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -833,7 +875,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | **BenchCAD's parts need these** | | | | |
 | Chamfer of a solid's corner | `solid.vertex_chamfer` | 1 | not counted apart (`solid.chamfer`, ported 2026-12-22, covered the 5,010 parts) | P3 |
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
-| Helix: coil, modelled thread | `solid.coil`, `Coil` (feature), `solid.thread`, `Thread` (feature), `model.threads` | 5 | 405 (4); 13 edits. Also `solid.hole` `modeled: true` (Hole is ported, the parameter is not) | P2 |
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
@@ -883,6 +924,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Occurrence on/off and BOM type | `occurrence.enable`, `occurrence.bom_type` | 2 | — | — |
 | Materials | `material.assign`, `material.create`, `material.delete`, `material.edit`, `material.inspect`, `material.list`, `material.properties.directional`, `material.properties.validate` | 8 | — | — |
 | **Inspect** | | | | |
+| List the threads of a design | `model.threads` | 1 | — (`get_state`'s `threads` answers most of it: size, class, hand, starts, modelled or not) | P3 |
 | Section views | `inspect.section`, `inspect.section.save`, `inspect.section.show`, `inspect.section.list`, `inspect.section.rename`, `inspect.section.delete` | 6 | — | — |
 | Surface quality | `inspect.continuity`, `inspect.control_net`, `inspect.control_net_check`, `inspect.curvature_comb`, `inspect.curvature_map`, `inspect.isocurve`, `inspect.zebra`, `inspect.environment_map`, `inspect.surface_types`, `inspect.face_kernel_info`, `inspect.minimum_radius` | 11 | — | — |
 | Manufacturability | `inspect.accessibility`, `inspect.draft`, `inspect.machinability`, `inspect.overhang`, `inspect.overhang.report`, `inspect.thickness`, `inspect.holes`, `inspect.hole_stacks` | 8 | — | — |

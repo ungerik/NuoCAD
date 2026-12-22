@@ -230,7 +230,7 @@ export function headCountersink(standard: string, size: string, gap = HEAD_GAP_M
   return round6(r.dk + 2 * gap);
 }
 
-/** Recorded cosmetic thread info (from a tapped `solid.hole`), attached to a body and carried in `State.threads`. */
+/** A thread recorded on a body (a tapped `solid.hole`, a `solid.thread`), carried in `State.threads`. */
 export interface ThreadInfo {
   readonly step: string;
   readonly body: string;
@@ -240,8 +240,10 @@ export interface ThreadInfo {
   readonly series: ThreadSeriesKey;
   readonly major_diameter: number;
   readonly pitch: number;
+  /** Of the round wall the thread runs on (mm): a hole's drill, a shaft's own diameter. */
   readonly drill_diameter: number;
-  readonly internal: true;
+  /** In a hole; false: on a shaft. */
+  readonly internal: boolean;
   readonly axis_point: Vec3;
   readonly axis: Vec3;
   /** Threaded portion along `axis` from `axis_point` (mm). */
@@ -249,6 +251,10 @@ export interface ThreadInfo {
   readonly end: number;
   readonly class?: string;
   readonly hand: "right" | "left";
+  /** Threads side by side; absent: one. */
+  readonly starts?: number;
+  /** Its groove is cut into the body; absent: cosmetic, the wall is left smooth. */
+  readonly modeled?: true;
 }
 
 /** Recorded clearance metadata on a clearance hole (for Edit Hole and part libraries). */
@@ -275,6 +281,8 @@ export interface ResolvedHoleSizing {
     readonly hand: "right" | "left";
     readonly threadClass?: string;
     readonly threadDepth?: number;
+    /** The groove is cut into the bore, which is drilled at the thread's minor diameter. */
+    readonly modeled?: true;
   };
 }
 
@@ -353,8 +361,10 @@ export function resolveHoleSizing(
   if (threadDepth !== undefined && !rawThread) {
     return err("/thread_depth", "`thread_depth` requires `thread` (a tapped hole)", p["thread_depth"]);
   }
-  if (p["modeled"] === true) {
-    return err("/modeled", "false (modelled threads are not ported yet; a tapped hole records its cosmetic thread)", true);
+  const modeled = p["modeled"] === true;
+  if (modeled && !rawThread) return err("/modeled", "`modeled` needs `thread` (a tapped hole)", true);
+  if (modeled && p["thread_class"] !== undefined) {
+    return err("/thread_class", "absent with modeled: true: a modelled thread is cut at the thread's basic size (sizing it to the middle of a class is not ported yet); a cosmetic one keeps its class", p["thread_class"]);
   }
 
   if (rawThread) {
@@ -437,6 +447,8 @@ export function resolveHoleSizing(
     const drillErr = checkTapDrill(parsedThread, diameter, threadClass);
     if (drillErr) return err(explicitDia !== undefined ? "/diameter" : "/clearance", drillErr, diameter);
   }
+  // A modelled thread sets its hole to the thread's minor diameter, whatever drill was asked (upstream sized_face).
+  if (parsedThread && modeled) diameter = parsedThread.minorInternal;
 
   // 4. Tip angle
   const tipAngle = typeof p["tip_angle"] === "number" ? p["tip_angle"] : undefined;
@@ -521,6 +533,7 @@ export function resolveHoleSizing(
               hand,
               ...(threadClass ? { threadClass } : {}),
               ...(threadDepth !== undefined ? { threadDepth } : {}),
+              ...(modeled ? { modeled: true as const } : {}),
             },
           }
         : {}),

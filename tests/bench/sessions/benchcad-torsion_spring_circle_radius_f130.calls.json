@@ -1,0 +1,15 @@
+{
+  "description": "BenchCAD's torsion_spring_circle_radius_f130: a torsion spring: three turns of 1.6 mm wire about Z with a straight leg along the wire at each end; the edit makes the coil's wire thicker, the legs kept. The reference is tests/fixtures/benchcad/torsion_spring_circle_radius_f130/; the edit starts at call 9.",
+  "calls": [
+    {"intent": "three turns of wire", "call": {"op": "execute", "id": "solid.coil", "params": {"base": [0, 0, 0], "axis": "Z", "diameter": 16, "section_size": 1.6, "pitch": 4.15, "height": 12.45, "end_cut": "square", "name": "Spring"}}},
+    {"intent": "across the wire at its start", "call": {"op": "sketch.create", "params": {"plane": {"origin": [8, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0.082281177476, -0.996609155002]}, "name": "Leg 1"}}},
+    {"intent": "the leg's wire", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 0.8}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the leg at the start", "call": {"op": "solid.extrude", "params": {"distance": 20.1, "direction": "negative", "operation": "join", "targets": ["Spring"]}}},
+    {"intent": "across the wire at its end", "call": {"op": "sketch.create", "params": {"plane": {"origin": [8, 0, 12.45], "x_dir": [1, 0, 0], "y_dir": [0, 0.082281177476, -0.996609155002]}, "name": "Leg 2"}}},
+    {"intent": "the leg's wire", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 0.8}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the leg at the end", "call": {"op": "solid.extrude", "params": {"distance": 20.1, "operation": "join", "targets": ["Spring"]}}},
+    {"intent": "a thicker coil, 1.04 mm in radius", "call": {"op": "amend", "stepId": "$0", "params": {"section_size": 2.08}}}
+  ]
+}
