@@ -139,9 +139,9 @@ export function gridIou(kernel: GeometryKernel, a: Body, b: Body, n = 200): numb
 }
 
 /** BenchCAD's IoU of two bodies, as its records hold it (`iou_step_vs_step` in benchcad_core/scoring/iou.py at 83883c84,
- *  re-implemented from reading, with trimesh's voxelisation by subdivision): each part is moved and scaled so its own bounding box is centred and
- *  its longest side is 1, a voxel of 1/64 is solid where the surface touches it or closes it in, and the two grids are
- *  laid centre on centre. */
+ *  re-implemented from reading, with trimesh's voxelisation by subdivision): each part is moved and scaled so its own
+ *  bounding box is centred and its longest side is 1, a voxel of 1/64 is solid where the surface touches it or closes it
+ *  in, and the two grids are laid centre on centre. */
 export function benchcadIou(kernel: GeometryKernel, a: Body, b: Body): number {
   const [x, y] = [voxels(meshOf(kernel, a)), voxels(meshOf(kernel, b))];
   let common = 0, either = 0;

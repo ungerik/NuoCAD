@@ -10,8 +10,9 @@
 //     --limit <seconds>                       a case's time limit, start-up included (default 60)
 //     --jobs <n>                              cases at once (default: half the processors)
 //
-// Times are the seconds a case's tests took, without the start-up (--core: without the scorer's check too). Measured with other cases beside it a time is an upper
-// bound; `--jobs 1` measures one case alone. Exit 0 all passed · 1 a case failed, ran out of time or over the budget · 2 usage.
+// Times are the seconds a case's tests took, without the start-up (--core: without the scorer's check too). Measured with
+// other cases beside it a time is an upper bound; `--jobs 1` measures one case alone.
+// Exit 0 all passed · 1 a case failed, ran out of time or over the budget · 2 usage.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";

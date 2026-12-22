@@ -62,7 +62,7 @@ export interface Case {
 export const TOLERANCE = { relative: 1e-8, mm: 1e-6 };
 /** The least IoU by sample points of one shape against itself made another way. */
 const POINTS_IOU = 0.9999;
-/** How far benchcadIou may lie from a record's `iou`: 95% of 116 records lie closer (the plan's "The checks"). */
+/** How far benchcadIou may lie from a record's `iou`: 111 of 116 records lie closer (the plan's "What B1 found"). */
 const BENCHCAD_ERROR = 0.02;
 
 const PREFIX = "benchcad-", CALLS = ".calls.json";
