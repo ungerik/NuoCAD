@@ -2,9 +2,10 @@
 
 Each `<name>.nuocad` here is a design's whole log, recorded by hand in the app or from a calls file, with
 `<name>.golden.json` beside it: what the design was after every entry. `tests/sessions-recorded.ts` runs on every
-change (`scripts/test.sh`, CI, split by kind over the `tests/sessions-<part>.test.ts` files so they run in parallel)
-and gives every recording the same checks: each entry builds what it recorded, the file reads back unchanged, stepping
-back and a cold replay agree, the final path alone builds the same design, undoing everything and redoing it comes
+change (`scripts/test.sh`, CI, split by kind over the `tests/sessions-<part>.test.ts` files so they run in parallel,
+and in CI by recording over its jobs too) and gives every recording the same checks: each entry builds what it recorded,
+the file reads back unchanged, a cold replay and stepping back from it agree, the final path alone builds the same design
+(where the log left steps behind; elsewhere it is the whole log, which the cold replay builds), undoing everything and redoing it comes
 back, the app's Open shows it, and a scripted session records the same log again. A coverage gate fails when a command
 the core implements is in no recording (`tests/sessions.test.ts`).
 

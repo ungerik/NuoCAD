@@ -5,9 +5,10 @@
 //   golden       replayed entry by entry, each entry builds what its golden file recorded (bodies' measures within
 //                tolerances, step statuses, sketch ids and freedom, open conflicts); a failure names the first entry
 //   file         the log reads back and writes again byte for byte, and through the zip unchanged
+//   cold         the whole log on a fresh replayer builds the recorded final design (where backwards starts)
 //   backwards    stepping from the end to the start gives each entry's recorded design (the memo carries nothing over)
-//   cold         the whole log on a fresh replayer builds the recorded final design
-//   path         the entries the final design is built from, alone, build the same design
+//   path         the entries the final design is built from, alone, build the same design (a log that never went back is
+//                its own path, which cold builds)
 //   undo/redo    undoing every step empties the design and redoing them all brings it back
 //   runtime      the app's Open of the log shows the recorded design
 //   re-record    a session written from a calls file (<name>.calls.json) records the same log again: what the app
@@ -16,12 +17,13 @@
 // The checks are split over test files by kind (PARTS), tests/sessions-<part>.test.ts, so vitest runs them on as many
 // workers at once: in one file they ran one after another, and that file alone set the length of the whole run (past
 // CI's 15 minutes once the surfaces slices' demos came in). A split by kind is even where a split by recording is not:
-// one demo can cost as much as a dozen sessions. tests/sessions.test.ts holds the demos' own checks, the coverage
+// one demo can cost as much as a dozen sessions. CI splits by recording as well, over its jobs: each runs every part on
+// its share of the recordings (tests/shards.ts). tests/sessions.test.ts holds the demos' own checks, the coverage
 // gates, the player's, and the check that every kind runs in one part.
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, inject, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, historyOf, LogPlayer, type Fingerprint, type Golden } from "../src/ops/player.js";
@@ -30,6 +32,7 @@ import { assetsOf, readProject, writeProject } from "../src/project/container.js
 import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
+import { shardOf } from "./shards.js";
 import { kernel, meta, must, solver } from "./support.js";
 
 export const SESSIONS = path.resolve(import.meta.dirname, "sessions");
@@ -66,8 +69,8 @@ export function designDiff(want: Fingerprint, got: Fingerprint): string[] {
   return compareFingerprints({ ...want, revision: 0, head: 0 }, { ...got, revision: 0, head: 0 });
 }
 
-/** What a check of one recording is: its test title, and the test, which reads the recording at `file` itself. The
- *  re-record check runs only for a recording made from a calls file. */
+/** What a check of one recording is: its test title, and the test, which reads the recording at `file` itself. `when`
+ *  says which recordings it has something to check on: a calls file to record again, a step the final design left out. */
 interface Check {
   readonly title: string;
   readonly when?: (file: string) => boolean;
@@ -76,6 +79,13 @@ interface Check {
 
 /** A recording's calls file, made beside it. */
 const callsOf = (file: string) => file.replace(/\.nuocad$/, ".calls.json");
+
+/** Whether the log holds steps its final design is not built from (undone, or on a branch left behind). Without any, the
+ *  path is the whole log, which the backwards check builds cold against the same golden entry. */
+function leftSteps(file: string): boolean {
+  const { log } = load(file);
+  return historyOf(log.entries, "path").length < log.entries.length;
+}
 
 /** Every check every recording gets, by kind (the table in the header). */
 export const CHECKS = {
@@ -98,20 +108,20 @@ export const CHECKS = {
     },
   },
   backwards: {
-    title: "steps back to the start through the recorded designs, and builds the end cold",
+    title: "builds the end cold, and steps back to the start through the recorded designs",
     run: (file) => {
       const { entries, golden, assets } = load(file);
+      // On a fresh player, so its first step, the whole log, is the cold build.
       const player = new LogPlayer(kernel, solver, assets);
       for (let k = entries.length; k >= 1; k--) {
         const diff = compareFingerprints(golden.entries[k - 1]!.fingerprint, fingerprint(player.at(entries, k)), golden.tolerances);
         expect(diff, `stepping back, entry ${k - 1} ("${entries[k - 1]!.intent}")`).toEqual([]);
       }
-      const cold = fingerprint(new LogPlayer(kernel, solver, assets).at(entries, entries.length));
-      expect(compareFingerprints(golden.entries.at(-1)!.fingerprint, cold, golden.tolerances)).toEqual([]);
     },
   },
   path: {
     title: "builds the same design from its final path alone",
+    when: leftSteps,
     run: (file) => {
       const { log, golden, assets } = load(file);
       const path = historyOf(log.entries, "path");
@@ -169,8 +179,7 @@ export const CHECKS = {
 export type CheckKind = keyof typeof CHECKS;
 
 /** The test files the checks are split over, tests/sessions-<part>.test.ts, and the kinds each runs: every kind in
- *  exactly one (tests/sessions.test.ts checks it). Measured on 2026-12-21's corpus, each part takes 45 to 55 s of the
- *  200 s the checks take in all. */
+ *  exactly one (tests/sessions.test.ts checks it). */
 export const PARTS = {
   golden: ["golden", "file", "path"],
   backwards: ["backwards"],
@@ -178,7 +187,8 @@ export const PARTS = {
   rerecord: ["rerecord"],
 } as const satisfies Record<string, readonly CheckKind[]>;
 
-/** Every recording's checks of the kinds part `part` runs, one describe per recording as the corpus has always had. */
+/** The checks of the kinds part `part` runs, one describe per recording: every recording, or under `vitest --shard` the
+ *  shard's share of them. */
 export function describeRecordings(part: keyof typeof PARTS): void {
   const kinds: readonly CheckKind[] = PARTS[part];
   describe(`recorded sessions (${kinds.join(", ")})`, () => {
@@ -189,7 +199,7 @@ export function describeRecordings(part: keyof typeof PARTS): void {
     // 2026-11-18: generic tests from replay for every change); seam=the project file → parseLog → LogPlayer, PilotCadOps,
     // CadRuntime, recordCalls; no_claim=re-deciding a hand-made recording's steps (its calls are not kept: "Not in this plan").
     it("has recordings", () => expect(recordings.length).toBeGreaterThan(0));
-    for (const file of recordings) {
+    for (const file of shardOf(recordings, inject("shard"))) {
       // A recording none of the part's kinds applies to (a hand-made one, in the re-record part) gets no describe.
       const checks = kinds.map((kind): Check => CHECKS[kind]).filter((c) => !c.when || c.when(file));
       if (checks.length === 0) continue;

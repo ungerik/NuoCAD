@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type Meta } from "../src/ops/cadops.js";
-import { recordCalls, type CallsFile } from "../src/runtime/record.js";
+import { readProject } from "../src/project/container.js";
 import { agentCall } from "./agent-call.js";
 import { runScript, toScript } from "./oracle/translate.js";
 import { kernel, solver } from "./support.js";
@@ -68,26 +68,28 @@ describe("the overlay's paramsSchema", () => {
   // Value: protects=no schema refuses a call the command takes (a key marked required that is not, a type too narrow);
   // fails_when=a schema is stricter than its command for a call a session or an oracle case makes; why_new=schemas were
   // written from reading; seam=none; no_claim=calls no session or case makes (the hostile seeds add some).
-  // The calls files name earlier results by placeholder (`"$5.created.curves"`), so each is recorded first
-  // (recordCalls, as tests/sessions.test.ts does) and the params are read from the log's op entries, as they landed.
-  // One test per session: replaying all of them in one test ran past the 60 s timeout under the full suite's load.
+  // The calls files name earlier results by placeholder (`"$5.created.curves"`), so the params are read from the op
+  // entries of the log recorded from them, as they landed. That is the committed log: the re-record check
+  // (tests/sessions-recorded.ts) records every calls file again and holds the result to it line by line.
   const sessions = path.join(ROOT, "tests/sessions");
   const callsFiles = fs.readdirSync(sessions).filter((f) => f.endsWith(".calls.json"));
   it("finds the recorded sessions", () => expect(callsFiles.length).toBeGreaterThan(30));
   it.each(callsFiles)("takes every call the recorded session %s makes", (f) => {
-    const r = recordCalls(kernel, solver, JSON.parse(fs.readFileSync(path.join(sessions, f), "utf8")) as CallsFile);
-    if (!r.ok) throw new Error(`${f}: does not record: ${r.what}`);
-    const misfits = r.log.split("\n").filter(Boolean).flatMap((line) => {
+    const r = readProject(new Uint8Array(fs.readFileSync(path.join(sessions, f.replace(/\.calls\.json$/, ".nuocad")))));
+    if (!r.ok) throw new Error(`${f}: its recording does not read: ${r.error.what}`);
+    let ops = 0;
+    const misfits = r.project.log.split("\n").filter(Boolean).flatMap((line) => {
       const e = (JSON.parse(line) as { entry?: { kind: string; command?: string; params?: unknown } }).entry;
       if (e?.kind !== "op" || !e.command) return [];
+      ops++;
       // canvas.to_sketch's step records the sketch it made beside the keys a call sends (cadops.ts loadedParamsError).
       const { sketch: _made, ...sent } = (e.params ?? {}) as Record<string, unknown>;
       const bad = misfit(e.command, e.command === "canvas.to_sketch" ? sent : (e.params ?? {}));
       return bad ? [bad] : [];
     });
     expect(misfits).toEqual([]);
-    // It records the whole corpus (about 50 s alone): past the 60 s default when the suite runs it beside the others.
-  }, 240_000);
+    expect(ops, "the recording holds the session's calls").toBeGreaterThan(0);
+  });
 
   it("takes every call the oracle cases make", () => {
     const sent: { id: string; params: unknown }[] = [];
