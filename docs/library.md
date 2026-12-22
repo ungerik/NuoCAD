@@ -371,7 +371,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   declarations may read. replicad is not one of them: its declarations need the `esnext.disposable` lib and
   `manifold-3d`, which a host does not have, so no exported signature in a file the entries' declarations reach names a
   replicad type, those of internal files such as `src/kernel/replicad.ts` included.
-  Relative imports in those files carry their `.js` extension, which `nodenext` requires in a declaration.
+  The relative imports that remain in those declarations carry their `.js` extension, which `nodenext` requires.
 
 ## Versions
 
