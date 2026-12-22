@@ -96,6 +96,9 @@ export interface StepParams {
   /** Current body names for a combine's target/tools, an extrude's or a thicken's explicit targets and a thicken's
    *  surface, resolved from their recorded maker steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
   readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[]; readonly bodies?: readonly string[] };
+  /** A thread's axis where its wall lay when the step ran, in its body's own coordinates; `State.threads` has it where
+   *  later moves of the body carried it. */
+  readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
 }
 
 export interface Snapshot {
@@ -125,6 +128,8 @@ export interface PlacementsView {
 
 export interface PreviewSnapshot {
   readonly result: OpResult;
+  /** Of a solid.mirror that makes new bodies: whether an image touches or overlaps the body it was made from. */
+  readonly mirrorMeets?: boolean;
   readonly sketches: readonly SketchView[];
   readonly bodies: readonly BodyView[];
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;

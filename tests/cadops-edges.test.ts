@@ -243,6 +243,8 @@ describe("execute as the generic entry", () => {
       "solid.chamfer",
       "solid.combine",
       "solid.remove",
+      "solid.move",
+      "solid.mirror",
       "solid.emboss",
       "solid.hole",
       "solid.pipe",

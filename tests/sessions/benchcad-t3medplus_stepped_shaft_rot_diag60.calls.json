@@ -1,0 +1,14 @@
+{
+  "description": "BenchCAD's t3medplus_stepped_shaft_rot_diag60: a shaft in two steps; the edit turns the whole part 60 degrees about the axis (1, 0, 1). The reference is tests/fixtures/benchcad/t3medplus_stepped_shaft_rot_diag60/; the edit starts at call 8.",
+  "calls": [
+    {"intent": "the thick end's lower face", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -5.6], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Thick"}}},
+    {"intent": "radius 22.7", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 22.7}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the thick end", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 11.2, "name": "Shaft"}}},
+    {"intent": "the thin end, on the thick one", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Thin"}}},
+    {"intent": "radius 9.2", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 9.2}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the thin end", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 24.1, "operation": "join"}}},
+    {"intent": "60 degrees about the diagonal of X and Z", "call": {"op": "execute", "id": "solid.move", "params": {"bodies": ["Shaft"], "axis": [1, 0, 1], "angle": 60}}}
+  ]
+}

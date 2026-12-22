@@ -1,0 +1,15 @@
+{
+  "description": "BenchCAD's t3med_parallel_key: a parallel key with a groove in its top; the edit mirrors it in the plane x = 15 and joins the image to it, so the body is in two pieces. The reference is tests/fixtures/benchcad/t3med_parallel_key/; the edit starts at call 9.",
+  "calls": [
+    {"intent": "the key's outline", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -1], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "18 by 2", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-9, -1], "p1": [9, 1]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the key, 2 high", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 2, "name": "Key"}}},
+    {"intent": "its four long edges chamfered", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$3", "role": "bottom|side:l1"}, {"step": "$3", "role": "bottom|side:l3"}, {"step": "$3", "role": "side:l1|top"}, {"step": "$3", "role": "side:l3|top"}], "distance": 0.3}}},
+    {"intent": "the groove, on the top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Groove"}}},
+    {"intent": "14.4 by 0.6", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-7.2, -0.3], "p1": [7.2, 0.3]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the groove, 0.4 deep", "call": {"op": "solid.extrude", "params": {"sketch": "$5", "distance": 0.4, "direction": "negative", "operation": "cut"}}},
+    {"intent": "its image back to back with it, 12 mm between them", "call": {"op": "execute", "id": "solid.mirror", "params": {"bodies": ["Key"], "plane": {"origin": [15, 0, 0], "normal": [1, 0, 0]}, "combine": true}}}
+  ]
+}

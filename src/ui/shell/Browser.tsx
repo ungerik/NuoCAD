@@ -11,6 +11,7 @@ import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasR
 import { Button, Input } from "../components/ui/index.js";
 import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, deleteComponent, finishSketch, showComponentProperties, showOccurrenceProperties, start } from "../actions";
+import { mirrorBodiesFromParams, moveBodiesFromParams, newMirrorBodies, newMoveBodies } from "../dialogs/bodyMotion";
 import { newMoveOccurrence } from "../dialogs/occurrenceMove";
 import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
@@ -218,6 +219,8 @@ export function Browser() {
     // them, out of the design from here on in the history.
     const picked = selection.flatMap((x) => (x.kind === "body" ? [x.body] : []));
     const bodies = picked.includes(bodyName) ? [...new Set(picked)] : [bodyName];
+    items.push({ label: "Move/Copy…", icon: "move", run: () => s.openDialog(newMoveBodies(bodies)) });
+    items.push({ label: "Mirror…", icon: "mirror", run: () => s.openDialog(newMirrorBodies(bodies)) });
     items.push({ label: "Remove", icon: "delete", run: () => void s.mutate({ op: "execute", id: "solid.remove", params: { bodies } }, `remove ${bodies.join(", ")}`) });
     return items;
   };
@@ -833,6 +836,12 @@ export async function editFeature(step: string): Promise<void> {
     const tools = [...(params.bodyNames?.tools ?? (Array.isArray(p["tools"]) ? (p["tools"] as unknown[]).map(String) : []))];
     s.openDialog({ kind: "combine", target, tools, operation: op, keepTools: p["keep_tools"] === true, active: "tools", editing: step });
     return;
+  }
+  if (params.command === "solid.move" || params.command === "solid.mirror") {
+    const p = params.params;
+    const bodies = [...(params.bodyNames?.bodies ?? (Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]).map(String) : []))];
+    const d = params.command === "solid.move" ? moveBodiesFromParams(step, p, bodies) : mirrorBodiesFromParams(step, p, bodies);
+    return typeof d === "string" ? s.say(d, true) : s.openDialog(d);
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
   if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);

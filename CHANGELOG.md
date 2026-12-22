@@ -4,6 +4,65 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Coils and screw threads, ported from b01cd951 (2026-12-22)
+
+Springs, worms and real screw threads. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features_more.rs`
+coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against the volumes upstream's own kernel cases record.
+
+- **Coil** (`solid.coil`, SOLID › CREATE › Coil): a round, square or triangular wire wound about an axis, sized by two of
+  revolutions, height and pitch, left- or right-handed, with ends cut along the axis or square to the wire. It is a body
+  of its own, or it joins, cuts or intersects others. A cut makes a worm's or a leadscrew's groove.
+- **Thread** (`solid.thread`, SOLID › CREATE › Thread) on the round wall of a shaft or a hole: ISO metric coarse and fine,
+  UNC, UNF, G and Rp, right- or left-handed, with up to 8 starts, over the whole wall or a length from one end. Without a
+  size it takes the one that fits the wall. A thread is cosmetic by default (recorded with the body, its shape
+  unchanged); `modeled: true` cuts the groove, and first brings a wall of another diameter to the thread's size.
+- **Hole** takes `modeled: true` with a `thread`: the hole is drilled at the thread's minor diameter and its groove cut.
+- **Limits:** a boolean on a helix takes about 50 ms a turn and cannot be stopped, so a coil has at most 200 turns, 100
+  when it joins, cuts or intersects a body, and a modelled thread at most 100 (200 for all the holes of one step). More
+  is refused with the reason.
+- **Not ported yet**, each refused by name: a sketch's profile as a coil's section, an axis taken from an edge or a face;
+  several faces a thread, a thread up to a face, runouts, chamfered tips, a groove each way, buttress and taper threads,
+  a tolerance class on a modelled thread. `TODOS.md` has the list.
+- **In the kernel:** the helical walls are B-splines of the screw motion itself, since OCCT's own sweep along a helix is
+  some µm off and its booleans fail on it. Volume and area of such walls are integrated adaptively.
+- **Fixed:** a tool wholly inside a body that an earlier boolean had left as a compound counted as not touching it, so a
+  cut there was refused or skipped.
+- **Fixed:** a revolve, loft, pipe or sweep that cuts, joins or intersects a body of another component is built again when
+  that component moves. It kept its old result until the design was opened again.
+- **BenchCAD:** two torsion spring records are built, edited and held to the reference (the optional set, `--bench`).
+
+## Move, copy and mirror bodies (2026-12-22)
+
+Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`crates/engine/src/cmd/features.rs`
+`move_bodies` and `mirror`, `crates/engine/src/frames.rs`, `crates/doc/src/eval.rs` Move and Mirror).
+
+- **`solid.move`** moves whole bodies along the world's axes, turns them about an axis through a point, or about an edge or
+  a round face of the model (`about`), or applies a rigid `matrix`. Distances, the point and the angle take expressions.
+  With `copy` the bodies stay and each gets a moved copy, taken back together by one undo.
+- **`solid.mirror`** reflects bodies in an origin plane, a plane given by a point and a normal, or a flat face, as new
+  bodies or, with `combine`, joined to the body itself. A tapped hole's thread is left-handed on the image, and listed
+  once where an image lands on it again.
+- **References hold.** A moved body keeps its name and its faces' names, and a step that names a face by the step that made
+  it finds it where it now is. A copy's faces are named by the step that made the copy, so a rename breaks nothing. Looks,
+  threads and imported colours go along with a move and start out the same on a copy; a picture on a face goes along with
+  a move.
+- **A move can be edited after the steps on it.** Adding a body to it or taking one away leaves the faces later steps name
+  as they were, and a Thicken or Convert Mesh stays on the body it was given, also when the move is taken back. In Edit
+  Feature a new axis line or mirror face can be picked on the body as the step left it.
+- **Fixed for other steps too:** answering a lost face of an extrude's To with a face of a third component raised the
+  extrude to where the first component stood; it now goes to the new face, as a mirror's plane does.
+- **In the app:** Move/Copy (M) and Mirror on SOLID › MODIFY and CREATE and in the browser's body menu, with a live
+  preview, and Edit Feature on both. As upstream, Mirror's Operation starts on Join when the image touches or overlaps
+  its body and on New Body when it stands apart; a choice made by hand stays until the bodies or the plane change. The demo "Moving, copying and mirroring" shows them.
+- **Mesh bodies** move, copy and mirror too; the kernel's `transform` could not carry one before.
+- **Not ported, refused by name:** mirroring features, construction planes, construction geometry that goes along with a
+  move, and copying component placements (`TODOS.md`, "Moving and mirroring bodies").
+- **With `solid.chamfer` and `solid.fillet`:** an edge picked before the body moved is found where the body now stands, also
+  one a later cut split in two, and the bevel follows when the move is changed.
+- Upstream's oracle case `54-mirror-body-fillets` passes, and so do six of BenchCAD's edits: three parts turned (a
+  quarter turn, about two axes, about a diagonal), two copied beside themselves and joined to the copy, and one joined to
+  its mirror image.
+
 ## CI's checks over five runners, and no rebuild twice (2026-12-22)
 
 A pull request's check had grown from 5 to 10 to 16 minutes in five days. This is no port iteration, so it names no
@@ -42,33 +101,6 @@ NuoCAD's commands and held exactly to reference STEP files. This is no port iter
   `top` or `bottom`. **Saved designs with such a hole name those faces anew when they open:** a sketch or feature on the
   extrude's top, its bottom or the hole's wall may ask for its face again, or stand on the cap where it stood on the wall.
 - `scripts/project-node.mjs` runs `scripts/project.ts` on Node, for recordings whose numbers Bun rounds differently.
-
-## Coils and screw threads, ported from b01cd951 (2026-12-22)
-
-Springs, worms and real screw threads. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features_more.rs`
-coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against the volumes upstream's own kernel cases record.
-
-- **Coil** (`solid.coil`, SOLID › CREATE › Coil): a round, square or triangular wire wound about an axis, sized by two of
-  revolutions, height and pitch, left- or right-handed, with ends cut along the axis or square to the wire. It is a body
-  of its own, or it joins, cuts or intersects others. A cut makes a worm's or a leadscrew's groove.
-- **Thread** (`solid.thread`, SOLID › CREATE › Thread) on the round wall of a shaft or a hole: ISO metric coarse and fine,
-  UNC, UNF, G and Rp, right- or left-handed, with up to 8 starts, over the whole wall or a length from one end. Without a
-  size it takes the one that fits the wall. A thread is cosmetic by default (recorded with the body, its shape
-  unchanged); `modeled: true` cuts the groove, and first brings a wall of another diameter to the thread's size.
-- **Hole** takes `modeled: true` with a `thread`: the hole is drilled at the thread's minor diameter and its groove cut.
-- **Limits:** a boolean on a helix takes about 50 ms a turn and cannot be stopped, so a coil has at most 200 turns, 100
-  when it joins, cuts or intersects a body, and a modelled thread at most 100 (200 for all the holes of one step). More
-  is refused with the reason.
-- **Not ported yet**, each refused by name: a sketch's profile as a coil's section, an axis taken from an edge or a face;
-  several faces a thread, a thread up to a face, runouts, chamfered tips, a groove each way, buttress and taper threads,
-  a tolerance class on a modelled thread. `TODOS.md` has the list.
-- **In the kernel:** the helical walls are B-splines of the screw motion itself, since OCCT's own sweep along a helix is
-  some µm off and its booleans fail on it. Volume and area of such walls are integrated adaptively.
-- **Fixed:** a tool wholly inside a body that an earlier boolean had left as a compound counted as not touching it, so a
-  cut there was refused or skipped.
-- **Fixed:** a revolve, loft, pipe or sweep that cuts, joins or intersects a body of another component is built again when
-  that component moves. It kept its old result until the design was opened again.
-- **BenchCAD:** two torsion spring records are built, edited and held to the reference (the optional set, `--bench`).
 
 ## A sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)
 

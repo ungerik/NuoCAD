@@ -17,13 +17,15 @@ export type FieldKind = "length" | "angle" | "unitless" | "count" | "auto";
 
 type HandField = FieldKind | ((params: Record<string, unknown>) => FieldKind);
 
-/** The hand-written commands' expression fields (decision 49). Sketch coordinates, patterns, emboss and engrave offsets and
+/** The hand-written commands' expression fields (decision 49); each number of a list field (a move's `translate`) is one.
+ *  Sketch coordinates, patterns, emboss and engrave offsets and
  *  canvas values stay numbers. */
 export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandField>>>> = {
   "solid.extrude": { distance: "length", distance2: "length", to_offset: "length", taper: "angle", taper2: "angle" },
   "solid.fillet": { radius: "length" },
   "solid.chamfer": { distance: "length", distance2: "length", angle: "angle" },
   "solid.hole": { diameter: "length", head_gap: "length", depth: "length", tip_angle: "angle", cb_diameter: "length", cb_depth: "length", cs_diameter: "length", cs_angle: "angle", head_clearance: "length", thread_depth: "length" },
+  "solid.move": { translate: "length", origin: "length", angle: "angle" },
   "solid.coil": { diameter: "length", section_size: "length", revolutions: "unitless", height: "length", pitch: "length", start_angle: "angle" },
   "solid.thread": { length: "length", offset: "length" },
   "surface.thicken": { thickness: "length" },
@@ -58,7 +60,9 @@ export function exprFields(command: string, params: Readonly<Record<string, unkn
   if (hand) {
     for (const [key, k] of Object.entries(hand)) {
       const v = params[key];
-      if (typeof v === "string") out.push({ pointer: `/${token(key)}`, text: v, kind: typeof k === "function" ? k(params) : k });
+      const kind = typeof k === "function" ? k(params) : k;
+      if (typeof v === "string") out.push({ pointer: `/${token(key)}`, text: v, kind });
+      else if (Array.isArray(v)) v.forEach((x, i) => typeof x === "string" && out.push({ pointer: `/${token(key)}/${i}`, text: x, kind }));
     }
     return out;
   }

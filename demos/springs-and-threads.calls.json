@@ -1,7 +1,7 @@
 {
   "title": "Springs and threads",
   "group": "Solid modeling",
-  "order": 5.7,
+  "order": 5.8,
   "description": "A spring-loaded screw: a round head and a 10 mm shank extruded from two sketches; Coil winds a compression spring round the shank as a body of its own, stiffened with Edit Feature; Thread records an M10 thread on the shank's free end as a cosmetic one, then Edit Feature cuts its real groove.",
   "calls": [
     { "intent": "a sketch for the head", "say": "The screw stands on its head: a sketch on the XY plane.", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Head" } } },

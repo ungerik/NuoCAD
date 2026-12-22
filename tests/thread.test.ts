@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import type { ThreadInfo } from "../src/ops/hole.js";
 import { fitThread, readThread, type ThreadParams } from "../src/ops/threadcut.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -357,6 +358,53 @@ describe("a modelled thread beside what else the body has", () => {
     const one = new PilotCadOps(kernel, solver);
     must(thread(one, { face: shaft(one, 4.9, 20), designation: "M10", modeled: true }));
     expect(rel(measured(ops).volume_mm3! - apart, measured(one).volume_mm3!)).toBeLessThan(1e-6);
+  });
+});
+
+describe("a thread on a body that moves", () => {
+  const move = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.solid.move({ bodies: ["Body1"], ...params } as never, meta(ops, "a move")));
+  const spanX = (t: ThreadInfo) => [t.start, t.end].map((x) => t.axis_point[0] + x * t.axis[0]).sort((x, y) => x - y);
+
+  it("runs on the wall where the move carried it, from the end `from` is near there", () => {
+    const straight = new PilotCadOps(kernel, solver);
+    must(thread(straight, { face: shaft(straight, 5, 30), modeled: true, length: 10, from: [0, 0, 30] }));
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 5, 30);
+    // Laid down along X: its foot at x = 100, its top at x = 130.
+    move(ops, { axis: [0, 1, 0], angle: 90, translate: [100, 0, 0] });
+    must(thread(ops, { face, modeled: true, length: 10, from: [130, 0, 0] }));
+    expect(measured(ops).bbox!.min[0]).toBeCloseTo(100, 6);
+    expect(rel(measured(ops).volume_mm3!, measured(straight).volume_mm3!)).toBeLessThan(1e-7);
+    expectClose(spanX(ops.getState().threads![0]!), [120, 130], 1e-9);
+  });
+
+  it("goes along with a move, and turns its hand in a mirror image, cut or cosmetic", () => {
+    for (const modeled of [true, false]) {
+      const ops = new PilotCadOps(kernel, solver);
+      const t = must(thread(ops, { face: shaft(ops, 5, 30), modeled, starts: 2, length: 10, from: [0, 0, 30] })).feature!;
+      const { volume_mm3: v, area_mm2: a } = measured(ops);
+      move(ops, { axis: [0, 1, 0], angle: 90, translate: [100, 0, 0] });
+      const image = must(ops.solid.mirror({ bodies: ["Body1"], plane: "YZ" } as never, meta(ops, "its image")));
+      const name = image.created_bodies![0]!;
+      for (const body of ["Body1", name]) {
+        expect(rel(measured(ops, body).volume_mm3!, v!)).toBeLessThan(1e-7);
+        expect(rel(measured(ops, body).area_mm2!, a!)).toBeLessThan(1e-7);
+      }
+      const threads = () => Object.fromEntries(ops.getState().threads!.map((x) => [x.body, { hand: x.hand, starts: x.starts, modeled: x.modeled, x: spanX(x).map((y) => Math.round(1e6 * y) / 1e6) }]));
+      expect(threads()).toEqual({ Body1: { hand: "right", starts: 2, modeled: modeled || undefined, x: [120, 130] }, [name]: { hand: "left", starts: 2, modeled: modeled || undefined, x: [-130, -120] } });
+      // The thread's own step still runs before the move: an amend changes the body where it is now, and its image.
+      must(ops.amend(t, { length: 5 }, meta(ops, "a shorter thread")));
+      expect(threads()).toMatchObject({ Body1: { x: [125, 130] }, [name]: { x: [-130, -125] } });
+    }
+  });
+
+  it("joined to its own mirror image, both keep their threads", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(thread(ops, { face: shaft(ops, 5, 30), modeled: true, length: 10, from: [0, 0, 30] }));
+    const one = measured(ops).volume_mm3!;
+    must(ops.solid.mirror({ bodies: ["Body1"], plane: "XY", combine: true } as never, meta(ops, "a double-ended stud")));
+    expect(rel(measured(ops).volume_mm3!, 2 * one)).toBeLessThan(1e-6);
+    expect(ops.getState().threads!.map((t) => [t.body, t.hand])).toEqual([["Body1", "right"], ["Body1", "left"]]);
   });
 });
 

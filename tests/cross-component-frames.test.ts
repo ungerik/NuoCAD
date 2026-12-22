@@ -619,3 +619,31 @@ describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
     expectBox(cold(ops), "Bar", [95, -5, 35], [105, 5, 75]);
   });
 });
+
+describe("a rebind to a face of a third component", () => {
+  it("raises an extrude to that face where its component stands, and keeps it there when the component moves", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    // A component standing at height z, with a 40 x 30 x 20 box in it unless it is the one that holds the post.
+    const part = (name: string, z: number) => {
+      must(ops.component.create({ name, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, z] }, meta(ops, name)));
+      if (name === "Posts") return "";
+      const { extrude } = box(ops, 0, 0, 40, 30, 20, `${name} box`);
+      must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+      return extrude;
+    };
+    const a = part("A", 100), b = part("B", 50);
+    part("Posts", 10);
+    const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "the post's outline"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [200, 0], p1: [210, 10] }, meta(ops, "10 square")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const post = must(ops.solid.extrude({ sketch, to: { face: { step: a, role: "bottom" } }, name: "Post" }, meta(ops, "up to A"))).feature;
+    expectBox(ops, "Post", [200, 0, 10], [210, 10, 100]);
+    must(ops.retract(a, meta(ops, "A's box is gone")));
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === post)!;
+    must(ops.resolve(conflict.conflictKey, { rebind: { step: b, role: "bottom" } }, meta(ops, "up to B")));
+    expectBox(ops, "Post", [200, 0, 10], [210, 10, 50]);
+    must(ops.occurrence.move({ occurrence: "B:1", translate: [0, 0, 5], move_grounded: true }, meta(ops, "lift B")));
+    expectBox(ops, "Post", [200, 0, 10], [210, 10, 50]);
+    expectBox(cold(ops), "Post", [200, 0, 10], [210, 10, 50]);
+  });
+});

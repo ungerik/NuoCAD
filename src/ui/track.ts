@@ -13,6 +13,7 @@ import { CHAMFER_TYPES } from "./dialogs/calls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
+import { keptAxisName } from "./dialogs/bodyMotion";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
 import { MAX_TRACK_EVENTS, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
@@ -101,6 +102,16 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Operation", d.operation === "cut" ? "Cut" : d.operation === "intersect" ? "Intersect" : "Join"],
         ...(d.keepTools ? ([["Keep Tools", "yes"]] as [string, string][]) : []),
       ];
+    case "moveBodies":
+      return [
+        ["Bodies", d.bodies.join(", ") || "none"],
+        ...([["X Distance", d.x], ["Y Distance", d.y], ["Z Distance", d.z], ["Angle", d.angle]] as [string, string][]),
+        ["Axis", d.axis === "kept" ? keptAxisName(d.keptAxis) : d.axis],
+        ...(d.about ? ([["Axis Line", d.about.label]] as [string, string][]) : []),
+        ...(d.copy ? ([["Create Copy", "yes"]] as [string, string][]) : []),
+      ];
+    case "mirrorBodies":
+      return [["Bodies", d.bodies.join(", ") || "none"], ["Mirror Plane", d.plane?.label ?? "none"], ["Operation", d.combine ? "Join" : "New Body"]];
     case "fillet":
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
     case "chamfer":
@@ -257,6 +268,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   measure: "Measure",
   sketchPattern: "Sketch Pattern",
   sketchMove: "Move/Copy",
+  moveBodies: "Move/Copy",
+  mirrorBodies: "Mirror",
   offset: "Offset",
   redefine: "Redefine Sketch Plane",
   intersect: "Intersect",
@@ -318,6 +331,8 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** Three short texts (Move/Copy's 3D Manipulator fields). */
 const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3 && (v as unknown[]).every((t) => str(t) && (t as string).length <= 200);
+/** The bodies picked into Move/Copy or Mirror, by name. */
+const bodyNamesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((t) => str(t) && t.length <= 200);
 /** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
 /** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
@@ -399,6 +414,14 @@ function dialogShapeOk(d: unknown): boolean {
         && typeof d["keepTools"] === "boolean"
         && (d["active"] === "target" || d["active"] === "tools")
         && (d["editing"] === undefined || str(d["editing"]));
+    case "moveBodies":
+      return bodyNamesOk(d["bodies"]) && ["x", "y", "z", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || d["axis"] === "kept") && (d["keptAxis"] === undefined || v3(d["keptAxis"]))
+        && (d["about"] === null || (obj(d["about"]) && str(d["about"]["label"]) && obj(d["about"]["ref"])))
+        && typeof d["copy"] === "boolean" && (d["active"] === "bodies" || d["active"] === "about") && (d["editing"] === undefined || str(d["editing"]));
+    case "mirrorBodies":
+      return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean" && (d["decidedFor"] === undefined || str(d["decidedFor"]))
+        && (d["active"] === "bodies" || d["active"] === "plane") && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "chamfer":

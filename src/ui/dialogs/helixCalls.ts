@@ -3,16 +3,17 @@
 // dialog from the step's params.
 
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, type Mat34 } from "../../geom/placement";
-import { dot, sub } from "../../geom/vec3";
+import { add, dot, scale, sub } from "../../geom/vec3";
 import type { DisplayTessellation } from "../../kernel/types";
 import { coilAxis } from "../../ops/coil";
 import type { ThreadInfo } from "../../ops/hole";
 import { readThread } from "../../ops/threadcut";
 import { seriesNamed, type ThreadSeriesKey } from "../../ops/threads";
-import type { OpCall, StepParams } from "../../runtime/protocol";
+import type { BodyView, OpCall, Snapshot, StepParams } from "../../runtime/protocol";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Dialog } from "../store";
 import { fieldText, operationParams, OR_EXPR } from "./calls";
+import { dialogComponent, intoBody, pickFrames } from "./frames";
 
 export type CoilDialogState = Extract<Dialog, { kind: "coil" }>;
 export type ThreadDialogState = Extract<Dialog, { kind: "thread" }>;
@@ -167,6 +168,19 @@ export function threadPick(d: ThreadDialogState, face: NonNullable<ThreadDialogS
   if (!d.editing || at(face.ref.step) < at(d.editing)) return { face, from };
   const own = threaded ? threadDialogFromParams(d.editing, steps[at(d.editing)]?.params ?? {}).face : null;
   return own ? { face: own, from } : "Thread: this face is named by the thread being edited or by a later step; click the wall the thread runs on, or delete the thread and make one on this wall";
+}
+
+/** A click at the world point `at` on the round face `index` of `view`, in the Thread dialog (threadPick). The point is
+ *  read in the step's component, and in Edit Thread where the wall lay when it was threaded, as the step runs before the
+ *  later moves of its body. */
+export function threadClick(d: ThreadDialogState, snap: Pick<Snapshot, "state" | "steps" | "placements">, view: BodyView, index: number, face: NonNullable<ThreadDialogState["face"]>, mesh: DisplayTessellation | undefined, at: V3): Partial<ThreadDialogState> | string {
+  const wall = view.faces[index]?.wall, into = intoBody(snap, view);
+  const now = wall && snap.state.threads?.find((t) => t.step === d.editing && onThreadWall(t, view.name, wall, mesh, index, into));
+  const then = now && snap.steps.find((s) => s.stepId === now.step)?.threaded;
+  let point = applyPoint(into, at);
+  if (now && then && Math.hypot(...sub(now.axis_point, then.axis_point), ...sub(now.axis, then.axis)) > 1e-9) point = add(then.axis_point, scale(then.axis, dot(sub(point, now.axis_point), now.axis)));
+  const { read } = pickFrames(snap, view, dialogComponent(snap, d.editing));
+  return threadPick(d, face, applyPoint(mulMat(read, invertRigid(into)), point), snap.steps, now !== undefined);
 }
 
 /** The Thread dialog's call. The point the face was clicked at says which end a thread over a length, or with an offset,

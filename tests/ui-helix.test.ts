@@ -11,8 +11,8 @@ import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { holeCall, holeDialogFromParams, newHoleDialog } from "../src/ui/dialogs/calls.js";
-import { dialogComponent, intoBody, pickFrames } from "../src/ui/dialogs/frames.js";
-import { coilCall, coilFromWall, onThreadWall, threadCall, threadDialogFromParams, threadPick } from "../src/ui/dialogs/helixCalls.js";
+import { dialogComponent, pickFrames } from "../src/ui/dialogs/frames.js";
+import { coilCall, coilFromWall, threadCall, threadClick, threadDialogFromParams } from "../src/ui/dialogs/helixCalls.js";
 import { CoilDialog, ThreadDialog } from "../src/ui/dialogs/HelixDialogs.js";
 import { dialogOf } from "../src/runtime/demo-track.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -215,9 +215,8 @@ describe("the Thread dialog", () => {
 
   /** A click on a body's face in the Thread dialog, at a world point: what the viewport patches in, or says. */
   const clicked = (body: string, face: number, at: readonly [number, number, number]) => {
-    const snap = snapshot(), view = snap.bodies.find((b) => b.name === body)!, { ref, wall } = view.faces[face]!, d = dialog("thread");
-    const threaded = wall !== undefined && snap.state.threads?.some((t) => t.step === d.editing && onThreadWall(t, body, wall, useStore.getState().meshes.get(view.meshId), face, intoBody(snap, view))) === true;
-    return threadPick(d, { ref: { step: ref!.step, role: ref!.role! }, label: "a face" }, applyPoint(pickFrames(snap, view, dialogComponent(snap, d.editing)).read, at), snap.steps, threaded);
+    const snap = snapshot(), view = snap.bodies.find((b) => b.name === body)!, { ref } = view.faces[face]!;
+    return threadClick(dialog("thread"), snap, view, face, { ref: { step: ref!.step, role: ref!.role! }, label: "a face" }, useStore.getState().meshes.get(view.meshId), at);
   };
 
   /** From which height to which the one thread runs, in its body's own coordinates. */
@@ -252,6 +251,25 @@ describe("the Thread dialog", () => {
     await editFeature(step);
     const root = snapshot().bodies[0]!.faces.findIndex((f) => f.ref?.role?.includes("root"));
     expect(clicked("Rod", root, [4, 0, 28])).toMatch(/named by the thread being edited or by a later step/);
+  });
+
+  it("Edit Thread on a rod turned over since takes the end clicked, where it was before the move", async () => {
+    const face = await rod();
+    useStore.setState({ selection: [{ kind: "face", body: "Rod", index: face }] });
+    await start("solid.thread");
+    patch({ extent: "length", length: "6", from: [5, 0, 28] });
+    const step = (await mutated(threadCall(dialog("thread")) as OpCall, "six millimetres from the top")).feature;
+    // The rod's old top is now at z = 70 and its old foot at z = 100.
+    await mutated({ op: "execute", id: "solid.move", params: { bodies: ["Rod"], axis: [1, 0, 0], angle: 180, translate: [0, 0, 100] } }, "upside down, higher up");
+    expect(threadedZ()).toEqual([70, 76]);
+    await editFeature(step);
+    const wall = snapshot().bodies[0]!.faces.findIndex((f) => f.wall);
+    const picked = clicked("Rod", wall, [5, 0, 99]) as Partial<Dialog> & { from: readonly number[] };
+    expect(picked).toMatchObject({ face: dialog("thread").face });
+    expect(picked.from[2]).toBeCloseTo(1, 9);
+    patch(picked);
+    await mutated(threadCall(dialog("thread")) as OpCall, "from the end that is on top now");
+    expect(threadedZ()).toEqual([94, 100]);
   });
 
   it("a wall picked on a part that stands elsewhere is read in the part's own frame", async () => {

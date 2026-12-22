@@ -1,0 +1,33 @@
+{
+  "description": "solid.mirror of bodies (upstream's Mirror at b01cd951): half a bracket mirrored in its own end face and joined to itself, a boss put on the image's face by the step that made it, the whole mirrored in an origin plane as a new body, two bodies mirrored in one call, a tapped hole's thread turned left-handed on the image, the plane amended, an undo and a redo, a body of a placed component mirrored in the design's plane, and what is refused by name.",
+  "calls": [
+    { "intent": "half a bracket's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "50 by 30", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [10, 0], "p1": [60, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "half a bracket", "call": { "op": "solid.extrude", "params": { "distance": 12, "name": "Bracket" } } },
+    { "intent": "a tapped hole", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [45, 15, 0], "direction": [0, 0, 1], "thread": "M6x1", "series": "iso_metric_coarse", "targets": ["Bracket"] } } },
+    { "intent": "no plane", "refused": "BadParams", "call": { "op": "execute", "id": "solid.mirror", "params": { "bodies": ["Bracket"] } } },
+    { "intent": "construction planes are not ported", "refused": "BadParams", "call": { "op": "execute", "id": "solid.mirror", "params": { "bodies": ["Bracket"], "plane": "Plane1" } } },
+    { "intent": "features are not ported", "refused": "BadParams", "call": { "op": "execute", "id": "solid.mirror", "params": { "features": ["$4"], "plane": "YZ" } } },
+    { "intent": "the other half, in the half's own end face", "call": { "op": "execute", "id": "solid.mirror", "params": { "bodies": ["Bracket"], "plane": { "face": { "step": "$3", "role": "side:l4" } }, "combine": true } } },
+    { "intent": "a longer half", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 15 } } },
+    { "intent": "a sketch on the joined top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } } } } },
+    { "intent": "a rib across the middle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [20, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the rib", "call": { "op": "solid.extrude", "params": { "distance": 8, "operation": "join", "targets": ["Bracket"] } } },
+    { "intent": "its image below", "call": { "op": "execute", "id": "solid.mirror", "params": { "bodies": ["Bracket"], "plane": { "origin": [0, 0, -10], "normal": [0, 0, 1] }, "name": "Lower" } } },
+    { "intent": "nearer", "call": { "op": "amend", "stepId": "$14", "params": { "plane": { "origin": [0, 0, -2], "normal": [0, 0, 1] } } } },
+    { "intent": "both behind the XZ plane", "call": { "op": "execute", "id": "solid.mirror", "params": { "bodies": ["Bracket", "Lower"], "plane": "XZ" } } },
+    { "intent": "no", "call": { "op": "undo" } },
+    { "intent": "yes", "call": { "op": "redo" } },
+    { "intent": "a mirror keeps its operation", "refused": "BadParams", "call": { "op": "amend", "stepId": "$14", "params": { "combine": true } } },
+    { "intent": "a placed component", "call": { "op": "execute", "id": "component.create", "params": { "name": "Part", "transform": [1, 0, 0, 200, 0, 1, 0, 0, 0, 0, 1, 0] } } },
+    { "intent": "a pin's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 0], "diameter": 8 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a pin", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Pin" } } },
+    { "intent": "back to the design", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "the pin across the design's YZ plane", "call": { "op": "execute", "id": "solid.mirror", "params": { "bodies": ["Pin"], "plane": "YZ" } } },
+    { "intent": "move it 10 mm further, a copy", "call": { "op": "execute", "id": "solid.move", "params": { "bodies": ["Pin"], "translate": [10, 0, 0], "copy": true, "name": "Pin beside" } } }
+  ]
+}

@@ -19,6 +19,7 @@ import { SHOW_UNPORTED, unported } from "../unported";
 import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
+import { MirrorBodiesDialog, MoveBodiesDialog } from "./BodyMotionDialogs";
 import { MoveOccurrenceDialog } from "./MoveOccurrenceDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { InsertMeshDialog } from "./InsertMeshDialog";
@@ -1084,6 +1085,8 @@ export function DialogDock() {
     case "interference": return <InterferenceDialog key={gen} d={d} />;
     case "appearance": return <AppearanceDialog key={gen} d={d} />;
     case "moveOccurrence": return <MoveOccurrenceDialog key={gen} d={d} />;
+    case "moveBodies": return <MoveBodiesDialog key={gen} d={d} />;
+    case "mirrorBodies": return <MirrorBodiesDialog key={gen} d={d} />;
     case "updateLinks": return <UpdateLinksDialog key={gen} d={d} />;
   }
 }

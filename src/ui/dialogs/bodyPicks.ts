@@ -1,8 +1,9 @@
 // Body picks into a dialog's body inputs (ui-egui dialogs.rs SelInput with BODIES): Combine's Target Body and Tool Bodies,
-// Extrude's, Pipe's, Sweep's and Coil's Target Bodies. A body clicked in the view or on a browser row goes to the active input; a tool or target
+// Extrude's, Pipe's, Sweep's and Coil's Target Bodies, Move/Copy's and Mirror's Bodies. A body clicked in the view or on a browser row goes to the active input; a tool or target
 // picked again comes out.
 
 import { useStore, type Dialog, type Sel } from "../store";
+import { toggledBody } from "./bodyMotion";
 
 /** Puts `body` into the open dialog's active body input; false when no dialog takes a body now. */
 export function pickBody(body: string): boolean {
@@ -13,6 +14,10 @@ export function pickBody(body: string): boolean {
     if (d.active === "target") s.patchDialog({ target: body, tools: d.tools.filter((t) => t !== body), active: "tools" });
     else if (body === d.target) s.say("Combine: that body is the target; a body cannot be its own tool", true);
     else s.patchDialog({ tools: d.tools.includes(body) ? d.tools.filter((t) => t !== body) : [...d.tools, body] });
+    return true;
+  }
+  if ((d?.kind === "moveBodies" || d?.kind === "mirrorBodies") && d.active === "bodies") {
+    s.patchDialog({ bodies: toggledBody(d, body) });
     return true;
   }
   if (d?.kind === "interference") {
@@ -33,13 +38,13 @@ export function pickBody(body: string): boolean {
 
 /** Whether the open dialog takes bodies from a click now. */
 export function takesBodies(d: Dialog | null): boolean {
-  return d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces) || ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil") && d.pickTargets === true);
+  return d?.kind === "combine" || ((d?.kind === "moveBodies" || d?.kind === "mirrorBodies") && d.active === "bodies") || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces) || ((d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil") && d.pickTargets === true);
 }
 
 /** The bodies the open dialog has picked, lit as a selection. Extrude's Target Bodies only while that input is the one
  *  being picked (dialogs.rs, upstream 0bec5dbbc6): lit the rest of the time, the whole target drew over the sketch being
  *  extruded. */
 export function pickedBodies(d: Dialog | null): Sel[] {
-  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "interference" ? [...d.bodies] : (d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil") && d.operation !== undefined && d.operation !== "new" && d.pickTargets ? (d.targets ?? []) : [];
+  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "interference" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" ? [...d.bodies] : (d?.kind === "extrude" || d?.kind === "pipe" || d?.kind === "sweep" || d?.kind === "coil") && d.operation !== undefined && d.operation !== "new" && d.pickTargets ? (d.targets ?? []) : [];
   return names.map((body) => ({ kind: "body", body }));
 }

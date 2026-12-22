@@ -150,12 +150,12 @@ it is run again after each port and the table moves with it. Every command below
 | Missing | CadQuery | Parts | Families (every part / some) | Edit records | `TODOS.md` priority |
 |---|---|---|---|---|---|
 | `solid.chamfer` | `chamfer` | 5,010 | 64 (5 / 59) | 159 (T4 48, T5 63) | P1 |
-| `solid.move` (whole-part transforms) | `rotate`, `translate` of the result | 0 | – | 115 (T2 103) | P2 |
+| `solid.move` (whole-part transforms; ported 2026-12-22, with five records in the core) | `rotate`, `translate` of the result | 0 | – | 115 (T2 103) | P2 |
 | `solid.coil`, `solid.thread` (a helix) | `makeHelix` and `sweep` | 405 | 4 (2 / 2) | 13 | P2 |
 | `solid.shell` | `shell` | 330 | 2 (2 / 0) | 12 | P2 |
 | `construct.plane.offset`, `.at_angle` | `transformed(offset, rotate)` | 8,283 | 62 | (agents use explicit frames; none blocked) | P2 |
 | twist on `solid.sweep` | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
-| `solid.mirror` (K1 of the extensions plan) | `mirror` of the result | 0 | – | 3 | P3 |
+| `solid.mirror` (K2 of the extensions plan; ported 2026-12-22, with its one record under 200 kB in the core) | `mirror` of the result | 0 | – | 3 | P3 |
 | `solid.box`, `.cylinder`, `.sphere`, `.torus` | `box`, `cylinder`, `sphere`, `makeTorus` | 11,431 | 74 | (a sketch and an extrude or revolve do it; none blocked) | P3 |
 
 A method name says nothing about its arguments. Those checked: `taper=` (311 parts), `both=True` (1,003, symmetric),
@@ -169,7 +169,8 @@ and slots (T4) and rotations (T2, 98 of 104).
 
 For each case, on the original and on the edited design:
 
-1. **Solid gate.** `inspect.measure` answers one body, `closed`, with a volume above zero.
+1. **Solid gate.** `inspect.measure` answers one body, `closed`, with a volume above zero. An edit that copies the part
+   beside itself without touching it leaves that body in as many separate solids as `case.json` says (`pieces`, 2026-12-22).
 2. **Measures.** Volume and area within a relative 1e-6 of the reference STEP's, bounding box within 1e-4 mm. Both
    sides are OCCT, so the same geometry made two ways agrees far closer than that. *(Set by B1, 2026-12-22)* **1e-8
    relative and 1e-6 mm**: the 20 shapes of the first ten cases agree within 9e-12 and 1e-7 mm. A case never gets a
@@ -265,7 +266,7 @@ coil springs, a spline hub, a propeller, a cotter pin) did not finish one within
 | B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), the optional lane `scripts/test.sh --bench`, `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | **done 2026-12-22**; `selection.md` lists all 748 records, candidates by their method names, 39 dropped with a reason |
 | B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | **done 2026-12-22**: nine in the core, one optional |
 | B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | **done 2026-12-22**: T1 two, T3 four, T4 four |
-| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit; `solid.chamfer` added eight cases 2026-12-22 (four in the core), `solid.coil` two (optional) |
+| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit; `solid.chamfer` added eight cases 2026-12-22 (four in the core), `solid.move` and `solid.mirror` six the same day (T2), `solid.coil` two (optional) |
 | B4 The agent benchmark | the eval of the agent-interface plan on this corpus, by its own preregistered plan: tasks (edit a part by its instruction; build a part from its four views), scored by BenchCAD's normalised IoU so numbers compare, by checks 1 to 4, and by check 6 for the silent damage rate; the same model writing CadQuery in BenchCAD's harness on the same records as the baseline; tokens and rounds per task | B2 | postponed (decision 4) |
 | B5 BenchCAD 2.x | an adapter that lets an agent drive `nuocad-mcp` inside BenchCAD 2.x's sandbox and hand in `file.export_step`'s files; run on the Public set from a download outside the checkout, results kept out of the repository | B4 | dropped (decision 2) |
 

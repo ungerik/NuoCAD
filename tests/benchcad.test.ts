@@ -120,6 +120,9 @@ describe("the BenchCAD scorer", () => {
       return k;
     };
     const bytes = new Uint8Array();
+    // A case may say its part is several solids: exactly so many, and apart (two in one place join to one).
+    expect(() => readReference(reading(1, 0), bytes, 2)).toThrow(/1 bodies and 0 loose.*not 2 solids/);
+    expect(() => readReference(reading(2, 0), bytes, 2)).toThrow(/2 solids join to 1/);
     expect(readReference(reading(1, 0), bytes).measures.volume_mm3).toBeCloseTo(1000, 6);
     expect(() => readReference(reading(2, 0), bytes)).toThrow(/2 bodies and 0 loose/);
     expect(() => readReference(reading(0, 3), bytes)).toThrow(/0 bodies and 3 loose/);

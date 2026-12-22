@@ -193,8 +193,11 @@ export interface Rebinding {
   readonly current: () => ReadonlyMap<string, readonly StepPart[]>;
   /** The copy's step a reference to `producer` (naming `role`, when it does) is to be found on, and the copy's maker of
    *  the body it names, or undefined to leave the reference as it is: a frozen body's import for a producer outside the
-   *  copy, a copied producer whose role names the frozen body's faces by the original's ids. */
-  readonly target: (producer: string, role: string | undefined, part: StepPart | undefined) => { readonly step: string; readonly maker: string } | undefined;
+   *  copy, a copied producer whose role names the frozen body's faces by the original's ids. `before`, for a frozen body:
+   *  the log place it was frozen at, whose moves (solid.move) since the producer the original's part is read after. */
+  readonly target: (producer: string, role: string | undefined, part: StepPart | undefined) => { readonly step: string; readonly maker: string; readonly before?: number } | undefined;
+  /** An original's part where the in-place moves of its body before log place `before` carried it (Replayer.partAt). */
+  readonly placed: (part: StepPart, before: number) => StepPart;
   readonly reads: SnapshotReads;
   readonly labelOf: (id: string) => string;
   /** Each original producer a reference was rebound from. */
@@ -245,6 +248,7 @@ export function rebindRefs(v: unknown, r: Rebinding): { value: unknown } | { err
       return o;
     }
     const there = r.current().get(to.step)?.find((x) => x.maker === to.maker);
+    if (to.before !== undefined) part = r.placed(part, to.before);
     let found: string | undefined;
     if (there && kind === "faces") {
       const info = part.topology.faces.find((f) => (role !== undefined ? f.role === role : f.index === index))!;

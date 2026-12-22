@@ -14,9 +14,8 @@ import type { BodyView } from "../../runtime/protocol";
 import { breakLinks, cancelSketch, createSketchOn, defaultRegions, disabledReason, finishSketch, lastCommand, repeatLast, start } from "../actions";
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
-import { applyPoint } from "../../geom/placement";
-import { dialogComponent, intoBody, pickFrames } from "../dialogs/frames";
-import { coilFromWall, onThreadWall, threadPick } from "../dialogs/helixCalls";
+import { dialogComponent, pickFrames } from "../dialogs/frames";
+import { coilFromWall, threadClick } from "../dialogs/helixCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -82,6 +81,7 @@ import { previewLooks, type BodyLook } from "./previewLook";
 import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
+import type { MirrorBodiesState, MoveBodiesState } from "../dialogs/bodyMotion";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 import { EvidenceOverlay } from "./EvidenceOverlay";
 import { convertMesh, meshFaceRefusal } from "../meshPick";
@@ -165,6 +165,8 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
+    : s.dialog?.kind === "moveBodies" && s.dialog.active === "about" ? ["edge", "face"]
+    : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["face"]
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
@@ -236,7 +238,11 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     s.patchDialog({ edges });
     return;
   }
-  if (d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces)) {
+  if ((d?.kind === "moveBodies" && d.active === "about") || (d?.kind === "mirrorBodies" && d.active === "plane")) {
+    if (p?.sel.kind === "face" || p?.sel.kind === "edge") pickMotionRef(d, p.sel);
+    return;
+  }
+  if (d?.kind === "combine" || d?.kind === "moveBodies" || d?.kind === "mirrorBodies" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces)) {
     if (p?.sel.kind === "body") pickBody(p.sel.body);
     return;
   }
@@ -258,6 +264,18 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   if (d) return;
   if (!p) return s.select(null);
   s.select(p.sel, toggle ? "toggle" : "replace");
+}
+
+/** A move's axis line or a mirror's plane, picked: an edge or face by its step and role. An edge or face of the wrong shape
+ *  is refused by the call the preview runs, in its words. */
+export function pickMotionRef(d: MoveBodiesState | MirrorBodiesState, sel: { readonly kind: "face" | "edge"; readonly body: string; readonly index: number }): void {
+  const s = useStore.getState();
+  const label = d.kind === "moveBodies" ? "Move/Copy" : "Mirror";
+  const edge = sel.kind === "edge" ? s.snapshot?.bodies.find((b) => b.name === sel.body)?.edges[sel.index] : undefined;
+  const found = sel.kind === "face" ? faceRef(sel.body, sel.index) : edge?.ref ? { ref: edge.ref, label: edge.label } : null;
+  if (!found) return s.say(meshFaceRefusal(label, sel.body) ?? `${label}: this ${sel.kind} has no stable reference yet (its step does not name it by a role)`, true);
+  if (d.kind === "moveBodies") s.patchDialog({ about: { ref: sel.kind === "face" ? { face: found.ref } : { edge: found.ref }, label: found.label } });
+  else s.patchDialog({ plane: { value: { face: found.ref }, label: found.label } });
 }
 
 /** An item picked into the Intersect dialog, or taken out when it is there (dialogs.rs selection inputs toggle). */
@@ -539,7 +557,7 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "interference") return pickedBodies(dialog);
+    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "interference") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave" || dialog?.kind === "thread") {
       // The Target Face, or a thread's, found again on its body by its reference.
       const f = dialog.face?.ref;
@@ -804,13 +822,11 @@ export function Viewport() {
         const wall = view?.faces[sel.index]?.wall;
         const snap = s.snapshot;
         if (!snap || !view) return;
-        const frames = pickFrames(snap, view, dialogComponent(snap, dlg.editing));
-        if (dlg.kind === "coil") return wall ? s.patchDialog(coilFromWall(view.name, wall, frames)) : s.say("Coil: this face is not round; pick the wall of a shaft or a hole, or choose an axis", true);
+        if (dlg.kind === "coil") return wall ? s.patchDialog(coilFromWall(view.name, wall, pickFrames(snap, view, dialogComponent(snap, dlg.editing)))) : s.say("Coil: this face is not round; pick the wall of a shaft or a hole, or choose an axis", true);
         const face = faceRef(sel.body, sel.index);
         if (!wall) return s.say(meshFaceRefusal("Thread", sel.body) ?? "Thread needs the round wall of a hole or shaft; for a threaded hole in this face, use Hole with a thread.", true);
         if (!face) return s.say("Thread: this face has no stable reference yet (its step does not name it by a role)", true);
-        const threaded = snap.state.threads?.some((t) => t.step === dlg.editing && onThreadWall(t, view.name, wall, s.meshes.get(view.meshId), sel.index, intoBody(snap, view))) ?? false;
-        const picked = threadPick(dlg, face, applyPoint(frames.read, [p.point.x, p.point.y, p.point.z]), snap.steps, threaded);
+        const picked = threadClick(dlg, snap, view, sel.index, face, s.meshes.get(view.meshId), [p.point.x, p.point.y, p.point.z]);
         if (typeof picked === "string") s.say(picked, true);
         else s.patchDialog(picked);
         return;

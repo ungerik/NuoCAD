@@ -44,4 +44,5 @@ The first seven fields are BenchCAD's. NuoCAD's own, all optional:
 | `lost_faces` | The faces the edit takes away, as `$<n>:<role>` (`$<n>`: the call that made the step). Every other named face must keep its name. |
 | `asks` | The intents of the steps that ask during the edit because it orphaned what they refer to. The edit answers them with `resolve`. |
 | `left_asking` | Those that still ask at the end. |
+| `pieces` | How many separate solids the edited part is, for a copy that stands beside the part without touching it; 1 when absent. The calls join them into one body. |
 | `loosened` | `{ "why": …, "relative", "mm", "iou": "points" or a number }`: a looser tolerance than the other cases get, and always why. `"iou": "points"` compares by sample points where OCCT's booleans fail on the pair. A number instead of `"points"` is the least IoU those points must give, for a thin part whose two meshes differ. `"counts": { "orig": [faces, edges], "gt": [faces, edges] }` are NuoCAD's own where it splits a wall the reference holds in one. |

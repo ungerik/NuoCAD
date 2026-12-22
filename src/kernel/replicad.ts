@@ -38,7 +38,7 @@ import {
   Vector,
   type Shape3D,
 } from "replicad";
-import { IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
+import { applyPoint, determinant, IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type ScrewWall } from "./helix.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
@@ -863,6 +863,7 @@ export class ReplicadKernel implements GeometryKernel {
   transform(body: Body, m: readonly number[]): Body {
     refuseIfTrapped("transform");
     if (m.length !== 12 || !m.every(Number.isFinite)) throw new KernelFailure("transform", "the matrix must be 12 finite numbers", JSON.stringify(m));
+    if (isMeshBody(body)) return meshBody(mapMesh(body.mesh, (x, y, z) => applyPoint(m, [x, y, z]), determinant(m) < 0));
     const o = getOC() as unknown as OcTransform;
     const trsf = new o.gp_Trsf();
     try {

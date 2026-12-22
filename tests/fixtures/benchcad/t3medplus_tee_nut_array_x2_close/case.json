@@ -1,0 +1,11 @@
+{
+  "record_id": "t3medplus_tee_nut_array_x2_close",
+  "family": "tee_nut",
+  "standard": null,
+  "category": "T1",
+  "edit_type": "array",
+  "instruction": "Make a side-by-side pair of the part by copying it 25 mm along +X and uniting with the original.",
+  "iou": 0.052572,
+  "edit_from": 12,
+  "pieces": 2
+}

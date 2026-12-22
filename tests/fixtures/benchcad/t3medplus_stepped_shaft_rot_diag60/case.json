@@ -1,0 +1,10 @@
+{
+  "record_id": "t3medplus_stepped_shaft_rot_diag60",
+  "family": "stepped_shaft",
+  "standard": null,
+  "category": "T2",
+  "edit_type": "rotate",
+  "instruction": "Rotate the entire part by 60 degrees about the axis (1, 0, 1).",
+  "iou": 0.302353,
+  "edit_from": 8
+}

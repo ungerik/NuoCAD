@@ -43,6 +43,9 @@ export interface Case {
   /** The named faces of the original the edit takes away: `<step>:<role>`, a step as `$<n>`, the call that made it. Every
    *  other face must keep its name. */
   readonly lost_faces?: readonly string[];
+  /** How many solids the edited part is, when they stand apart (the part copied beside itself): one unless the case says
+   *  so. The design still holds them as one body. */
+  readonly pieces?: number;
   /** A looser comparison than the others get, and why. */
   readonly loosened?: {
     readonly why: string;
@@ -74,7 +77,7 @@ export const casesIn = (dir: string): string[] =>
 export const recordingOf = (dir: string, id: string): string => path.join(dir, `${PREFIX}${id}.nuocad`);
 
 export const readCase = (id: string): Case => JSON.parse(fs.readFileSync(path.join(FIXTURES, id, "case.json"), "utf8")) as Case;
-const referenceOf = (id: string, which: "orig" | "gt") => readReference(kernel, new Uint8Array(fs.readFileSync(path.join(FIXTURES, id, `${which}.step`))));
+const referenceOf = (id: string, which: "orig" | "gt") => readReference(kernel, new Uint8Array(fs.readFileSync(path.join(FIXTURES, id, `${which}.step`))), which === "gt" ? (readCase(id).pieces ?? 1) : 1);
 
 /** A recording's design after some of its calls. */
 interface Built {
@@ -90,8 +93,8 @@ const STEP_ID = "[0-9A-Z]{26}";
 /** A position number in a role, alone or inside another (`blend(face:3|…)`): POSITIONAL_ROLE of src/ops/cadops.ts. */
 const POSITIONAL = /(^|[:|(])(face|edge|vertex):\d+(?=$|[|)#])/;
 /** A face's lasting name: the step that made its body, and its role on it. A later step that keeps the face reports it as
- *  its own: a boolean with the maker in the role (`<maker>:top`), a fillet or chamfer of a body no boolean changed with
- *  the plain role (`top`). Null for a role that counts by position, which names nothing. */
+ *  its own: a boolean with the maker in the role (`<maker>:top`), a move, or a fillet or chamfer of a body no boolean
+ *  changed, with the plain role (`top`). Null for a role that counts by position, which names nothing. */
 function faceName(maker: string, role: string | undefined): string | null {
   if (role === undefined || POSITIONAL.test(role)) return null;
   return new RegExp(`^${STEP_ID}:`).test(role) ? role : `${maker}:${role}`;
