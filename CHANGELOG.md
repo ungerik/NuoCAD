@@ -4,7 +4,16 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Coils and screw threads, ported from b01cd951 (2026-12-22)
+## v0.3.0 (2026-12-22): coils and screw threads
+
+- **Modeling:** springs, worms and helical grooves, of a wire or of a shape drawn in a sketch, and screw threads on shafts
+  and in holes, shown as a note on the part or really cut.
+- **Fixed:** cuts by a tool wholly inside some bodies were refused or skipped, and some features kept their old result
+  when another component moved.
+
+Everything between this heading and `v0.2.0` is in this release.
+
+### Coils and screw threads, ported from b01cd951 (2026-12-22)
 
 Springs, worms and real screw threads. Ported from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features_more.rs`
 coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against the volumes upstream's own kernel cases record.
