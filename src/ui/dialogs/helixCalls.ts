@@ -125,11 +125,13 @@ export function newThreadDialog(over: Partial<Omit<ThreadDialogState, "kind">> =
 
 /** A round face clicked in the Thread dialog: the face, and the point that says which end a thread starts from. In Edit
  *  Thread a body's faces are named by its last step, the thread itself or a later one, which the thread can't name: a
- *  click on the wall it runs on keeps the face it has, one on another wall is refused (the string). */
-export function threadPick(d: ThreadDialogState, face: NonNullable<ThreadDialogState["face"]>, from: V3, steps: readonly Pick<StepParams, "stepId">[]): Partial<ThreadDialogState> | string {
+ *  click on the wall it runs on keeps the face it has (or had, when the field was cleared), one on another wall is
+ *  refused (the string). */
+export function threadPick(d: ThreadDialogState, face: NonNullable<ThreadDialogState["face"]>, from: V3, steps: readonly Pick<StepParams, "stepId" | "params">[]): Partial<ThreadDialogState> | string {
   const at = (id: string) => steps.findIndex((s) => s.stepId === id);
-  if (!d.editing || !d.face || at(face.ref.step) < at(d.editing)) return { face, from };
-  return wallName(face.ref) === wallName(d.face.ref) ? { from } : "Thread: this face is named by the thread being edited or by a later step; click the wall the thread runs on, or delete the thread and make one on this wall";
+  if (!d.editing || at(face.ref.step) < at(d.editing)) return { face, from };
+  const own = d.face ?? threadDialogFromParams(d.editing, steps[at(d.editing)]?.params ?? {}).face;
+  return own && wallName(face.ref) === wallName(own.ref) ? { face: own, from } : "Thread: this face is named by the thread being edited or by a later step; click the wall the thread runs on, or delete the thread and make one on this wall";
 }
 
 /** A wall by the step and role it was made with, without the number that tells apart the pieces it was cut into: a role

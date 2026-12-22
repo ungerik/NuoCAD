@@ -175,7 +175,10 @@ describe("the Thread dialog", () => {
     const wall = snapshot().bodies[0]!.faces.findIndex((f) => f.wall && f.ref!.role!.includes("side:"));
     expect(snapshot().bodies[0]!.faces[wall]!.ref!.step).toBe(step);
     const picked = clicked("Rod", wall, [5, 0, 28]);
-    expect(picked).toEqual({ from: [5, 0, 28] });
+    expect(picked).toEqual({ face: dialog("thread").face, from: [5, 0, 28] });
+    // The same after the field was cleared.
+    patch({ face: null, from: null });
+    expect(clicked("Rod", wall, [5, 0, 28])).toEqual(picked);
     patch(picked as Partial<Dialog>);
     const call = threadCall(dialog("thread")) as OpCall;
     expect(call).toMatchObject({ op: "amend", params: { face: recorded, from: [5, 0, 28], length: 6 } });
