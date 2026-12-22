@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import { disabledReason, lastCommand, start } from "../src/ui/actions.js";
 import { COMMANDS, IMPLEMENTED } from "../src/ui/commands.js";
 import { pickBody, takesBodies } from "../src/ui/dialogs/bodyPicks.js";
-import { holeCall, newHoleDialog } from "../src/ui/dialogs/calls.js";
-import { coilCall, coilFromWall, threadCall } from "../src/ui/dialogs/helixCalls.js";
+import { holeCall, holeDialogFromParams, newHoleDialog } from "../src/ui/dialogs/calls.js";
+import { coilCall, coilFromWall, threadCall, threadDialogFromParams } from "../src/ui/dialogs/helixCalls.js";
 import { CoilDialog, ThreadDialog } from "../src/ui/dialogs/HelixDialogs.js";
 import { dialogOf } from "../src/runtime/demo-track.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -94,10 +94,26 @@ describe("the Coil dialog", () => {
     const call = coilCall(dialog("coil")) as OpCall;
     expect((call as { params: object }).params).toMatchObject({ operation: "cut", targets: ["Rod"] });
     const before = volume("Rod");
-    await mutated(call, "a groove");
+    const step = (await mutated(call, "a groove")).feature;
     expect(volume("Rod")).toBeLessThan(before - 30);
     // A demo shows the same dialog from the call.
     expect(dialogFields(dialogOf(call)!)).toContainEqual(["Operation", "Cut"]);
+
+    // Edit Coil keeps the cut and shows its target by the name it has now. Height and Pitch give the turns: 8 mm at 4 mm a
+    // turn are the same two, and the revolutions it was made with go.
+    await mutated({ op: "amend", stepId: snapshot().steps.find((x) => x.command === "solid.extrude")!.stepId, params: { name: "Bar" } }, "another name");
+    const grooved = volume("Bar");
+    await editFeature(step);
+    expect(dialog("coil")).toMatchObject({ sizeBy: "pitch", operation: "cut", targets: ["Bar"], editing: step });
+    patch({ sizeBy: "height_pitch", height: "4 mm * 2" });
+    const edit = coilCall(dialog("coil")) as OpCall;
+    expect(edit).toMatchObject({ op: "amend", stepId: step, params: { revolutions: null, height: "4 mm * 2", pitch: 4, operation: "cut", targets: ["Bar"] } });
+    await mutated(edit, "the same groove by its height");
+    expect(volume("Bar")).toBeCloseTo(grooved, 6);
+    await editFeature(step);
+    expect(dialog("coil")).toMatchObject({ sizeBy: "height_pitch", height: "4 mm * 2", pitch: "4 mm" });
+    patch({ base: ["0", "width", "0"] });
+    expect(coilCall(dialog("coil"))).toMatch(/Base X, Y and Z must be lengths/);
   });
 });
 
@@ -132,10 +148,30 @@ describe("the Thread dialog", () => {
     expect(snapshot().state.threads).toMatchObject([{ modeled: true, designation: "M10-LH" }]);
   });
 
+  it("splits a designation an agent wrote into its fields, and sends what the fields hold", () => {
+    // solid.thread takes the class and the hand after the size; the dialog has a field for each, and OK without a change
+    // sends the same thread by them.
+    const face = { step: "e1", role: "side:c1" };
+    const d = threadDialogFromParams("t1", { face, designation: "M10x1-6g-LH", length: 6, offset: 2, from: { x: 5, y: 0, z: 28 } });
+    expect(d).toMatchObject({ series: "iso_metric_fine", size: "M10x1", threadClass: "6g", hand: "left", extent: "length", length: "6 mm", offset: "2 mm", from: [5, 0, 28], editing: "t1" });
+    expect(threadCall(d)).toMatchObject({ op: "amend", stepId: "t1", params: { face, designation: "M10x1", class: "6g", hand: "left", length: 6, offset: 2, from: [5, 0, 28], series: null, modeled: null } });
+    expect(threadCall({ ...d, offset: "-1" })).toMatch(/Offset must be a length of 0 or more/);
+    expect(threadCall({ ...d, length: "0" })).toMatch(/Length must be a positive length/);
+    // The size that fits, in a series that is not the default one: the series goes with the call, a class of no size does
+    // not, nor the point clicked, as a thread over the whole face starts from neither end.
+    const { editing: _, ...made } = d;
+    expect(threadCall({ ...made, series: "unc", size: "", hand: "right", extent: "full", offset: "" })).toEqual({ op: "execute", id: "solid.thread", params: { face, series: "unc" } });
+  });
+
   it("the Hole dialog models a tapped hole's thread, without a class", () => {
     const d = newHoleDialog({ position: [0, 0, 0], tapType: "tapped", modeled: true });
     expect((holeCall(d) as { params: object }).params).toMatchObject({ thread: "M8", modeled: true });
     expect((holeCall(d) as { params: object }).params).not.toHaveProperty("thread_class");
     expect((holeCall({ ...d, modeled: false, editing: "s1" }) as { params: object }).params).toMatchObject({ modeled: null, thread_class: "6H" });
+    // Edit Hole on a modeled one shows it modeled and sends it so again: OK without a change keeps the groove.
+    const edited = holeDialogFromParams("s1", { position: [0, 0, 0], thread: "M8", modeled: true });
+    expect(edited).toMatchObject({ tapType: "tapped", thread: "M8", modeled: true });
+    expect(holeCall(edited)).toMatchObject({ op: "amend", stepId: "s1", params: { thread: "M8", modeled: true, thread_class: null } });
+    expect(holeDialogFromParams("s1", { position: [0, 0, 0], thread: "M8" }).modeled).toBe(false);
   });
 });

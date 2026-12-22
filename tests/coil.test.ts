@@ -43,6 +43,12 @@ describe("solid.coil makes a body", () => {
     expect(rel(a.volume_mm3!, Math.PI * 2.25 * 2 * Math.PI * 10 * 2)).toBeLessThan(1e-6);
     for (const p of [{ height: 10, pitch: 5 }, { revolutions: "1 + 1", height: "1 cm" }, { revolutions: 2, height: 13, height_measure: "overall" }] as Partial<CoilParams>[]) expect(rel(volume(p).volume_mm3!, a.volume_mm3!)).toBeLessThan(1e-9);
     expectClose([a.bbox.min[2], a.bbox.max[2]], [-1.5, 11.5], 1e-3);
+    // Ends square to the wire lean with it, so they reach less far along the axis: by the pitch and by the diameter the
+    // section's middle runs on. The coil is as tall as asked all the same.
+    for (const p of [{ section_position: "center" }, { section: "square", section_position: "inside" }, { section: "triangle", section_position: "outside" }] as Partial<CoilParams>[]) {
+      const { bbox } = volume({ height: 20, pitch: 12, height_measure: "overall", end_cut: "square", ...p });
+      expectClose(bbox.max[2] - bbox.min[2], 20, 1e-5);
+    }
   });
 
   it("stands on its base along any axis, and winds down for a negative pitch or a reversed axis", () => {
@@ -105,6 +111,26 @@ describe("solid.coil on the bodies there are", () => {
   });
 });
 
+describe("solid.coil amends refused", () => {
+  // As a pipe's: landed, each of these would fail the coil's step on replay and take its body away.
+  it("to a body no one holds, one made after it, a name another body holds or no name, leaving the coil as it was", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const c = must(coil(ops, { diameter: 20, section_size: 2, revolutions: 2, pitch: 4, name: "Spring" }));
+    box(ops, { p0: [100, 0], p1: [110, 10], name: "Later" });
+    const rev = ops.getState().revision;
+    for (const [change, why] of [
+      [{ operation: "join", targets: ["Nope"] }, /\/targets\/0 must be a body of the design/],
+      [{ operation: "join", targets: ["Later"] }, /a body made before step/],
+      [{ name: "Later" }, /a name no other body uses/],
+      [{ name: null }, /a body keeps a name/],
+    ] as const) expect(refused(ops.amend(c.feature!, change, meta(ops, "a wrong amend")), "BadParams").what).toMatch(why);
+    expect(ops.getState().revision).toBe(rev);
+    expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Later", "Spring"]);
+    // The wire's section times the circle its middle runs, twice round (Pappus).
+    expect(rel(measured(ops, "Spring").volume_mm3!, Math.PI * 2 * Math.PI * 10 * 2)).toBeLessThan(1e-6);
+  });
+});
+
 describe("solid.coil refuses what it cannot make", () => {
   const p: CoilParams = { diameter: 20, section_size: 2, revolutions: 2, pitch: 4 };
   it.each([
@@ -114,6 +140,10 @@ describe("solid.coil refuses what it cannot make", () => {
     ["too many turns", { revolutions: 201 }, /at most 200 turns/],
     ["too many turns for a boolean", { revolutions: 101, operation: "cut" }, /at most 100 turns/],
     ["no turns", { revolutions: 0 }, /more than 0 revolutions/],
+    ["a height and a pitch that wind apart", { revolutions: undefined, height: 8, pitch: -4 }, /height and pitch wind the same way/],
+    ["an overall height no larger than the wire", { revolutions: undefined, height: 2, height_measure: "overall" }, /more than the section's own size/],
+    ["a height's measure without a height", { height_measure: "overall" }, /absent without height/],
+    ["an overall height of square ends without the pitch", { pitch: undefined, height: 9, height_measure: "overall", end_cut: "square" }, /give pitch instead of revolutions/],
     ["an unknown section", { section: "hexagon" }, /circular, square or triangle/],
     ["the older name of revolutions", { turns: 3 }, /give the number of turns as revolutions/],
     ["a sketch's profile", { sketch: "Sketch1" }, /not ported yet/],

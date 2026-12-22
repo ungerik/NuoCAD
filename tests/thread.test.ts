@@ -120,6 +120,25 @@ describe("a modelled thread", () => {
     expect(ops.getState().threads![0]!.drill_diameter).toBeCloseTo(8.376, 3);
   });
 
+  it("in a blind hole, clear of its flat bottom, or cut down to it with to_bottom", () => {
+    // By ISO 68-1 for M10 × 1.5: the groove runs from the minor radius, 3P/4 wide, out to the major one, P/8 wide, and
+    // takes its section times the way of its centroid a turn (Pappus).
+    const P = 1.5, minor = 10 - 1.25 * Math.cos(Math.PI / 6) * P, depth = 5 - minor / 2, wide = (3 * P) / 4, root = P / 8;
+    const turn = 2 * Math.PI * (minor / 2 + (depth * (wide + 2 * root)) / (3 * (wide + root))) * ((wide + root) / 2) * depth;
+    const cut = (more: Partial<ThreadParams>) => {
+      const ops = new PilotCadOps(kernel, solver);
+      const face = bore(ops, minor, 4 * P);
+      const before = measured(ops).volume_mm3!;
+      must(thread(ops, { face, designation: "M10", modeled: true, ...more }));
+      expectClose(measured(ops).bbox.min, [0, 0, 0], 1e-6);
+      return before - measured(ops).volume_mm3!;
+    };
+    expect(cut({ to_bottom: true })).toBeCloseTo(4 * turn, 2);
+    // Without it the groove's middle starts half the tool's width above the bottom; the tool reaches P/10 into the hole.
+    const clear = wide / 2 + (P / 10) * Math.tan(Math.PI / 6);
+    expect(cut({})).toBeCloseTo((4 - clear / P) * turn, 2);
+  });
+
   it("a pipe thread, by its own flanks", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(thread(ops, { face: shaft(ops, 10.4775, 10.885714285714286), designation: "G 1/2", modeled: true }));
@@ -262,6 +281,41 @@ describe("solid.thread refuses", () => {
     const outer = shaft(pipe, 5, 20);
     must(pipe.solid.hole({ position: [0, 0, 20], direction: [0, 0, -1], diameter: 8.4 }, meta(pipe, "a bore")));
     no(thread(pipe, { face: outer, designation: "M10", modeled: true }), /would cut through the wall: make the bore less than 8.376 mm across/);
+
+    // From the inside too: the groove of an M10 in a bore reaches its major diameter, past a 9.8 mm sleeve's outside.
+    const sleeve = new PilotCadOps(kernel, solver);
+    shaft(sleeve, 4.9, 10);
+    const bored = must(sleeve.solid.hole({ position: [0, 0, 10], direction: [0, 0, -1], diameter: 8.5 }, meta(sleeve, "a bore")));
+    const inner = { step: bored.feature!, role: bored.faces!.map((f) => f.role).find((x) => x.endsWith(":bore"))! };
+    no(thread(sleeve, { face: inner, designation: "M10", modeled: true }), /would cut through the wall: make the body more than 10 mm across/);
+    must(thread(sleeve, { face: inner, designation: "M10" }));
+  });
+
+  it("a class no shaft has, and a designation another field contradicts", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 4, 20);
+    // ISO 965-1: the pitch diameter's grade and the crest's, in one tolerance position; one alone when they are equal.
+    must(thread(ops, { face, designation: "M8", class: "5g6g" }));
+    expect(ops.getState().threads).toMatchObject([{ designation: "M8-5g6g", class: "5g6g" }]);
+    must(ops.undo(meta(ops, "no thread")));
+    no(thread(ops, { face, designation: "M8", class: "6g6g" }), /ISO metric shaft's class/);
+    no(thread(ops, { face, designation: "M8-6g", class: "4h" }), /writes class 6g/);
+    no(thread(ops, { face, designation: "M8-LH", hand: "right" }), /is a left-hand thread/);
+    no(thread(ops, { face, designation: "M8", series: "UNC" }), /not UNC/);
+    no(thread(ops, { face, class: "6g" }), /absent without designation/);
+    no(thread(ops, { face, extent: "full", length: 3 }), /absent with extent full/);
+    no(thread(ops, { face, designation: "R 1/8" }), /a taper thread, which is not ported yet; `G 1\/8` is the parallel one/);
+    expect(ops.getState().threads ?? []).toEqual([]);
+
+    // ASME B1.1: A is a shaft's class, B a hole's. A quarter inch is 6.35 mm.
+    const inch = new PilotCadOps(kernel, solver);
+    const quarter = shaft(inch, 3.175, 20);
+    no(thread(inch, { face: quarter, designation: "1/4-20 UNC", class: "2B" }), /1A, 2A or 3A \(ASME B1.1\).*2B is for a hole/);
+    must(thread(inch, { face: quarter, designation: "1/4-20 UNC-2A" }));
+    expect(inch.getState().threads).toMatchObject([{ designation: "1/4-20 UNC-2A", class: "2A", series: "unc", major_diameter: 6.35, pitch: 1.27 }]);
+
+    const pin = new PilotCadOps(kernel, solver);
+    no(thread(pin, { face: shaft(pin, 0.2, 5) }), /no ISO metric coarse thread fits a 0.4 mm shaft/);
   });
 
   it("more turns than a boolean can cut in time", () => {

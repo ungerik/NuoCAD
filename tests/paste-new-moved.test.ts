@@ -1149,6 +1149,37 @@ describe("Paste New of moved work (PN5): outside changes brought into the copy",
     expectMovedCopy(ops, "Plate", "Plate (2)", [0, 80, 0]);
   });
 
+  // A square groove wound half a turn about the plate's edge at x 50, from 60° to 240° as the root sees it: the 150° past
+  // 90° lie in the plate, and take the section's area times the arc its middle runs (Pappus), whatever the pitch. The
+  // part stands a quarter turn about Z, so in the copy the same groove starts at 60 − 90 = −30° about (20, 0): with the
+  // root's angle or base kept there, it would cut another volume.
+  it("brings a coil's cut into the copy of a turned part with its start angle turned", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const part = must(ops.component.create({ name: "RotatedPart" }, meta(ops, "a part"))).component!;
+    must(ops.occurrence.move({ occurrence: "RotatedPart:1", translate: [50, 0, 0], axis: [0, 0, 1], angle: 90, move_grounded: true }, meta(ops, "turned and moved")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "the plate's outline")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [40, 20] }, meta(ops, "40 by 20")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, name: "Plate" }, meta(ops, "the plate")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    must(ops.solid.coil({ base: [50, 20, 4], diameter: 10, section: "square", section_size: 2, revolutions: 0.5, pitch: 4, start_angle: 60, operation: "cut", targets: ["Plate"] }, meta(ops, "a groove from the root")));
+    const grooved = 40 * 20 * 10 - 2 * 2 * 5 * ((150 * Math.PI) / 180);
+    expectClose(world(ops, "Plate").volume_mm3!, grooved, 1e-6);
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 80, 0] }, meta(ops, "a copy")));
+    const copy = pasted.component!;
+    expectClose(world(ops, "Plate (2)").volume_mm3!, grooved, 1e-6);
+    expect(pasted.frozen_bodies).toEqual([]);
+    expectMovedCopy(ops, "Plate", "Plate (2)", [0, 80, 0]);
+    const coil = stepIn(ops, "solid.coil", copy);
+    expectClose(coil.params["base"] as number[], [20, 0, 4], 1e-9);
+    expectClose(coil.params["axis"] as number[], [0, 0, 1], 1e-9);
+    expectClose(coil.params["start_angle"] as number, -30, 1e-9);
+    // A quarter turn less ends it at 150°: 60° of it are left in the copy's plate, and the original keeps its own.
+    must(ops.amend(coil.stepId, { revolutions: 0.25 }, meta(ops, "a shorter groove in the copy")));
+    expectClose(world(ops, "Plate (2)").volume_mm3!, 40 * 20 * 10 - 2 * 2 * 5 * (Math.PI / 3), 1e-6);
+    expectClose(world(ops, "Plate").volume_mm3!, grooved, 1e-6);
+  });
+
   // Value: protects=upstream's frozen retry (build_to_retried, cc 737-757): when the copy with a brought step does not
   // build (here the kernel's revolve, which shapes the brought hole's tool, made to fail for the copy's new hole), the
   // copy is made again with every brought step frozen, so the paste still lands, the plate frozen after the hole as PN4

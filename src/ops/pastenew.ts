@@ -618,19 +618,14 @@ function bringModeOf(s: FoldedStep): BringMode | null {
     case "solid.hole": return p["to"] !== undefined && p["to"] !== null ? "identity" : "component";
     case "solid.extrude":
     case "solid.pipe":
-    case "solid.sweep": {
+    case "solid.sweep":
+    case "solid.coil": {
       const op = p["operation"];
       if (op !== "join" && op !== "cut" && op !== "intersect") return null;
       const to = p["to"];
       // NuoCAD records the frame of a To face or corner of another component (`to_placement`): one is brought only
       // within one frame.
       return to !== undefined && to !== null && typeof to === "object" && !Array.isArray(to) && !("point" in to) ? "identity" : "component";
-    }
-    case "solid.coil": {
-      const op = p["operation"];
-      if (op !== "join" && op !== "cut" && op !== "intersect") return null;
-      // A turned frame changes the start angle (movedCoil), which an expression is not rewritten for.
-      return typeof p["start_angle"] === "string" ? "identity" : "component";
     }
     default: return null;
   }

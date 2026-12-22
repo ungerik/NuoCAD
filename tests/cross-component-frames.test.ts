@@ -138,6 +138,22 @@ describe("frames across components (A2 stage 1, live)", () => {
     expectBox(ops, "Housing", [100, 0, 0], [120, 20, 10]);
   });
 
+  it("cuts a modeled thread from the root into a turned component's body, along the body's own axis", () => {
+    // The motor is turned a quarter about X, so its top faces −y in the root: the hole goes in along +y there, and down
+    // the housing's own z. By ISO 68-1 an M8 is drilled at its minor diameter, 6.646835 mm, and its groove takes 8.32555
+    // mm³ a turn (as in tests/thread.test.ts): eight turns through 10 mm.
+    const { ops } = movedMotor();
+    must(ops.occurrence.move({ occurrence: "Motor:1", axis: [1, 0, 0], angle: 90, move_grounded: true }, meta(ops, "turn the motor")));
+    expectBox(ops, "Housing", [100, -10, 0], [120, 0, 20]);
+    must(ops.solid.hole({ position: [110, -10, 10], direction: [0, 1, 0], thread: "M8", modeled: true, targets: ["Housing"] }, meta(ops, "a tapped hole through the motor")));
+    expectClose(world(ops, "Housing").volume_mm3!, 20 * 20 * 10 - Math.PI * (6.646835 / 2) ** 2 * 10 - 8 * 8.32555, 1e-6);
+    const t = ops.getState().threads!;
+    expect(t).toMatchObject([{ body: "Housing", designation: "M8", modeled: true, start: 0 }]);
+    expectClose(t[0]!.axis_point, [10, 10, 10], 1e-9);
+    expectClose(t[0]!.axis, [0, 0, -1], 1e-9);
+    expectClose(t[0]!.end, 10, 1e-9);
+  });
+
   it("fillets a moved component's body from the root: its edges are its own", () => {
     // Value: a fillet names edges of the body itself, so it needs no move and still rounds the body where it stands.
     const { ops, housing } = movedMotor();
