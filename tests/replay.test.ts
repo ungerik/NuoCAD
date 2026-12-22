@@ -404,7 +404,7 @@ describe("replay rules at the Replayer seam", () => {
     const missing = statusOf(run([...plate("a", [0, 0, 0], "A"), step("f", "solid.fillet", { edges: [{ step: "ae", role: "bogus" }], radius: 2 })]), "f");
     expect(missing).toMatchObject({ status: "conflict", conflict: { candidates: expect.arrayContaining([CORNER]) } });
 
-    const badSketch = plate("a", [0, 0, 0], "A").map((s) => (s.stepId === "as" ? { ...s, params: { plane: "QQ" } } : s));
+    const badSketch = plate("a", [0, 0, 0], "A").map((s) => (s.stepId === "as" ? { ...s, params: { plane: { x_dir: [1, 0, 0] } } } : s));
     const chain = run(badSketch);
     expect(chain.steps.map((s) => s.status)).toEqual(["failed", "skipped", "skipped", "skipped"]);
 

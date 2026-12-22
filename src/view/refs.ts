@@ -5,13 +5,18 @@
 
 import type { Vec3 } from "../kernel/types.js";
 import type { BodyView, PickRef } from "../runtime/protocol.js";
+import { PLANE_ROLE } from "../ops/constructplane.js";
+import { planeQuad } from "./planes.js";
 import type { ViewScene } from "./scene.js";
+
+// A construction plane by its step id, its name, or {plane: step id or name}.
 
 /** An entity found: as the viewport selects it (the store's `Sel` of these kinds). */
 export type Found =
   | { readonly kind: "body"; readonly body: string }
   | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number }
-  | { readonly kind: "sketch"; readonly step: string };
+  | { readonly kind: "sketch"; readonly step: string }
+  | { readonly kind: "cplane"; readonly step: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -21,19 +26,28 @@ function names(p: PickRef | undefined, r: Record<string, unknown>): boolean {
   return r["role"] !== undefined ? p.ref.role === r["role"] : r["index"] !== undefined && p.ref.index === r["index"];
 }
 
+/** The construction planes `name` is the step id of, else those called it (each component names its own). */
+function planesNamed(name: string, s: ViewScene): Found[] {
+  const planes = s.snapshot?.planes ?? [];
+  const own = planes.filter((p) => p.id === name);
+  return (own.length ? own : planes.filter((p) => p.name === name)).map((p) => ({ kind: "cplane", step: p.id }));
+}
+
 /** What `ref` names in the design now: none, one, or more (a role two bodies share). */
 export function resolveRef(ref: unknown, s: ViewScene): Found[] {
   const snap = s.snapshot;
   if (!snap) return [];
   if (typeof ref === "string") {
     if (snap.bodies.some((b) => b.name === ref)) return [{ kind: "body", body: ref }];
-    return snap.sketches.some((k) => k.stepId === ref) ? [{ kind: "sketch", step: ref }] : [];
+    return snap.sketches.some((k) => k.stepId === ref) ? [{ kind: "sketch", step: ref }] : planesNamed(ref, s);
   }
   if (!isObj(ref)) return [];
   if (typeof ref["body"] === "string" && Object.keys(ref).length === 1) return resolveRef(ref["body"], s).filter((f) => f.kind === "body");
   if (typeof ref["sketch"] === "string") return snap.sketches.some((k) => k.stepId === ref["sketch"]) ? [{ kind: "sketch", step: ref["sketch"] }] : [];
+  if (typeof ref["plane"] === "string" && Object.keys(ref).length === 1) return planesNamed(ref["plane"], s);
   for (const kind of ["face", "edge", "vertex"] as const) if (isObj(ref[kind])) return resolveRef(ref[kind], s).filter((f) => f.kind === kind);
   if (typeof ref["step"] !== "string") return [];
+  if (ref["role"] === PLANE_ROLE) return planesNamed(ref["step"], s).filter((f) => f.kind === "cplane" && f.step === ref["step"]);
   const out: Found[] = [];
   const scan = (b: BodyView, kind: "face" | "edge" | "vertex", list: readonly PickRef[] | undefined) =>
     list?.forEach((p, index) => names(p, ref) && out.push({ kind, body: b.name, index }));
@@ -52,6 +66,10 @@ export function resolveRef(ref: unknown, s: ViewScene): Found[] {
 export function pointsOf(f: Found, s: ViewScene): Vec3[] {
   const snap = s.snapshot;
   if (!snap) return [];
+  if (f.kind === "cplane") {
+    const p = snap.planes?.find((x) => x.id === f.step);
+    return p ? [...planeQuad(p)] : [];
+  }
   if (f.kind === "sketch") {
     const k = snap.sketches.find((x) => x.stepId === f.step);
     if (!k) return [];

@@ -38,7 +38,7 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
   /** `projected` (sketches whose linked geometry is hidden), `construction` (the drawing mode) and `report` (the sketch
    *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. `grid`
    *  (sketches whose Sketch Grid is hidden) came with the b01cd951 port; a track recorded before has none. */
-  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null; readonly grid?: readonly string[] }
+  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly planes?: readonly string[]; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null; readonly grid?: readonly string[] }
   | { readonly kind: "refused"; readonly text: string }
   /** What a demo says about the step it is about to make (its calls file's `say`): a replay shows it while that step
    *  plays. */
@@ -202,6 +202,15 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Regions", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
+    case "offsetPlane":
+      return [["Plane", d.base?.label ?? "none"], d.through ? ["Through point", d.through.label] : ["Distance", d.distance]];
+    case "anglePlane":
+      return [
+        ...(d.base ? ([["Plane", d.base.label]] as [string, string][]) : []),
+        ["Axis", d.axis?.label ?? "none"],
+        ["Angle", d.angle],
+        ...(d.directionOnly ? ([["Use axis direction only", "yes"], ["Pivot", d.pivot?.label ?? "the plane's origin"]] as [string, string][]) : d.base && d.throughAxis ? ([["Through the axis", "yes"]] as [string, string][]) : []),
+      ];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
     case "appearance":
@@ -249,6 +258,8 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   mirrorBodies: "Mirror",
   offset: "Offset",
   redefine: "Redefine Sketch Plane",
+  offsetPlane: "Offset Plane",
+  anglePlane: "Plane at Angle",
   intersect: "Intersect",
   insertSvg: "Insert SVG",
   insertCanvas: "Insert Canvas",
@@ -312,6 +323,8 @@ const texts3 = (v: unknown): boolean => list(v) && (v as unknown[]).length === 3
 const bodyNamesOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((t) => str(t) && t.length <= 200);
 /** The Pipe's and the Sweep's path picks: {sketch, curve} ids. */
 const pathPicksOk = (v: unknown): boolean => list(v) && (v as unknown[]).every((p) => obj(p) && str(p["sketch"]) && (p["sketch"] as string).length <= 200 && str(p["curve"]) && (p["curve"] as string).length <= 200);
+/** A pick of the plane dialogs: none, or what the command takes with its label. */
+const planePickOk = (v: unknown): boolean => v === null || (obj(v) && (str(v["ref"]) || obj(v["ref"])) && str(v["label"]) && (v["label"] as string).length <= 300);
 /** A dialog's Operation and Target Bodies (Extrude's, the Pipe's and the Sweep's). */
 const operationOk = (d: Record<string, unknown>): boolean =>
   (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
@@ -319,7 +332,7 @@ const operationOk = (d: Record<string, unknown>): boolean =>
   && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "cplane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {
@@ -344,6 +357,7 @@ export function eventShapeOk(e: TrackEvent): boolean {
       return typeof x["open"] === "boolean" && (x["applied"] === undefined || (x["open"] === false && appliedShapeOk(x["applied"])));
     case "display":
       return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean"
+        && (x["planes"] === undefined || (list(x["planes"]) && (x["planes"] as unknown[]).every(str)))
         && (x["projected"] === undefined || (list(x["projected"]) && (x["projected"] as unknown[]).every(str)))
         && (x["construction"] === undefined || typeof x["construction"] === "boolean")
         && (x["report"] === undefined || x["report"] === null || str(x["report"]))
@@ -449,6 +463,13 @@ function dialogShapeOk(d: unknown): boolean {
     case "traceCanvas":
       return str(d["canvas"]) && list(d["points"]) && (d["points"] as unknown[]).length <= 64 && (d["points"] as unknown[]).every((p) => Array.isArray(p) && p.length === 2 && p.every(num)) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 200
         && (d["active"] === null || (Number.isInteger(d["active"]) && (d["active"] as number) >= 0 && (d["active"] as number) < (d["points"] as unknown[]).length));
+    case "offsetPlane":
+      return planePickOk(d["base"]) && planePickOk(d["through"]) && str(d["distance"]) && (d["distance"] as string).length <= 200
+        && (d["active"] === "base" || d["active"] === "through") && (d["editing"] === undefined || str(d["editing"]));
+    case "anglePlane":
+      return ["base", "axis", "pivot"].every((k) => planePickOk(d[k])) && str(d["angle"]) && (d["angle"] as string).length <= 200
+        && typeof d["directionOnly"] === "boolean" && typeof d["throughAxis"] === "boolean"
+        && ["base", "axis", "pivot"].includes(d["active"] as string) && (d["editing"] === undefined || str(d["editing"]));
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":
@@ -577,7 +598,7 @@ export class TrackRecorder {
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
       if (n.propertiesGen !== p.propertiesGen) this.push({ kind: "properties", open: n.properties !== null, ...(n.properties === null && n.propertiesApplied ? { applied: n.propertiesApplied } : {}) });
-      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.hiddenGrid !== p.hiddenGrid || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
+      if (n.hiddenBodies !== p.hiddenBodies || n.hiddenPlanes !== p.hiddenPlanes || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.hiddenGrid !== p.hiddenGrid || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
       // A file command's message names files (another design that would not open): it stays out of a track that is
       // saved into this design's file and shared with it.
       if (n.status !== p.status && n.status?.error && !FILE_MESSAGE.test(n.status.text)) this.push({ kind: "refused", text: n.status.text });
@@ -675,7 +696,7 @@ export class TrackRecorder {
 
 /** The display settings a track records, as the store and the drawing mode stand. */
 function displayOf(s: ReturnType<typeof useStore.getState>): EventBody {
-  return { kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap, projected: [...s.hiddenProjected], construction: drawingLineType() === 1, report: s.sketchReport, grid: [...s.hiddenGrid] };
+  return { kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap, ...(s.hiddenPlanes.size ? { planes: [...s.hiddenPlanes] } : {}), projected: [...s.hiddenProjected], construction: drawingLineType() === 1, report: s.sketchReport, grid: [...s.hiddenGrid] };
 }
 
 /** The app's recorder. */

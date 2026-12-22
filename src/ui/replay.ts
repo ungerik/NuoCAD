@@ -86,7 +86,7 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
   if (!rp) return (kept = null), false;
   // A watched file (a demo) is not the open design: the bodies, projections and sketch grids the person hid there, by
   // name, would hide the file's own of the same name. Its replay shows them all until a recorded display says otherwise.
-  base = log ? { ...own, hiddenBodies: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set() } : own;
+  base = log ? { ...own, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set() } : own;
   if (log) showOwn(base);
   useStore.getState().setReplayTrack(tracks, tracks.length > 0);
   const n = rp.histories.everything.length;
@@ -113,7 +113,7 @@ export function shownRevision(rp: NonNullable<AppState["replay"]>): number {
  *  hidden, the origin, the Projected Geometries and Sketch Grid switches per sketch, the construction drawing mode and
  *  the Sketch Report window. The theme and snapping stay the viewer's: the theme is a Preference the viewer chose, and
  *  snapping changes only drawing, which a replay refuses. */
-type Display = { hiddenBodies: ReadonlySet<string>; showOrigin: boolean; hiddenProjected: ReadonlySet<string>; hiddenGrid: ReadonlySet<string>; sketchReport: string | null; mode: DrawingMode };
+type Display = { hiddenBodies: ReadonlySet<string>; hiddenPlanes: ReadonlySet<string>; showOrigin: boolean; hiddenProjected: ReadonlySet<string>; hiddenGrid: ReadonlySet<string>; sketchReport: string | null; mode: DrawingMode };
 
 /** The person's own display settings while a replay shows the recorded ones; put back when it ends. */
 let kept: Display | null = null;
@@ -133,10 +133,10 @@ function showOwn(d: Display): void {
 
 function ownDisplay(): Display {
   const s = useStore.getState();
-  return { hiddenBodies: s.hiddenBodies, showOrigin: s.showOrigin, hiddenProjected: s.hiddenProjected, hiddenGrid: s.hiddenGrid, sketchReport: s.sketchReport, mode: drawingMode() };
+  return { hiddenBodies: s.hiddenBodies, hiddenPlanes: s.hiddenPlanes, showOrigin: s.showOrigin, hiddenProjected: s.hiddenProjected, hiddenGrid: s.hiddenGrid, sketchReport: s.sketchReport, mode: drawingMode() };
 }
 
-/** Shows a recorded display event. A track older than a field (no `projected`, `grid`, `construction` or `report`)
+/** Shows a recorded display event. A track older than a field (no `planes`, `projected`, `grid`, `construction` or `report`)
  *  shows that field's default: nothing hidden, Normal, the report closed. The drawing mode belongs to the sketch the
  *  shown entry has open. */
 function showDisplay(d: Extract<TrackEvent, { kind: "display" }>): void {
@@ -144,8 +144,10 @@ function showDisplay(d: Extract<TrackEvent, { kind: "display" }>): void {
   const same = (a: ReadonlySet<string>, b: readonly string[]) => a.size === b.length && b.every((x) => a.has(x));
   const projected = d.projected ?? [];
   const grid = d.grid ?? [];
+  const planes = d.planes ?? [];
   useStore.setState({
     ...(same(s.hiddenBodies, d.hidden) ? {} : { hiddenBodies: new Set(d.hidden) }),
+    ...(same(s.hiddenPlanes, planes) ? {} : { hiddenPlanes: new Set(planes) }),
     ...(same(s.hiddenProjected, projected) ? {} : { hiddenProjected: new Set(projected) }),
     ...(same(s.hiddenGrid, grid) ? {} : { hiddenGrid: new Set(grid) }),
     showOrigin: d.origin,

@@ -606,6 +606,7 @@ export interface Preview {
   readonly result: OpResult;
   readonly bodies: readonly DisplayBody[];
   readonly sketches: readonly SketchView[];
+  readonly planes: readonly PlaneView[];
   /** Where each component shows as the preview leaves it (displayPlacements). */
   readonly placements: DisplayPlacements;
   /** Of a mirror that makes new bodies: whether an image touches or overlaps the body it was made from (upstream
@@ -4514,8 +4515,12 @@ export class PilotCadOps implements CadOps {
   /** The construction planes as a view draws and picks them, each sized by what it was measured from, else by its
    *  component's bodies (constructplane.ts shownExtent). */
   planes(): PlaneView[] {
-    const bodies = [...this.state.bodies.values()];
-    return [...this.state.planes.values()].map((p) => ({
+    return this.planesOf(this.state);
+  }
+
+  private planesOf(state: ReplayState): PlaneView[] {
+    const bodies = [...state.bodies.values()];
+    return [...state.planes.values()].map((p) => ({
       id: p.stepId,
       name: p.name,
       ...(p.component !== ROOT_COMPONENT ? { component: p.component } : {}),
@@ -5721,7 +5726,7 @@ export class PilotCadOps implements CadOps {
         const m = body ? this.replayer.meetsMirrorSource(body) : null;
         return m === null ? [] : [m];
       });
-      return ok({ ...(meets.length ? { mirrorMeets: meets.includes(true) } : {}), result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false), placements: this.displayPlacements(this.draft.state) });
+      return ok({ ...(meets.length ? { mirrorMeets: meets.includes(true) } : {}), result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false), planes: this.planesOf(this.draft.state), placements: this.displayPlacements(this.draft.state) });
     } finally {
       this._activeComponent = active;
       this.draft = null;

@@ -72,6 +72,10 @@ export function AgentMarks3D() {
           }
           return pos.length ? <Lines key={key} positions={pos} /> : null;
         }
+        if (f.kind === "cplane") {
+          const [a, b, c, d] = pointsOf(f, useStore.getState());
+          return a && b && c && d ? <Lines key={key} positions={[a, b, b, c, c, d, d, a].flat()} /> : null;
+        }
         if (f.kind === "vertex") {
           const v = snapshot.bodies.find((b) => b.name === f.body)?.vertices?.[f.index];
           return v ? <Dots key={key} points={[v.point]} /> : null;

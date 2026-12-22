@@ -1,0 +1,47 @@
+// What a construction plane's row and its square in the view do (ui-egui context_menu.rs and browser.rs at b01cd951):
+// sketch on it, measure another plane from it, edit, rename, show or hide, delete. The eye is view state, as a body's is;
+// every other change is a command, so Undo takes it back.
+
+import { create } from "zustand";
+import type { PlaneView } from "../ops/cadops";
+import { createSketchOn, start } from "./actions";
+import type { MenuItem } from "./shell/Menu";
+import { useStore } from "./store";
+
+/** The construction plane whose browser row is being renamed (F2, Rename), by step id. */
+export const usePlaneRename = create<{ id: string | null }>(() => ({ id: null }));
+
+export function planeById(step: string): PlaneView | null {
+  return useStore.getState().snapshot?.planes?.find((p) => p.id === step) ?? null;
+}
+
+/** The construction planes selected: in the browser, in the view, or by their timeline items. */
+export function selectedPlanes(): PlaneView[] {
+  const steps = new Set(useStore.getState().selection.flatMap((x) => (x.kind === "cplane" || x.kind === "feature" ? [x.step] : [])));
+  return [...steps].flatMap((id) => planeById(id) ?? []);
+}
+
+export async function renamePlane(step: string, name: string): Promise<void> {
+  const now = planeById(step)?.name;
+  const next = name.trim();
+  if (!next || next === now) return;
+  await useStore.getState().mutate({ op: "amend", stepId: step, params: { name: next } }, `rename ${now ?? "the plane"} to ${next}`);
+}
+
+export function planeMenuItems(step: string): MenuItem[] {
+  const p = planeById(step);
+  if (!p) return [];
+  const s = useStore.getState();
+  const from = (id: string) => () => (useStore.getState().select({ kind: "cplane", step }), void start(id));
+  return [
+    { label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(p.id, p.name) },
+    { label: "Offset Plane", icon: "plane", run: from("construct.plane.offset") },
+    { label: "Plane at Angle", icon: "plane_angle", run: from("construct.plane.at_angle") },
+    "sep",
+    { label: "Edit Feature", run: () => void import("./shell/Browser").then((m) => m.editFeature(step)) },
+    { label: "Rename", icon: "rename", key: "F2", run: () => usePlaneRename.setState({ id: step }) },
+    { label: "Show/Hide", key: "V", run: () => s.togglePlane(step) },
+    "sep",
+    { label: "Delete", icon: "delete", key: "Del", run: () => void s.mutate({ op: "retract", stepId: step }, `delete ${p.name}`) },
+  ];
+}

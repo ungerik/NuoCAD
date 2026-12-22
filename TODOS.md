@@ -738,12 +738,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **P2 `solid.shell`**: **330 parts, every part of `enclosure` and `sheet_metal_tray`**; 12 edit records. Lands
     with: one original of each, `enclosure_box_z_f130` (T1, a box dimension under the shell), `t2med_enclosure` (T3,
     the wall from the height) and `enclosure_box_z_f130_compute` (T4, the shell removed: a retract).
-  - **P2 offset and angled construction planes: `construct.plane.offset`, `construct.plane.at_angle`** (then the
-    other `construct.plane.*`): CadQuery's `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62
-    families**. An agent already builds these with an explicit frame (`sketch.create`'s `plane: {origin, x_dir,
-    y_dir}`), so no case waits for them; a person in the UI cannot, and an explicit frame does not follow an edit
-    that moves what it was measured from. Lands with: the T1 and T3 records whose edit moves such a plane (found by
-    B2; until then they are made with explicit frames), re-recorded on construction planes so the edit is one amend.
+  - **P2 offset and angled construction planes: the commands are ported (2026-12-22), their BenchCAD cases are not.**
+    CadQuery's `transformed(offset=…, rotate=…)` workplanes, in **8,283 parts of 62 families**, are
+    `construct.plane.offset` and `construct.plane.at_angle`; what the port left is in "Construction planes: what the
+    2026-12-22 port left". Open until the corpus is on `main` (`tests/fixtures/benchcad/`): the T1 and T3 records whose
+    edit moves such a plane (found by B2, the plan's step that reads the edit records; until then they are made with
+    explicit frames), re-recorded on construction planes so the edit is one amend.
   - **P3 twist on `solid.sweep`** (upstream's `twist?`, in "a face profile, a path of body edges, twist, scale,
     guide rails" not ported): CadQuery's `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records.
     Lands with: one `twisted_drill` original, `twisted_drill_circle_radius_f130` (T1) and
@@ -813,7 +813,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 408 units once each: 369 commands and 39 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 411 units once each: 370 commands and 41 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -832,7 +832,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
 | Helix: coil, modelled thread | `solid.coil`, `Coil` (feature), `solid.thread`, `Thread` (feature), `model.threads` | 5 | 405 (4); 13 edits. Also `solid.hole` `modeled: true` (Hole is ported, the parameter is not) | P2 |
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
-| Construction planes, axes and points | `construct.plane`, `construct.plane.offset`, `construct.plane.at_angle`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `ConstructionPlane` (feature), `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 28 | 8,283 (62) use offset or rotated planes; 301 edits; none blocked (agents pass an explicit sketch frame). Only `.offset` and `.at_angle` are needed | P2 |
+| Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
 | Compare two designs | `inspect.compare` | 1 | none blocked; next after `solid.chamfer` and `solid.move`, both ported (owner, 2026-12-22; the section "Compare Bodies") | P2 |
@@ -903,6 +903,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Document units, revision, certification | `document.units`, `document.revision`, `document.inspect`, `document.certify_geometry` | 4 | — | — |
 | Engine introspection | `engine.commands`, `engine.describe`, `engine.script_types` | 3 | — | — |
 | Emboss record | `Emboss` (feature) | 1 | — | — |
+
+## P2 — Construction planes: what the 2026-12-22 port left
+
+- **What:** `construct.plane.offset` and `construct.plane.at_angle` are ported (`src/ops/constructplane.ts`, solidcraft
+  `b01cd951`): each plane is one step that holds references, so it and every sketch on it follow an edit. Refused by
+  name, or not there yet:
+  - **Construction axes and points as inputs:** `axis` as a construction axis, `through` and `pivot` as a construction
+    point or a raw `[x, y, z]`. They come with `construct.axis.*` and `construct.point.*`; the other
+    `construct.plane.*` commands build the same record and join `PLANE_COMMANDS`.
+  - **Faces by a world point** (`{face: [x, y, z]}`, `body`, `index`) and upstream's frozen pick (`fixed`, "Use fixed
+    plane"): a plane names its face by step and role.
+  - **An axis from a cone or a torus face;** a cylinder's is taken.
+  - **Other components:** a plane is measured from geometry of its own component (a sketch may use a plane of any).
+    Upstream's `path` (which placement of a face), component origin planes and axes, and datums are refused with it.
+  - **`axis.origin` as expressions:** numbers only.
+  - **The commands that take a plane upstream and here take only an origin plane or a face:** `canvas.*`,
+    `sketch.project` of a plane, trims and mirrors, an extrude's To Object, and Measure.
+  - **In the view:** the distance arrow and the angle handle on the plane; a sketch's 3D wire points as `through`;
+    `view.plane_size` and upstream's squares sized by the camera (NuoCAD sizes them by the design, so a picture
+    without a browser agrees); planes shown and picked through bodies while a dialog waits for one (NuoCAD picks what
+    is seen). A sketch whose face is gone is rebound to another face in the app; to a plane only by an agent's `resolve`.
+  - **For agents:** `view.pick` answers a body's faces, edges and corners, never a plane, because its hit names a body. The
+    planes are in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`).
+- **Why:** a sketch at a distance or an angle follows its parent; these are the ways upstream has beyond that.
+- **Effort:** human M / CC M, most of it the axis and point commands. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
 
@@ -1138,7 +1163,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   when each is ported: `solid.rib` and `solid.web` (`extend?`), `solid.split_body`
   (`tool_plane?`), `doc.open` (`reader?`), `file.insert_step` (`flatten?`, `reader?`, `rigid_members?`),
   `inspect.section` (`add?`, `folder`, `planes`, `remove`, `replace?`), `view.save` (`up?`); reworded docs of
-  `construct.plane.at_angle` and `model.faces`.
+  `model.faces`.
 - **The UI triage for this pin is not done:** 1,465 commits touched `crates/ui-egui/src` since `ui.baseline`
   `2741cd9a`, so `ui.baseline` stays there; triage them with the `22aa00d0` and `122f1135` windows', after the shell
   redesign decision ("Upstream's shell redesign" above). The sketch-tool commits go to package 7.

@@ -119,6 +119,7 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
         openSketch: s.snapshot?.state.activeSketch ?? null,
         dialog: s.dialog?.kind ?? null,
         hiddenBodies: [...s.hiddenBodies],
+        ...(s.hiddenPlanes.size ? { hiddenPlanes: [...s.hiddenPlanes] } : {}),
         bodies: (s.snapshot?.state.bodies ?? []).map((b) => b.name),
       };
     },

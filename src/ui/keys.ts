@@ -21,6 +21,7 @@ import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./s
 import { dragCancel } from "./sketch/drag";
 import { canvasDragCancel } from "./viewport/canvasPick";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
+import { selectedPlanes, usePlaneRename } from "./planeActions";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
@@ -195,15 +196,17 @@ export function installKeys(): () => void {
         // Canvases picked: canvas.delete, the locked ones left out (upstream delete.rs `canvases`).
         const canvases = selectedCanvases();
         if (canvases.length) return void deleteCanvases(canvases.map((c) => c.id));
-        const f = s.selection.find((x) => x.kind === "feature");
-        if (f && f.kind === "feature") resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
+        const f = s.selection.find((x) => x.kind === "feature" || x.kind === "cplane");
+        if (f && (f.kind === "feature" || f.kind === "cplane")) resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
         return;
       }
       case "F2": {
-        // Rename the canvas picked (upstream's F2), in its browser row.
+        // Rename the canvas or the construction plane picked (upstream's F2), in its browser row.
         const c = selectedCanvases().at(-1);
-        if (!c || e.repeat || s.dialog) return;
+        const plane = c ? undefined : selectedPlanes().at(-1);
+        if ((!c && !plane) || e.repeat || s.dialog) return;
         e.preventDefault();
+        if (!c) return usePlaneRename.setState({ id: plane!.id });
         return useCanvasRename.setState({ id: c.id });
       }
       case "v":
@@ -212,19 +215,22 @@ export function installKeys(): () => void {
         // #31675): hidden all when any shows, else shown. With neither picked V is no key of NuoCAD's.
         const picked = selectedCanvases();
         const made = s.snapshot ? bodiesMadeBy(s.snapshot, s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []))) : [];
-        if ((!picked.length && !made.length) || e.shiftKey) break;
+        const planes = selectedPlanes().map((p) => p.id);
+        if ((!picked.length && !made.length && !planes.length) || e.shiftKey) break;
         e.preventDefault();
         if (e.repeat || s.dialog) return;
         for (const c of picked) void setCanvasVisible(c.id, !c.visible);
         const hide = made.some((b) => !s.hiddenBodies.has(b));
         for (const b of made) if (s.hiddenBodies.has(b) !== hide) s.toggleBody(b);
+        const hidePlanes = planes.some((id) => !s.hiddenPlanes.has(id));
+        for (const id of planes) if (s.hiddenPlanes.has(id) !== hidePlanes) s.togglePlane(id);
         return;
       }
       case "Enter": {
         // Outside a sketch only: in one, Enter belongs to the tool and its boxes (upstream binds no Edit Feature to it),
         // and Edit Feature would finish the sketch. Held, it opens the dialog once.
-        const f = s.selection.find((x) => x.kind === "feature");
-        if (f && f.kind === "feature" && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
+        const f = s.selection.find((x) => x.kind === "feature" || x.kind === "cplane");
+        if (f && (f.kind === "feature" || f.kind === "cplane") && !e.repeat && !s.dialog && s.snapshot?.state.activeSketch == null) void editFeature(f.step);
         return;
       }
       case "ArrowLeft":

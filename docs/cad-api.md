@@ -342,6 +342,11 @@ upstream at `b01cd951`):
   first, as `execute` does for `canvas.insert`. With `overlay: true` the overlay comes back as image content: `read`
   sends a read's `images` (PNGs in base64) as images, keeping their type and size in the JSON. Differs: no tool of its
   own (one tool fewer in every client's list); angles in degrees; `bodies` defaults to every body.
+- `construct.plane.offset` and `construct.plane.at_angle` (built 2026-12-22, upstream `b01cd951`): a plane at a distance
+  from, or turned about an axis from, an origin plane, a construction plane, a flat face or a sketch's plane. The step
+  holds those references, so `sketch.create`'s and `sketch.redefine`'s `plane: "<step id or name>"` puts a sketch where
+  the plane is now; the plane is recorded by its step id, so a rename leaves it alone. `component.list` names a
+  component's planes (`construction`). `src/ops/constructplane.ts`.
 - `sketch.picture` (built 2026-12-20, V5; NuoCAD's own registry read, no upstream id): one sketch plane drawn square
   to it at a known mm per pixel, with the canvases on the plane, a mm grid, the curves and points and their ids; the
   picture through `read` as above.

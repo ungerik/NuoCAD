@@ -55,6 +55,8 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   mirrorBodies: "solid.mirror",
   appearance: "appearance.assign",
   updateLinks: "component.update_links",
+  offsetPlane: "construct.plane.offset",
+  anglePlane: "construct.plane.at_angle",
 };
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and

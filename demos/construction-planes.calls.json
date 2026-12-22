@@ -1,0 +1,27 @@
+{
+  "title": "Construction planes",
+  "group": "Reference geometry",
+  "order": 6.5,
+  "description": "A phone stand: the rest leans on a Plane at Angle about the base's front edge, the guard that keeps the phone from sliding off stands on an Offset Plane in front of it, and an edit of the angle leans all of it back at once.",
+  "calls": [
+    { "intent": "a sketch for the base", "say": "A phone stand starts with its base: a sketch on the XY plane.", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Base outline" } } },
+    { "intent": "the base's outline", "say": "2-Point Rectangle: 80 by 70 mm, deep enough that the stand does not tip over.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [80, 70] } } },
+    { "intent": "done with the base", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the base, 6 mm thick", "say": "Extrude it 6 mm.", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 6, "name": "Stand" } } },
+    { "intent": "a plane leaning 70° about the front edge", "say": "The phone leans back, and no face of the base leans. Plane at Angle turns the base's top face about its front edge, by 70 degrees.", "call": { "op": "execute", "id": "construct.plane.at_angle", "params": { "base": { "face": { "step": "$3", "role": "top" } }, "axis": { "edge": { "step": "$3", "role": "side:l1|top" } }, "angle": 70, "name": "Rest" } } },
+    { "intent": "a sketch on the leaning plane", "say": "A sketch on a construction plane is like one on a face: click the plane.", "call": { "op": "sketch.create", "params": { "plane": "$4", "name": "Rest outline" } } },
+    { "intent": "the rest's outline", "say": "The rest starts at the front edge and runs 90 mm up the slope.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [80, 90] } } },
+    { "intent": "done with the rest", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the rest, 5 mm to the back", "say": "Extrude it 5 mm to the back and join it to the base.", "call": { "op": "solid.extrude", "params": { "sketch": "$5", "distance": 5, "direction": "negative", "operation": "join", "targets": ["Stand"] } } },
+    { "intent": "a second sketch on the leaning plane", "say": "The phone needs a shelf to stand on: a second sketch on the same plane.", "call": { "op": "sketch.create", "params": { "plane": "$4", "name": "Shelf outline" } } },
+    { "intent": "the shelf's outline", "say": "A strip 4 mm high along the foot of the rest.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [80, 4] } } },
+    { "intent": "done with the shelf", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the shelf, 14 mm out", "say": "Extrude it 14 mm to the front: room for a phone in its case.", "call": { "op": "solid.extrude", "params": { "sketch": "$9", "distance": 14, "operation": "join", "targets": ["Stand"] } } },
+    { "intent": "a plane 14 mm in front of the rest", "say": "Offset Plane puts a plane 14 mm in front of the leaning one. It is measured from that plane, so it leans with it.", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "$4", "offset": 14, "name": "Guard" } } },
+    { "intent": "a sketch on the plane in front", "say": "On it, a sketch for the guard that keeps the phone from sliding off.", "call": { "op": "sketch.create", "params": { "plane": "$13", "name": "Guard outline" } } },
+    { "intent": "the guard's outline", "say": "It covers the shelf's front and stands 8 mm above it.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [80, 12] } } },
+    { "intent": "done with the guard", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the guard, 3 mm thick", "say": "Extrude it 3 mm and join it: the stand is whole.", "call": { "op": "solid.extrude", "params": { "sketch": "$14", "distance": 3, "operation": "join", "targets": ["Stand"] } } },
+    { "intent": "the rest leans further back", "say": "Edit the first plane's angle from 70 to 58 degrees. The rest, the shelf, the second plane and the guard all lean back with it.", "call": { "op": "amend", "stepId": "$4", "params": { "angle": 58 } } }
+  ]
+}

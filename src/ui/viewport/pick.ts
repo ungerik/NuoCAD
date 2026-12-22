@@ -1,11 +1,13 @@
 // Viewport picking, ported in order from ui-egui viewport.rs:1237-1463: edges within 6 px (only those not hidden behind
 // the nearest face, slack 0.02 · scene radius; in Wireframe nothing hides them, viewport.rs:4124), then faces by ray
-// depth, then origin planes (a face beats a plane at the same depth). During Create Sketch the planes are drawn and
+// depth, then origin and construction planes (a face beats a plane at the same depth). During Create Sketch the planes are drawn and
 // picked through the model (viewport.rs:943, 1986).
 
 import * as THREE from "three";
 import type { DisplayTessellation } from "../../kernel/types";
 import type { BodyView } from "../../runtime/protocol";
+import type { PlaneView } from "../../ops/cadops";
+import { rayPlane } from "../../view/planes";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
 import { rayAt, toScreen, view } from "./view";
@@ -72,6 +74,8 @@ export interface PickInput {
   readonly bodies: readonly BodyView[];
   readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   readonly hidden: ReadonlySet<string>;
+  /** The construction planes shown. */
+  readonly planes?: readonly PlaneView[];
   /** Side of the origin plane squares; 0 when the origin is hidden. */
   readonly planeSize: number;
   /** Only these kinds may be picked (a dialog's active input; ui-egui viewport.rs:1722-1727). */
@@ -172,12 +176,25 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
       return pickOf("edge", best);
     }
   }
-  const plane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(raycaster, input.planeSize) : null;
+  const originPlane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(raycaster, input.planeSize) : null;
+  const built = input.accept.has("cplane") ? pickConstructionPlane(ray, input.planes ?? []) : null;
+  const plane = built && (!originPlane || built.point.distanceTo(ray.origin) < originPlane.point.distanceTo(ray.origin)) ? built : originPlane;
   if (face && (!plane || face.distance <= raycaster.ray.origin.distanceTo(plane.point) + slack)) {
     if (input.accept.has("face")) return { sel: { kind: "face", body: face.body, index: face.index }, point: face.point };
     if (input.accept.has("body")) return { sel: { kind: "body", body: face.body }, point: face.point };
   }
   return plane;
+}
+
+/** The nearest construction plane the ray meets in its drawn rectangle. */
+function pickConstructionPlane(ray: THREE.Ray, planes: readonly PlaneView[]): Pick | null {
+  const line = { origin: ray.origin.toArray() as [number, number, number], dir: ray.direction.toArray() as [number, number, number] };
+  let best: { step: string; t: number } | null = null;
+  for (const p of planes) {
+    const t = rayPlane(line, p);
+    if (t !== null && (!best || t < best.t)) best = { step: p.id, t };
+  }
+  return best && { sel: { kind: "cplane", step: best.step }, point: ray.at(best.t, new THREE.Vector3()) };
 }
 
 function pickPlane(raycaster: THREE.Raycaster, size: number): Pick | null {

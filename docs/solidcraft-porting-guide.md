@@ -321,7 +321,7 @@ Every angle-bearing parameter in scope at the pin [measured over the registry's 
 | `occurrence.move` | `angle`, `to.angle` | **radians** (a bare number, answered with `angle_note`) | degrees; `"0.5 rad"` still reads as radians |
 | `solid.pattern.circular` | `angle` (default 360) | degrees | degrees |
 | `solid.fillet` | `fit: taper` (a mode, no angle) | – | – |
-| `construct.plane.at_angle` | `angle` | expr | degrees |
+| `construct.plane.at_angle` | `angle` | expr | degrees (a number or an expression) |
 | `view.apply` | `camera.yaw`, `camera.pitch`, `camera.fov` | **radians** (`view.apply` params doc) | degrees; the adapter converts |
 | `view.navigate` | `degrees` (0..180, default 90) | degrees | degrees |
 | `expr.evaluate` | result `value` for `kind: angle` | **radians** (`→ ok, value (mm/rad)`) | degrees in `ExpressionEvaluator.evaluate`'s result, with `unit: "deg"` |
@@ -612,7 +612,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Sweep` | `solid.sweep`, `solid.pipe`, `solid.coil` via `Pipe`/`Coil` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweepPath`: OCCT's `BRepOffsetAPI_MakePipeShell` along a `SpacePath`) | `op solid.sweep {sketch, profiles, path_sketch, path, orientation, operation, targets, name}` (2026-12-20, W9's first part of `docs/plans/2026-12-18-3d-sketches.md`); `twist`, `scale` and `rails` refused |
 | `Shell` | `solid.shell` (`features.rs`) | `shell` (`shell`) | `op solid.shell {faces: refs, thickness}` |
 | `Draft` | `solid.draft` (`features.rs`) | `draft` (`draft`) | `op solid.draft {faces: refs, angle, neutral, pull}` |
-| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane` |
+| `ConstructionPlane` | `construct.plane.*` (8 commands; `construct.rs`) | none (geometry only) | `op construct.plane.<kind>`; exposes role `plane`. `offset` and `at_angle` ported 2026-12-22 (`src/ops/constructplane.ts`): references, never a frame; a sketch's `plane` is the plane's step id |
 | `ConstructionAxis` | `construct.axis.*` (5; `construct.rs`) | none | `op construct.axis.<kind>`; role `axis` |
 | `ConstructionPoint` | `construct.point.*` (6; `construct.rs`) | none | `op construct.point.<kind>`; role `point` |
 | `Split` | `solid.split_body` (`features.rs`) | `split_by_plane`, `split_body` (`split`) | `op solid.split_body {body, plane | tool | sketch, line}` |

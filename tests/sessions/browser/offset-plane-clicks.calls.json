@@ -1,0 +1,15 @@
+{
+  "description": "Offset Plane by a person's input: the tool started as its toolbar button starts it, the block's top face clicked, a distance typed and Enter. Pins that a click in the view fills the dialog and Enter lands the plane.",
+  "calls": [
+    { "intent": "a block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "40 by 30", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 20, "name": "Block" } } },
+    { "intent": "the view on the block", "read": "view.home", "params": { "target": "user" } },
+    { "intent": "start Offset Plane", "input": "ui.intent", "params": { "command": "construct.plane.offset" } },
+    { "intent": "the block's top face", "input": "ui.click", "params": { "at": { "world": [20, 15, 20] } } },
+    { "intent": "the distance", "input": "ui.text", "params": { "text": "8" } },
+    { "intent": "OK", "input": "ui.key", "params": { "key": "Enter" } },
+    { "intent": "the plane is there", "read": "component.list", "params": {}, "expect": { "components": [{ "construction": ["Plane1"] }] } }
+  ]
+}

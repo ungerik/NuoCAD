@@ -49,6 +49,35 @@ Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d6
   quarter turn, about two axes, about a diagonal), two copied beside themselves and joined to the copy, and one joined to
   its mirror image.
 
+## Construction planes at a distance and at an angle, solidcraft `b01cd951` (2026-12-22)
+
+Ports `construct.plane.offset` and `construct.plane.at_angle` from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged; `crates/engine/src/cmd/features.rs`,
+`crates/doc/src/document.rs`, `crates/ui-egui/src/dialogs.rs`). A sketch on such a plane moves when the plane's distance,
+its angle or the face it is measured from changes, which an explicit frame could not do.
+
+- **Offset Plane** (`construct.plane.offset`): a plane at a distance from XY, XZ or YZ, another construction plane, a flat
+  face (its origin at the face's centre) or a sketch's plane (at the middle of what is drawn); or, instead of a
+  distance, through a corner or a sketch point.
+- **Plane at Angle** (`construct.plane.at_angle`): a plane or a flat face turned about X, Y or Z, a line in space, a
+  straight or circular edge, a cylinder's axis or a line of a sketch, by the right-hand rule. Without a plane it goes
+  through the axis; `through_axis` moves the plane onto the axis first, `direction_only` turns about the axis's
+  direction laid into the plane. Distance and angle take expressions.
+- **One step per plane, references only** (`src/ops/constructplane.ts`): nothing it is measured from is stored as a frame.
+  A sketch on it names the plane's step, so a rename never breaks it. A deleted plane leaves its sketches in conflict,
+  answered by another plane or a flat face. A plane belongs to the active component and is copied with it.
+- **In the app:** both commands on SOLID › CONSTRUCT with their dialogs and live previews; planes drawn as translucent
+  squares, picked where they are seen; Create Sketch and Redefine Sketch Plane on them; a Construction folder in the
+  browser with an eye, rename and menu; their own timeline icons; Edit Feature.
+- **For agents:** the same two commands through `execute`; a plane in the selection, in `view.fit` and `view.highlight`
+  (`{plane: step id or name}`) and drawn in pictures.
+- **Tests:** `tests/construct-plane.test.ts`, `tests/ui-construction-planes.test.ts`, hostile values, the recorded session
+  `construction-planes` (both commands, then the planes edited under their sketches), a browser session that makes a plane
+  by clicks and typing (`tests/sessions/browser/offset-plane-clicks.calls.json`), and the demo `construction-planes`, a
+  phone stand. The BenchCAD cases wait for their corpus.
+- **Not ported:** construction axes and points as inputs, faces by a world point, a cone's or torus's axis, geometry of
+  another component; the list is in `TODOS.md`, "Construction planes: what the 2026-12-22 port left".
+
 ## CI's checks over five runners, and no rebuild twice (2026-12-22)
 
 A pull request's check had grown from 5 to 10 to 16 minutes in five days. This is no port iteration, so it names no

@@ -4,6 +4,7 @@
 // way, and the ones picked in the accent colour.
 
 import { useEffect, useReducer } from "react";
+import { isPlaneDialog } from "../dialogs/planes";
 import { useStore } from "../store";
 import { camera } from "../viewport/camera";
 import { project } from "../viewport/view";
@@ -15,10 +16,12 @@ export function ReferenceOverlay() {
   const tool = useStore((s) => s.tool);
   const picks = useTool((s) => s.picks);
   const bodies = useStore((s) => s.snapshot?.bodies);
-  const shows = isReferenceTool(tool) || takesModelPicks(tool);
+  // Offset Plane and Plane at Angle light the sketch line or point they would take (viewport/planePick.ts).
+  const choosing = useStore((s) => isPlaneDialog(s.dialog));
+  const shows = isReferenceTool(tool) || takesModelPicks(tool) || choosing;
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => camera.subscribe(tick), []);
-  // A tool that ends leaves nothing lit.
+  // A tool or dialog that ends leaves nothing lit.
   useEffect(() => {
     if (!shows) useReference.setState({ hover: null });
   }, [shows]);
