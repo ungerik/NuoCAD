@@ -1002,13 +1002,16 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       pipe's or sweep's 3D wires stored in world space are read through `inv(W(reader))`
       (`path_with_frame`). NuoCAD has no revolve that builds a body.
     - **Recorded** (`src/ops/frames.ts`): the step's `decided` holds each frame as a placement of
-      12 numbers (row-major 3×4): `placement` on a sketch.create on a face, `placements` on a
+      12 numbers (row-major 3×4): `placement` on a sketch.create on a face and on a solid.mirror in
+      one (2026-12-22), `placements` on a
       projection or a constraint on model geometry (by the reference's place in `refs`, null for a
       reference read live; left out when every one is), `to_placement` on an extrude's To face or
       corner, `profile_frame` on an extrude, surface extrude, sweep or pipe as above. An
       amend keeps them unless it picks again (a sketch.create sending `plane`, a new `to` or
       `refs`, a new `sketch`, or a pipe's new `path_sketch`, for `profile_frame`), which records the placements as they stand
-      then; a step without one reads live.
+      then; a step without one reads live. A rebind that gives a mirror or an extrude's To another face
+      or corner records that pick's placement, by the same rules, in the resolution's own `decided`
+      (2026-12-22), since the new one may be of a third component.
     - **Writes:** the tool a step makes (a cut, join, hole, emboss or engrave) and a combine's
       tool bodies are moved into each target body's component (`ToolFrames::install`,
       `inv(W(target)) · W(tool)`), live; a hole at sketch points and an emboss with no face build

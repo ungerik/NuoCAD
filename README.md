@@ -132,7 +132,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
   favourites, import and export as text), each change a log step that replay applies before any other step, so a
   change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
-  `w = 80`, in the extrude's, fillet's, chamfer's, hole's, thicken's and sketch dimension's values, in extension steps and in the
+  `w = 80`, in the extrude's, fillet's, chamfer's, hole's, move's, thicken's and sketch dimension's values, in extension steps and in the
   registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
   Change Parameters, File › Change Parameters…).
 - **Surface bodies and surface tools** (`src/ops/surfacetools.ts`, `src/ops/surfaceshape.ts`, `src/kernel/fair.ts`,
@@ -197,9 +197,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, recorded
-  `.nuocad` sessions checked against golden files on every run, and eighteen parts of the public BenchCAD dataset, built and
+  `.nuocad` sessions checked against golden files on every run, and twenty-four parts of the public BenchCAD dataset, built and
   edited with NuoCAD's commands and compared with its STEP files
-  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); thirteen run every time, the others
+  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); nineteen run every time, the others
   with `scripts/test.sh --bench`).
 
 ### Planned / in progress
@@ -216,7 +216,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: fifteen scripted demos that together show every construction command but the plan-scan ones (SVG and
+- **Feature demos**: sixteen scripted demos that together show every construction command but the plan-scan ones (SVG and
   DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the

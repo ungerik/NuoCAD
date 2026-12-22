@@ -208,7 +208,9 @@ site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `c
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
 A move (`solid.move`, 2026-12-22) keeps the names of what it moves: `{step: <the extrude>, role: "top"}` still finds the
-face where it now is, and so does `{step: <the move>, role: "top"}`. A copy (`solid.move` with `copy`, `solid.mirror`) is
+face where it now is, and so does `{step: <the move>, role: "top"}`; a move of several bodies names each one's faces by its
+maker, `{step: <the move>, role: "<makerStep>:top"}`. A body keeps the form it had when the move landed, also when an
+amend adds bodies to the move or takes some away. A copy (`solid.move` with `copy`, `solid.mirror`) is
 a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
 copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
 (`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
@@ -553,8 +555,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 383 of 565 commands in the overlay;
-182 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 380 of 565 commands in the overlay;
+185 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,
