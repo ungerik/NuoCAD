@@ -1,13 +1,13 @@
 // The reference-geometry UI (src/ui/sketch/reference.ts, the Redefine Sketch Plane dialog, Break Link, Create Sketch on a
 // face), driven through the store over an in-process CadRuntime as tests/ui.test.ts drives the other sketch tools.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { breakLinks, createSketchOn, openRedefine, start } from "../src/ui/actions.js";
 import { intersectCall, planeDescription, redefineCall } from "../src/ui/dialogs/Dialogs.js";
-import { setPref } from "../src/ui/prefs.js";
+import { DEFAULT_PREFS, setPref } from "../src/ui/prefs.js";
 import { referenceBrowserPick, referencePreselection } from "../src/ui/sketch/reference.js";
 import { activeSketch, endTool, sketchPointAt, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
 import { sketchSelAt } from "../src/ui/sketch/SketchOverlay.js";
@@ -56,6 +56,9 @@ async function plate(): Promise<string> {
 }
 
 describe("reference geometry in the UI", () => {
+  // Also when a test fails before its end: the preference outlives the test.
+  afterEach(() => setPref("auto_project", DEFAULT_PREFS.auto_project));
+
   // Value: protects=Create Sketch on a picked face (the face's role, never a point), and the Project tool: a click on a
   // model corner projects it as a linked point and the tool stays on (sketch_tools.rs ModelRef); Break Link from the menu
   // frees it; fails_when=the pick sends an index beside the role (the core refuses it) or the click projects nothing;
@@ -82,7 +85,6 @@ describe("reference geometry in the UI", () => {
     expectClose([...linked[0]!.pos], [40, 30], 1e-9);
     await breakLinks([linked[0]!.id]);
     expect(activeSketch()!.points.filter((p) => p.link !== undefined)).toEqual([]);
-    setPref("auto_project", true);
   });
 
   // Value: protects=upstream 12cf0b295 (#16343, projection_preselection.rs

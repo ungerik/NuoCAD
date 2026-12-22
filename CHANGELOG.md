@@ -12,13 +12,14 @@ auto_project_face, `browser.rs` redefine_in_place, `prefs/sketch.rs`).
 
 - **In the app:** on by default, as upstream; Preferences › Sketch, "Project face edges into new sketches", turns it off.
   The outline is linked: it follows the body, and one Undo takes it back with the sketch. Extrude's default region stays
-  what was drawn. The Hole dialog leaves out the centres of bores in the outline while the sketch has points of its own.
+  what was drawn. The Hole dialog leaves out the centres of bores in the outline while the sketch has other hole sites:
+  points drawn, or corners and circular edges projected on their own.
 - **For agents:** `sketch.create` takes `project_edges: true` and replies with the link (`projected`). Its default is off,
   unlike upstream's, so calls and scripts written before draw into an empty sketch as they did.
 - **In the history** the outline is a `sketch.project` step of its own, so designs saved before are unchanged. An outline
   with ellipses or splines is left out with a warning (linked ellipses and splines are not ported).
 - **Redefine Sketch Plane** leaves the outline where it is, `frozen`: a new option of `sketch.project` that keeps its
-  curves as they were read, for the dimensions on them. Upstream breaks the link there; NuoCAD's dimensions replay and
+  curves as they are, with what the face gained since the sketch was made, for the dimensions on them. Upstream breaks the link there; NuoCAD's dimensions replay and
   would move freed curves. When the face is lost, answering the sketch's conflict answers the outline's too.
 
 ## Unreleased: constraint tools pick a body's edges and corners, ported from b01cd951 (2026-12-22)
@@ -34,6 +35,8 @@ already; the tools looked for the open sketch's entities only. Ported from solid
   body. Coincident within 8 px of a straight edge's middle takes that middle.
 - **Selections:** a sketch entity and a body's edge or corner selected before the tool starts are constrained at once,
   and a selection of fewer items than the tool takes becomes its first picks (`seed_constraint_preselection`).
+- **A component placed more than once:** the edges and corners of its first placement alone, which is where a constraint
+  reads them. A click on another placement says so.
 
 ## Unreleased: angle dimensions drawn at their corner (2026-12-22)
 

@@ -201,6 +201,16 @@ function edgeMiddle(body: BodyView | undefined, index: number): readonly [number
   return e && e.count === 2 ? e.midpoint : null;
 }
 
+/** Why a constraint tool does not take an edge or a corner in a further place of its component: a constraint reads the
+ *  first (links.ts parseOperand). */
+const FURTHER_PLACE = "a constraint reads the first placement of a component placed more than once: pick the edge or corner there";
+
+/** Whether body `name` stands in more than one place (BodyView.placement), so that a selection of its edge or corner does
+ *  not say which it means. */
+export function placedAgain(name: string): boolean {
+  return useStore.getState().snapshot?.bodies.some((b) => b.name === name && b.placement !== undefined) ?? false;
+}
+
 /** The body's edge, or with `corners` its corner, that constraint tool `cmd` would take at (x, y): Coincident takes a
  *  straight edge near its middle as that middle (#17920). One the core cannot name yet says so. */
 export function modelPickAt(x: number, y: number, cmd: string, corners: boolean): ModelPick | { readonly refused: string } | null {
@@ -209,6 +219,7 @@ export function modelPickAt(x: number, y: number, cmd: string, corners: boolean)
   const p = input ? pickAt(x, y, input) : null;
   const found = p && modelRef(p.sel, p.point.toArray() as [number, number, number]);
   if (!found || "refused" in found) return found;
+  if (p.placement !== undefined) return { refused: `${found.label}: ${FURTHER_PLACE}` };
   const sel = p.sel;
   if (cmd === "sketch.constraint.coincident" && sel.kind === "edge") {
     const mid = edgeMiddle(input!.bodies.find((b) => b.name === sel.body), sel.index);
@@ -235,6 +246,7 @@ export function pickedModel(picks: readonly string[], bodies: readonly BodyView[
     const { edge, vertex } = (o["midpoint"] ?? o) as { edge?: EntityRef; vertex?: EntityRef };
     const named = (r: EntityRef | undefined) => (x: BodyView["edges"][number]) => r !== undefined && x.ref?.step === r.step && (r.role !== undefined ? x.ref.role === r.role : x.ref.index === r.index);
     for (const b of bodies) {
+      if (b.placement !== undefined) continue; // the operand reads the first place
       b.edges.forEach((e, index) => {
         if (!named(edge)(e)) return;
         edges.push({ kind: "edge", body: b.name, index });

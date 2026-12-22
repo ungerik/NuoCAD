@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { createSketchOn, defaultRegions, start } from "../src/ui/actions.js";
-import { drawnHolePoints, extrudeCall } from "../src/ui/dialogs/calls.js";
+import { drawnHolePoints, extrudeCall, holeCall, newHoleDialog } from "../src/ui/dialogs/calls.js";
 import { DEFAULT_PREFS, setPref } from "../src/ui/prefs.js";
 import { activeSketch, endTool, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
@@ -90,6 +90,29 @@ describe("Create Sketch on a face", () => {
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: bore.center, radius: 5 } }, "round the bore");
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [28, 18], radius: 2 } }, "another");
     expect(drawnHolePoints(activeSketch()!)).toEqual([]); // every site is drawn: the core's default
+  });
+
+  it("drills a corner projected on its own, beside what is drawn, but not a bore of the outline", async () => {
+    // The corner first: projected after the outline it would be there already.
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "below the plate");
+    const corner = (await mutated({ op: "sketch.edit", command: "sketch.project", params: { refs: [{ vertex: { step: plate, role: "side:l1|side:l2|top" } }] } }, "a corner")).created!.points[0]!;
+    await mutated({ op: "sketch.edit", command: "sketch.project", params: { refs: [{ face: { step: plate, role: "top" } }] } }, "the top's outline");
+    const own = (await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [20, 20] } }, "a hole site")).created!.points[0]!;
+    expect(drawnHolePoints(activeSketch()!)).toEqual([corner, own]);
+  });
+
+  it("names the drawn hole sites in the Hole dialog's call until points are picked", async () => {
+    await onTop();
+    const sketch = activeSketch()!.stepId;
+    const site = (await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [28, 18] } }, "a hole site")).created!.points[0]!;
+    const drawn = drawnHolePoints(activeSketch()!);
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const d = { ...newHoleDialog({ placement: "sketch", sketch, extent: "all", diameter: "4 mm" }) };
+    expect(holeCall(d, null, null, drawn)).toMatchObject({ params: { sketch, points: [site] } });
+    expect(holeCall({ ...d, points: ["p9"] }, null, null, drawn)).toMatchObject({ params: { points: ["p9"] } });
+    const before = useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3!;
+    await mutated(holeCall(d, null, null, drawn) as OpCall, "one hole");
+    expectClose(before - useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3!, Math.PI * 4 * 20, 1e-3);
   });
 
   it("says that an outline was left out also when a tool was waiting for the sketch", async () => {

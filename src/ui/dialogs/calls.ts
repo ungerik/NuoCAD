@@ -382,15 +382,17 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
   });
 }
 
-/** The points a hole on `sketch` names when none is picked: the drawn ones, where the sketch also holds projected circles
- *  (the bores in the outline of the face it lies on), whose centres the core would drill too. A bore's centre that a drawn
- *  circle shares is a drawn one. None when that is every hole site: the core's default then follows the sketch. */
-export function drawnHolePoints(sketch: Pick<SketchView, "points" | "curves" | "constraints" | "patterns"> | undefined): string[] {
+/** The points a hole on `sketch` names when none is picked: all but the centres of the bores in a projected face's outline
+ *  (the face it lies on), which the core would drill too. A corner or a circular edge projected on its own is there to be
+ *  drilled, and so is a bore's centre that a drawn circle shares. None when that is every hole site: the core's default
+ *  then follows the sketch. */
+export function drawnHolePoints(sketch: Pick<SketchView, "points" | "curves" | "constraints" | "patterns" | "links"> | undefined): string[] {
   if (!sketch) return [];
   const all = sketchHolePoints(sketch as SketchModel);
+  const outlines = new Set((sketch.links ?? []).filter((l) => l.source !== null && typeof l.source === "object" && "face" in l.source).map((l) => l.id));
   const centres = new Set(sketch.curves.flatMap((c) => ((c.type === "circle" || c.type === "ellipse") && c.link === undefined ? [c.center] : [])));
-  const projected = new Set(sketch.points.filter((p) => p.link !== undefined && !centres.has(p.id)).map((p) => p.id));
-  const drawn = all.filter((id) => !projected.has(id));
+  const bores = new Set(sketch.points.filter((p) => p.link !== undefined && outlines.has(p.link) && !centres.has(p.id)).map((p) => p.id));
+  const drawn = all.filter((id) => !bores.has(id));
   return drawn.length < all.length ? drawn : [];
 }
 

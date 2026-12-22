@@ -94,6 +94,13 @@ describe("sketch.create with project_edges", () => {
     refused(ops.sketch.create({ plane: face(extrude.feature), project_edges: "yes" as never }, meta(ops, "a word")), "BadParams");
   });
 
+  it("is refused whole while another sketch is open", () => {
+    const { ops, plate } = onTop();
+    const entries = ops.entries().length;
+    refused(ops.sketch.create({ plane: face(plate, "side:l1"), project_edges: true }, meta(ops, "another")), "Disabled");
+    expect(ops.entries()).toHaveLength(entries);
+  });
+
   it("still makes the sketch on a face whose outline it cannot hold, and says why", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "an ellipse")));
@@ -233,5 +240,144 @@ describe("the face's outline when the sketch moves", () => {
     expect(extent(view(ops, sketch))).toEqual([0, 0, 14, 12]);
     must(ops.amend(small.rect.feature, { p1: [18, 12] }, meta(ops, "wider still")));
     expect(extent(view(ops, sketch))).toEqual([0, 0, 14, 12]);
+  });
+
+  // The plate gained a bore after the outline was projected: its circle is in the link under an id the replay gave it.
+  function boredLater() {
+    const d = onTop();
+    must(d.ops.sketch.finish({}, meta(d.ops, "done")));
+    const base = d.ops.foldedSteps()[0]!.stepId;
+    must(d.ops.sketch.edit({ sketch: base }, meta(d.ops, "back to the plate")));
+    must(d.ops.sketch.circleCenter({ center: [10, 10], radius: 3 }, meta(d.ops, "a bore")));
+    must(d.ops.sketch.finish({}, meta(d.ops, "done again")));
+    const bore = linked(view(d.ops, d.sketch)).find((c) => c.type === "circle")!;
+    if (bore.type !== "circle") throw new Error("no bore in the outline");
+    return { ...d, bore };
+  }
+
+  it("keeps the ids of what the outline gained since it was projected, and what is drawn on it", () => {
+    const { ops, sketch, bore, plate } = boredLater();
+    must(ops.sketch.edit({ sketch }, meta(ops, "back to the top")));
+    must(ops.sketch.dimension({ entities: [bore.id], value: 6, driven: true }, meta(ops, "how wide the bore is")));
+    must(ops.sketch.line({ points: [bore.center, [30, 20]] }, meta(ops, "a line from the bore")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const was = view(ops, sketch);
+    for (const plane of ["XZ", face(plate, "side:l1")]) {
+      must(ops.sketch.redefine({ sketch, plane }, meta(ops, "moved")));
+      expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+      expect(view(ops, sketch).points).toEqual(was.points);
+      expect(view(ops, sketch).curves).toEqual(was.curves);
+      expect(view(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((x) => x.entry)), sketch).curves).toEqual(was.curves);
+      must(ops.undo(meta(ops, "back")));
+    }
+  });
+
+  it("freezes a projection as it stands when it is amended to, and follows again without losing its ids", () => {
+    const { ops, sketch, made, rect } = boredLater();
+    const was = view(ops, sketch);
+    const outline = ops.foldedSteps().find((s) => s.command === "sketch.project")!.stepId;
+    must(ops.amend(outline, { frozen: true, construction: true }, meta(ops, "hold it")));
+    expect(view(ops, sketch).points).toEqual(was.points);
+    expect(view(ops, sketch).curves).toEqual(was.curves.map((c) => ({ ...c, construction: true })));
+    must(ops.amend(rect, { p1: [60, 30] }, meta(ops, "wider")));
+    expect(extent(view(ops, sketch))).toEqual([0, 0, 40, 30]);
+    // An option sent with the value it has anyway is no reason to read the face again.
+    must(ops.amend(outline, { projection_link: true, frozen: true }, meta(ops, "as it is")));
+    expect(extent(view(ops, sketch))).toEqual([0, 0, 40, 30]);
+    must(ops.amend(outline, { frozen: false }, meta(ops, "follow the plate")));
+    expect(extent(view(ops, sketch))).toEqual([0, 0, 60, 30]);
+    expect(linked(view(ops, sketch)).map((c) => c.id)).toEqual(expect.arrayContaining([...made.created!.curves]));
+  });
+
+  it("projects frozen from the start with `frozen: true`", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude, rect } = box(ops);
+    const { feature: sketch } = must(ops.sketch.create({ plane: face(extrude.feature) }, meta(ops, "on the top")));
+    must(ops.sketch.project({ refs: [face(extrude.feature)], frozen: true }, meta(ops, "the outline, held")));
+    must(ops.amend(rect.feature, { p1: [60, 30] }, meta(ops, "wider")));
+    expect(extent(view(ops, sketch))).toEqual([0, 0, 40, 30]);
+  });
+
+  it("holds an outline projected by hand as it holds its own", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops);
+    const { feature: sketch } = must(ops.sketch.create({ plane: face(extrude.feature) }, meta(ops, "on the top")));
+    must(ops.sketch.project({ refs: [face(extrude.feature)] }, meta(ops, "the outline")));
+    const was = view(ops, sketch).points;
+    must(ops.sketch.redefine({ sketch, plane: "XZ" }, meta(ops, "moved")));
+    expect(view(ops, sketch).points).toEqual(was);
+  });
+
+  it("holds the outline of a sketch that was moved to another component", () => {
+    const { ops, sketch } = drawn();
+    const { component } = must(ops.component.create({ name: "Lid", activate: false }, meta(ops, "a part")));
+    must(ops.component.moveFeatures({ features: [sketch], component: component! }, meta(ops, "into it")));
+    const was = view(ops, sketch);
+    expect(was.component).toBe(component);
+    must(ops.sketch.redefine({ sketch, plane: "XZ" }, meta(ops, "upright")));
+    expect(view(ops, sketch).points).toEqual(was.points);
+    expect(view(ops, sketch).frame).not.toEqual(was.frame);
+    expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
+  });
+
+  it("stays linked when the move is refused", () => {
+    const { ops, sketch, plate, rect, made } = onTop();
+    // An edge along x is a point from the YZ plane, where the dimension on it has no line.
+    must(ops.sketch.delete({ entities: [made.created!.curves[0]!] }, meta(ops, "the front edge of the outline goes")));
+    const line = must(ops.sketch.project({ refs: [{ edge: { step: plate, role: "bottom|side:l1" } }] }, meta(ops, "the lower edge"))).created!.curves[0]!;
+    const point = must(ops.sketch.point({ point: [5, 9] }, meta(ops, "a point"))).created!.points[0]!;
+    must(ops.sketch.dimension({ entities: [point, line], value: 9 }, meta(ops, "9 from it")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const entries = ops.entries().length, state = JSON.stringify(ops.getState());
+    expect(refused(ops.sketch.redefine({ sketch, plane: "YZ" }, meta(ops, "sideways")), "BadParams").what).toMatch(/sketch\.dimension .* would fail/);
+    expect(ops.entries()).toHaveLength(entries);
+    expect(JSON.stringify(ops.getState())).toBe(state);
+    must(ops.amend(rect, { p1: [50, 30] }, meta(ops, "wider")));
+    expect(extent(view(ops, sketch))).toEqual([0, 0, 50, 30]);
+  });
+
+  /** A lid extruded from the outline of a plate that is then deleted; before them an elliptic disc and a smaller plate. */
+  function lostFace() {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "an ellipse")));
+    must(ops.sketch.ellipse({ center: [0, 0], major: [20, 0], minor: [0, 10] } as never, meta(ops, "its outline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const oval = must(ops.solid.extrude({ distance: 10, name: "Oval" }, meta(ops, "the oval"))).feature;
+    const big = box(ops).extrude.feature;
+    const small = box(ops, { p0: [0, 0], p1: [10, 12], distance: 5, name: "Small" }).extrude.feature;
+    const { feature: sketch } = must(ops.sketch.create({ plane: face(big), project_edges: true }, meta(ops, "on the plate")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 2, name: "Lid" }, meta(ops, "a lid")));
+    must(ops.retract(big, meta(ops, "no plate")));
+    return { ops, small, oval, sketch, key: ops.getState().conflicts[0]!.conflictKey };
+  }
+
+  it("previews an answer with the outline it brings back, and reports what both answers changed", () => {
+    const { ops, small, sketch, key } = lostFace();
+    const entries = ops.entries().length;
+    const choice = { rebind: { step: small, role: "top" } };
+    const shown = must(ops.preview((m) => ops.resolve(key, choice, m)));
+    expect(ops.entries()).toHaveLength(entries);
+    expect(ops.getState().conflicts).toHaveLength(1);
+    const r = must(ops.resolve(key, choice, meta(ops, "the small one")));
+    expect(shown.sketches.find((k) => k.stepId === sketch)!.points).toEqual(view(ops, sketch).points);
+    expect(shown.bodies.map((b) => b.name).sort()).toEqual(["Lid", "Oval", "Small"]);
+    expect(r.created_bodies).toEqual(["Lid"]);
+    expect(r.changed!.bodies!.map((b) => [b.name, b.change])).toEqual([["Lid", "created"]]);
+    expect(r.warnings).toEqual([]);
+    expect(r).toMatchObject({ revision: ops.getState().revision, head: ops.getState().head });
+  });
+
+  it("leaves the outline's conflict open on a face whose outline the sketch cannot hold", () => {
+    const { ops, oval, sketch, key } = lostFace();
+    const r = must(ops.resolve(key, { rebind: { step: oval, role: "top" } }, meta(ops, "the oval")));
+    // The sketch has its answer; the outline asks still, and the reply says so.
+    expectClose([...view(ops, sketch).frame.origin], [0, 0, 10]);
+    const [left, ...more] = ops.getState().conflicts;
+    expect(more).toEqual([]);
+    expect(ops.foldedSteps().find((s) => s.stepId === left!.ownerStep)!.command).toBe("sketch.project");
+    expect(r.warnings.join("\n")).toContain(left!.conflictKey);
+    must(ops.undo(meta(ops, "back")));
+    expect(ops.getState().conflicts.map((x) => x.conflictKey)).toEqual([key]);
   });
 });

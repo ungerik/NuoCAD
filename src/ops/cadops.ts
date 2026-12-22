@@ -35,7 +35,7 @@ import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
+import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
@@ -385,6 +385,8 @@ export interface SketchView {
   readonly points: readonly { readonly id: string; readonly pos: Vec2; readonly fixed: boolean; readonly link?: string }[];
   readonly curves: readonly SketchCurve[];
   readonly constraints: readonly SketchConstraint[];
+  /** What its linked curves and points were projected from (sketch/link.ts), when it has any. */
+  readonly links?: readonly SketchLink[];
   /** The sketch's associative patterns (sketch/pattern.ts), when it has any. */
   readonly patterns?: readonly SketchPattern[];
   readonly closed: boolean;
@@ -1138,7 +1140,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), parameters: EMPTY_TABLE };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -5292,17 +5294,23 @@ export class PilotCadOps implements CadOps {
         }
       }
       // The outline of the face a sketch lies on asks the same question of the same face: it takes the sketch's answer, in
-      // the same undo step. One the new face cannot answer (a dimension on an edge it lacks) stays an open conflict.
-      const outline = owner?.command === "sketch.create" && "rebind" in choice && !this.draft ? this.faceOutline(owner.stepId) : null;
+      // the same undo step. One it cannot take (a face whose outline the sketch cannot hold) stays an open conflict.
+      const outline = owner?.command === "sketch.create" && "rebind" in choice ? this.faceOutline(owner.stepId) : null;
       if (outline) {
-        return this.inUnit(meta, (next) => {
+        return this.unitOrPreview(meta, (next) => {
+          const before = this.state;
           const first = next();
           const answered = this.appendEntry(entryOf(first), first, c.ownerStep);
           // Its one reference may name the face otherwise than the sketch does (a sketch redefined onto the face a rebind gave).
           const same = this.state.conflicts.find((x) => x.ownerStep === outline);
           if (!answered.ok || !same) return answered.ok ? ok({ ...answered.value, operationId: meta.operationId }) : answered;
           const follows = this.resolve(same.conflictKey, choice, next());
-          return ok({ ...answered.value, ...(follows.ok ? { revision: follows.value.revision, head: follows.value.head, warnings: follows.value.warnings } : {}), operationId: meta.operationId });
+          if (!follows.ok) return ok({ ...answered.value, operationId: meta.operationId });
+          // What the two answers changed together: a body built on the outline comes back with the second one only.
+          const { revision, head, warnings } = follows.value;
+          const { changed: _changed, notices: _notices, ...reply } = answered.value;
+          void _changed, void _notices;
+          return ok({ ...reply, revision, head, warnings, ...this.unitBodies(before), ...this.changeReport(before, this.state, entry), operationId: meta.operationId });
         });
       }
       return this.appendEntry(entry, meta, c.ownerStep);
@@ -7248,10 +7256,12 @@ export class PilotCadOps implements CadOps {
         return { sketch: { ...rest, ...(flip ? { flip: true as const } : {}), constraints: d.constraints.map((c) => (c === k ? { ...c, kind: { ...k.kind, value: Math.abs(v) } } : c)) } };
       }
       case "sketch.project": {
-        // A projection that stays frozen keeps the geometry it recorded: decided afresh it would read its source again, on
-        // the plane its sketch has now, or be refused for a source that is gone. Only the curves' line type may change.
-        const d = sketchDecision(step);
-        if (!d || step.params["frozen"] !== true || merged["frozen"] !== true || changed("refs") || changed("projection_link")) return undefined;
+        // A projection that is frozen, or stays so, keeps the geometry it holds: decided afresh it would read its source
+        // again, on the plane its sketch has now, or be refused for a source that is gone. Only the curves' line type may
+        // change.
+        if (merged["frozen"] !== true || changed("refs") || changed("projection_link")) return undefined;
+        const d = step.params["frozen"] === true ? sketchDecision(step) : this.projectionNow(step);
+        if (!d) return undefined;
         const construction = merged["construction"] === true;
         return { sketch: changed("construction") ? { ...d, curves: d.curves.map((c) => ({ ...c, construction })) } : d };
       }
@@ -7864,6 +7874,19 @@ export class PilotCadOps implements CadOps {
     return Array.isArray(refs) && refs.length === 1 && samePlace(this.faceRead(first.stepId, refs[0]), this.faceRead(sketch, plane)) ? first.stepId : null;
   }
 
+  /** The record of projection `step` with the curves and points its links hold now: since it landed its source may have
+   *  gained or lost some (link.ts rebuildLink), and what the sketch builds on them names them by the ids they have.
+   *  Undefined when it did not build or holds no links. */
+  private projectionNow(step: FoldedStep): SketchDecision | undefined {
+    const d = sketchDecision(step);
+    // As the step leaves the sketch: a later step may have deleted, freed or merged some of it.
+    const model = this.state.projected.get(step.stepId);
+    if (!d?.links?.length || !model) return undefined;
+    const links = new Set(d.links.map((l) => l.id));
+    const held = <T extends { readonly link?: string }>(xs: readonly T[]): T[] => structuredClone(xs.filter((x) => x.link !== undefined && links.has(x.link)));
+    return { ...d, points: held(model.points), curves: held(model.curves), counters: { ...model.counters } };
+  }
+
   /**
    * Moves sketch `id` to `plane` (Redefine Sketch Plane, and an amend of its sketch.create that changes its plane or flip):
    * the plane checked as placedPlane checks it (a face before the sketch, named by its role; `flip` undefined keeps the
@@ -7887,7 +7910,12 @@ export class PilotCadOps implements CadOps {
     const outline = built(sketch) ? this.faceOutline(sketch) : null;
     if (outline && built(outline) && !samePlace(placed.value.plane, this.faceRead(sketch, skStep?.params["plane"]))) {
       return this.unitOrPreview(meta, (next) => {
-        const kept = this.amend(outline, { frozen: true }, next());
+        // Appended rather than amended: a step another component's features were moved to takes no amend, and nothing the
+        // sketch holds changes with it.
+        const step = this.folded.steps.find((s) => s.stepId === outline)!;
+        const now = this.projectionNow(step);
+        const m = next();
+        const kept = this.appendEntry({ kind: "amend", stepId: outline, params: { frozen: true }, ...(now ? { decided: json({ ...step.decided, sketch: now }) } : {}), ...this.entryMeta(m) }, m, outline);
         if (!kept.ok) return kept;
         const moved = this.replane(id, sketch, plane, flip, extra, next());
         return moved.ok ? ok({ ...moved.value, operationId: meta.operationId }) : moved;
@@ -10203,7 +10231,7 @@ function sketchDecision(step: FoldedStep): SketchDecision | undefined {
 }
 
 /** What an absent key means (the typed call's default): a key sent with that value changes nothing. */
-const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, scale_about_origin: false, type: "auto", connect: true, construction: false, closed: false, infer: false, extent: "distance", direction: "positive" };
+const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, scale_about_origin: false, type: "auto", connect: true, construction: false, projection_link: true, frozen: false, closed: false, infer: false, extent: "distance", direction: "positive" };
 /** sketch.offset's: its `direction` is not an extrude's. */
 const OFFSET_KEY_DEFAULTS: Readonly<Record<string, unknown>> = { direction: "one_side", chain: true, flip: false, symmetric: false, instances: 1 };
 

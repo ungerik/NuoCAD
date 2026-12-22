@@ -26803,7 +26803,7 @@
           "frozen": {
             "type": "boolean",
             "default": false,
-            "description": "the linked geometry stays as the step read it and its source is not read again; amend the step with false to make it follow again (read as it is then)"
+            "description": "the linked geometry stays as it is, under its ids, and its source is not read again; amend the step with false to make it follow again (read as it is then)"
           }
         },
         "$defs": {

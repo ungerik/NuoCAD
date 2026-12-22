@@ -34,7 +34,7 @@ import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOve
 import { circlesAxis, edgeDimension, farEdgeFromPoint, pickedFarSideAlong } from "../../sketch/edgeDimension";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "../../sketch/geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, valueOrExpr, type SnapCurve, type Snapped } from "./snap";
-import { modelOperand, modelPickAt, modelRef, referenceClick, referenceMove, takesModelPicks, useReference } from "./reference";
+import { modelOperand, modelPickAt, modelRef, placedAgain, referenceClick, referenceMove, takesModelPicks, useReference } from "./reference";
 
 export type ToolKind = { readonly kind: "draw"; readonly n: number } | { readonly kind: "pick"; readonly n: number } | { readonly kind: "hv" } | { readonly kind: "dimension" } | { readonly kind: "at" } | { readonly kind: "corner" } | { readonly kind: "reference" };
 
@@ -1157,7 +1157,10 @@ function pickOfSelection(cmd: string, x: { readonly kind: string; readonly id?: 
     case "edge":
     case "vertex": {
       if (!takesModelPicks(cmd) || (x.kind === "vertex" && !takesCorners(cmd))) return null;
-      const found = modelRef(x as Sel);
+      const item = x as Extract<Sel, { kind: "edge" | "vertex" }>;
+      // Which place of a component placed again was selected is not known: the tool starts without it.
+      if (placedAgain(item.body)) return null;
+      const found = modelRef(item);
       return found && !("refused" in found) ? JSON.stringify(found.ref) : null;
     }
     default: return null;

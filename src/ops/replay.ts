@@ -217,6 +217,9 @@ export interface ReplayState {
   /** Per sketch.trim.path step that trimmed on this pass, the pieces it removed as polylines: its reply only
    *  (OpResult.removed), kept out of the steps so a document's state does not carry every past path's polylines. */
   readonly removed: ReadonlyMap<string, TrimmedPath["removed"]>;
+  /** Per sketch.project step that built on this pass, the sketch as the step left it: what its links held before the steps
+   *  after it, which a freeze of the projection records. */
+  readonly projected: ReadonlyMap<string, Readonly<SketchModel>>;
   /** The canvases (reference images) the canvas steps on the path leave, by canvas.insert step id, in the order they
    *  were inserted (canvasops.ts). They build no geometry: the bodies and sketches never read them. */
   readonly canvases: ReadonlyMap<string, Readonly<CanvasState>>;
@@ -347,6 +350,8 @@ interface Ctx {
   unstable: Map<string, Set<string>>;
   /** ReplayState.removed. */
   removed: Map<string, TrimmedPath["removed"]>;
+  /** ReplayState.projected, filled as the pass runs. */
+  projected: Map<string, Readonly<SketchModel>>;
   /** Per Break Link step, the Project steps that kept geometry because it frees their links (detachedRefs), and what each
    *  would have been without it: should the Break Link not succeed, they are that instead (replay's run loop). */
   relied: Map<string, { step: string; result: StepResult }[]>;
@@ -603,7 +608,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -734,7 +739,7 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved };
@@ -3020,6 +3025,7 @@ export class Replayer {
       if (hit.trimmed && !recorded) ctx.decided.set(step.stepId, { trimmed: stable(hit.trimmed) });
       if (freedIds && hit.model && hit.result.status === "ok") ctx.decided.set(step.stepId, { freed: freedAt(hit.model, freedIds) });
       if (hit.removed && hit.result.status === "ok") ctx.removed.set(step.stepId, hit.removed);
+      if (command === "sketch.project" && hit.model && hit.result.status === "ok") ctx.projected.set(step.stepId, hit.model);
       markUnstable(hit.result, decided ?? hit.decided);
       if (hit.model) target.model = structuredClone(hit.model);
       if (hit.result.sketch?.report) target.report = hit.result.sketch.report;
@@ -3059,8 +3065,10 @@ export class Replayer {
       const ok = result.status === "ok";
       if (!ok) target.model = before;
       const decision = ok ? made : undefined;
+      const model = ok ? structuredClone(target.model) : undefined;
+      if (command === "sketch.project" && model) ctx.projected.set(step.stepId, model);
       if (!aborted) {
-        const memo: Memo = { result, ...(ok ? { model: structuredClone(target.model) } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
+        const memo: Memo = { result, ...(model ? { model } : {}), ...(decision ? { decided: decision } : {}), ...trim, gen: this.gen };
         this.memoSet(step.stepId, key, memo);
         // The append that records the decision replays it on this same sketch, and finds what this run built.
         if (decision) this.memoSet(step.stepId, keyOf(decision, undefined), memo);

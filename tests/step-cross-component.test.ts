@@ -80,6 +80,20 @@ describe("a part built on an imported STEP body from another component (A2)", ()
     expect(body(ops, "Housing")!.measures.volume_mm3!).toBeLessThan(72000);
   });
 
+  // A frozen outline (sketch.project `frozen`) keeps what it recorded, so the file its face came from no longer matters
+  // to it: only the sketch that lies on the face asks again.
+  it("asks nothing for a frozen outline of the motor's face when the import reads a longer motor", () => {
+    for (const frozen of [false, true]) {
+      const { ops, r, housing, long } = motorWithBracket();
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a drawing below")));
+      const outline = must(ops.sketch.project({ refs: [{ face: { step: housing, role: "f6" } }], ...(frozen ? { frozen } : {}) }, meta(ops, "the motor's top")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.amend(r.feature, { path: long }, meta(ops, "the 45 mm motor")));
+      expect(ops.getState().conflicts.some((c) => c.ownerStep === outline.feature)).toBe(!frozen);
+      expect(ops.getState().steps.find((s) => s.stepId === outline.feature)!.status).toBe(frozen ? "ok" : "conflict");
+    }
+  });
+
   // Value: protects=deleting the import's component while the root builds on it keeps the import whole in the history
   // (its file.insert_step, its component and every file.import_body: decision 63, an owner goes or stays with all it
   // generated), warns naming the root, and the bracket keeps following an amend of the import made through the

@@ -584,7 +584,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   The constraint tools pick model edges and corners in the 3D view, with their hover, since 2026-12-22.
   Not yet: Dimension picking them, or an axis; Curvature and Horizontal/Vertical, whose commands take no model geometry;
   a drawing tool's point snapping to a body's corner or an edge's middle (upstream's `vertex:` snap and `snap_wake`; a
-  projected edge's `mid:` snap works); a selected axis and curve applying when the tool starts (#15461);
+  projected edge's `mid:` snap works); an edge or corner in a further placement of its component, which is refused (a
+  constraint's operand takes no `path`; Project takes one); a selected axis and curve applying when the tool starts (#15461);
   Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
   amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
   reply; the operand types in `spec/cad-api.ts`.

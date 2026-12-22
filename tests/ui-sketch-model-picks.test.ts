@@ -150,7 +150,12 @@ describe("a body's edges and corners picked by the constraint tools", () => {
     toolMove(at.x, at.y, NO_MODS);
     expect(useStore.getState().hover).toEqual(sel("edge", RIGHT));
     await toolClick(at.x, at.y, false);
-    expect(pickedModel(useTool.getState().picks, useStore.getState().snapshot!.bodies).edges).toEqual([sel("edge", RIGHT)]);
+    const { bodies } = useStore.getState().snapshot!;
+    expect(pickedModel(useTool.getState().picks, bodies)).toEqual({ edges: [sel("edge", RIGHT)], points: [] });
+    // What the overlay rings: a corner, and the middle of an edge taken for its middle.
+    const corner = bodies[0]!.vertices!.find((v) => v.ref?.role === "side:l2|side:l3|top")!;
+    const picks = [{ vertex: corner.ref }, { midpoint: { edge: { step: plate, role: RIGHT } } }].map((x) => JSON.stringify(x));
+    expect(pickedModel(["l1", ...picks], bodies)).toEqual({ edges: [sel("edge", RIGHT)], points: [[40, 30, 20], [40, 15, 20]] });
     const own = projector(activeSketch()!)([l.on[0], l.on[1]])!;
     toolMove(own.x, own.y, NO_MODS);
     expect(useStore.getState().hover).toBeNull();
@@ -190,6 +195,58 @@ describe("a body's edges and corners picked by the constraint tools", () => {
     await clickSketch([47, 12]);
     expect(lastParams()).toMatchObject({ a: p, b: q, line: { edge: { step: plate, role: RIGHT } } });
     expectClose((pos(p)[0] + pos(q)[0]) / 2, 40, 1e-6);
+  });
+
+  // A constraint's operand reads a component's first placement (links.ts parseOperand), so a pick on another would hold
+  // the point somewhere else than under the pointer.
+  it("refuses an edge or a corner in a further placement of its component, and takes the first", async () => {
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const part = (await mutated({ op: "execute", id: "component.create", params: { name: "Part" } }, "a part")).component!;
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "its sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 40], p1: [10, 50] } }, "its outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const block = (await mutated({ op: "solid.extrude", params: { distance: 20, name: "Block" } }, "a block")).feature;
+    await mutated({ op: "execute", id: "occurrence.copy", params: { component: part, translate: [25, 0, 0] } }, "again beside it");
+    await mutated({ op: "execute", id: "component.activate", params: { component: "root" } }, "back to the design");
+    await mutated({ op: "sketch.create", params: { plane: { face: { step: plate, role: "top" } } } }, "on the plate again");
+    const p = (await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [20, 35] } }, "a point")).created!.points[0]!;
+    const revision = () => useStore.getState().snapshot!.state.revision;
+    const steps = revision();
+    startTool("sketch.constraint.coincident");
+    await clickSketch([20, 35]);
+    for (const at of [[35, 43, 20], [35, 50, 20]] as P3[]) {
+      const px = project(at);
+      toolMove(px.x, px.y, NO_MODS);
+      expect(useStore.getState().hover).toBeNull();
+      await toolClick(px.x, px.y, false);
+      expect(useStore.getState().status).toMatchObject({ error: true });
+      expect(useStore.getState().status!.text).toContain("first placement");
+      expect(useTool.getState().picks).toEqual([p]);
+    }
+    expect(revision()).toBe(steps);
+    await clickWorld([10, 43, 20]);
+    expect(lastParams()).toMatchObject({ a: p, b: { edge: { step: block } } });
+    expectClose(pos(p)[0], 10, 1e-6);
+    // A selected edge does not say in which place it was selected: the tool starts without it.
+    const b = useStore.getState().snapshot!.bodies.find((x) => x.name === "Block")!;
+    useStore.setState({ selection: [{ kind: "edge", body: "Block", index: b.edges.findIndex((e) => e.ref !== undefined) }] });
+    await start("sketch.constraint.midpoint");
+    expect(useTool.getState().picks).toEqual([]);
+  });
+
+  it("starts with none of a selection a tool cannot take", async () => {
+    const l = await line();
+    const edge = sel("edge", RIGHT), corner = sel("vertex", "side:l2|side:l3|top");
+    for (const [cmd, selection] of [
+      ["sketch.constraint.parallel", [corner]],
+      ["sketch.constraint.parallel", [{ kind: "skpoint", id: l.start }]],
+      ["sketch.constraint.midpoint", [edge, { kind: "face", body: edge.kind === "edge" ? edge.body : "", index: 0 }]],
+    ] as [string, Sel[]][]) {
+      useStore.setState({ selection });
+      await start(cmd);
+      expect(useTool.getState().picks).toEqual([]);
+      endTool();
+    }
   });
 
   it("leaves nothing lit for the tool that follows, or when it ends", async () => {
