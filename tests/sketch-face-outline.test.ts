@@ -4,7 +4,7 @@
 // sketch.create and a sketch.project in one undo step, with the face named by its step and role.
 
 import { describe, expect, it } from "vitest";
-import { COMMITTED_LIMIT, PilotCadOps, type SketchView } from "../src/ops/cadops.js";
+import { COMMITTED_LIMIT, PilotCadOps, type CadOps, type SketchView } from "../src/ops/cadops.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const face = (step: string, role = "top") => ({ face: { step, role } });
@@ -46,6 +46,12 @@ describe("sketch.create with project_edges", () => {
     expect(linked(view(ops, sketch))).toHaveLength(4);
     must(ops.sketch.cancel({}, meta(ops, "cancel")));
     expect(view(ops, sketch)).toBeUndefined();
+  });
+
+  it("is in the public CadOps type", () => {
+    const ops: CadOps & PilotCadOps = new PilotCadOps(kernel, solver);
+    const create: CadOps["sketch"]["create"] = ops.sketch.create;
+    expect(must(create({ plane: "XY", project_edges: true }, meta(ops, "on a plane"))).projected).toBeUndefined();
   });
 
   it("answers a retry of the same operation with the same result", () => {
@@ -383,5 +389,92 @@ describe("the face's outline when the sketch moves", () => {
     expect(r.warnings.join("\n")).toContain(left!.conflictKey);
     must(ops.undo(meta(ops, "back")));
     expect(ops.getState().conflicts.map((x) => x.conflictKey)).toEqual([key]);
+  });
+});
+
+/** The volume of body `name`. */
+const volume = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures.volume_mm3!;
+const V90 = { shape: "v", angle: 90, depth: 2 };
+
+// The outline is there to draw against. A feature that names no curves or points takes what was drawn, and the outline
+// only where nothing else is, as an extrude takes its profiles.
+describe("features that name nothing on a sketch with an outline", () => {
+  /** A 40 × 30 × 20 plate whose top a sketch of one line lies on, `prepare`d before the line. */
+  function engraved(prepare: "outline" | "none" | "projected by hand", curves: "all" | "the line" = "all"): number {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops);
+    const { feature: sketch } = must(ops.sketch.create({ plane: face(extrude.feature), ...(prepare === "outline" ? { project_edges: true } : {}) }, meta(ops, "on the top")));
+    if (prepare === "projected by hand") must(ops.sketch.project({ refs: [face(extrude.feature)] }, meta(ops, "the face")));
+    const line = must(ops.sketch.line({ points: [[10, 15], [30, 15]] }, meta(ops, "the groove"))).created!.curves;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(must(ops.execute("solid.engrave", { sketch, tool: V90, ...(curves === "all" ? {} : { curves: line }) }, meta(ops, "engrave"))).evaluation.status).toBe("ok");
+    return 24000 - volume(ops, "Box");
+  }
+
+  it("engraves the drawn line, not the edges of the face", () => {
+    const alone = engraved("none");
+    expectClose(engraved("outline"), alone, 1e-6);
+    // A face projected by hand is engraved with the rest, as in designs saved before the outline came with the sketch.
+    expectClose(engraved("projected by hand", "the line"), alone, 1e-6);
+    expect(engraved("projected by hand")).toBeGreaterThan(alone * 2);
+  });
+
+  it("engraves the outline when nothing else is drawn, and what is drawn after an amend says it is no outline", () => {
+    const { ops, sketch } = onTop();
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.execute("solid.engrave", { sketch, tool: V90 }, meta(ops, "along the edges")));
+    const round = 24000 - volume(ops, "Box");
+    expect(round).toBeGreaterThan(200);
+    const outline = ops.foldedSteps().find((s) => s.command === "sketch.project")!;
+    expect(outline.params["outline"]).toBe(true);
+    const ids = linked(view(ops, sketch)).map((c) => c.id);
+    must(ops.amend(outline.stepId, { outline: false }, meta(ops, "drawn geometry from now on")));
+    expect(view(ops, sketch).links!.map((l) => l.outline)).toEqual([undefined]);
+    expect(linked(view(ops, sketch)).map((c) => c.id)).toEqual(ids);
+    must(ops.amend(outline.stepId, { outline: true }, meta(ops, "the outline again")));
+    expect(view(ops, sketch).links!.map((l) => l.outline)).toEqual([true]);
+    expectClose(24000 - volume(ops, "Box"), round, 1e-6);
+  });
+
+  it("keeps a frozen outline out too, and a broken link's curves in", () => {
+    const { ops, sketch, made } = onTop();
+    must(ops.sketch.line({ points: [[10, 15], [30, 15]] }, meta(ops, "a line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.redefine({ sketch, plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "off the face")));
+    expect(view(ops, sketch).links!.map((l) => l.outline)).toEqual([true]);
+    must(ops.execute("solid.engrave", { sketch, tool: V90 }, meta(ops, "engrave")));
+    expectClose(24000 - volume(ops, "Box"), engraved("none"), 1e-6);
+    must(ops.undo(meta(ops, "no engraving")));
+    must(ops.execute("sketch.edit", { sketch }, meta(ops, "back in")));
+    must(ops.sketch.breakLink({ link: made.projected! }, meta(ops, "the outline is drawn geometry now")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    must(ops.execute("solid.engrave", { sketch, tool: V90 }, meta(ops, "engrave all")));
+    expect(24000 - volume(ops, "Box")).toBeGreaterThan(engraved("none") * 2);
+  });
+
+  it("trims a sheet by the drawn line, not by the edges of the face", () => {
+    const { ops, sketch } = onTop();
+    must(ops.sketch.line({ points: [[20, -20], [20, 50]] }, meta(ops, "the cut")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 30], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "above")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [-10, -10], p1: [50, 40] }, meta(ops, "a sheet")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.patch({ profiles: [0], name: "Sheet" }, meta(ops, "the sheet")));
+    must(ops.surface.trim({ body: "Sheet", curves: { sketch }, keep: [0, 5, 30] }, meta(ops, "its left half")));
+    expectClose(must(ops.inspect.measure({ body: "Sheet" })).bodies[0]!.measures.area_mm2, 1500, 1e-6);
+  });
+
+  it("drills the drawn point, and leaves a bore the plate gains later as wide as it is", () => {
+    const { ops, sketch } = onTop();
+    const plan = ops.foldedSteps()[0]!.stepId;
+    must(ops.sketch.point({ point: [30, 20] }, meta(ops, "a hole site")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.hole({ sketch, diameter: 8 }, meta(ops, "an 8 mm hole")));
+    expectClose(24000 - volume(ops, "Box"), Math.PI * 16 * 20, 1e-3);
+    must(ops.execute("sketch.edit", { sketch: plan }, meta(ops, "back to the plate")));
+    must(ops.sketch.circleCenter({ center: [10, 10], radius: 2 }, meta(ops, "a 4 mm bore")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    expect(linked(view(ops, sketch))).toHaveLength(5);
+    expectClose(24000 - volume(ops, "Box"), Math.PI * (16 + 4) * 20, 1e-3);
   });
 });

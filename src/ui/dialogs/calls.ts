@@ -1,14 +1,12 @@
 // What a dialog's fields become: the op call its OK runs (and its live preview replays), or the reason it cannot
 // run yet. Ported from ui-egui dialogs.rs apply_commands (extrude :3852-3956, fillet :3973-4038).
 
-import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
-import type { SketchModel } from "../../sketch/model";
 import { parseAngle, parseLength, valueOrExpr } from "../sketch/snap";
 import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
-import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions, sketchHolePoints } from "../../ops/hole";
+import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
 import { unported } from "../unported";
 
@@ -382,34 +380,18 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
   });
 }
 
-/** The points a hole on `sketch` names when none is picked: all but the centres of the bores in a projected face's outline
- *  (the face it lies on), which the core would drill too. A corner or a circular edge projected on its own is there to be
- *  drilled, and so is a bore's centre that a drawn circle shares. None when that is every hole site: the core's default
- *  then follows the sketch. */
-export function drawnHolePoints(sketch: Pick<SketchView, "points" | "curves" | "constraints" | "patterns" | "links"> | undefined): string[] {
-  if (!sketch) return [];
-  const all = sketchHolePoints(sketch as SketchModel);
-  const outlines = new Set((sketch.links ?? []).filter((l) => l.source !== null && typeof l.source === "object" && "face" in l.source).map((l) => l.id));
-  const centres = new Set(sketch.curves.flatMap((c) => ((c.type === "circle" || c.type === "ellipse") && c.link === undefined ? [c.center] : [])));
-  const bores = new Set(sketch.points.filter((p) => p.link !== undefined && outlines.has(p.link) && !centres.has(p.id)).map((p) => p.id));
-  const drawn = all.filter((id) => !bores.has(id));
-  return drawn.length < all.length ? drawn : [];
-}
-
 /** The Hole dialog's call (upstream dialogs.rs Hole apply): simple, counterbore or countersink, with Simple, Clearance
  *  (ISO 273 + optional screw head recess) or Tapped (cosmetic) sizing, placed on a face point or at sketch points. */
 export function holeCall(
   d: HoleDialogState,
   shown: readonly string[] | null = null,
   sketchFaceBody: string | null = null,
-  drawn: readonly string[] = [],
 ): OpCall | string {
   const params: Record<string, unknown> = {};
   if (d.placement === "sketch") {
     if (!d.sketch) return "select a finished sketch with hole points";
     params["sketch"] = d.sketch;
-    const points = d.points.length ? d.points : drawn;
-    if (points.length) params["points"] = [...points];
+    if (d.points.length) params["points"] = [...d.points];
     if (d.single) {
       params["single"] = true;
       if (d.direction) params["direction"] = [...d.direction];

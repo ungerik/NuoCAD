@@ -26804,6 +26804,11 @@
             "type": "boolean",
             "default": false,
             "description": "the linked geometry stays as it is, under its ids, and its source is not read again; amend the step with false to make it follow again (read as it is then)"
+          },
+          "outline": {
+            "type": "boolean",
+            "default": false,
+            "description": "the linked geometry is the outline of the face the sketch lies on, there to draw against (sketch.create's project_edges sets it): an engrave, a surface trim or a hole that names no curves or points leaves it out while anything else is drawn"
           }
         },
         "$defs": {
@@ -29681,7 +29686,7 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "placement by 3D face point (`position`, or `from_position: true` with `direction`) or by finished sketch (`sketch`, optional `points`, `flip`, `single`; defaults to standalone sketch points and circle centres)",
+        "placement by 3D face point (`position`, or `from_position: true` with `direction`) or by finished sketch (`sketch`, optional `points`, `flip`, `single`; defaults to standalone sketch points and circle centres, without the bores of a face's outline (sketch.project `outline`) while there are others)",
         "hole types: simple, drilled (`tip_angle`, > 0.115 to 179 deg conical, 180 flat), counterbore (`cb_diameter`, `cb_depth`), countersink (`cs_diameter`, `cs_angle`, optional `head_clearance`)",
         "depth modes: through all (omit `depth` and `to`), blind (`depth` mm), or To Object (`to`: [x,y,z], {point}, {face}, {vertex})",
         "ISO 273 clearance hole (`clearance`: M1.6–M64, `fit`: close|normal|loose or fine|medium|coarse) with optional screw head recess (`head`: ISO 4762 / socket, ISO 7380-1 / button, ISO 10642 / countersunk; `head_gap`, default 0.5 mm)",
@@ -29757,7 +29762,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "sketch point ids to drill at (default: standalone points and circle centres)"
+            "description": "sketch point ids to drill at (default: standalone points and circle centres; the centres of the bores in the outline of the sketch's face only when there is nothing else)"
           },
           "flip": {
             "type": "boolean",
@@ -34932,7 +34937,7 @@
         "body (the surface body to trim) and keep: [x, y, z] on the side to keep, or a list of points on the regions to keep",
         "plane: XY, XZ, YZ or {origin, normal}",
         "tool: {body} (a whole cutting sheet or solid) or a face {step, role} (its surface extended)",
-        "curves: {sketch, curves?, direction?} (sketch curves swept along the sketch's normal or [x, y, z])",
+        "curves: {sketch, curves?, direction?} (sketch curves swept along the sketch's normal or [x, y, z]; absent curves: every drawn curve, the outline of the sketch's face only when it is all there is)",
         "with: another surface body, keep_with on its side to keep (the two trim each other), stitch (sew the two kept parts into one body)"
       ],
       "rejectedModes": [

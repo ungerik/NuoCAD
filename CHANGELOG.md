@@ -11,16 +11,19 @@ from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`sketch.rs` sketch_o
 auto_project_face, `browser.rs` redefine_in_place, `prefs/sketch.rs`).
 
 - **In the app:** on by default, as upstream; Preferences › Sketch, "Project face edges into new sketches", turns it off.
-  The outline is linked: it follows the body, and one Undo takes it back with the sketch. Extrude's default region stays
-  what was drawn. The Hole dialog leaves out the centres of bores in the outline while the sketch has other hole sites:
-  points drawn, or corners and circular edges projected on their own.
+  The outline is linked: it follows the body, and one Undo takes it back with the sketch.
+- **What is built on the sketch takes what was drawn.** Extrude's default region is the drawn one. An engrave, a surface
+  trim or a hole that names no curves or points leaves the outline out, a bore the body gains later included, unless the
+  sketch holds nothing else. The outline's step says so (`outline`, a new option of `sketch.project`, NuoCAD's own); a
+  face projected by hand counts as drawn for these three, as before.
 - **For agents:** `sketch.create` takes `project_edges: true` and replies with the link (`projected`). Its default is off,
   unlike upstream's, so calls and scripts written before draw into an empty sketch as they did.
 - **In the history** the outline is a `sketch.project` step of its own, so designs saved before are unchanged. An outline
   with ellipses or splines is left out with a warning (linked ellipses and splines are not ported).
 - **Redefine Sketch Plane** leaves the outline where it is, `frozen`: a new option of `sketch.project` that keeps its
-  curves as they are, with what the face gained since the sketch was made, for the dimensions on them. Upstream breaks the link there; NuoCAD's dimensions replay and
-  would move freed curves. When the face is lost, answering the sketch's conflict answers the outline's too.
+  curves as they are, with what the face gained since the sketch was made, for the dimensions on them. Upstream breaks
+  the link there; NuoCAD's dimensions replay and would move freed curves. When the face is lost, answering the sketch's
+  conflict answers the outline's too.
 
 ## Unreleased: constraint tools pick a body's edges and corners, ported from b01cd951 (2026-12-22)
 

@@ -156,6 +156,8 @@ describe("a body's edges and corners picked by the constraint tools", () => {
     const corner = bodies[0]!.vertices!.find((v) => v.ref?.role === "side:l2|side:l3|top")!;
     const picks = [{ vertex: corner.ref }, { midpoint: { edge: { step: plate, role: RIGHT } } }].map((x) => JSON.stringify(x));
     expect(pickedModel(["l1", ...picks], bodies)).toEqual({ edges: [sel("edge", RIGHT)], points: [[40, 30, 20], [40, 15, 20]] });
+    // A log may hold any text as an entity's id: one that starts like JSON is still an id.
+    expect(pickedModel(["{A"], bodies)).toEqual({ edges: [], points: [] });
     const own = projector(activeSketch()!)([l.on[0], l.on[1]])!;
     toolMove(own.x, own.y, NO_MODS);
     expect(useStore.getState().hover).toBeNull();

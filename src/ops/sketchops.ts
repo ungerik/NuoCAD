@@ -19,7 +19,7 @@ import { filletAt, prepareCorner } from "../sketch/corners.js";
 import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
-import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
+import { anchorsOf, breakLink, followAnchors, followLink, linksOf, markOutline, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
 import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
@@ -215,7 +215,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "z", "spatial", "sketch"],
-  "sketch.project": ["refs", "projection_link", "construction", "frozen", "sketch"],
+  "sketch.project": ["refs", "projection_link", "construction", "frozen", "outline", "sketch"],
   "sketch.intersect": ["refs", "projection_link", "construction", "sketch"],
   "sketch.include_3d": ["refs", "construction", "sketch"],
   "sketch.break_link": ["link", "entities", "sketch"],
@@ -505,6 +505,8 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   followAnchors(m, d.anchors, d.points.map((q) => q.id));
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
+    // The step's `outline` as it is now: an amend of it alone keeps the record.
+    if (command === "sketch.project") markOutline(m, d.links.map((l) => l.id), p["outline"] === true);
     // Linked geometry follows its source: each link's reference read again from the design as it is now.
     for (const l of d.links) {
       // A sketch axis's line depends on nothing outside the sketch: it stays on its axis.

@@ -46,7 +46,7 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { parseRevolveAxis, parseRevolveTo, revolveParamsError, revolveRefList, revolveSpan, REVOLVES } from "./revolve.js";
 import { extraSketches, loftParamsError, loftSections, parseSweepOrientation, sweepParamsError, type LoftSectionParam } from "./sweeploft.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
-import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
+import { featureCurves, freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
@@ -2296,7 +2296,7 @@ export class Replayer {
           if (!target) return ctx.onPath.has(c.sketch) ? stepSkipped(base, `sketch ${c.sketch} did not build`) : fail(`sketch ${c.sketch} is not on the path`);
           if (target.component !== ownComp) return fail(`sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
           if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
-          const ids = Array.isArray(c.curves) ? c.curves.map(String) : target.model.curves.filter((k) => !k.construction).map((k) => k.id);
+          const ids = Array.isArray(c.curves) ? c.curves.map(String) : featureCurves(target.model).map((k) => k.id);
           const gone = ids.find((id) => !target.model.curves.some((k) => k.id === id && !k.construction));
           if (gone !== undefined) return fail(`curve ${gone} is not in the sketch any more, or is construction geometry now`);
           if (!ids.length) return fail(`sketch ${target.stepId} has no curves to trim with`);
@@ -4316,7 +4316,7 @@ export class Replayer {
     if (bad) return failed(`tool${bad.pointer.slice("/tool".length)}: ${bad.expected}`);
     const tool = p["tool"] as EngraveTool;
     const curves = [];
-    for (const id of ids ?? target.model.curves.filter((c) => !c.construction).map((c) => c.id)) {
+    for (const id of ids ?? featureCurves(target.model).map((c) => c.id)) {
       const c = target.model.curves.find((x) => x.id === id);
       if (!c) return failed(`curve ${id} is not in sketch ${target.stepId}`);
       curves.push(c);
@@ -6126,7 +6126,8 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
   if (to && "face" in to) steps.push(resolved(to.face));
   if (to && "vertex" in to) steps.push(resolved(to.vertex));
   for (const ref of parseFilletEdges(p["edges"])?.refs ?? []) steps.push(resolved(ref));
-  for (const raw of stepRefs(s.command, p) ?? []) {
+  // A frozen projection reads none of its sources.
+  for (const raw of isFrozenLink(s) ? [] : (stepRefs(s.command, p) ?? [])) {
     const r = parseLinkRef(raw);
     if (typeof r === "string") continue;
     const named = refEntity(r);

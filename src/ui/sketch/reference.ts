@@ -232,7 +232,12 @@ export function modelPickAt(x: number, y: number, cmd: string, corners: boolean)
 /** The operand a pick of a body's edge or corner names, or null for a pick of the sketch's own (an id, `mid:`, `axis:`). */
 export function modelOperand(pick: string): Record<string, unknown> | null {
   if (!pick.startsWith("{")) return null;
-  const v = JSON.parse(pick) as unknown;
+  let v: unknown;
+  try {
+    v = JSON.parse(pick);
+  } catch {
+    return null; // an id of the sketch's own: a log may hold any text as one
+  }
   return isModelOperand(v) ? (v as Record<string, unknown>) : null;
 }
 

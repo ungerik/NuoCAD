@@ -6,7 +6,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { createSketchOn, defaultRegions, start } from "../src/ui/actions.js";
-import { drawnHolePoints, extrudeCall, holeCall, newHoleDialog } from "../src/ui/dialogs/calls.js";
+import { extrudeCall, holeCall, newHoleDialog } from "../src/ui/dialogs/calls.js";
+import { sketchHolePoints } from "../src/ops/hole.js";
+import type { SketchModel } from "../src/sketch/model.js";
 import { DEFAULT_PREFS, setPref } from "../src/ui/prefs.js";
 import { activeSketch, endTool, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
@@ -37,6 +39,8 @@ async function mutated(call: OpCall, intent: string): Promise<OpResult> {
 
 let plate: string;
 const onTop = () => createSketchOn({ face: { step: plate, role: "top" } }, "the top");
+/** Where a hole that names no points drills. */
+const holeSites = () => sketchHolePoints(activeSketch() as unknown as SketchModel);
 const linked = () => activeSketch()!.curves.filter((c) => c.link !== undefined);
 
 /** A 40 × 30 × 20 plate with a 6 mm bore at (10, 10), seen from above at an angle. */
@@ -89,29 +93,27 @@ describe("Create Sketch on a face", () => {
     if (bore.type !== "circle") throw new Error("no bore");
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: bore.center, radius: 5 } }, "round the bore");
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [28, 18], radius: 2 } }, "another");
-    expect(drawnHolePoints(activeSketch()!)).toEqual([]); // every site is drawn: the core's default
+    expect(holeSites()).toHaveLength(2);
   });
 
   it("drills a corner projected on its own, beside what is drawn, but not a bore of the outline", async () => {
     // The corner first: projected after the outline it would be there already.
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "below the plate");
     const corner = (await mutated({ op: "sketch.edit", command: "sketch.project", params: { refs: [{ vertex: { step: plate, role: "side:l1|side:l2|top" } }] } }, "a corner")).created!.points[0]!;
-    await mutated({ op: "sketch.edit", command: "sketch.project", params: { refs: [{ face: { step: plate, role: "top" } }] } }, "the top's outline");
+    await mutated({ op: "sketch.edit", command: "sketch.project", params: { refs: [{ face: { step: plate, role: "top" } }], outline: true } }, "the top's outline");
     const own = (await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [20, 20] } }, "a hole site")).created!.points[0]!;
-    expect(drawnHolePoints(activeSketch()!)).toEqual([corner, own]);
+    expect(holeSites()).toEqual([corner, own]);
   });
 
-  it("names the drawn hole sites in the Hole dialog's call until points are picked", async () => {
+  it("drills the drawn hole site from the Hole dialog until points are picked", async () => {
     await onTop();
     const sketch = activeSketch()!.stepId;
-    const site = (await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [28, 18] } }, "a hole site")).created!.points[0]!;
-    const drawn = drawnHolePoints(activeSketch()!);
+    await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [28, 18] } }, "a hole site");
     await mutated({ op: "sketch.finish", params: {} }, "done");
     const d = { ...newHoleDialog({ placement: "sketch", sketch, extent: "all", diameter: "4 mm" }) };
-    expect(holeCall(d, null, null, drawn)).toMatchObject({ params: { sketch, points: [site] } });
-    expect(holeCall({ ...d, points: ["p9"] }, null, null, drawn)).toMatchObject({ params: { points: ["p9"] } });
+    expect(holeCall({ ...d, points: ["p9"] })).toMatchObject({ params: { points: ["p9"] } });
     const before = useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3!;
-    await mutated(holeCall(d, null, null, drawn) as OpCall, "one hole");
+    await mutated(holeCall(d) as OpCall, "one hole");
     expectClose(before - useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3!, Math.PI * 4 * 20, 1e-3);
   });
 
@@ -131,9 +133,9 @@ describe("Create Sketch on a face", () => {
   it("leaves Extrude and Hole the drawn shapes, not the outline or the bores in it", async () => {
     await onTop();
     const sketch = activeSketch()!.stepId;
-    expect(drawnHolePoints(activeSketch()!)).toEqual([]); // the bore's centre alone: the core's default
+    expect(holeSites()).toHaveLength(1); // the bore's centre alone
     const c = await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [28, 18], radius: 4 } }, "a boss");
-    expect(drawnHolePoints(activeSketch()!)).toEqual([c.created!.points[0]]);
+    expect(holeSites()).toEqual([c.created!.points[0]]);
     await mutated({ op: "sketch.finish", params: {} }, "done");
     await start("solid.extrude");
     const d = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;

@@ -23,6 +23,7 @@ import { DemoBanner } from "./DemoBanner";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
+import { featureCurves } from "../../sketch/link";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
 import { isWireId, wireBounds } from "../sketch/wires";
@@ -573,9 +574,9 @@ export function Viewport() {
   }, [selection, toolPicks, litCurve, dialog]);
   const profileLit = useMemo((): SketchLit | undefined => {
     if (dialog?.kind === "engrave") {
-      // The curves the groove follows: those picked, or every drawn curve while none is.
+      // The curves the groove follows: those picked, or the default's while none is.
       const sk = sketches.find((k) => k.stepId === dialogSketch);
-      const selected = new Set(dialog.curves.length ? dialog.curves : (sk?.curves ?? []).filter((c) => !c.construction).map((c) => c.id));
+      const selected = new Set(dialog.curves.length ? dialog.curves : (sk ? featureCurves(sk) : []).map((c) => c.id));
       return { hover: dialog.pickFace ? null : curveHover, selected };
     }
     if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss" && dialog?.kind !== "sweep") return undefined;

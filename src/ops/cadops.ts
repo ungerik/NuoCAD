@@ -37,6 +37,7 @@ import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKerne
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
+import { featureCurves } from "../sketch/link.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
@@ -535,7 +536,7 @@ export interface SketchEditParams {
   /** `refs`: what to project (links.ts LinkRef): "origin", "X"|"Y"|"Z" or {axis}, {plane: XY|XZ|YZ}, {edge|face|vertex:
    *  {step, role}}, {body: {step}} (its outline), {sketch, curve} or {sketch, point} of an earlier sketch. Linked and
    *  fixed unless `projection_link: false`; `construction` makes the curves construction geometry. */
-  "sketch.project": { refs: unknown[]; projection_link?: boolean; construction?: boolean; frozen?: boolean; sketch?: string };
+  "sketch.project": { refs: unknown[]; projection_link?: boolean; construction?: boolean; frozen?: boolean; outline?: boolean; sketch?: string };
   /** `refs`: {body}, {face}, {edge} or {sketch, curve}: where they cross the sketch plane, as curves or points. */
   "sketch.intersect": { refs: unknown[]; projection_link?: boolean; construction?: boolean; sketch?: string };
   /** `refs`: as Project; an edge or curve must lie in the sketch plane (3D curves are not ported). */
@@ -642,7 +643,7 @@ type Edit<C extends SketchEditCommand> = (params: SketchEditParams[C], meta: Met
 
 export interface CadOps {
   readonly sketch: {
-    create(params: { plane: unknown; name?: string; flip?: boolean | "x" | "y" }, meta: Meta): Result<OpResult>;
+    create(params: { plane: unknown; name?: string; flip?: boolean | "x" | "y"; project_edges?: boolean }, meta: Meta): Result<OpResult>;
     rectangleTwoPoint: Edit<"sketch.rectangle.two_point">;
     line: Edit<"sketch.line">;
     circleCenter: Edit<"sketch.circle.center">;
@@ -7257,11 +7258,11 @@ export class PilotCadOps implements CadOps {
       }
       case "sketch.project": {
         // A projection that is frozen, or stays so, keeps the geometry it holds: decided afresh it would read its source
-        // again, on the plane its sketch has now, or be refused for a source that is gone. Only the curves' line type may
-        // change. One that is to follow again follows from there, as it does on a replay (link.ts followLink): decided
+        // again, on the plane its sketch has now, or be refused for a source that is gone. Only the curves' line type and
+        // whether it is the face's outline may change; an amend of the latter alone keeps a linked one's ids the same way. One that is to follow again follows from there, as it does on a replay (link.ts followLink): decided
         // afresh, what it gained before the freeze would get other ids than what the sketch builds on it names.
         const was = step.params["frozen"] === true;
-        if (!(was || merged["frozen"] === true) || changed("refs") || changed("projection_link")) return undefined;
+        if (!(was || merged["frozen"] === true || changed("outline")) || changed("refs") || changed("projection_link")) return undefined;
         const d = was ? sketchDecision(step) : this.projectionNow(step);
         if (!d) return undefined;
         const construction = merged["construction"] === true;
@@ -7848,7 +7849,7 @@ export class PilotCadOps implements CadOps {
       const made = this.sketch.create(create, next());
       if (!made.ok) return made;
       const sketch = made.value.feature;
-      const drawn = this.sketch.project({ refs: [this.folded.steps.find((s) => s.stepId === sketch)!.params["plane"]], sketch }, next(`${meta.intent}: the face's outline`));
+      const drawn = this.sketch.project({ refs: [this.folded.steps.find((s) => s.stepId === sketch)!.params["plane"]], outline: true, sketch }, next(`${meta.intent}: the face's outline`));
       // An outline the sketch cannot hold (an ellipse, a spline) is no reason to refuse the sketch.
       if (!drawn.ok) return ok({ ...made.value, projected: null, warnings: [`the face's outline is not in the sketch: ${drawn.error.what}`, ...made.value.warnings], operationId: meta.operationId });
       const { revision, head, created, evaluation, warnings } = drawn.value;
@@ -8433,7 +8434,7 @@ export class PilotCadOps implements CadOps {
         if (c.construction) return badParams(id, `/curves/${i}`, "a drawn curve: a construction curve guides the sketch and cuts nothing", cid);
         picked.push(c);
       }
-    } else picked.push(...m.curves.filter((c) => !c.construction));
+    } else picked.push(...featureCurves(m));
     if (!picked.length) return disabled(id, `sketch ${sketch} has no drawn curves to engrave`, "sketch.line, sketch.arc, sketch.spline");
     const pieces: PathPiece[] = picked.flatMap((c) => curvePieces(m, c).map((segment) => ({ curveId: c.id, segment })));
     const w = grooveWidth(tool) / 2;
@@ -10059,7 +10060,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
         if (typeof r === "string") return badParams(id, `/refs/${i}`, r, v);
         if (id === "sketch.intersect" && !["body", "face", "edge", "sketch"].includes(r.kind) && !(r.kind === "axis")) return badParams(id, `/refs/${i}`, "{body}, {face}, {edge}, {sketch, curve} or an axis: what crosses the sketch plane", v);
       }
-      return flags("projection_link", "construction", "frozen");
+      return flags("projection_link", "construction", "frozen", "outline");
     }
     case "sketch.break_link":
       if (p["link"] === undefined && p["entities"] === undefined) return badParams(id, "/link", "a link id (j1), or entities: [linked curves or points]", undefined);
@@ -10233,7 +10234,7 @@ function sketchDecision(step: FoldedStep): SketchDecision | undefined {
 }
 
 /** What an absent key means (the typed call's default): a key sent with that value changes nothing. */
-const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, scale_about_origin: false, type: "auto", connect: true, construction: false, projection_link: true, frozen: false, closed: false, infer: false, extent: "distance", direction: "positive" };
+const KEY_DEFAULTS: Readonly<Record<string, unknown>> = { driven: false, scale_sketch: false, scale_about_origin: false, type: "auto", connect: true, construction: false, projection_link: true, frozen: false, outline: false, closed: false, infer: false, extent: "distance", direction: "positive" };
 /** sketch.offset's: its `direction` is not an extrude's. */
 const OFFSET_KEY_DEFAULTS: Readonly<Record<string, unknown>> = { direction: "one_side", chain: true, flip: false, symmetric: false, instances: 1 };
 

@@ -247,6 +247,9 @@ export interface SketchLink {
   readonly source: unknown;
   /** The index of the reference in the step's `refs` that made the link. */
   readonly ref: number;
+  /** Set by sketch.project's `outline`: the edges of the face the sketch lies on, there to draw against. A feature that
+   *  names no curves or points leaves them out while anything else is drawn (link.ts featureCurves, ops/hole.ts). */
+  readonly outline?: true;
 }
 
 export interface SketchModel {
