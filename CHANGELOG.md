@@ -15,6 +15,9 @@ there (`src/version.ts`). The version itself is still `0.1.0`. This is no port i
   file without a plain `X.Y.Z`, and the release workflow checks the tag against the file.
 - **`docs/release.md` says how to make a release:** tagged and published from the pull request's branch, merged after, so
   nuocad.com's install link never names a version that is not published yet.
+- **The Windows desktop app links the right LGPL sources:** its `licences.txt` named a release that does not exist, because
+  Git on the build machine changed the line ends of `licenses/sources.txt`, whose hash names that release. No published
+  release had a Windows app.
 
 ## Construction planes at a distance and at an angle, solidcraft `b01cd951` (2026-12-22)
 
