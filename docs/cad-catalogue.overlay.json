@@ -33071,7 +33071,7 @@
         "ease_out, ease_in, tip, chamfer_angle, chamfer_depth (runouts and chamfered tips)",
         "hand both (a groove each way), steep_flank (buttress), taper threads (R, Rc, NPT), trapezoidal and other series",
         "a class on a modeled thread (it is cut at the basic size), clearance (3D-print fit)",
-        "more than 100 turns modeled (OCCT's boolean cannot be stopped once it runs)",
+        "more than 100 turns modeled, counted once a start: 25 turns with 4 starts (OCCT's boolean cannot be stopped once it runs)",
         "a length or an offset without `from` on a wall with two free ends, or none",
         "form, old_auto_size, face_as_drawn, continuous_flanks, cone_tip (keys of older upstream designs)"
       ],

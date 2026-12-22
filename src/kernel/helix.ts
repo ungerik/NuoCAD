@@ -41,7 +41,8 @@ export interface ScrewMotion {
 
 /** A wall's control net, `poles[i][j]` by section pole and motion pole. */
 export interface ScrewWall {
-  /** `side:<curveId>`, numbered `#2`, `#3`… from the second turn on. */
+  /** `side:<curveId>`, numbered `#2`, `#3`… after the curve's first wall: turn by turn, and within a turn piece by piece
+   *  for a curve of several Bézier pieces (a spline). */
   readonly role: string;
   readonly poles: readonly (readonly Vec3[])[];
   readonly curve: SectionCurve;

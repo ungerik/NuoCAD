@@ -62,7 +62,8 @@ export const COIL_REFUSED_KEYS: Readonly<Record<string, string>> = {
 /** Most turns a coil winds as a body of its own. */
 export const MAX_COIL_TURNS = 200;
 /** Most turns of a coil that is joined to, cut from or intersected with a body, and of a modelled thread: OCCT's boolean
- *  takes about 50 ms a turn, and the picture as much again, and it cannot be stopped once it runs. */
+ *  takes 50 to 80 ms a turn, and the picture as much again, and it cannot be stopped once it runs. A thread's turns count
+ *  once a start: 50 turns took 4 s with one start and 26 s with four (M10, 2026-12-22). */
 export const MAX_CUT_TURNS = 100;
 /** Most walls (the profile's curves times the turns) of a coil from a sketch: as many as a square section makes in the most
  *  turns allowed, since the kernel's time goes with the walls. */

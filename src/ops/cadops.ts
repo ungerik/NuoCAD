@@ -1866,7 +1866,7 @@ export class PilotCadOps implements CadOps {
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
-        const face = this.surfaceRefs(id, "/face", "face", [params.face]);
+        const face = this.surfaceRefs(id, "/face", "face", [params.face], undefined, true);
         if (!face.ok) return face;
         const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), face: face.value.refs[0], ...(params.from !== undefined ? { from: threadPoint(params.from) } : {}) };
         return this.landTried(id, p, meta, undefined);
@@ -7738,12 +7738,13 @@ export class PilotCadOps implements CadOps {
     // Each list of faces or edges the step names, read as the call reads it.
     for (const { key, kind } of uniqueKeys(surfaceRefList({ command, params: merged }))) {
       if (!changed(key)) continue;
-      const list = Array.isArray(merged[key]) ? (merged[key] as unknown[]) : [merged[key]];
-      const named = this.surfaceRefs("amend", `/${key}`, kind, list, comp);
+      const single = !Array.isArray(merged[key]);
+      const list = single ? [merged[key]] : (merged[key] as unknown[]);
+      const named = this.surfaceRefs("amend", `/${key}`, kind, list, comp, single);
       if (!named.ok) return named.error;
       // The step keeps its place in the log: it reads faces and edges built before it, never its own or a later step's.
       const later = named.value.refs.findIndex((r) => order.indexOf(r.step) >= order.indexOf(stepId) || this.dependsOn(r.step, stepId));
-      if (later >= 0) return badParams("amend", `/${key}/${later}`, `a ${kind} of a step before ${stepId} that does not build on it`, named.value.refs[later]);
+      if (later >= 0) return badParams("amend", single ? `/${key}` : `/${key}/${later}`, `a ${kind} of a step before ${stepId} that does not build on it`, named.value.refs[later]);
       if ((command === "surface.offset" || command === "surface.extend" || command === "surface.ruled" || command === "surface.blend") && key !== "up_to" && new Set(named.value.makers).size > 1) return badParams("amend", `/${key}`, `${kind}s of one body`, merged[key]);
       const off = bodyMaker === undefined || key !== "faces" ? -1 : named.value.makers.findIndex((m) => m !== bodyMaker);
       if (off >= 0) return badParams("amend", `/faces/${off}`, `a face of ${String(merged["body"])}`, (merged["faces"] as unknown[])[off]);
@@ -10502,7 +10503,6 @@ function boundedValues(id: string, params: Record<string, unknown>, snaps = true
   return null;
 }
 
-/** Shared operation/targets/name validation for solid builders (`solid.pipe`, `solid.sweep`, `solid.coil`, `surface.thicken`). */
 /** The shape of a sweep's or a coil's `profiles`. */
 function profilesError(id: string, p: Record<string, unknown>): ErrorBase | null {
   return (
@@ -10512,6 +10512,7 @@ function profilesError(id: string, p: Record<string, unknown>): ErrorBase | null
   );
 }
 
+/** Shared operation/targets/name validation for solid builders (`solid.pipe`, `solid.sweep`, `solid.coil`, `surface.thicken`). */
 function solidOpParamsError(id: string, p: Record<string, unknown>): ErrorBase | null {
   return (
     oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??

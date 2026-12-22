@@ -489,6 +489,23 @@ describe("solid.thread refuses", () => {
     no(thread(ops, { face: shaft(ops, 5, 200), modeled: true }), /limited to 100 turns \(150 mm at this pitch\)/);
   });
 
+  it("fewer turns the more starts it has, since the boolean's time goes with both", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 5, 60);
+    no(thread(ops, { face, starts: 4, modeled: true }), /of 4 starts is limited to 25 turns \(37\.5 mm at this pitch\); make it shorter, with fewer starts, or use a cosmetic one/);
+    must(thread(ops, { face, starts: 4, modeled: true, length: 9, from: [0, 0, 60] }));
+  });
+
+  it("a face it cannot take, pointing at `face` itself, in the call and in an amend", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const face = shaft(ops, 5, 30);
+    const step = must(thread(ops, { face })).feature!;
+    const later = shaft(ops, 5, 30, 50);
+    expect(refused(ops.amend(step, { face: later }, meta(ops, "a shaft made after it")), "BadParams")).toMatchObject({ context: { pointer: "/face" } });
+    must(ops.component.create({ name: "Part" }, meta(ops, "a part")));
+    expect(refused(thread(ops, { face }), "BadParams")).toMatchObject({ context: { pointer: "/face" } });
+  });
+
   it("more turns than that over all the points and bodies of a hole", () => {
     // M2 is 0.4 mm a turn: 2 × 10 turns through the lower plate, then 2 × 95 through the block on it.
     const ops = new PilotCadOps(kernel, solver);

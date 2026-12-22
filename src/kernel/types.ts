@@ -677,8 +677,9 @@ export interface GeometryKernel {
    *  counter-clockwise about `axis`'s direction while it moves `pitch` mm along it a turn (a negative pitch moves the other
    *  way, a left-handed helix). The walls are the exact screw surfaces of the section's curves to 2e-8 of their radius. The
    *  section stays off the axis and clear of its own next turn: one that reaches the axis, folds over itself or runs into
-   *  the turn before is a KernelFailure. Faces: `side:<curveId>` for each section piece's first turn, `#2`, `#3`… for the
-   *  turns after it, `start` and `end` for the caps. */
+   *  the turn before is a KernelFailure. Faces: `side:<curveId>` for the walls of each section piece, the first turn's first,
+   *  `#2`, `#3`… after it: one wall a turn, but one for each Bézier piece of a spline a turn; `start` and `end` for the
+   *  caps. */
   screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology };
   /** A closed section on a frame's plane turned `angle` degrees (0 < angle ≤ 360, counter-clockwise about the axis's
    *  direction) about an axis in that plane into a solid (OCCT BRepPrimAPI_MakeRevol). The section lies on one side of the

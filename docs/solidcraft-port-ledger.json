@@ -6685,7 +6685,7 @@
       "status": "ported",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: eval_thread.rs as src/ops/threadcut.ts: the wall brought to the thread size (a hole bored to the minor diameter, a shaft turned to the major), the ISO 68-1 or ISO 228-1 groove cut, trimmed at a shoulder; at most 100 turns; roles root, lower, upper"
+      "notes": "b01cd9515700: eval_thread.rs as src/ops/threadcut.ts: the wall brought to the thread size (a hole bored to the minor diameter, a shaft turned to the major), the ISO 68-1 or ISO 228-1 groove cut, trimmed at a shoulder; at most 100 turns, counted once a start; roles root, lower, upper"
     },
     {
       "id": "Torus",

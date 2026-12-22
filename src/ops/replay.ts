@@ -4724,7 +4724,8 @@ export class Replayer {
    * or the one closed profile of `sketch` where it lies, wound about `axis` through `base` (src/ops/coil.ts works out the
    * section and the motion). Faces `start` and `end` (the wire's ends) and one a section side and turn: `side:wire` for a
    * round wire, `side:bottom`, `side:outer`, `side:top` and `side:inner` for the others, `side:<curve>` for a sketch's,
-   * `#2` and on for the turns after the first. New body, or applied to the targets as an extrude's tool is.
+   * `#2` and on for the turns after the first (a sketch's spline has several walls a turn, numbered on). New body, or
+   * applied to the targets as an extrude's tool is.
    */
   private coil(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
@@ -4850,11 +4851,11 @@ export class Replayer {
 
   /** `target` with the grooves of modelled threads cut into its walls, each wall set to its thread's size first (it keeps
    *  its role `role`; `own` names the groove's faces). One boolean cuts them all; one that takes off more than the grooves
-   *  hold, or clearly less, is a kernel failure. `turnsBefore`: the turns the step has cut into other bodies, which count
-   *  toward its limit. */
+   *  hold, or clearly less, is a kernel failure. Turns count once a start. `turnsBefore`: those the step has cut into other
+   *  bodies, which count toward its limit. */
   private cutThreads(target: RoledBody, threads: readonly { readonly wall: ThreadWall; readonly groove: ThreadGroove; readonly plan: ThreadPlan; readonly role: string; readonly designation: string; readonly starts: number; readonly hand: "right" | "left"; readonly own: (role: string) => string }[], turnsBefore = 0): { body: Body; topology: Topology; pieces: number; turns: number } {
     // Counted before the first groove is swept: neither the sweeps nor the boolean can be interrupted.
-    const turns = threads.reduce((n, t) => n + threadRun(t.wall, t.groove, t.plan).turns, turnsBefore);
+    const turns = threads.reduce((n, t) => n + threadRun(t.wall, t.groove, t.plan, t.starts).turns * t.starts, turnsBefore);
     if (turns > MAX_THREAD_TURNS) throw new RangeError(`the modelled threads of one step are limited to ${MAX_THREAD_TURNS} turns together, and these have ${Math.round(turns)}${turnsBefore > 0 ? " or more" : ""}: make them shorter, cosmetic, or in several steps`);
     const surfaces = this.reads.faceSurfaces(target.body);
     let sized = target;

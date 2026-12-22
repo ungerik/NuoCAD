@@ -20,9 +20,9 @@ coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against th
   size it takes the one that fits the wall. A thread is cosmetic by default (recorded with the body, its shape
   unchanged); `modeled: true` cuts the groove, and first brings a wall of another diameter to the thread's size.
 - **Hole** takes `modeled: true` with a `thread`: the hole is drilled at the thread's minor diameter and its groove cut.
-- **Limits:** a boolean on a helix takes about 50 ms a turn and cannot be stopped, so a coil has at most 200 turns, 100
-  when it joins, cuts or intersects a body, and a modelled thread at most 100 (200 for all the holes of one step). More
-  is refused with the reason.
+- **Limits:** a boolean on a helix takes 50 to 80 ms a turn and cannot be stopped, so a coil has at most 200 turns, 100
+  when it joins, cuts or intersects a body, and a modelled thread at most 100 (200 for all the holes of one step). A
+  modelled thread's turns count once a start, as its time does: 25 turns with 4 starts. More is refused with the reason.
 - **Not ported yet**, each refused by name: an axis taken from an edge or a face;
   several faces a thread, a thread up to a face, runouts, chamfered tips, a groove each way, buttress and taper threads,
   a tolerance class on a modelled thread. `TODOS.md` has the list.

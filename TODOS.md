@@ -828,8 +828,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A class on a modelled thread** is refused: the groove is cut at the basic size. Upstream sizes it to the middle of
     the class.
   - **Turns:** at most 200 for a coil of its own, 100 for a coil that joins, cuts or intersects and for a modelled thread,
-    200 for all the grooves of one step (upstream: 190 turns a thread). OCCT's boolean takes about 50 ms a turn, the
-    picture as much again, and it cannot be stopped.
+    200 for all the grooves of one step (upstream: 190 turns a thread). OCCT's boolean takes 50 to 80 ms a turn, the
+    picture as much again, and it cannot be stopped. A thread's turns count once a start (owner, 2026-12-22): M10, 50
+    turns took 4 s with one start and 26 s with four, so 4 starts have 25 turns at most. Cutting the starts one after
+    another was no faster.
   - **A shaft turned down to the thread's size** keeps a tiny step at a chamfered end, where upstream moves the face; a
     wall that is not a whole cylinder is not filled up to a larger thread.
   - **A cosmetic thread is not drawn** in the viewport, as a tapped hole's is not; `get_state`, the feature list and the

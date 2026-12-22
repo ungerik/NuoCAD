@@ -766,8 +766,8 @@ export function Viewport() {
         if (p) return s.setHover(null);
       }
     }
-    if (s.dialog?.kind === "coil" && s.dialog.pickProfile) {
-      const p = sweepRegionAt(pathSketchesNow(), x, y);
+    if (s.dialog?.kind === "coil") {
+      const p = s.dialog.pickProfile ? sweepRegionAt(pathSketchesNow(), x, y) : null;
       setProfileHover(p && p.sketch.stepId === s.dialog.sketch ? p.index : null);
       if (p) return s.setHover(null);
     }
@@ -867,9 +867,11 @@ export function Viewport() {
         return;
       }
       if (dlg?.kind === "coil" && dlg.pickProfile) {
-        // Profile is the active input: a click on a region takes it; one beside every region goes on to the round walls.
+        // Profile is the active input: a click on a region takes it; one beside every region does nothing (a round wall is
+        // picked with Round Face active).
         const r = sweepRegionAt(pathSketchesNow(), x, y);
-        if (r) return s.patchDialog(coilRegionPatch(r.sketch, r.index, defaultRegions(s.snapshot!, r.sketch.stepId)));
+        if (r) s.patchDialog(coilRegionPatch(r.sketch, r.index, defaultRegions(s.snapshot!, r.sketch.stepId)));
+        return;
       }
       if (dlg?.kind === "thread" || dlg?.kind === "coil") {
         // A round wall: the face a thread runs on, near the end it starts from; the axis and the diameter of a coil.

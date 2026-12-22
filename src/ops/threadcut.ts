@@ -59,7 +59,8 @@ export const THREAD_REFUSED_KEYS: Readonly<Record<string, string>> = {
 /** Most starts of a thread (upstream). */
 export const MAX_THREAD_STARTS = 8;
 
-/** Most turns of all the grooves one step cuts (a hole of several points): their boolean can't be interrupted. */
+/** Most turns of all the grooves one step cuts (a hole of several points), each thread's times its starts: their boolean
+ *  can't be interrupted. */
 export const MAX_THREAD_TURNS = 2 * MAX_CUT_TURNS;
 
 const show = (x: number) => String(+x.toFixed(3));
@@ -390,8 +391,9 @@ export function sizedWall(k: GeometryKernel, target: RoledBody, w: ThreadWall, g
 }
 
 /** Where along the axis a planned thread's groove starts and ends, and its turns, counted at the pitch: a thread of
- *  several starts has as many turns of groove. A RangeError refuses. */
-export function threadRun(w: ThreadWall, g: ThreadGroove, plan: ThreadPlan): { from: number; to: number; turns: number } {
+ *  several starts has as many turns of groove. The turns times the starts are limited, since the boolean's time goes with
+ *  them. A RangeError refuses. */
+export function threadRun(w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number): { from: number; to: number; turns: number } {
   const P = g.pitch, { half } = grooveSection(g);
   const at = (s: 0 | 1): number => {
     const inward = s === 0 ? 1 : -1, wall = s === 0 ? w.start : w.end, own = s === 0 ? plan.start : plan.end;
@@ -404,7 +406,8 @@ export function threadRun(w: ThreadWall, g: ThreadGroove, plan: ThreadPlan): { f
   };
   const from = at(0), to = at(1), turns = (to - from) / P;
   if (!(turns > 1e-3)) throw new RangeError(`the thread is too short to model between the shoulders: its groove needs ${show(half)} mm clear of each`);
-  if (turns > MAX_CUT_TURNS) throw new RangeError(`a modelled thread is limited to ${MAX_CUT_TURNS} turns (${show(MAX_CUT_TURNS * P)} mm at this pitch); make it shorter or use a cosmetic one`);
+  const most = MAX_CUT_TURNS / starts;
+  if (turns > most) throw new RangeError(`a modelled thread ${starts > 1 ? `of ${starts} starts ` : ""}is limited to ${show(most)} turns (${show(most * P)} mm at this pitch); make it shorter${starts > 1 ? ", with fewer starts," : ""} or use a cosmetic one`);
   return { from, to, turns };
 }
 
@@ -415,7 +418,7 @@ export function threadRun(w: ThreadWall, g: ThreadGroove, plan: ThreadPlan): { f
  *  RangeError refuses. */
 export function threadTools(k: GeometryKernel, w: ThreadWall, g: ThreadGroove, plan: ThreadPlan, starts: number, hand: "right" | "left", own: (role: string) => string): { tools: RoledBody[]; volume: number; runOff: number; turns: number } {
   const P = g.pitch, lead = P * starts, { loop, open } = grooveSection(g);
-  const { from: s0, to: s1, turns: total } = threadRun(w, g, plan);
+  const { from: s0, to: s1, turns: total } = threadRun(w, g, plan, starts);
   const frame = wallFrame(w), dir = hand === "left" ? scale(w.axis, -1) : w.axis, base = add(w.origin, w.axis, s0);
   const tools: RoledBody[] = [];
   for (let j = 0; j < starts; j++) {
