@@ -415,6 +415,10 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way, and gives
   every edge of a picked edge's tangent chain a bevel named after that edge. Upstream's `inner:<face>` (a shell's
   inner wall) waits for shell.
+- **A construction plane exposes one role, `plane`** (2026-12-22; `src/ops/constructplane.ts`). A sketch's `plane` and
+  another plane's `base` name it by its bare step id. When it is gone, the step that names it is a `conflict` keyed
+  `owner:<plane step>:plane`, answered by another construction plane, a flat face or a retract. A plane measured from a face,
+  edge or corner refers to it by step and role, as above, in its own component only.
 - **Roles a move, a copy and a mirror expose** (2026-12-22; `src/ops/bodyMotion.ts`, `Replayer.runMotion`): a body moved
   in place keeps its identity (its maker step) and every name, as upstream's does. The step exposes the moved body's
   roles as they are, and the steps before it are read through the move: replay keeps each body's motions in log order,
@@ -430,10 +434,6 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   of the image with the mirror's step and joins the image as a boolean does. Bodies are recorded by maker (`decided.bodies`),
   a move's component placements as `decided.frames` (and a copy's as `decided.copy_frame`), so neither a rename nor
   a component moved later changes what the step did.
-- **A construction plane exposes one role, `plane`** (2026-12-22; `src/ops/constructplane.ts`). A sketch's `plane` and
-  another plane's `base` name it by its bare step id. When it is gone, the step that names it is a `conflict` keyed
-  `owner:<plane step>:plane`, answered by another construction plane, a flat face or a retract. A plane measured from a face,
-  edge or corner refers to it by step and role, as above, in its own component only.
 - **No geometric fallback, measured.** A reference whose role does not exist on the producer at
   call time is refused with `UnresolvedReference` and the list of roles that do exist (nothing is
   appended). A reference that stops resolving on replay (the producer was retracted, or an

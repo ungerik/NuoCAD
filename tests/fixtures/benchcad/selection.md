@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together.
 
-Counts: 401 candidate, 145 waiting for a command, 130 too large, 51 dropped, 16 kept (core), 5 kept (optional).
+Counts: 486 candidate, 153 too large, 51 dropped, 31 waiting for a command, 22 kept (core), 5 kept (optional).
 
 ## ball_knob
 
