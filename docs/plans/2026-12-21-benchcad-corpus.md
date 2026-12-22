@@ -20,7 +20,7 @@ are in `TODOS.md` (2026-12-21), each with the records it lands with. All four de
   with no orphan the case does not expect. BenchCAD grades an edit by the shape alone. NuoCAD's claim
   (P8, ask instead of guess; references bound by step id) is that an edit keeps what it did not touch, and this
   corpus is where that is measured on parts other people chose.
-- **The benchmark next.** The same cases become the task set for the agent-interface plan's eval (stage 4: fixed
+- **The benchmark later** (step B4, postponed by decision 4). The same cases become the task set for the agent-interface plan's eval (stage 4: fixed
   modelling tasks scored against oracle values): an agent edits a part, or builds one from BenchCAD's four rendered
   views, through NuoCAD's MCP. Scored with BenchCAD's own normalised IoU as well as NuoCAD's exact checks, so a number
   can be set beside the same model writing CadQuery.
@@ -45,7 +45,7 @@ are in `TODOS.md` (2026-12-21), each with the records it lands with. All four de
   the paper's full text (v2 HTML), not on benchcad.com's 1.0 post. The nearest the paper has is a "non-target
   preservation" check on the region outside the edited feature (Appendix A and N) and, for one model, "on 49% of the
   failed records [it] rewrites the original byte-for-byte" (Table 16, F06). The four places that cite it now say so;
-  B4 measures the rate on this corpus instead.
+  B4 would measure the rate on this corpus instead; it is postponed (decision 4).
 - **The agent-interface plan** (`2026-11-21-agent-interface.md`, "The eval"): "a fixed set of modelling tasks is run
   by an agent and scored against values the tests already hold … It is a paid run and gets a preregistered plan of
   its own first." B4 is that task set; its preregistered plan is still its own document.
@@ -89,8 +89,8 @@ That is why B1 starts from the edit records.
   normalising to the bounding box and of counting topology, for the benchmark (B4).
 - **Does not take into the tests:** BenchCAD's continuous score. A test must fail on one wrong dimension, and a
   voxel IoU at 64³ or 128³, on shapes each scaled to their own bounding box, forgives exactly that. The tests use exact values with explicit tolerances, as every oracle test here does.
-- **Does not take at all:** anything from 2.x into the repository. B5 runs 2.x locally, from a download outside the
-  checkout.
+- **Does not take at all:** anything from 2.x into the repository. B5, which would have run 2.x locally from a
+  download outside the checkout, is dropped (decision 2).
 
 ## The corpus
 
