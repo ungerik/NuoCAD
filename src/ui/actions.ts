@@ -18,6 +18,7 @@ import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
+import { planePreselection } from "./dialogs/planePicks";
 import { prefs } from "./prefs";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick, type Sel } from "./store";
@@ -31,7 +32,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -340,6 +341,11 @@ export async function start(id: string): Promise<void> {
     }
     case "sketch.create":
       if (sketching) return s.say("Create Sketch: finish the open sketch first (Finish Sketch)", true);
+      // A construction plane selected is the plane to sketch on (dialogs.rs preselection).
+      if (s.selection.length === 1 && s.selection[0]!.kind === "cplane") {
+        const step = s.selection[0]!.step;
+        return createSketchOn(step, s.snapshot!.planes?.find((p) => p.id === step)?.name);
+      }
       s.openDialog({ kind: "createSketch" });
       return;
     case "sketch.create3d": {
@@ -528,6 +534,13 @@ export async function start(id: string): Promise<void> {
       // The curves selected become its input (the dialog pattern); more are picked in the viewport.
       const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
       s.openDialog({ kind: "offset", curves, mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true }, true);
+      return;
+    }
+    case "construct.plane.offset":
+    case "construct.plane.at_angle": {
+      // The plane, face or sketch selected becomes the plane, a selected edge or axis the axis (dialogs.rs take_preselection).
+      if (sketching) await finishSketch();
+      s.openDialog(planePreselection(id === "construct.plane.offset" ? "offsetPlane" : "anglePlane", s.selection), true);
       return;
     }
     case "inspect.measure": {
@@ -757,16 +770,16 @@ function preselectedEdges(): EdgePick[] {
   return out;
 }
 
-/** Create Sketch on an origin plane or a flat face: runs at once and turns the camera to face it (dialogs.rs:3245-3258,
+/** Create Sketch on an origin plane, a construction plane (by its step id, `what` its name) or a flat face: runs at once and turns the camera to face it (dialogs.rs:3245-3258,
  *  3611-3625; a face is named by its step and role, sketch_face.rs). */
-export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face: EntityRef }, what?: string): Promise<void> {
+export async function createSketchOn(plane: string | { readonly face: EntityRef }, what?: string): Promise<void> {
   const s = useStore.getState();
   const gen = s.dialogGen;
   // From a right-click menu there is no dialog to close and no tool waiting: the sketch opens and the view turns to it.
   const fromDialog = s.dialog?.kind === "createSketch";
   // A face's outline comes into the sketch with it, so its edges and their middles snap (upstream sketch.create's default).
   const outline = typeof plane === "object" && prefs().auto_project;
-  const r = await s.mutate({ op: "sketch.create", params: { plane, ...(outline ? { project_edges: true } : {}) } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
+  const r = await s.mutate({ op: "sketch.create", params: { plane, ...(outline ? { project_edges: true } : {}) } }, typeof plane === "string" && !what ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
   // The new sketch starts with the Sketch Grid choice made last (sketch/grid.ts, upstream be9ecd4d0c).
   if (r.ok) applyGridChoice(r.result.feature);
   const opened = () => {

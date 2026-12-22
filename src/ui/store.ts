@@ -31,6 +31,7 @@ import type { InsertMeshState } from "./meshImport";
 import type { UpdateLinksState } from "./links";
 import type { DesignPropertiesState } from "./designProperties";
 import type { ParametersState } from "./parameters";
+import type { AnglePlaneState, OffsetPlaneState } from "./dialogs/planes";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -42,6 +43,8 @@ export type Sel =
   | { readonly kind: "edge"; readonly body: string; readonly index: number }
   | { readonly kind: "feature"; readonly step: string }
   | { readonly kind: "plane"; readonly name: PlaneName }
+  /** A construction plane, by its construct.plane.* step id. */
+  | { readonly kind: "cplane"; readonly step: string }
   /** A body's corner (Project's model vertices). */
   | { readonly kind: "vertex"; readonly body: string; readonly index: number }
   /** The origin point and its axes (browser rows), which Project takes. */
@@ -294,6 +297,9 @@ export type Dialog =
       readonly all?: string;
     }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  /** Offset Plane and Plane at Angle (dialogs/planes.ts). */
+  | OffsetPlaneState
+  | AnglePlaneState
   /** Interference (ui-egui dialogs_assembly.rs Asm::Interference, src/ui/interference.ts): the bodies picked (all when
    *  none), the clearance as typed, the listed pair chosen (by its "a · b" label), why it is meant as typed, and NuoCAD's
    *  Make requirement fields: the minimum gap as typed and the requirement's prose. */
@@ -454,6 +460,8 @@ export interface AppState {
   readonly busy: boolean;
   readonly showOrigin: boolean;
   readonly hiddenBodies: ReadonlySet<string>;
+  /** Construction planes hidden with their eye, by step id: view state, as a body's eye is. */
+  readonly hiddenPlanes: ReadonlySet<string>;
   /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
    *  state, kept out of the log as a body's eye is. */
   readonly hiddenProjected: ReadonlySet<string>;
@@ -502,6 +510,7 @@ export interface AppState {
   setParametersError(e: string | null): void;
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
+  togglePlane(step: string): void;
   toggleProjected(sketch: string): void;
   /** Shows or hides `sketch`'s grid while it is open (sketch/grid.ts chooses it and keeps the choice). */
   setSketchGrid(sketch: string, shown: boolean): void;
@@ -622,6 +631,7 @@ export const useStore = create<AppState>()((set, get) => {
         : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
+        : x.kind === "cplane" ? (snap.planes ?? []).some((p) => p.id === x.step)
         : x.kind === "canvas" ? canvases.has(x.id)
         : x.kind === "component" ? x.id === ROOT_COMPONENT || components.has(x.id)
         : true,
@@ -714,6 +724,7 @@ export const useStore = create<AppState>()((set, get) => {
     busy: false,
     showOrigin: true,
     hiddenBodies: new Set(),
+    hiddenPlanes: new Set(),
     hiddenProjected: new Set(),
     hiddenGrid: new Set(),
     sbox: null,
@@ -918,6 +929,13 @@ export const useStore = create<AppState>()((set, get) => {
       set({ hiddenBodies: next });
     },
 
+    togglePlane(step) {
+      const next = new Set(get().hiddenPlanes);
+      if (next.has(step)) next.delete(step);
+      else next.add(step);
+      set({ hiddenPlanes: next });
+    },
+
     toggleProjected(sketch) {
       const next = new Set(get().hiddenProjected);
       if (next.has(sketch)) next.delete(sketch);
@@ -985,7 +1003,7 @@ export const useStore = create<AppState>()((set, get) => {
         get().openDialog(null);
         get().openProperties(null);
         get().openParameters(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
+        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };

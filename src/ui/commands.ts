@@ -47,6 +47,8 @@ export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
 export const IMPLEMENTED: ReadonlySet<string> = new Set([
+  "construct.plane.offset",
+  "construct.plane.at_angle",
   "appearance.assign",
   "sketch.create",
   "sketch.create3d",
@@ -263,6 +265,9 @@ export function matchScore(text: string, query: string): number {
 /** Written help for the ribbon tooltips (command_help.rs and en.json `help.<id>`, upstream #2758): two short sentences
  *  shown under the tool's name. */
 export const COMMAND_HELP: Readonly<Record<string, string>> = {
+  // en.json help.construct.plane.* at b01cd951, without the construction axis that is not ported yet.
+  "construct.plane.offset": "Creates a construction plane parallel to a plane or flat face, at a distance or through a point. Use it to sketch at a set height above a face.",
+  "construct.plane.at_angle": "Creates a tilted plane for sketching an angled bracket, for example. Pick a plane or planar face and a rotation axis. Without a base plane, pick an origin axis, straight edge with an adjacent flat face along it, or 2D sketch line. Use axis direction only requires a base plane: it projects the axis onto that plane and pivots about a point on it (the plane origin by default).",
   // Six more (upstream f11ad0ce, #4592); the tools are not ported yet, so they show with the disabled reason.
   // en.json help.parameters.change (upstream #2758).
   "parameters.change": "Opens the table of named values and expressions that drive the dimensions of the design. Use it to change a size in one place and let every feature that uses it follow.",

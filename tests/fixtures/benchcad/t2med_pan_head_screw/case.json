@@ -1,0 +1,10 @@
+{
+  "record_id": "t2med_pan_head_screw",
+  "family": "pan_head_screw",
+  "standard": "ISO 1580",
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the shank length equal to 2.4 times the head diameter; the head, slot, and shank radius stay the same.",
+  "iou": 0.260194,
+  "edit_from": 15
+}

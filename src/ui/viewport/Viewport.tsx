@@ -48,6 +48,15 @@ import { rayOnPlane } from "../canvases";
 import { DECAL_HINT, PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCanvasPlacement, type PlacementTarget } from "../dialogs/canvas";
 import type { Vec3 } from "../../kernel/types";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
+import { ACCEPTS } from "../dialogs/planePicks";
+import { isPlaneDialog } from "../dialogs/planes";
+import { resolveRef } from "../../view/refs";
+import type { PlaneView } from "../../ops/cadops";
+import { planeQuad, planesInScene, shownPlanes } from "../../view/planes";
+import { ConstructionPlanes } from "./ConstructionPlanes";
+import { planeDialogClick, planeDialogHover } from "./planePick";
+import { planeMenuItems } from "../planeActions";
+import { editFeature } from "../shell/Browser";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, pickedModel, referenceAt } from "../sketch/reference";
 import { IdleReadout } from "../sketch/IdleReadout";
@@ -58,7 +67,7 @@ import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
-import { picksEdge, sameSel, useStore, type EdgePick, type PathPick, type Sel } from "../store";
+import { picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -149,11 +158,30 @@ function canvasPlacementAt(x: number, y: number): { target: PlacementTarget | nu
   return { target: sk && on && on.t >= 0 ? placeOnSketch(sk.frame, on.at) : null, hover: null };
 }
 
+/** Offset Plane or Plane at Angle waiting for the plane to measure from: it shows the origin planes, as Create Sketch. */
+function planeDialogChoosesPlane(d: Dialog | null): boolean {
+  return isPlaneDialog(d) && d.active === "base";
+}
+
+/** A dialog waits for a plane, origin or construction: planes are drawn and picked through the bodies (upstream
+ *  picking_plane). */
+function waitsForPlane(s: AppState): boolean {
+  const d = s.dialog;
+  return d?.kind === "createSketch" || d?.kind === "redefine" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d);
+}
+
+/** A construction plane picked for a sketch: as the command takes it (its step id), and its name. */
+function builtPlane(sel: Sel | undefined): { plane: string; planeLabel: string } | null {
+  if (sel?.kind !== "cplane") return null;
+  return { plane: sel.step, planeLabel: useStore.getState().snapshot?.planes?.find((p) => p.id === sel.step)?.name ?? "a construction plane" };
+}
+
 function pickInput(): PickInput | null {
   const s = useStore.getState();
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
-    s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "face"]
+    s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "cplane", "face"]
+    : isPlaneDialog(s.dialog) ? [...ACCEPTS[s.dialog.active]]
     : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
     : s.dialog?.kind === "fillet" || s.dialog?.kind === "chamfer" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
@@ -166,14 +194,16 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "mirrorBodies" && s.dialog.active === "plane" ? ["face"]
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
-    : ["edge", "face", "plane"];
-  const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() || canvasChoosesPlane();
+    : ["edge", "face", "plane", "cplane"];
+  const choosesPlane = waitsForPlane(s) || canvasChoosesPlane();
   const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
   const showPlanes = s.showOrigin || (choosesPlane && !decal);
   return {
     bodies: s.snapshot.bodies,
     meshes: s.meshes,
     hidden: s.hiddenBodies,
+    // The plane being edited is no plane to measure it from.
+    planes: planesInScene(shownPlanes(s.snapshot.planes, s.hiddenPlanes).filter((p) => !isPlaneDialog(s.dialog) || p.id !== s.dialog.editing), originSize(camera.get()), s),
     planeSize: showPlanes ? originSize(camera.get()) : 0,
     accept: new Set(kinds),
     planesXray: choosesPlane,
@@ -187,6 +217,8 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   const d = s.dialog;
   if (d?.kind === "createSketch") {
     if (p?.sel.kind === "plane") void createSketchOn(p.sel.name);
+    const built = builtPlane(p?.sel);
+    if (built) void createSketchOn(built.plane, built.planeLabel);
     // A flat face, named by its step and role (sketch_face.rs).
     if (p?.sel.kind === "face") {
       const face = faceRef(p.sel.body, p.sel.index);
@@ -206,6 +238,8 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   if (d?.kind === "insertSvg") {
     if (!insertChoosesPlane()) return;
     if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name, planeLabel: `${p.sel.name} plane` });
+    const built = builtPlane(p?.sel);
+    if (built) s.patchDialog(built);
     if (p?.sel.kind === "face") {
       const face = faceRef(p.sel.body, p.sel.index);
       if (!face) return s.say(meshFaceRefusal("Insert SVG", p.sel.body) ?? "Insert SVG: this face has no stable reference yet (it was not made by an extrude)", true);
@@ -216,6 +250,8 @@ function clickPick(p: Pick | null, toggle: boolean): void {
   if (d?.kind === "redefine") {
     // The Plane field takes a plane or face picked in the view (#12540).
     if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name, planeLabel: `${p.sel.name} plane` });
+    const built = builtPlane(p?.sel);
+    if (built) s.patchDialog(built);
     if (p?.sel.kind === "face") {
       const face = faceRef(p.sel.body, p.sel.index);
       if (!face) return s.say(meshFaceRefusal("Redefine Sketch Plane", p.sel.body) ?? "Redefine Sketch Plane: this face has no stable reference yet (it was not made by an extrude)", true);
@@ -360,6 +396,11 @@ function sceneBounds(only?: ReadonlySet<string>): { min: V3; max: V3 } | null {
   return box.isEmpty() ? null : { min: box.min.toArray() as unknown as V3, max: box.max.toArray() as unknown as V3 };
 }
 
+/** Where the construction planes are, whatever the zoom: each one's origin, and the corners of the face it covers. */
+function planePoints(planes: readonly PlaneView[]): V3[] {
+  return planes.flatMap(({ frame, face: f }) => [frame.origin, ...(f ? planeQuad({ frame, extent: f }) : [])]);
+}
+
 /** Delete with sketch entities selected: sketch.delete (selection.delete upstream). A MidPoint glyph shared by lines
  *  whose midpoints meet removes every constraint it shows, and the point they shared when nothing else holds it. */
 export async function deleteSketchSelection(): Promise<void> {
@@ -465,9 +506,9 @@ export function Viewport() {
   const preview = useStore((s) => s.preview);
   const meshes = useStore((s) => s.meshes);
   const dialog = useStore((s) => s.dialog);
-  const insertPlane = useStore((s) => (s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || (s.dialog?.kind === "insertCanvas" && !s.dialog.decal));
+  const planesXray = useStore(waitsForPlane);
   // Insert Canvas shows the origin planes but picks the nearest of them and the faces (no x-ray).
-  const insertXray = useStore((s) => s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch);
+  const canvasPlane = useStore((s) => s.dialog?.kind === "insertCanvas" && !s.dialog.decal);
   const hover = useStore((s) => s.hover);
   const selection = useStore((s) => s.selection);
   const hidden = useStore((s) => s.hiddenBodies);
@@ -498,10 +539,12 @@ export function Viewport() {
   }, []);
 
   // Near/far follow what is drawn (camera.rs clip_bounds), and so does the perspective eye's least distance.
+  const draftPlanes = preview?.snapshot.planes;
   useEffect(() => {
     view.bounds = sceneBounds();
+    view.guides = planePoints(draftPlanes ?? snap?.planes ?? []);
     camera.reproject();
-  }, [snap]);
+  }, [snap, draftPlanes]);
 
   const activeFrame = useMemo(() => snap?.sketches.find((k) => k.stepId === snap.state.activeSketch)?.frame ?? null, [snap]);
 
@@ -561,6 +604,11 @@ export function Viewport() {
       if (!f) return [];
       return bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref?.step === f.step && x.ref.role === f.role ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
     }
+    if (isPlaneDialog(dialog)) {
+      // The face, edge or corner of each input, found again on its body by its reference.
+      const scene = { snapshot: snap, meshes, hiddenBodies: hidden };
+      return [dialog.base, ...(dialog.kind === "offsetPlane" ? [dialog.through] : [dialog.axis, dialog.pivot])].flatMap((p) => (p && typeof p.ref === "object" ? resolveRef(p.ref, scene).filter((f) => f.kind !== "sketch") : []));
+    }
     if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
@@ -569,7 +617,7 @@ export function Viewport() {
       });
     }
     return out;
-  }, [dialog, bodies, toolPicks]);
+  }, [dialog, bodies, snap, meshes, hidden, toolPicks]);
   const consumed = useMemo(() => consumedSketches(snap?.steps ?? []), [snap]);
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"
@@ -692,6 +740,7 @@ export function Viewport() {
       useCanvasPlacement.setState({ target: at.target });
       return s.setHover(at.hover);
     }
+    if (planeDialogHover(x, y)) return s.setHover(null);
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
     if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets && !s.dialog.pickTo) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
@@ -731,7 +780,7 @@ export function Viewport() {
     const p = input ? pickAt(x, y, input) : null;
     // With no dialog out, a canvas in front of what else is there lights.
     const c = s.dialog ? null : canvasAt(x, y);
-    s.setHover(c && (!p || p.sel.kind === "plane" || canvasInFront(x, y, c, p.point)) ? { kind: "canvas", id: c.id } : (p?.sel ?? null));
+    s.setHover(c && (!p || p.sel.kind === "plane" || p.sel.kind === "cplane" || canvasInFront(x, y, c, p.point)) ? { kind: "canvas", id: c.id } : (p?.sel ?? null));
   };
 
   // A cancelled pointer (the browser took the gesture, the pen left) ends the drag without committing it.
@@ -775,6 +824,7 @@ export function Viewport() {
       // Calibrate and Straighten take clicks on the image; so does Trace Region, Ctrl/Cmd or Shift adding or removing a
       // region as they add to or take from a selection.
       if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey || e.shiftKey)) return;
+      if (planeDialogClick(x, y, () => { const input = pickInput(); return input ? pickAt(x, y, input) : null; })) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
@@ -889,7 +939,7 @@ export function Viewport() {
       // A canvas in front of what else is under the pointer selects (with no dialog out).
       if (!dlg) {
         const c = canvasAt(x, y);
-        if (c && (!p || p.sel.kind === "plane" || canvasInFront(x, y, c, p.point))) return s.select({ kind: "canvas", id: c.id }, toggle ? "toggle" : "replace");
+        if (c && (!p || p.sel.kind === "plane" || p.sel.kind === "cplane" || canvasInFront(x, y, c, p.point))) return s.select({ kind: "canvas", id: c.id }, toggle ? "toggle" : "replace");
       }
       clickPick(p, toggle);
       return;
@@ -910,7 +960,7 @@ export function Viewport() {
     const ownHit = own ? sketchSelAt(own, x, y) : null;
     // A canvas in front of what else is there takes the menu (its browser row's items).
     const canvasHere = !ownHit && !s.dialog ? canvasAt(x, y) : null;
-    const canvasView = canvasHere && (!p || p.sel.kind === "plane" || canvasInFront(x, y, canvasHere, p.point)) ? canvasById(canvasHere.id) : null;
+    const canvasView = canvasHere && (!p || p.sel.kind === "plane" || p.sel.kind === "cplane" || canvasInFront(x, y, canvasHere, p.point)) ? canvasById(canvasHere.id) : null;
     if (canvasView) {
       if (!s.selection.some((q) => q.kind === "canvas" && q.id === canvasView.id)) s.select({ kind: "canvas", id: canvasView.id });
       setMenu({ x: cx, y: cy, items: [{ heading: canvasView.name }, ...canvasMenuItems(canvasView)] });
@@ -969,11 +1019,14 @@ export function Viewport() {
         ...(meshBody ? [{ label: "Convert Mesh", icon: "import", run: () => void convertMesh(meshBody) }, "sep" as const] : []),
         { label: "Create Sketch", icon: "sketch", run: () => { const sel = p.sel as { body: string; index: number }; const face = faceRef(sel.body, sel.index); if (face) void createSketchOn({ face: face.ref }, face.label); else s.say(meshFaceRefusal("Create Sketch", sel.body) ?? "Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true); } },
         ...(SHOW_UNPORTED ? [{ label: "Extrude", icon: "extrude", key: "E", unported: unported().extrudeFace }] : []),
+        { label: "Offset Plane", icon: "plane", run: () => void start("construct.plane.offset") },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",
         { label: "Clear Selection", key: "Esc", run: () => s.select(null) },
       ];
+    } else if (p?.sel.kind === "cplane") {
+      items = planeMenuItems(p.sel.step);
     } else if (p?.sel.kind === "plane") {
       const name = p.sel.name;
       items = [{ label: "Create Sketch", icon: "sketch", run: () => void createSketchOn(name) }];
@@ -1037,8 +1090,14 @@ export function Viewport() {
       onDoubleClick={(e) => {
         // A double-click on a dimension edits its value (dim_view.rs).
         const sk = activeSketch();
-        if (!sk || useStore.getState().tool) return;
         const { x, y } = local(e);
+        // On a construction plane it edits the plane (viewport.rs double-click edits a feature).
+        if (!sk && !useStore.getState().dialog) {
+          const input = pickInput();
+          const p = input ? pickAt(x, y, input) : null;
+          if (p?.sel.kind === "cplane") void editFeature(p.sel.step);
+        }
+        if (!sk || useStore.getState().tool) return;
         const hit = sketchSelAt(sk, x, y);
         // A pattern's glyph opens the pattern's dialog (sketch_modify_ui.rs double_click_pattern), a dimension its editor.
         if (hit?.kind === "skcons") {
@@ -1058,7 +1117,8 @@ export function Viewport() {
         {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
             (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
         {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
+        {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
+        <ConstructionPlanes xray={planesXray} />
         <CanvasImages />
         {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);

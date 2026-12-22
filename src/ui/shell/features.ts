@@ -7,6 +7,7 @@
 // row too: its file.insert_step (file.insert_mesh), which generated a file.import_body (file.import_mesh) step per body
 // and the component holding them, all folded into it, so Delete retracts the import as a whole (a generated step refuses an amend or a retract of its own).
 
+import { PLANE_COMMANDS } from "../../ops/constructplane";
 import type { StepStatus } from "../../ops/replay";
 import type { Snapshot } from "../../runtime/protocol";
 
@@ -22,14 +23,14 @@ export interface FeatureItem {
 }
 
 /** Timeline icons by command (timeline.rs:40-115 by FeatureKind). */
-const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.chamfer": "chamfer", "solid.combine": "combine", "solid.remove": "delete", "solid.move": "move", "solid.mirror": "mirror", "solid.emboss": "emboss", "solid.engrave": "engrave", "solid.hole": "hole", "solid.pipe": "pipe", "solid.sweep": "sweep", "surface.extrude": "surface_extrude", "surface.thicken": "surface_thicken", "file.import_body": "import", "file.insert_step": "import", "file.import_mesh": "import", "file.insert_mesh": "import", "mesh.convert": "import", "surface.stitch": "surface_stitch", "surface.unstitch": "surface_unstitch", "surface.reverse_normal": "surface_reverse_normal", "surface.offset": "surface_offset", "surface.patch": "surface_patch", "surface.trim": "surface_trim", "surface.untrim": "surface_untrim", "surface.extend": "surface_extend", "surface.ruled": "surface_ruled", "surface.blend": "surface_blend", "surface.boundary": "surface_boundary", "surface.fillet": "surface_fillet", "surface.chamfer": "surface_fillet", "surface.fair": "surface_fair", "surface.match": "continuity", "solid.revolve": "revolve", "surface.revolve": "surface_revolve", "surface.sweep": "surface_sweep", "solid.loft": "loft", "surface.loft": "surface_loft" };
+const ICON: Record<string, string> = { "construct.plane.offset": "plane", "construct.plane.at_angle": "plane_angle", "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.chamfer": "chamfer", "solid.combine": "combine", "solid.remove": "delete", "solid.move": "move", "solid.mirror": "mirror", "solid.emboss": "emboss", "solid.engrave": "engrave", "solid.hole": "hole", "solid.pipe": "pipe", "solid.sweep": "sweep", "surface.extrude": "surface_extrude", "surface.thicken": "surface_thicken", "file.import_body": "import", "file.insert_step": "import", "file.import_mesh": "import", "file.insert_mesh": "import", "mesh.convert": "import", "surface.stitch": "surface_stitch", "surface.unstitch": "surface_unstitch", "surface.reverse_normal": "surface_reverse_normal", "surface.offset": "surface_offset", "surface.patch": "surface_patch", "surface.trim": "surface_trim", "surface.untrim": "surface_untrim", "surface.extend": "surface_extend", "surface.ruled": "surface_ruled", "surface.blend": "surface_blend", "surface.boundary": "surface_boundary", "surface.fillet": "surface_fillet", "surface.chamfer": "surface_fillet", "surface.fair": "surface_fair", "surface.match": "continuity", "solid.revolve": "revolve", "surface.revolve": "surface_revolve", "surface.sweep": "surface_sweep", "solid.loft": "loft", "surface.loft": "surface_loft" };
 /** Feature names by command: upstream's type names (document.rs type_name), numbered per kind. */
-const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.chamfer": "Chamfer", "solid.combine": "Combine", "solid.remove": "Remove", "solid.move": "Move", "solid.mirror": "Mirror", "solid.emboss": "Emboss", "solid.engrave": "Engrave", "solid.hole": "Hole", "solid.pipe": "Pipe", "solid.sweep": "Sweep", "surface.extrude": "SurfaceExtrude", "surface.thicken": "Thicken", "file.import_body": "Import", "file.insert_step": "Import", "file.import_mesh": "Mesh", "file.insert_mesh": "Mesh", "mesh.convert": "MeshConvert", "surface.stitch": "Stitch", "surface.unstitch": "Unstitch", "surface.reverse_normal": "ReverseNormal", "surface.offset": "SurfaceOffset", "surface.patch": "Patch", "surface.trim": "SurfaceTrim", "surface.untrim": "SurfaceUntrim", "surface.extend": "SurfaceExtend", "surface.ruled": "RuledSurface", "surface.blend": "Blend", "surface.boundary": "Boundary", "surface.fillet": "SurfaceFillet", "surface.chamfer": "SurfaceChamfer", "surface.fair": "SurfaceFair", "surface.match": "SurfaceMatch", "solid.revolve": "Revolve", "surface.revolve": "SurfaceRevolve", "surface.sweep": "SurfaceSweep", "solid.loft": "Loft", "surface.loft": "SurfaceLoft" };
+const KIND: Record<string, string> = { "construct.plane.offset": "Plane", "construct.plane.at_angle": "Plane", "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.chamfer": "Chamfer", "solid.combine": "Combine", "solid.remove": "Remove", "solid.move": "Move", "solid.mirror": "Mirror", "solid.emboss": "Emboss", "solid.engrave": "Engrave", "solid.hole": "Hole", "solid.pipe": "Pipe", "solid.sweep": "Sweep", "surface.extrude": "SurfaceExtrude", "surface.thicken": "Thicken", "file.import_body": "Import", "file.insert_step": "Import", "file.import_mesh": "Mesh", "file.insert_mesh": "Mesh", "mesh.convert": "MeshConvert", "surface.stitch": "Stitch", "surface.unstitch": "Unstitch", "surface.reverse_normal": "ReverseNormal", "surface.offset": "SurfaceOffset", "surface.patch": "Patch", "surface.trim": "SurfaceTrim", "surface.untrim": "SurfaceUntrim", "surface.extend": "SurfaceExtend", "surface.ruled": "RuledSurface", "surface.blend": "Blend", "surface.boundary": "Boundary", "surface.fillet": "SurfaceFillet", "surface.chamfer": "SurfaceChamfer", "surface.fair": "SurfaceFair", "surface.match": "SurfaceMatch", "solid.revolve": "Revolve", "surface.revolve": "SurfaceRevolve", "surface.sweep": "SurfaceSweep", "solid.loft": "Loft", "surface.loft": "SurfaceLoft" };
 
-/** The browser's Features folder: the features other than sketches, which have their own folder (browser/features.rs,
- *  upstream #3584); the folder is shown only when there are any. */
+/** The browser's Features folder: the features other than sketches and construction planes, which have their own folders
+ *  (browser/features.rs, upstream #3584); the folder is shown only when there are any. */
 export function featureFolder(snap: Snapshot): FeatureItem[] {
-  return featureList(snap).filter((f) => f.command !== "sketch.create");
+  return featureList(snap).filter((f) => f.command !== "sketch.create" && !PLANE_COMMANDS.has(f.command));
 }
 
 /** Each sketch's name by its sketch.create step id: the name the step was given, else Sketch<n> by its place among the
@@ -76,7 +77,9 @@ export function featureList(snap: Snapshot): FeatureItem[] {
         if (o && o.status !== "ok" && o.status !== "retracted") (worst = o.status), (error = o.error);
       }
     }
-    const name = (s.command === "sketch.create" ? sketches.get(s.stepId) : undefined) ?? `${kind}${n}`;
+    // A construction plane shows the name its step holds (cadops.ts planeOp gives every plane one).
+    const own = PLANE_COMMANDS.has(s.command) && typeof s.params["name"] === "string" ? s.params["name"] : undefined;
+    const name = own ?? (s.command === "sketch.create" ? sketches.get(s.stepId) : undefined) ?? `${kind}${n}`;
     out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(error ? { error } : {}), intent: s.intent, ...(s.component ? { component: s.component } : {}) });
   }
   return out;

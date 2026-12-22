@@ -6,10 +6,11 @@
 // which outside steps are brought into the copy as its own steps, and the frames they and the copied steps keep.
 
 import { EDGE_BLENDS } from "./edgeRefs.js";
-import { ROOT_COMPONENT, type Folded, type FoldedStep } from "../log/document.js";
+import { conflictKey, ROOT_COMPONENT, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import type { Body, Topology, Vec3 } from "../kernel/types.js";
 import { IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, tidyMat, type Mat34 } from "../geom/placement.js";
-import { commonAncestor, transformIn } from "./frames.js";
+import { isPlaneCommand, PLANE_ROLE, planeRefOf } from "./constructplane.js";
+import { commonAncestor, pickedPlacement, placedPick, transformIn } from "./frames.js";
 import type { OccurrenceState } from "./occurrences.js";
 import type { ReplayState, StepPart } from "./replay.js";
 
@@ -202,6 +203,49 @@ export interface Rebinding {
   readonly labelOf: (id: string) => string;
   /** Each original producer a reference was rebound from. */
   readonly rebound: Set<string>;
+}
+
+/**
+ * `s` as it stands with the rebinds that answered its references: each one's answer in the reference's place, in its
+ * params and its record (an edge blend's edges, a look's faces, the placement a sketch's plane, a mirror's face or an
+ * extrude's To was rebound with), so a copy of it asks nothing again. The step itself when nothing of it was rebound.
+ */
+export function withRebinds(s: FoldedStep, folded: Folded): FoldedStep {
+  if (![...folded.resolutions].some(([key, r]) => key.startsWith(`${s.stepId}:`) && "rebind" in r)) return s;
+  const answer = (ref: EntityRef): EntityRef | null => {
+    const r = folded.resolutions.get(conflictKey(s.stepId, ref));
+    return r && "rebind" in r ? r.rebind : null;
+  };
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v === null || typeof v !== "object") return v;
+    const o = v as Record<string, unknown>;
+    if (typeof o["step"] === "string") {
+      const to = answer(o as unknown as EntityRef);
+      if (!to) return v;
+      const { step: _s, role: _r, index: _i, ...rest } = o;
+      void _s, void _r, void _i;
+      return { ...rest, ...to };
+    }
+    // A fillet's {all: <step>} names a whole body.
+    const all = typeof o["all"] === "string" ? answer({ step: o["all"] }) : null;
+    return all ? { ...o, all: all.step } : Object.fromEntries(Object.entries(o).map(([k, x]) => [k, walk(x)]));
+  };
+  const params = walk(s.params) as Record<string, unknown>;
+  // A construction plane is named by its step id alone, whether a sketch lies on it or another plane is measured from it.
+  const key = s.command === "sketch.create" ? "plane" : isPlaneCommand(s.command) ? "base" : null;
+  const onPlane = key ? planeRefOf(params[key]) : null;
+  const plane = onPlane && answer(onPlane);
+  if (key && plane) params[key] = plane.role === PLANE_ROLE ? plane.step : { face: plane };
+  // What a sketch edit drew and the files its references were picked on (sources.ts) are kept as recorded.
+  const decided: Record<string, unknown> = Object.fromEntries(Object.entries(s.decided ?? {}).map(([k, v]) => [k, k === "sketch" || k === "sources" ? v : walk(v)]));
+  const pick = placedPick(s);
+  if (pick && answer(pick.ref)) {
+    const placement = pickedPlacement(folded, s, pick.ref, pick.key);
+    if (placement) decided[pick.key] = placement;
+    else delete decided[pick.key];
+  }
+  return { ...s, params, ...(s.decided || Object.keys(decided).length ? { decided } : {}) };
 }
 
 /**

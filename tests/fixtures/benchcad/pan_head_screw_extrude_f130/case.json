@@ -1,0 +1,10 @@
+{
+  "record_id": "pan_head_screw_extrude_f130",
+  "family": "pan_head_screw",
+  "standard": "ISO 1580",
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "The screw head slot is made shallower, reducing the groove depth from about 1.0 mm to about 0.4 mm.",
+  "iou": 0.968768,
+  "edit_from": 13
+}

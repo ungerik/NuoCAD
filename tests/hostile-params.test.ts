@@ -280,6 +280,52 @@ describe("hostile params: canvas.to_sketch on a picture it traces (plan scans P5
   });
 });
 
+// The open sketch of richer() refuses a construction plane before its params are read, so these start from a block, a
+// finished sketch and a plane, and one good call per way of placing the plane has one key hostile at a time.
+describe("hostile params: construction planes on a block", () => {
+  let ids = { block: "", sketch: "", plane: "" };
+  const planed = (): PilotCadOps => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { sketch, extrude } = box(ops, { p1: [40, 30], distance: 10, name: "Block" });
+    const plane = must(ops.execute("construct.plane.offset", { base: "XY", offset: 30, name: "Shelf" }, meta(ops, "a plane")));
+    ids = { block: extrude.feature, sketch: sketch.feature, plane: plane.feature };
+    return ops;
+  };
+  const top = () => ({ face: { step: ids.block, role: "top" } });
+  const edge = () => ({ edge: { step: ids.block, role: "side:l1|top" } });
+  const seeds: Record<string, () => Record<string, unknown>[]> = {
+    "construct.plane.offset": () => [{ base: top(), offset: 5, centred: false, name: "New" }, { base: "Shelf", through: { sketch: ids.sketch, point: "l2.start" } }, { base: { sketch: ids.sketch }, offset: 0 }],
+    "construct.plane.at_angle": () => [
+      { base: top(), axis: edge(), angle: 30, through_axis: true, name: "New" },
+      { base: ids.plane, axis: { origin: [0, 0, 5], dir: [0, 1, 1] }, angle: 30, direction_only: true, pivot: { sketch: ids.sketch, point: "l2.start" } },
+      { axis: { sketch: ids.sketch, curve: "l1" }, angle: 30 },
+    ],
+  };
+  for (const [id, of] of Object.entries(seeds)) {
+    it(`${id}: the seeds land and fit its schema`, () => {
+      planed();
+      const v = new Ajv2020({ strict: false }).compile(OVERLAY.entries[id]!.paramsSchema!);
+      of().forEach((_, i) => {
+        const r = call(planed(), id, of()[i]);
+        expect(r.ok ? null : r.error.what).toBeNull();
+        expect(v(of()[i]) ? null : v.errors).toBeNull();
+      });
+    });
+    it(`${id}: a landing call with one key hostile at a time: a typed result`, () => {
+      const keys = Object.keys(OVERLAY.entries[id]!.paramsSchema!.properties ?? {});
+      const problems = sendAll(id, planed, (send) => {
+        of().forEach((_, i) => {
+          for (const v of HOSTILE) for (const k of keys) send({ ...of()[i], [k]: v });
+        });
+        // Hostile values inside the references, where a wrong face, a zero direction or a far point would reach the geometry.
+        for (const v of HOSTILE) for (const k of ["face", "sketch", "edge", "vertex"]) send({ ...of()[0], base: { [k]: v } });
+        if (id === "construct.plane.at_angle") for (const v of HOSTILE) for (const k of ["origin", "dir"]) send({ ...of()[1], axis: { origin: [0, 0, 5], dir: [0, 1, 1], [k]: v } });
+      });
+      expect(problems).toEqual([]);
+    });
+  }
+});
+
 describe("hostile params: solid.emboss on a box with a finished sketch on its top (plan scans P8)", () => {
   // Value: protects=a hostile value reaching the emboss's own checks (the other keys valid, no sketch open, a body and a
   // face) is a typed refusal or an emboss that undoes; fails_when=an offset, an angle, a face or a depth past the params'

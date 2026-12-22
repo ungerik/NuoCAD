@@ -1,0 +1,20 @@
+{
+  "description": "BenchCAD's t2med_table: a table, its feet on a construction plane below the top's underside, each leg extruded from there up to it; the edit puts that plane half the top's length down. The reference is tests/fixtures/benchcad/t2med_table/; the edit starts at call 14.",
+  "calls": [
+    {"intent": "the top's length", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "length", "value": 206.2}}},
+    {"intent": "the top's outline (BenchCAD's box is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -6.7], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Top"}}},
+    {"intent": "206.2 x 133.9", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-103.1, -66.95], "p1": [103.1, 66.95]}}},
+    {"intent": "the length", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$2.created.curves.0"], "value": "length"}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the top", "call": {"op": "solid.extrude", "params": {"sketch": "$1", "distance": 13.4, "name": "Table"}}},
+    {"intent": "the feet, 143.1 below the top", "call": {"op": "execute", "id": "construct.plane.offset", "params": {"base": {"face": {"step": "$5", "role": "bottom"}}, "offset": 143.1, "name": "Floor"}}},
+    {"intent": "the legs' section, on the floor", "call": {"op": "sketch.create", "params": {"plane": "$6", "name": "Legs"}}},
+    {"intent": "a leg, 18.7 square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-103.1, -66.95], "p1": [-84.4, -48.25]}}},
+    {"intent": "a leg, 18.7 square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-103.1, 48.25], "p1": [-84.4, 66.95]}}},
+    {"intent": "a leg, 18.7 square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [84.4, -66.95], "p1": [103.1, -48.25]}}},
+    {"intent": "a leg, 18.7 square", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [84.4, 48.25], "p1": [103.1, 66.95]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the legs, up to the top's underside", "call": {"op": "solid.extrude", "params": {"sketch": "$7", "profiles": "all", "to": {"face": {"step": "$5", "role": "bottom"}}, "operation": "join"}}},
+    {"intent": "legs half as high as the top is long", "call": {"op": "amend", "stepId": "$6", "params": {"offset": "length / 2"}}}
+  ]
+}

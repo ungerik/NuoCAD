@@ -54,7 +54,7 @@ export function destination(from: OrbitCamera, to: MoveTo, aspect: number, scene
   if ("view" in to) return { camera: turned(from, to.view, aspect, bounds) };
   if ("camera" in to) return { camera: orbitCamera(to.camera) };
   if (to.fit === null) return { camera: turned(from, "fit", aspect, bounds) };
-  const { box, found, missing } = refsBounds(to.fit, scene);
+  const { box, found, missing } = refsBounds(to.fit, scene, from);
   if (!box) throw new ViewRefused("UnresolvedReference", `none of the refs names anything in the design: ${JSON.stringify(to.fit).slice(0, 200)}`, "name bodies by name and faces, edges or corners by {step, role} from get_state, selection.get or a picture's label table");
   return { camera: fit(from, box.min, box.max, aspect), framed: { found, missing } };
 }

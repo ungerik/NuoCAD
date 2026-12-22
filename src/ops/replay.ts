@@ -51,6 +51,7 @@ import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } f
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
+import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, parsePlanePoint, PLANE_ROLE, placeBase, placeLine, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchCentrePlane, sketchPointAt, canonicalDirection, type MeasuredPlane, type PlaneCommand, type PlaneInputs, type PlaneState } from "./constructplane.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, reversedSegment, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
@@ -72,8 +73,8 @@ import { composeFrame, heightAbove, IDENTITY_FRAME, toLocal, toWorld } from "../
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
-import { capturedProfileRel, commonAncestor, recordedFrame, sourceWorld, transformIn } from "./frames.js";
-import { dot, normalize, sub } from "../geom/vec3.js";
+import { capturedProfileRel, commonAncestor, pickedPlacement, recordedFrame, sourceWorld, transformIn } from "./frames.js";
+import { dot, normalize, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
@@ -227,6 +228,8 @@ export interface ReplayState {
   /** The canvases (reference images) the canvas steps on the path leave, by canvas.insert step id, in the order they
    *  were inserted (canvasops.ts). They build no geometry: the bodies and sketches never read them. */
   readonly canvases: ReadonlyMap<string, Readonly<CanvasState>>;
+  /** The construction planes on the path (constructplane.ts), by the step that makes each, in log order. */
+  readonly planes: ReadonlyMap<string, Readonly<PlaneState>>;
   /** The design properties the property steps on the path leave (metadata.ts): the design's `metadata` object, its keys
    *  sorted. They build no geometry. */
   readonly metadata: Metadata;
@@ -365,6 +368,8 @@ interface Ctx {
   relied: Map<string, { step: string; result: StepResult }[]>;
   /** ReplayState.canvases. */
   canvases: Map<string, CanvasState>;
+  /** ReplayState.planes. */
+  planes: Map<string, PlaneState>;
   /** ReplayState.metadata. */
   metadata: Record<string, unknown>;
   /** ReplayState.parameters. */
@@ -391,13 +396,6 @@ export type StepFileRead = StepRead & { readonly missing: number; readonly text:
 /** The measures kept per body for its places (measurePlaced): a part placed this often in one design is read in full
  *  without measuring it again; a place moved since falls out last-read first. */
 const PLACED_MEASURES = 1024;
-
-/** The placement recorded for the face or corner a step reads in another component: the step's own (`decided[key]`), or,
- *  when a rebind answered the reference, the one of that pick, which may be a third component's. */
-function pickedPlacement(folded: Folded, step: FoldedStep, ref: EntityRef, key: "placement" | "to_placement"): unknown {
-  const answer = folded.resolutions.get(conflictKey(step.stepId, ref));
-  return answer && "rebind" in answer ? answer.placement : step.decided?.[key];
-}
 
 export class Replayer {
   /** Keyed by the full memo key (it includes the stepId), so both sides of an undo/redo stay cached. */
@@ -625,7 +623,7 @@ export class Replayer {
   private replayPass(folded: Folded, seeds: ReadonlyMap<string, Mat34>): { state: Omit<ReplayState, "requirements">; resolved: ReadonlyMap<string, Mat34> | null } {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), motions: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), mirrorSeeds: seeds, placementsRead: false, stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), keptByDeletes: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), projected: new Map(), relied: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
     // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
     // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
@@ -756,7 +754,7 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), motions: ctx.motions, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), motions: ctx.motions, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved };
@@ -806,7 +804,21 @@ export class Replayer {
         const faceStep = res && "rebind" in res ? res.rebind.step : face.step;
         out.push(faceStep, ...movesAffecting(step, folded, [faceStep]));
       }
+      const onPlane = step.command === "sketch.create" ? planeRefOf(p["plane"]) : null;
+      if (onPlane) {
+        const at = resolvedStep(step, folded, onPlane);
+        out.push(at, ...movesAffecting(step, folded, [at]));
+      }
       return withComp(out);
+    }
+    if (isPlaneCommand(step.command)) {
+      // A plane waits for the planes and bodies it names, and for a sketch it names with its last finish, as an extrude.
+      const own = planeRefList(p).map(({ ref }) => resolvedStep(step, folded, ref));
+      for (const { sketch } of planeSketchList(p)) {
+        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sketch && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        own.push(sketch, ...(finish ? [finish.stepId] : []));
+      }
+      return withComp([...own, ...movesAffecting(step, folded, own)]);
     }
     switch (step.command) {
       case "component.create": {
@@ -1595,6 +1607,9 @@ export class Replayer {
         for (const [cid, cv] of [...ctx.canvases]) {
           if (gone.has(cv.component ?? ROOT_COMPONENT)) ctx.canvases.delete(cid);
         }
+        for (const [pid, plane] of [...ctx.planes]) {
+          if (gone.has(plane.component)) ctx.planes.delete(pid);
+        }
         const deletedFeatures: string[] = [];
         const keptSteps: string[] = [];
         for (const s of folded.steps) {
@@ -1700,6 +1715,8 @@ export class Replayer {
             sk.component = dest;
             for (const cid of sketchChildren.get(fid) ?? []) ctx.stepComponent.set(cid, dest);
           }
+          const plane = ctx.planes.get(fid);
+          if (plane) plane.component = dest;
           movedNames.push(namesById.get(fid) ?? fid);
         }
         const movedBodies: string[] = [];
@@ -1858,6 +1875,7 @@ export class Replayer {
       const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face, ownComp === ROOT_COMPONENT ? undefined : ownComp, componentFrame(ctx.components, ownComp));
       return "error" in r ? stepFailed(base, r.error) : { result: { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
     }
+    if (isPlaneCommand(step.command)) return this.constructPlane(step, step.command, folded, ctx);
     switch (step.command) {
       case "sketch.edit": {
         // Upstream edit_sketch: a finished sketch opens again for editing. Its consumers wait for its next finish
@@ -1874,8 +1892,8 @@ export class Replayer {
         const placed = this.sketchPlane(step, folded, ctx);
         if ("result" in placed) return placed;
         const frame = placed.frame;
-        // A sketch on a face is where the face is now: its hash follows the face.
-        const s: SketchState = { stepId: step.stepId, frame, component: ownComp, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash(placed.onFace || p["flip"] !== undefined ? [step.stepId, p, frame] : [step.stepId, p]) };
+        // A sketch on a face or a construction plane is where that is now: its hash follows it.
+        const s: SketchState = { stepId: step.stepId, frame, component: ownComp, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash(placed.follows || p["flip"] !== undefined ? [step.stepId, p, frame] : [step.stepId, p]) };
         ctx.sketches.set(step.stepId, s);
         ctx.stepHash.set(step.stepId, s.hash);
         return { result: { ...base, status: "ok", memoHit: false }, openSketch: s };
@@ -3477,8 +3495,9 @@ export class Replayer {
   }
 
   /**
-   * The plane a sketch.create puts its sketch on: a named or explicit plane, or a planar face of a body built before it
-   * (`{face: {step, role}}`, upstream's sketch on a face), found again where the face is now; turned over by `flip`. A face
+   * The plane a sketch.create puts its sketch on: a named or explicit plane, a construction plane by its step, or a planar
+   * face of a body built before it (`{face: {step, role}}`, upstream's sketch on a face), each found again where it is now
+   * (`follows`); turned over by `flip`. A face
    * whose step is off the path, whose role is gone, or which a step before the sketch removed from its body is a
    * conflict, answered by a resolution; one whose step did not build skips the sketch.
    */
@@ -3550,29 +3569,31 @@ export class Replayer {
     return { ref, part, info, now, at, geometry, component: componentOfBody(ctx, part.name, step.stepId) };
   }
 
-  private sketchPlane(step: FoldedStep, folded: Folded, ctx: Ctx): { frame: Frame; onFace: boolean } | { result: StepResult } {
+  private sketchPlane(step: FoldedStep, folded: Folded, ctx: Ctx): { frame: Frame; follows: boolean } | { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
     const face = parseFacePlane(p["plane"]);
     let frame: Frame | null;
     const comp = readerOf(ctx, step);
-    if (face) {
-      const located = this.locateFace(step, face, folded, ctx);
+    const onPlane = planeRefOf(p["plane"]);
+    if (face || onPlane) {
+      const located = face ? this.locateFace(step, face, folded, ctx) : this.locatePlane(step, onPlane!, folded, ctx);
       if ("retracted" in located) {
         ctx.onPath.delete(step.stepId);
         ctx.sketchesOff.add(step.stepId);
         return stepRetracted(base);
       }
       if ("result" in located) return located;
-      const { info, geometry } = located;
-      if (!geometry.plane) return stepFailed(base, `face ${info.role} of step ${located.ref.step} is curved: a sketch goes on a flat face or a plane`);
+      const own = "frame" in located ? located.frame : located.geometry.plane && faceFrame(located.geometry.plane.origin, located.geometry.plane.normal);
+      if (!own) return stepFailed(base, `face ${"info" in located ? located.info.role : ""} of step ${located.ref.step} is curved: a sketch goes on a flat face or a plane`);
       // A face of another component's body is where that component's placement puts it, seen from the sketch's own
       // (A2, live): the sketch's hash holds the frame, so a move rebuilds what is built on it.
       // A sketch of a component other than the root keeps the placement recorded when it was made (frozen at the pick,
       // upstream FaceAnchor.placement): moving either part leaves it where it was in its own part, while the face's own
-      // shape stays live.
-      const own = faceFrame(geometry.plane.origin, geometry.plane.normal);
-      const rel = this.pickedFrame(ctx, step.decided?.["placement"], comp, located.component, facePlanePath(p["plane"]));
+      // shape stays live. A construction plane of another component is read the same way.
+      // A rebind to another component's plane or face recorded that component's placement: the one the sketch recorded is
+      // of the reference it lost.
+      const rel = this.pickedFrame(ctx, pickedPlacement(folded, step, face ?? onPlane!, "placement"), comp, located.component, facePlanePath(p["plane"]));
       frame = rel ? placeFrame(rel, own) : own;
     } else {
       const local = resolveFrame(p["plane"]);
@@ -3592,7 +3613,170 @@ export class Replayer {
     } catch {
       return stepFailed(base, `flip must be true, false, "x" or "y", not ${JSON.stringify(p["flip"])}`);
     }
-    return { frame: axis ? flipFrame(frame, axis === "y") : frame, onFace: face !== null };
+    return { frame: axis ? flipFrame(frame, axis === "y") : frame, follows: face !== null || onPlane !== null };
+  }
+
+  /**
+   * A construction plane a step names (a sketch's plane, or the plane another one is measured from), after the step's
+   * resolution, as locateFace finds a face: a plane whose step is off the path is a conflict keyed by `{step, role:
+   * "plane"}`, one that did not build skips the step. A resolution may rebind it to another construction plane or to a
+   * flat face, whose frame then stands in for it.
+   */
+  private locatePlane(step: FoldedStep, plane: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | ({ ref: EntityRef; component: string } & MeasuredPlane) {
+    const base = { stepId: step.stepId, command: step.command };
+    const key = conflictKey(step.stepId, plane);
+    const resolution = folded.resolutions.get(key);
+    if (resolution && "retract" in resolution) return { retracted: true };
+    const ref = resolution && "rebind" in resolution ? resolution.rebind : plane;
+    if (ref.role !== PLANE_ROLE) {
+      const located = this.locateFace(step, plane, folded, ctx);
+      if ("retracted" in located || "result" in located) return located;
+      const found = this.flatFace(located);
+      return found ? { ref, ...found, component: located.component } : stepFailed(base, `face ${located.info.role} of step ${ref.step} is curved: pick a flat face or a plane`);
+    }
+    if (!ctx.onPath.has(ref.step)) {
+      const conflict: Conflict = { conflictKey: key, ownerStep: step.stepId, ref: { ...plane }, phrase: step.intent, reason: "orphan", candidates: [] };
+      return { result: { ...base, status: "conflict", conflict, error: `the construction plane's step ${ref.step} is not on the path`, memoHit: false } };
+    }
+    const found = ctx.planes.get(ref.step);
+    return found ? { ref, frame: found.frame, outline: found.outline, component: found.component } : stepSkipped(base, `construction plane ${ref.step} did not build`);
+  }
+
+  /** A located face's plane and outline; null for a curved face. */
+  private flatFace(located: { geometry: NonNullable<ReturnType<GeometryKernel["faceGeometry"]>> }): MeasuredPlane | null {
+    const { plane, loops } = located.geometry;
+    if (!plane) return null;
+    const frame = faceFrame(plane.origin, plane.normal);
+    return { frame, outline: outlinePoints(frame, loops[0] ?? []) };
+  }
+
+  /**
+   * A construction plane's step (constructplane.ts): the plane, face, sketch, edge and corner its params name, found as they
+   * stand at the step's place in the log and in the plane's component, then the plane they come to. Nothing of it is
+   * recorded but which of an edge's flat faces a plane about that edge alone is measured from (`decided.base`).
+   */
+  private constructPlane(step: FoldedStep, command: PlaneCommand, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const fail = (error: string) => stepFailed(base, error);
+    const malformed = planeParamsError(command, p, MODEL_RANGE_MM);
+    if (malformed) return fail(`${malformed[0].slice(1)} must be ${malformed[1]}`);
+    const comp = readerOf(ctx, step);
+    const own = componentFrame(ctx.components, comp);
+    const off = (): { result: StepResult } => {
+      ctx.onPath.delete(step.stepId);
+      return stepRetracted(base);
+    };
+    const sketchOf = (id: string): SketchState | { result: StepResult } => {
+      const s = ctx.sketches.get(id);
+      if (!s) return ctx.onPath.has(id) ? stepSkipped(base, `sketch ${id} did not build`) : fail(`sketch ${id} is not on the path`);
+      return s.finished ? s : stepSkipped(base, `sketch ${id} is not finished or did not solve`);
+    };
+    let from: PlaneInputs["base"] = null;
+    const b = parsePlaneBase(p["base"]);
+    if (b?.kind === "origin") from = { frame: composeFrame(own, resolveFrame(b.plane)!), outline: null };
+    else if (b?.kind === "sketch") {
+      const s = sketchOf(b.sketch);
+      if ("result" in s) return s;
+      from = placeBase(relativeFrame(ctx, comp, s.component), { frame: sketchCentrePlane(s), outline: null });
+    } else if (b?.kind === "plane") {
+      const located = this.locatePlane(step, planeRefOf(b.plane)!, folded, ctx);
+      if ("retracted" in located) return off();
+      if ("result" in located) return located;
+      from = placeBase(relativeFrame(ctx, comp, located.component), located);
+    } else if (b?.kind === "face") {
+      const located = this.locateFace(step, b.ref, folded, ctx);
+      if ("retracted" in located) return off();
+      if ("result" in located) return located;
+      const flat = this.flatFace(located);
+      if (!flat) return fail(`face ${located.info.role} of step ${located.ref.step} is curved: a plane is measured from a flat face`);
+      // Upstream anchors a plane offset from a face at the face's centre, and one at an angle at the world origin laid
+      // onto it (`centred`, on unless the call says).
+      const k = this.reads.facesAt(located.now, located.at);
+      const centre = command === "construct.plane.offset" && p["centred"] !== false && k.length === 1 ? this.topologyOf(located.now).faces.find((f) => f.index === k[0])?.center : undefined;
+      const at = centre ? { ...flat, frame: originAt(flat.frame, toLocal(flat.frame, centre)) } : flat;
+      from = placeBase(relativeFrame(ctx, comp, located.component), at);
+    }
+    let point: Vec3 | null = null;
+    const at = parsePlanePoint(p["through"] ?? p["pivot"]);
+    if (at?.kind === "vertex") {
+      const located = this.locateVertex(step, at.ref, folded, ctx);
+      if ("retracted" in located) return off();
+      if ("result" in located) return located;
+      const rel = relativeFrame(ctx, comp, located.component);
+      point = rel ? applyPoint(rel, located.point) : located.point;
+    } else if (at) {
+      const s = sketchOf(at.sketch);
+      if ("result" in s) return s;
+      const q = sketchPointAt(s, at.point);
+      if (typeof q === "string") return fail(`${q} in sketch ${at.sketch}`);
+      const rel = relativeFrame(ctx, comp, s.component);
+      point = rel ? applyPoint(rel, q) : q;
+    }
+    let axis: PlaneInputs["axis"];
+    const a = command === "construct.plane.at_angle" ? parsePlaneAxis(p["axis"]) : null;
+    if (a?.kind === "world") axis = lineInFrame(own, { origin: [0, 0, 0], dir: a.axis === "X" ? [1, 0, 0] : a.axis === "Y" ? [0, 1, 0] : [0, 0, 1] });
+    else if (a?.kind === "line3") axis = lineInFrame(own, a);
+    else if (a?.kind === "sketch") {
+      const s = sketchOf(a.sketch);
+      if ("result" in s) return s;
+      const line = sketchAxis(s, a.curve);
+      if (typeof line === "string") return fail(`${line} in sketch ${a.sketch}`);
+      if (!from && !line.sketch) return fail(`\`${a.curve}\` is a 3D sketch line, which has no sketch plane to measure the angle from: give \`base\`, or pick a line of a 2D sketch`);
+      const rel = relativeFrame(ctx, comp, s.component);
+      axis = rel && line.sketch ? { ...placeLine(rel, line), sketch: placeFrame(rel, line.sketch) } : placeLine(rel, line);
+    } else if (a?.kind === "edge") {
+      const bodyOf = (maker: unknown, name: unknown, what: string): ResolvedBody | { result: StepResult } => {
+        const found = this.namedBody(ctx, typeof maker === "string" ? maker : undefined, name, step.stepId);
+        return "error" in found ? fail(`${what}: ${found.error}`) : found;
+      };
+      const edge = this.edgeOnBody(step, folded, ctx, a.ref, bodyOf);
+      if ("retracted" in edge) return off();
+      if ("result" in edge) return edge;
+      const curve = this.reads.edgeCurve(edge.body.body, edge.at);
+      if (!curve) return fail(`edge ${edge.role} is no longer on ${edge.body.name}: a later step changed it`);
+      const line = edgeAxis(curve);
+      if (!line) return fail(`edge ${edge.role} is neither straight nor circular: the axis is a straight edge, a circular edge (through its centre) or a cylindrical face`);
+      const rel = relativeFrame(ctx, comp, edge.body.component);
+      axis = placeLine(rel, line);
+      if (!from) {
+        const flat = curve.kind === "line" ? this.flatFaceAt(ctx, edge.body, edge.at, step.decided?.["base"]) : null;
+        if (!flat) return fail(`no flat face runs along edge ${edge.role}: give \`base\`, the plane the angle is measured from`);
+        if (step.decided?.["base"] === undefined) ctx.decided.set(step.stepId, { base: flat.role });
+        from = placeBase(rel, flat);
+      }
+    } else if (a?.kind === "face") {
+      const located = this.locateFace(step, a.ref, folded, ctx);
+      if ("retracted" in located) return off();
+      if ("result" in located) return located;
+      const k = this.reads.facesAt(located.now, located.at);
+      const surface = k.length === 1 ? this.reads.faceSurfaces(located.now)[k[0]!] : undefined;
+      if (surface?.kind === "other" && /cone|torus/i.test(surface.type)) return fail(`not supported yet: the axis of a cone or torus face (face ${located.info.role}); pick a cylindrical face or a straight or circular edge`);
+      if (surface?.kind !== "cylinder") return fail(`face ${located.info.role} is not a cylinder: the axis is a cylindrical face or a straight or circular edge`);
+      axis = placeLine(relativeFrame(ctx, comp, located.component), { origin: surface.origin, dir: canonicalDirection(unit(surface.axis)) });
+    }
+    const built = buildPlane(command, p, { base: from, ...(axis ? { axis } : {}), point });
+    if ("error" in built) return fail(built.error);
+    const name = typeof p["name"] === "string" ? p["name"] : step.stepId;
+    ctx.planes.set(step.stepId, { stepId: step.stepId, name, component: comp, frame: built.frame, outline: built.outline });
+    ctx.stepHash.set(step.stepId, hash([step.stepId, built.frame]));
+    return { result: { ...base, status: "ok", ...(built.warning ? { warning: built.warning } : {}), memoHit: false } };
+  }
+
+  /** The flat face of `body` a plane about its straight edge (through `at`) alone is measured from (upstream
+   *  flat_face_at_edge): the one of role `recorded` while it runs along the edge, else the first that does. */
+  private flatFaceAt(ctx: Ctx, body: ResolvedBody, at: Vec3, recorded: unknown): (MeasuredPlane & { readonly role: string }) | null {
+    const surfaces = this.reads.faceSurfaces(body.body);
+    const faces = ctx.topologyOf.get(body.body)?.faces ?? [];
+    const flat = this.reads.facesAt(body.body, at).filter((k) => surfaces[k]?.kind === "plane").map((k) => {
+      const role = faces.find((f) => f.index === k)?.role ?? String(k);
+      return { k, role: qualified(ctx, role) ? role : `${body.maker}:${role}` };
+    });
+    const pick = flat.find((f) => f.role === recorded) ?? flat[0];
+    const inside = pick ? this.reads.faceInside(body.body, pick.k) : null;
+    const geometry = inside ? this.reads.faceGeometry(body.body, inside) : null;
+    const found = geometry ? this.flatFace({ geometry }) : null;
+    return found ? { ...found, role: pick!.role } : null;
   }
 
   /**
@@ -6284,6 +6468,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
         queue.push(res && "rebind" in res ? res.rebind.step : r.step);
       }
     }
+    if (isPlaneCommand(s.command)) queue.push(...planeRefList(s.params).map(({ ref }) => resolvedStep(s, folded, ref)));
   }
   const out: string[] = [];
   for (const s of folded.steps) {
@@ -6297,6 +6482,12 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     }
   }
   return out;
+}
+
+/** The step a reference of `step` names, after the step's resolution. */
+export function resolvedStep(step: FoldedStep, folded: Folded, ref: EntityRef): string {
+  const res = folded.resolutions.get(conflictKey(step.stepId, ref));
+  return res && "rebind" in res ? res.rebind.step : ref.step;
 }
 
 /** Effective component of `stepId` after any non-retracted `component.move_bodies` / `component.move_features` in log order. */
@@ -6460,6 +6651,11 @@ function namedReads(s: FoldedStep, folded: Folded, ctx: Ctx): { readonly steps: 
     const face = key === "plane" ? parseFacePlane(p[key]) : parseFaceRef(p[key]);
     if (face) steps.push(resolved(face));
   }
+  if (s.command === "sketch.create") {
+    const plane = planeRefOf(p["plane"]);
+    if (plane) steps.push(resolved(plane));
+  }
+  if (isPlaneCommand(s.command)) steps.push(...planeRefList(p).map(({ ref }) => resolved(ref)), ...planeSketchList(p).map((x) => x.sketch));
   const to = parseToObject(p["to"]);
   if (to && "face" in to) steps.push(resolved(to.face));
   if (to && "vertex" in to) steps.push(resolved(to.vertex));
@@ -6672,6 +6868,8 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "surface.sweep": "SurfaceSweep",
   "solid.loft": "Loft",
   "surface.loft": "SurfaceLoft",
+  "construct.plane.offset": "Plane",
+  "construct.plane.at_angle": "Plane",
 };
 export const FEATURE_COMMANDS: ReadonlySet<string> = new Set(Object.keys(FEATURE_KIND_NAMES));
 
@@ -6685,12 +6883,12 @@ export function featureNamesOf(folded: Folded, deleted?: ReadonlySet<string>, re
     if (!kind) continue;
     const n = (counts.get(kind) ?? 0) + 1;
     counts.set(kind, n);
-    out.set(s.stepId, s.command === "sketch.create" && typeof s.params["name"] === "string" ? s.params["name"] : `${kind}${n}`);
+    out.set(s.stepId, (s.command === "sketch.create" || isPlaneCommand(s.command)) && typeof s.params["name"] === "string" ? s.params["name"] : `${kind}${n}`);
   }
   return out;
 }
 
-/** A feature's display name (upstream `feature.name`): a sketch's explicit `name` if given, else `<Kind><n>` numbered
+/** A feature's display name (upstream `feature.name`): a sketch's or construction plane's explicit `name` if given, else `<Kind><n>` numbered
  *  among live steps of that kind on the path. */
 export function featureNameOf(folded: Folded, stepId: string, deleted?: ReadonlySet<string>, retracted?: ReadonlySet<string>): string {
   return featureNamesOf(folded, deleted, retracted).get(stepId) ?? stepId;

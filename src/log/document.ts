@@ -85,8 +85,10 @@ export interface FoldedRequirement {
 }
 
 export type ResolutionChoice =
-  | { readonly rebind: EntityRef; /** In `decided` only: the placement a mirror's face or an extrude's To face or corner of another component was
-       *  picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the step was made with. */ readonly placement?: readonly number[] }
+  | { readonly rebind: EntityRef; /** In `decided` only: the placement a sketch's face or plane, a mirror's face or an extrude's To face or corner of
+       *  another component was picked through (src/ops/frames.ts), as the step's own `decided` holds it for the one the
+       *  step was made with. Null, for a sketch: read where the component stands, though the sketch recorded a placement
+       *  with the reference it lost. */ readonly placement?: readonly number[] | null }
   | { readonly retract: true };
 
 export interface LogEntry {
@@ -140,6 +142,13 @@ export interface Folded {
 export function conflictKey(ownerStepId: string, ref: EntityRef): string {
   return `${ownerStepId}:${ref.step}:${ref.role ?? `#${ref.index ?? "?"}`}`;
 }
+
+/** The role a construction plane's step exposes (porting guide §8.3): a conflict about a plane that is gone names it. */
+export const PLANE_ROLE = "plane";
+
+/** Whether a step's params name the construction plane `ref`: by its bare step id, as a sketch's `plane` or another
+ *  plane's `base`. */
+const holdsPlane = (params: Readonly<Record<string, unknown>>, ref: EntityRef): boolean => ref.role === PLANE_ROLE && (params["plane"] === ref.step || params["base"] === ref.step);
 
 /** Whether `params` name `ref` anywhere: an object whose `step` is the ref's and whose `role` (or `index`) is too. */
 function holdsRef(v: unknown, ref: EntityRef, depth: number): boolean {
@@ -315,7 +324,7 @@ export class DocumentLog {
             // back (a linked file's matching rebinds by the reference's key, step A3a).
             for (const key of [...resolutions.keys()]) {
               const ref = key.startsWith(`${e.stepId}:`) ? refOfConflictKey(key, e.stepId) : null;
-              if (!ref || holdsRef(steps[i]!.params, ref, 0)) continue;
+              if (!ref || holdsRef(steps[i]!.params, ref, 0) || holdsPlane(steps[i]!.params, ref)) continue;
               resolutions.delete(key);
               resolutionSources.delete(key);
               resolutionMatch.delete(key);
@@ -360,7 +369,7 @@ export class DocumentLog {
 function isRoleRebind(c: unknown): c is ResolutionChoice {
   if (c === null || typeof c !== "object") return false;
   const { placement, ...choice } = c as { placement?: unknown };
-  return (placement === undefined || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
+  return (placement === undefined || placement === null || Array.isArray(placement)) && isResolutionChoice(choice) && "rebind" in choice && typeof choice.rebind.role === "string";
 }
 
 /** Exactly `{retract: true}`, or exactly `{rebind: {step, role?, index?}}` with a string role or a non-negative integer index

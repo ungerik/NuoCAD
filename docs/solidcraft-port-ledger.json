@@ -1251,11 +1251,11 @@
       "id": "construct.plane.at_angle",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:506",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/constructplane.ts#construct.plane.at_angle",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: ported 2026-12-22: base (optional) turned about X/Y/Z, {origin, dir}, a straight or circular edge, a cylinder's axis or a sketch line; through_axis, direction_only with pivot; angle in degrees, a number or an expression. An edge without a base turns the first flat face along it, recorded in decided.base. Refused by name: construction axes and points, a cone's or torus's axis, a sketch as base, and what construct.plane.offset refuses; tests/construct-plane.test.ts"
     },
     {
       "id": "construct.plane.axis_point",
@@ -1281,11 +1281,11 @@
       "id": "construct.plane.offset",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:495",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/constructplane.ts#construct.plane.offset",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: ported 2026-12-22: base an origin plane, a construction plane, a flat face (origin at its area's centre, plane_offset; centred: false keeps the world origin laid onto it) or a sketch's plane at the middle of what is drawn (sketch_centre_plane); offset a number or an expression, or through a corner or a sketch point. The step holds references, never a frame; a sketch's plane is the plane's step id. Refused by name: a face by a point or fixed, an occurrence path, datums, flipped and component origin planes, construction points, another component's geometry; tests/construct-plane.test.ts"
     },
     {
       "id": "construct.plane.perpendicular",
@@ -6091,11 +6091,11 @@
       "id": "ConstructionPlane",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/constructplane.ts#PLANE_COMMANDS",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: ported 2026-12-22 for construct.plane.offset and construct.plane.at_angle: one step per plane with its references, resolved at replay (resolve_plane_in), exposing the role plane; the other construct.plane.* ways of placing one join the same record"
     },
     {
       "id": "ConstructionPoint",

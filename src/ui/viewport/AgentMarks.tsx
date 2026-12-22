@@ -12,6 +12,7 @@ import { clearAgentMarks, useAgentMarks } from "../agent/marks";
 import { pointsOf, resolveRef, type Found } from "../../view/refs";
 import { curvePolyline } from "../../sketch/geom";
 import { camera } from "./camera";
+import { useOriginSize } from "./ConstructionPlanes";
 import { disposeLine, lineSegments } from "./lines";
 import { edgePositions, FacesTint, toWorld } from "./scene";
 import { toScreen } from "./view";
@@ -51,6 +52,19 @@ function Dots({ points }: { points: readonly (readonly [number, number, number])
   return <primitive object={obj} renderOrder={10} />;
 }
 
+/** A construction plane's edges where the view draws them now. */
+function PlaneOutline({ plane }: { plane: Found }) {
+  const size = useOriginSize();
+  const snapshot = useStore((s) => s.snapshot);
+  const meshes = useStore((s) => s.meshes);
+  const positions = useMemo(() => {
+    const [a, b, c, d] = pointsOf(plane, useStore.getState(), camera.get());
+    return a && b && c && d ? [a, b, b, c, c, d, d, a].flat() : null;
+    // The zoom, the design and its meshes decide the square.
+  }, [plane, size, snapshot, meshes]);
+  return positions && <Lines positions={positions} />;
+}
+
 /** The marks in the scene: inside the viewport's <Canvas>. */
 export function AgentMarks3D() {
   const { found } = useMarked();
@@ -71,6 +85,9 @@ export function AgentMarks3D() {
             for (let j = 0; j + 1 < pts.length; j++) pos.push(pts[j]!.x, pts[j]!.y, pts[j]!.z, pts[j + 1]!.x, pts[j + 1]!.y, pts[j + 1]!.z);
           }
           return pos.length ? <Lines key={key} positions={pos} /> : null;
+        }
+        if (f.kind === "cplane") {
+          return <PlaneOutline key={key} plane={f} />;
         }
         if (f.kind === "vertex") {
           const v = snapshot.bodies.find((b) => b.name === f.body)?.vertices?.[f.index];
@@ -99,7 +116,7 @@ export function AgentNote() {
   }, [found.length]);
   if (!note || !found.length) return null;
   const s = useStore.getState();
-  const pts = pointsOf(found[0]!, s);
+  const pts = pointsOf(found[0]!, s, camera.get());
   if (!pts.length) return null;
   const c = [0, 1, 2].map((i) => pts.reduce((n, p) => n + p[i]!, 0) / pts.length) as unknown as [number, number, number];
   const at = toScreen(c);

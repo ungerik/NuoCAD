@@ -17,4 +17,5 @@ export const PALETTE = {
   axis_z: "#3c64e6",
   origin_plane: "rgba(249,184,134,0.369)",
   origin_plane_edge: "rgba(214,140,84,0.784)",
+  construction_plane: "rgba(249,184,134,0.275)",
 } as const;

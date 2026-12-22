@@ -1191,7 +1191,9 @@ edit that would fail) and records what that run made: the points, curves and con
 ids (`sketch`). An extrude's or fillet's append reads its index picks (an extrude's point picks too) from
 the document as it stands and records the `{curves}` (`profiles`, where those name one region each) or roles
 (`edges`) they name; a `resolution` that rebinds by
-index records the role (`decided` on the resolution entry). Replay applies a recorded decision instead of
+index records the role (`decided` on the resolution entry), and one that puts a sketch on a plane or
+face of another component records there where that component stands (`placement`, instead of the one the
+sketch recorded with the reference it lost). Replay applies a recorded decision instead of
 deciding again. This is not the stored snapshot rejected under Bindings: it is the step's own
 choice, made once from the same replay state the dry run reads, not execution state captured for
 later comparison, and it needs no prefix fold.

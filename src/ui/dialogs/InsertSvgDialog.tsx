@@ -8,7 +8,6 @@
 // (upstream's `plane`). OK sends the filtered text, so the log holds what was inserted; Cancel changes nothing.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NAMED_FRAMES } from "../../ops/sketchplane";
 import type { Frame as PlaneFrame, Vec2 } from "../../kernel/types";
 import type { SvgInsertPlan } from "../../sketch/drawing";
 import { filterRows, removedElements, setRow, togglePick, unitKept, type DrawingClassified, type FilterRow } from "../../sketch/svgFilter";
@@ -30,6 +29,7 @@ import {
   insertParams,
   LIMIT_FIX,
   measured,
+  namedPlaneFrame,
   dpiOf,
   explicitFrame,
   isExplicitPlane,
@@ -104,7 +104,7 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
     const still = () => useStore.getState().dialogGen === gen;
     // With no sketch open the insert makes one on the plane picked (upstream's `plane`): one call, one undo step.
     const open = !!useStore.getState().snapshot?.state.activeSketch;
-    if (!open && !d.plane) return s.setDialogError("pick an origin plane or a flat face for the new sketch");
+    if (!open && !d.plane) return s.setDialogError("pick a plane or a flat face for the new sketch");
     const r = await s.mutate(insertCall(params, open ? null : d.plane, format), insertIntent(d));
     if (!r.ok || !still()) return;
     if (r.result.created_sketch) lookAtOpenedSketch(r.result.created_sketch);
@@ -214,7 +214,7 @@ function PlaneRow({ d }: { d: InsertSvgState }) {
   return (
     <>
       <span className="lbl">New sketch on</span>
-      <div className={`chip ${d.plane ? "filled" : ""} active`} title="click an origin plane or a flat face in the viewport, or a plane in the browser">
+      <div className={`chip ${d.plane ? "filled" : ""} active`} title="click a plane or a flat face in the viewport, or a plane in the browser">
         <span>↖ {d.planeLabel ?? "Select"}</span>
       </div>
       <div className="full" style={{ display: "flex", gap: 6 }}>
@@ -332,7 +332,7 @@ function Preview({ d, c }: { d: InsertSvgState; c: DrawingClassified }) {
 }
 
 /** Writes the placed result's ghost for the viewport (InsertSvgGhost.tsx): on the open sketch's plane, an origin
- *  plane's, or a picked face's (asked of the runtime with a dry run of sketch.create); cleared when the dialog closes. */
+ *  or construction plane's, or a picked face's (asked of the runtime with a dry run of sketch.create); cleared when the dialog closes. */
 function useInsertGhostOf(plane: InsertPlane | null, open: PlaneFrame | null, plan: SvgInsertPlan | null) {
   const [faceFrame, setFaceFrame] = useState<{ key: string; frame: PlaneFrame | null } | null>(null);
   const faceKey = plane && typeof plane === "object" && "face" in plane ? JSON.stringify(plane.face) : null;
@@ -346,7 +346,8 @@ function useInsertGhostOf(plane: InsertPlane | null, open: PlaneFrame | null, pl
   }, [faceKey, open !== null]);
   const explicit = isExplicitPlane(plane) ? JSON.stringify(plane) : null;
   const planeFrame = useMemo(() => (isExplicitPlane(plane) ? explicitFrame(plane) : null), [explicit]);
-  const frame = open ?? (typeof plane === "string" ? NAMED_FRAMES[plane]! : planeFrame ?? (faceFrame && faceFrame.key === faceKey ? faceFrame.frame : null));
+  const planes = useStore((x) => x.snapshot?.planes);
+  const frame = open ?? (typeof plane === "string" ? namedPlaneFrame(plane, planes) : planeFrame ?? (faceFrame && faceFrame.key === faceKey ? faceFrame.frame : null));
   useEffect(() => {
     if (!frame || !plan) {
       useInsertGhost.setState({ ghost: null });

@@ -79,6 +79,9 @@ describe.skipIf(!CHROME)("calls files with input steps, in the app", () => {
       const { replayInApp } = await import("/agent/replayInput.ts");
       const s = await useStore.getState().replaceDocument({ kind: "new" });
       if (s && s.ok === false) throw new Error(s.error.what);
+      // Each file starts from the app's first view, not where the one before left it.
+      const { camera, DEFAULT_CAMERA } = await import("/viewport/camera.ts");
+      camera.set(DEFAULT_CAMERA);
       return replayInApp(${file}, tabUiEndpoint({ dev: true }));
     })()`, 60_000);
     expect(r.what ?? "").toBe("");

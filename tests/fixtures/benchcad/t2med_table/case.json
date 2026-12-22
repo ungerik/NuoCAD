@@ -1,0 +1,10 @@
+{
+  "record_id": "t2med_table",
+  "family": "table",
+  "standard": null,
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the leg height equal to half the table top length; the top dimensions and leg cross-section are unchanged.",
+  "iou": 0.203742,
+  "edit_from": 14
+}

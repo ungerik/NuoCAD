@@ -4,7 +4,7 @@
 
 import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type DisplayPlacements, type Meta, type PlaneView, type SketchView, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import { ROOT_COMPONENT, type Entry } from "../log/document.js";
@@ -18,6 +18,7 @@ import { errorText } from "../util/error.js";
 import type { StepResult } from "../ops/replay.js";
 import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import type { Look } from "../ops/appearance.js";
+import type { Frame } from "../kernel/types.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
@@ -197,7 +198,7 @@ export class CadRuntime {
         const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
         if (!r.ok) return { kind: "preview", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
-        const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), bodies, meshes };
+        const preview: PreviewSnapshot = { ...(r.value.mirrorMeets !== undefined ? { mirrorMeets: r.value.mirrorMeets } : {}), result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedPlanes(r.value.planes, r.value.placements), bodies, meshes };
         return { kind: "preview", ok: true, preview };
       }
       case "measure": {
@@ -299,7 +300,7 @@ export class CadRuntime {
         const r = this.guard(() => before.preview((m) => (call.op === "execute" ? before.execute(call.id, call.params, m) : call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
-        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), bodies, meshes } };
+        return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), ...placedPlanes(r.value.planes, r.value.placements), bodies, meshes } };
       }
       case "replay.end":
         // Only the client that began a replay ends it; another one's end answers the open document, which it sees anyway.
@@ -330,10 +331,11 @@ export class CadRuntime {
     const steps = shown.foldedSteps();
     const placements = shown.displayPlacements();
     const sketches = placedSketches(shown.sketches(), placements);
+    const planes = placedPlanes(shown.planes(), placements);
     const undoRedo = shown.nextUndoRedo();
     // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
-    return { state, steps, sketches, bodies, meshes, undoRedo };
+    return { state, steps, sketches, ...planes, bodies, meshes, undoRedo };
   }
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */
@@ -614,8 +616,16 @@ function placedRef(ref: PickRef, world: Mat34): PickRef {
  *  it unchanged. */
 function placedSketches(sketches: readonly SketchView[], placements: DisplayPlacements): readonly SketchView[] {
   if (!placements.sketches.size) return sketches;
-  return sketches.map((k) => {
-    const world = k.component !== undefined ? placements.sketches.get(k.component) : undefined;
-    return world && !isIdentityMat(world) ? { ...k, frame: placeFrame(world, k.frame) } : k;
-  });
+  return sketches.map((k) => placedInComponent(k, placements));
+}
+
+/** The construction planes where their component is drawn, as its sketches are; no key when there are none. */
+function placedPlanes(planes: readonly PlaneView[], placements: DisplayPlacements): { planes?: readonly PlaneView[] } {
+  return planes.length ? { planes: planes.map((p) => placedInComponent(p, placements)) } : {};
+}
+
+/** Something drawn on a frame, with the frame where its component is drawn. */
+function placedInComponent<T extends { readonly component?: string; readonly frame: Frame }>(x: T, placements: DisplayPlacements): T {
+  const world = x.component !== undefined ? placements.sketches.get(x.component) : undefined;
+  return world && !isIdentityMat(world) ? { ...x, frame: placeFrame(world, x.frame) } : x;
 }

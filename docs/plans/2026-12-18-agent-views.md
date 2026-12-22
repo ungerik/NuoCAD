@@ -478,8 +478,8 @@ task, instead of a render target, because three.js leaves its output colour conv
 the line materials apply and the body shader does not, so a render target would shift the line colours; a viewport
 picture draws the user's frame again and copies it at once instead of hooking `addAfterEffect`. Known limits, for V3
 and V4: the grid and the wireframe silhouettes are built for the user's camera, and the grid and the origin show as
-the user's switches show them; the origin's size follows the user's zoom; sketch glyphs (dimensions, constraints) are
-HTML and so only in viewport pictures, which say so in a warning on model pictures while a sketch is open; HTML
+the user's switches show them; the size of the origin's and the construction planes' squares follows the user's zoom;
+sketch glyphs (dimensions, constraints) are HTML and so only in viewport pictures, which say so in a warning on model pictures while a sketch is open; HTML
 overlays (value boxes, dialogs, chips) are not in viewport pictures. Not built yet in pane 3 (recorded at the ship of
 V0–V4, in `TODOS.md`): the label table beside the picture, the ring on a label while its row is hovered, and Look from
 a typed camera or a session's camera copied.

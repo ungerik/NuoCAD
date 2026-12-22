@@ -19,6 +19,9 @@ export const view = {
   height: 1,
   /** What is drawn (bodies and sketches), for the near and far planes; null for an empty design. */
   bounds: null as Bounds | null,
+  /** Points of the construction planes, which the near and far planes keep too: planes are no part of `bounds`, so they
+   *  move neither Home nor picking's slack. */
+  guides: [] as readonly V3[],
   /** Bounding radius of what is drawn about the target, at least twice the half-height (viewport.rs scene_radius). */
   sceneRadius: 50,
   /** Half the diagonal of what is drawn, whatever the camera: picking's depth slack is 2% of it (viewport.rs
@@ -90,10 +93,18 @@ export function cameraFor(c: OrbitCamera, width: number, height: number, bounds:
   return cam;
 }
 
+/** `b` grown to hold `points`. */
+function holding(b: Bounds | null, points: readonly V3[]): Bounds | null {
+  if (!points.length) return b;
+  const at = (k: 0 | 1 | 2) => [...(b ? [b.min[k], b.max[k]] : []), ...points.map((p) => p[k])];
+  const x = at(0), y = at(1), z = at(2);
+  return { min: [Math.min(...x), Math.min(...y), Math.min(...z)], max: [Math.max(...x), Math.max(...y), Math.max(...z)] };
+}
+
 /** Puts `c` onto `cam`: frustum, clip planes, position and orientation. */
 function frame(cam: THREE.OrthographicCamera | THREE.PerspectiveCamera, c: OrbitCamera, aspect: number, bounds: Bounds | null): void {
   const hh = halfHeight(c);
-  const { near, far } = clipPlanes(c, bounds);
+  const { near, far } = clipPlanes(c, holding(bounds, view.guides));
   if (cam instanceof THREE.PerspectiveCamera) {
     cam.fov = (fovOf(c) * 180) / Math.PI;
     cam.aspect = aspect;

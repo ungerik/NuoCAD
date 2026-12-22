@@ -1,0 +1,17 @@
+{
+  "description": "Create Sketch by a click on a construction plane inside a block: while the dialog waits for a plane, the plane is drawn and picked through the block's top face (upstream #5431). Pins that the sketch lands on the plane, 10 mm up, and not on the face, 20 mm up.",
+  "calls": [
+    { "intent": "a block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "40 by 30", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 20, "name": "Block" } } },
+    { "intent": "a plane inside it", "call": { "op": "execute", "id": "construct.plane.offset", "params": { "base": "XY", "offset": 10, "name": "Middle" } } },
+    { "intent": "the view on the block", "read": "view.home", "params": { "target": "user" } },
+    { "intent": "start Create Sketch", "input": "ui.intent", "params": { "command": "sketch.create" } },
+    { "intent": "the plane, through the block's top face", "input": "ui.click", "params": { "at": { "world": [20, 15, 20] } } },
+    { "intent": "10 by 10 on it", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [10, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a peg from the plane", "call": { "op": "solid.extrude", "params": { "distance": 30, "name": "Peg", "operation": "new" } } },
+    { "intent": "it starts at the plane", "read": "inspect.measure", "params": { "body": "Peg" }, "expect": { "bodies": [{ "measures": { "bbox": { "min": [0, 0, 10], "max": [10, 10, 40] } } }] }, "tolerance": 0.001 }
+  ]
+}
