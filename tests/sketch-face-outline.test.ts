@@ -273,7 +273,10 @@ describe("the face's outline when the sketch moves", () => {
   });
 
   it("freezes a projection as it stands when it is amended to, and follows again without losing its ids", () => {
-    const { ops, sketch, made, rect } = boredLater();
+    const { ops, sketch, bore, rect } = boredLater();
+    must(ops.sketch.edit({ sketch }, meta(ops, "back to the top")));
+    must(ops.sketch.dimension({ entities: [bore.id], value: 6, driven: true }, meta(ops, "how wide the bore is")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
     const was = view(ops, sketch);
     const outline = ops.foldedSteps().find((s) => s.command === "sketch.project")!.stepId;
     must(ops.amend(outline, { frozen: true, construction: true }, meta(ops, "hold it")));
@@ -286,7 +289,8 @@ describe("the face's outline when the sketch moves", () => {
     expect(extent(view(ops, sketch))).toEqual([0, 0, 40, 30]);
     must(ops.amend(outline, { frozen: false }, meta(ops, "follow the plate")));
     expect(extent(view(ops, sketch))).toEqual([0, 0, 60, 30]);
-    expect(linked(view(ops, sketch)).map((c) => c.id)).toEqual(expect.arrayContaining([...made.created!.curves]));
+    expect(linked(view(ops, sketch)).map((c) => c.id)).toEqual(linked(was).map((c) => c.id));
+    expect(ops.getState().steps.filter((s) => s.status !== "ok")).toEqual([]);
   });
 
   it("projects frozen from the start with `frozen: true`", () => {

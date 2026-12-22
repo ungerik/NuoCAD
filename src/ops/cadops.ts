@@ -7258,9 +7258,11 @@ export class PilotCadOps implements CadOps {
       case "sketch.project": {
         // A projection that is frozen, or stays so, keeps the geometry it holds: decided afresh it would read its source
         // again, on the plane its sketch has now, or be refused for a source that is gone. Only the curves' line type may
-        // change.
-        if (merged["frozen"] !== true || changed("refs") || changed("projection_link")) return undefined;
-        const d = step.params["frozen"] === true ? sketchDecision(step) : this.projectionNow(step);
+        // change. One that is to follow again follows from there, as it does on a replay (link.ts followLink): decided
+        // afresh, what it gained before the freeze would get other ids than what the sketch builds on it names.
+        const was = step.params["frozen"] === true;
+        if (!(was || merged["frozen"] === true) || changed("refs") || changed("projection_link")) return undefined;
+        const d = was ? sketchDecision(step) : this.projectionNow(step);
         if (!d) return undefined;
         const construction = merged["construction"] === true;
         return { sketch: changed("construction") ? { ...d, curves: d.curves.map((c) => ({ ...c, construction })) } : d };
