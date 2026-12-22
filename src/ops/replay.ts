@@ -4734,7 +4734,7 @@ export class Replayer {
     if (wrong) return stepFailed(base, `${wrong[0]}: ${wrong[1]}`);
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return stepFailed(base, `unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
-    let shape: unknown[], tool: () => { body: Body; topology: Topology };
+    let shape: unknown[], tool: (use: string) => { body: Body; topology: Topology };
     if (p["sketch"] !== undefined) {
       const target = ctx.sketches.get(String(p["sketch"]));
       if (!target) return noSketch();
@@ -4746,12 +4746,12 @@ export class Replayer {
       const recorded = step.decided?.["profiles"] ?? p["profiles"];
       const { axis, pitch, turns } = coilMotion(p);
       shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", frame, axis, pitch, turns];
-      tool = () => {
+      tool = (use) => {
         const profiles = selectProfiles(target.model, recorded);
         if (profiles.length !== 1) throw new RangeError(`a coil from a sketch takes one closed profile, and this names ${profiles.length}: pick one with profiles`);
         const { outer, holes } = profiles[0]!;
         if (holes.length) throw new RangeError("a coil from a sketch takes a profile without holes: wind the outline, then cut a coil of the hole's profile from it");
-        const walls = coilWallsError(sectionCurves(outer).length, turns, operation);
+        const walls = coilWallsError(sectionCurves(outer).length, turns, use);
         if (walls) throw new RangeError(walls);
         return this.kernel.screwSweep(outer, frame, axis, pitch, turns);
       };
@@ -4766,10 +4766,11 @@ export class Replayer {
       const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
       const holder = ctx.bodies.get(name);
       if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
-      return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+      // A body of its own whatever the operation says, so its walls are limited as a new one's: the memo holds it by shape.
+      return this.buildBody(step, ctx, hash(shape), name, step.stepId, () => tool("new"));
     }
     const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
-    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(operation), scope.targets, scope.named));
   }
 
   /**

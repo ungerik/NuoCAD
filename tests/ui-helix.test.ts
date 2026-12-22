@@ -95,6 +95,24 @@ describe("the Coil dialog", () => {
     expect(snapshot().steps.find((x) => x.stepId === step)!.params).not.toHaveProperty("sketch");
   });
 
+  it("Edit Coil takes a sketch's profile in place of a square-ended wire of an overall height", async () => {
+    await connected();
+    await start("solid.coil");
+    expect(dialog("coil").pickProfile).toBeUndefined(); // no sketch to pick from
+    const step = (await mutated({ op: "execute", id: "solid.coil", params: { diameter: 40, section_size: 3, section: "square", height: 32, height_measure: "overall", pitch: 8, end_cut: "square" } }, "a spring")).feature;
+    const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [12, 0], radius: 1 } }, "a circle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await editFeature(step);
+    patch({ sketch, profiles: [] });
+    expect(coilCall(dialog("coil"))).toMatch(/^select the profile first/);
+    const shown = snapshot().sketches.find((k) => k.stepId === sketch)!;
+    patch(coilRegionPatch(shown, 0, defaultRegions(snapshot(), sketch)));
+    patch({ axis: "Y", sizeBy: "pitch", revolutions: "4" });
+    await mutated(coilCall(dialog("coil")) as OpCall, "the circle wound");
+    expect(volume("Body1") / (Math.PI * 2 * Math.PI * 12 * 4)).toBeCloseTo(1, 6);
+  });
+
   it("keeps a step's \"all\", and shows a demo's coil of a sketch with its values", async () => {
     await connected();
     const sketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch")).feature;

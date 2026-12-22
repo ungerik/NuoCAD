@@ -149,6 +149,21 @@ describe("solid.coil of a sketch's profile", () => {
   });
 });
 
+/** The design read back from its file, with nothing cached. */
+function reopened(ops: PilotCadOps): PilotCadOps {
+  const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
+  if (!parsed.ok) throw new Error(parsed.error.what);
+  return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+}
+/** A star of `n` lines 20 mm from the axis, 2 mm to its points. */
+function star(ops: PilotCadOps, n: number): string {
+  const sketch = must(ops.sketch.create({ plane: YZ }, meta(ops, "a star"))).feature!;
+  const points = Array.from({ length: n }, (_, i): P2 => [20 + (i % 2 ? 1 : 2) * Math.cos((2 * i * PI) / n), (i % 2 ? 1 : 2) * Math.sin((2 * i * PI) / n)]);
+  must(ops.sketch.line({ points, closed: true }, meta(ops, "a star")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return sketch;
+}
+
 describe("a coil of a sketch follows it", () => {
   it("when the sketch changes, and is the same after undo and read back", () => {
     const ops = new PilotCadOps(kernel, solver);
@@ -158,10 +173,7 @@ describe("a coil of a sketch follows it", () => {
     must(coil(ops, { sketch, revolutions: 3, pitch: 8 }));
     must(ops.amend(drawn, { p1: [12, 0.5] }, meta(ops, "wider")));
     expectClose(volume(ops), 2 * PI * 3 * 11 * 2, 1e-6);
-    const parsed = parseLog(serializeLog(ops.entries(), "2026-12-22T00:00:00.000Z"), loadableCommands(), loadedParamsError);
-    if (!parsed.ok) throw new Error(parsed.error.what);
-    const cold = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
-    expectClose(volume(cold), 2 * PI * 3 * 11 * 2, 1e-6);
+    expectClose(volume(reopened(ops)), 2 * PI * 3 * 11 * 2, 1e-6);
     must(ops.undo(meta(ops, "back")));
     expectClose(volume(ops), 2 * PI * 3 * 10.5, 1e-6);
   });
@@ -178,6 +190,55 @@ describe("a coil of a sketch follows it", () => {
     must(ops.amend(step, { sketch: name ?? sketch, diameter: null, section_size: null, clockwise: true }, meta(ops, "the profile again")));
     expect(ops.foldedSteps().find((s) => s.stepId === step)!.params["sketch"]).toBe(sketch);
     expectClose(volume(ops), 2 * PI * 3 * 10.5, 1e-6);
+  });
+});
+
+describe("a coil of a sketch, amended and read back", () => {
+  it("winds a sketch drawn after the coil, named by its name, and builds after it when reopened", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const step = must(coil(ops, { diameter: 20, section_size: 2, revolutions: 3, pitch: 8 })).feature!;
+    const sketch = must(ops.sketch.create({ plane: YZ, name: "Wire" }, meta(ops, "a sketch"))).feature!;
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, -0.5], p1: [11, 0.5] }, meta(ops, "a rectangle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(step, { sketch: "Wire", diameter: null, section_size: null }, meta(ops, "the sketch")));
+    expect(ops.foldedSteps().find((s) => s.stepId === step)!.params["sketch"]).toBe(sketch);
+    for (const x of [ops, reopened(ops)]) expectClose(volume(x), 2 * PI * 3 * 10.5, 1e-6);
+  });
+
+  it("keeps the profile it was given when the sketch's profiles change places by size", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: YZ }, meta(ops, "a sketch"))).feature!;
+    const near = must(ops.sketch.circleCenter({ center: [10, 0], radius: 1 }, meta(ops, "the near one"))).feature!;
+    must(ops.sketch.circleCenter({ center: [20, 0], radius: 2 }, meta(ops, "the far one")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(coil(ops, { sketch, profiles: [{ point: [20, 0] }], revolutions: 2, pitch: 8 }));
+    must(ops.amend(near, { radius: 2.5 }, meta(ops, "the near one larger")));
+    for (const x of [ops, reopened(ops)]) expectClose(volume(x), 4 * PI * 2 * PI * 20 * 2, 1e-6);
+  });
+
+  it("fails without its sketch, saying so, and is there again when the sketch is", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = rect(ops, YZ, [10, -0.5], [11, 0.5]);
+    const step = must(coil(ops, { sketch, revolutions: 3, pitch: 8 })).feature!;
+    must(ops.retract(sketch, meta(ops, "no sketch")));
+    expect(ops.getState().bodies).toEqual([]);
+    expect(ops.getState().steps.find((s) => s.stepId === step)?.status).not.toBe("ok");
+    must(ops.undo(meta(ops, "back")));
+    expectClose(volume(ops), 2 * PI * 3 * 10.5, 1e-6);
+  });
+
+  it("limits the walls by what the coil becomes, the same live and reopened", () => {
+    // 10 lines over 50 turns: 500 walls, more than a boolean may have and fewer than a body of its own.
+    const ops = new PilotCadOps(kernel, solver);
+    const step = must(coil(ops, { sketch: star(ops, 10), revolutions: 50, pitch: 6 })).feature!;
+    const own = volume(ops);
+    // Nothing to join: it stays a body of its own.
+    must(ops.amend(step, { operation: "join" }, meta(ops, "joined to nothing")));
+    for (const x of [ops, reopened(ops)]) expectClose(volume(x), own, 1e-6);
+    shaft(ops, 30, 10, "Drum");
+    expect(why(ops.amend(step, { operation: "cut", targets: ["Drum"] }, meta(ops, "a groove")))).not.toBe("built");
+    const cut = star(ops, 10);
+    expect(why(coil(ops, { sketch: cut, revolutions: 50, pitch: 6, operation: "cut", targets: ["Drum"] }))).toMatch(/500 walls, more than the 400 allowed for one joined to, cut from or intersected with a body/);
   });
 });
 
@@ -212,10 +273,7 @@ describe("solid.coil refuses with a sketch", () => {
     must(ops.sketch.line({ points: [[10, 0], [12, 0]] }, meta(ops, "a line")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     expect(why(coil(ops, { sketch: open, revolutions: 2, pitch: 8 }))).toMatch(/the sketch has no closed profile/);
-    const many = must(ops.sketch.create({ plane: YZ }, meta(ops, "a star"))).feature!;
-    const star = Array.from({ length: 30 }, (_, i): P2 => [20 + (i % 2 ? 1 : 2) * Math.cos((i * PI) / 15), (i % 2 ? 1 : 2) * Math.sin((i * PI) / 15)]);
-    must(ops.sketch.line({ points: star, closed: true }, meta(ops, "a star")));
-    must(ops.sketch.finish({}, meta(ops, "done")));
+    const many = star(ops, 30);
     expect(why(coil(ops, { sketch: many, revolutions: 27, pitch: 6 }))).toMatch(/30 curves over 27 turns has 810 walls, more than the 800 allowed/);
   });
 });
