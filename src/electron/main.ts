@@ -29,6 +29,7 @@ import { createDesktopCompute, linuxKeychain } from "./compute.js";
 import { createSmokeDriver } from "./smoke.js";
 import { createUpdates, parseMode, type Updater } from "./updates.js";
 import { errorText } from "../util/error.js";
+import { version } from "../version.js";
 import { autoUpdater } from "electron-updater";
 import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside, relaunchOptions, reloadsPage } from "./appFiles.js";
 
@@ -345,7 +346,7 @@ ipcMain.on(CHANNELS.updateInstall, (e) => {
 // Agent access (EL6): local agents reach the window through an MCP listener in this process, which forwards their
 // requests to the page over IPC; the page answers with NuoCAD's tools as a tab does.
 const agent = createAgentServer({
-  version: app.getVersion(),
+  version,
   stateFile: bridgeStateFile(),
   toolsFile: path.join(app.getPath("userData"), "mcp-tools.json"),
   log: (line) => process.stderr.write(`${line}\n`),

@@ -16,6 +16,7 @@ import { statusCards } from "../src/ui/mcpTutorialTemplate.js";
 import { DEFAULT_COMPUTE, setComputeEnv, setComputeSettings, useCompute } from "../src/ui/compute.js";
 import { ComputePage } from "../src/ui/dialogs/ComputePage.js";
 import { McpTutorialWindow } from "../src/ui/dialogs/McpTutorialWindow.js";
+import { version } from "../src/version.js";
 import { PreferencesWindow } from "../src/ui/dialogs/Preferences.js";
 import { openPreferences, PAGES, searchHits, usePrefsWindow } from "../src/ui/dialogs/prefsPages.js";
 import { installKeys } from "../src/ui/keys.js";
@@ -319,7 +320,7 @@ describe("Help › MCP Tutorial menu, viewer, and modal key guards", () => {
       expect(dialog).not.toBeNull();
       expect(dialog!.querySelector("iframe")).toBeNull();
       expect(anyModalOpen()).toBe(true);
-      expect(dialog!.querySelector(".prefs-title span")!.textContent?.replace(/\s+/g, " ").trim()).toBe("MCP Tutorial Electron Edition");
+      expect(dialog!.querySelector(".prefs-title span")!.textContent?.replace(/\s+/g, " ").trim()).toBe(`MCP Tutorial Electron Edition v${version}`);
 
       // Ctrl+, must not open Preferences behind the open tutorial modal.
       act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true, cancelable: true })));

@@ -8,6 +8,7 @@
 // needs no node_modules).
 import { builtinModules } from "node:module";
 import { defineConfig } from "vite";
+import { versionFile } from "./scripts/lib/viteVersion.js";
 
 const external = ["electron", ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 
@@ -15,6 +16,7 @@ export default defineConfig(({ mode }) => {
   const preload = mode === "preload";
   return {
     publicDir: false,
+    plugins: [versionFile()],
     build: {
       outDir: "dist/electron",
       // The main build runs first and empties the folder; the preload's then lands beside it.

@@ -17,6 +17,7 @@ import { CadRuntime, loadCadRuntime } from "../src/lib/index.js";
 import { answer, defaultInstructions, definePrompt, defineResource, defineTool, nuocadResources, nuocadTools, toolContext, type RuntimeEndpoint, type ToolContext } from "../src/lib/mcp.js";
 import { createServer, streamableHttpHandler } from "../src/lib/mcp-server.js";
 import { main, parseArgs, USAGE } from "../src/mcp/cli.js";
+import { version } from "../src/version.js";
 import type { Pushed } from "../src/runtime/protocol.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -326,7 +327,7 @@ describe("nuocad-mcp", () => {
       expect(stderr.join("")).toBe(`unknown flag --nope\n${USAGE}\n`);
       stderr.length = 0;
       expect(await main(["--help"])).toBe(0);
-      expect(stderr.join("")).toBe(`${USAGE}\n`);
+      expect(stderr.join("")).toBe(`nuocad-mcp ${version}\n${USAGE}\n`);
       stderr.length = 0;
       expect(await main([path.join(dir, "missing.nuocad")])).toBe(1);
       expect(stderr.join("")).toMatch(/^cannot read .*missing\.nuocad: /);

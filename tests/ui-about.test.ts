@@ -9,9 +9,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeAbout, legalMenuItems, LICENCE_ONLINE, licenceUrl, NUOCAD_COM, openAbout, setLegalLinks } from "../src/ui/about.js";
 import { AboutWindow } from "../src/ui/dialogs/AboutWindow.js";
 import { AppBar } from "../src/ui/shell/AppBar.js";
+import { version } from "../src/version.js";
 import { connected } from "./ui-support.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** The Help menu's last item names the version. */
+const ABOUT = `About NuoCAD v${version}`;
 
 /** The app bar with the About window beside it, as App renders them, and the Help menu opened. */
 function withHelpMenu() {
@@ -47,7 +51,7 @@ describe("Help › About NuoCAD", () => {
     const menu = withHelpMenu();
     expect(menu.labels).toContain("Source on GitHub");
     expect(menu.labels).not.toContain("Legal Notice");
-    menu.click("About NuoCAD");
+    menu.click(ABOUT);
     const dialog = menu.el.querySelector('[role="dialog"][aria-label="About NuoCAD"]')!;
     expect(dialog.textContent).toContain("© Erik Unger. Licensed under the Business Source License 1.1.");
     const links = [...dialog.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel]);
@@ -68,7 +72,7 @@ describe("Help › About NuoCAD", () => {
     const opened: unknown[][] = [];
     vi.spyOn(window, "open").mockImplementation((...a: unknown[]) => (opened.push(a), null));
     const menu = withHelpMenu();
-    expect(menu.labels.slice(-4)).toEqual(["Source on GitHub", "Legal Notice", "Privacy", "About NuoCAD"]);
+    expect(menu.labels.slice(-4)).toEqual(["Source on GitHub", "Legal Notice", "Privacy", ABOUT]);
     menu.click("Legal Notice");
     menu.close();
     const second = withHelpMenu();
@@ -79,7 +83,7 @@ describe("Help › About NuoCAD", () => {
       ["/privacy/", "_blank", "noopener"],
     ]);
     const again = withHelpMenu();
-    again.click("About NuoCAD");
+    again.click(ABOUT);
     const hrefs = [...again.el.querySelectorAll('[role="dialog"] a')].map((a) => a.getAttribute("href"));
     expect(hrefs.slice(-2)).toEqual([NUOCAD_COM.legalNotice, NUOCAD_COM.privacy]);
     again.close();
@@ -99,7 +103,7 @@ describe("Help › About NuoCAD", () => {
     const press = (key: string) => act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
     const pointer = (el: Element) => act(() => void el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
     try {
-      menu.click("About NuoCAD");
+      menu.click(ABOUT);
       const dialog = () => menu.el.querySelector('[role="dialog"][aria-label="About NuoCAD"]');
       expect(dialog()).not.toBeNull();
       expect(bar.hasAttribute("inert")).toBe(true);
@@ -115,7 +119,7 @@ describe("Help › About NuoCAD", () => {
       expect(keys).toEqual(["s"]); // the app has its keys again
 
       act(() => menu.el.querySelector<HTMLButtonElement>('button[title="Help"]')!.click());
-      menu.click("About NuoCAD");
+      menu.click(ABOUT);
       pointer(menu.el.querySelector(".prefs-backdrop")!);
       expect(dialog()).toBeNull();
       expect(bar.hasAttribute("inert")).toBe(false);

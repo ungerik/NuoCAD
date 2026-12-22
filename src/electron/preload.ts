@@ -4,7 +4,7 @@
 // the main process. Built as one CommonJS file (vite.electron.config.ts), since a sandboxed preload is no module.
 
 import { contextBridge, ipcRenderer } from "electron";
-import { version } from "../../package.json";
+import { version } from "../version.js";
 import { CHANNELS, MAX_TITLE, type AgentDelivered, type AgentDown, type AgentServerState, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type TokenState, type UpdateState } from "./api.js";
 
 let readySent = false;

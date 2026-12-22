@@ -40,6 +40,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { build as vite } from "vite";
 import { DESKTOP_ASSETS } from "../src/ui/desktop.js";
+import { parseVersion, VERSION_FILE } from "./lib/viteVersion.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const STAGE = path.join(ROOT, "dist/desktop-app");
@@ -68,7 +69,8 @@ function fail(why: string): never {
   process.exit(1);
 }
 
-const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string; devDependencies: Record<string, string> };
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> };
+const version = parseVersion(fs.readFileSync(VERSION_FILE, "utf8"));
 const electronVersion = pkg.devDependencies["electron"];
 if (!electronVersion || !/^\d+\.\d+\.\d+$/.test(electronVersion)) fail(`package.json pins no exact electron version (${electronVersion})`);
 
@@ -97,7 +99,7 @@ fs.writeFileSync(
     {
       name: "nuocad",
       productName: "NuoCAD",
-      version: pkg.version,
+      version,
       description: "NuoCAD, the CAD app, on the desktop",
       author: { name: "Erik Unger" },
       homepage: "https://nuocad.com",
@@ -225,7 +227,7 @@ const expected = dirOnly
       "--linux": [DESKTOP_ASSETS.linux.file, "latest-linux.yml"],
     }[system]!;
 for (const f of expected) if (!fs.existsSync(path.join(OUT, f))) fail(`dist/desktop/${f} was not built`);
-console.log(`desktop ${pkg.version}${release ? " release" : ""}, updates ${updates} (${system.slice(2)}${system === "--mac" ? (signed ? ", signed and notarized" : localSigning ? `, signed as ${LOCAL_IDENTITY}` : ", signed ad hoc") : ""}): ${dirOnly ? "unpacked in dist/desktop" : expected.map((f) => `dist/desktop/${f}`).join(", ")}`);
+console.log(`desktop ${version}${release ? " release" : ""}, updates ${updates} (${system.slice(2)}${system === "--mac" ? (signed ? ", signed and notarized" : localSigning ? `, signed as ${LOCAL_IDENTITY}` : ", signed ad hoc") : ""}): ${dirOnly ? "unpacked in dist/desktop" : expected.map((f) => `dist/desktop/${f}`).join(", ")}`);
 
 /** Whether the login keychain holds `name` as an identity trusted for code signing (as electron-builder looks for one). */
 function hasCodeSigningIdentity(name: string): boolean {

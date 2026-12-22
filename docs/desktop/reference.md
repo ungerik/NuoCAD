@@ -144,7 +144,7 @@ Defined in `src/electron/api.ts` and exposed via `contextBridge.exposeInMainWorl
 | Property / Method | Type / Signature | Constraints & Behavior |
 |---|---|---|
 | `edition` | `"desktop"` | Constant marker checked by `src/ui/desktop.ts` |
-| `version` | `string` | App version from `package.json` |
+| `version` | `string` | App version, compiled in from the `VERSION` file (`src/version.ts`) |
 | `platform` | `string` | `process.platform` (`"darwin"`, `"win32"`, or `"linux"`) |
 | `ready(problem)` | `(problem: string \| null) => void` | Sent once after mount; `problem` truncated to 2000 chars. Releases queued `open-file` designs. |
 | `document(name, edited)` | `(name: string, edited: boolean) => void` | Updates window title (`name` truncated to `MAX_TITLE = 200` chars) and macOS document-edited dot (or `• ` prefix on Windows/Linux). |
