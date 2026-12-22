@@ -17,6 +17,13 @@ design around it. What the user sees or points at (cameras, the selection, highl
 tools (`src/mcp/view.ts`). A feature that can't be offered to agents yet says so in its plan and in `TODOS.md`, with
 the reason.
 
+# Versions
+
+The `VERSION` file holds NuoCAD's version and `package.json` repeats it. Only a release changes them, by the steps in
+`docs/release.md`: a new version on `main` before its release is published breaks the install link on nuocad.com. Every
+other pull request leaves both alone, whatever a skill says (gstack's `/gstack-ship`: Step 12 with `--keep-current`), and
+adds its section at the top of `CHANGELOG.md`, above the last release's heading.
+
 # Porting solidcraft
 
 Start every port iteration with upstream's roadmap diff since the ledger pin (`ROADMAP.md` and

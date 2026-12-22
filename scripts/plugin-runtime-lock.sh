@@ -5,11 +5,11 @@
 # .claude-plugin/marketplace.json. The launcher installs from the two files with `npm ci` the first time it runs.
 #
 # Run it after a release, in its own commit: the lockfile needs the release's tarball, which exists only once the
-# release workflow has published it, so the plugin pins a released version at or below package.json's.
+# release workflow has published it, so the plugin pins a released version at or below the VERSION file's (docs/release.md).
 #
 #   scripts/plugin-runtime-lock.sh [<version>]
 #
-# <version> is a released NuoCAD version (default: package.json's). Its release tarball must exist: npm downloads it
+# <version> is a released NuoCAD version (default: the VERSION file's). Its release tarball must exist: npm downloads it
 # to compute the integrity. The MCP SDK, replicad, replicad-opencascadejs and planegcs are pinned to the versions this
 # checkout has installed, so the plugin runs what the tests ran. Network. Exit 0 ok · 1 npm failed · 2 usage · 3 env.
 set -eu
@@ -28,7 +28,7 @@ command -v jq >/dev/null || die 3 "missing prerequisite: jq (brew install jq)"
 command -v npm >/dev/null || die 3 "missing prerequisite: npm (install Node.js ≥ 20)"
 [ -d "$ROOT/node_modules" ] || die 3 "missing prerequisite: node_modules (run: bun install --frozen-lockfile)"
 
-VERSION=${1:-$(jq -r .version "$ROOT/package.json")}
+VERSION=${1:-$(cat "$ROOT/VERSION")}
 installed() { jq -r .version "$ROOT/node_modules/$1/package.json"; }
 
 PLUGIN="$ROOT/plugins/nuocad"

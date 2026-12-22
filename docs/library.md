@@ -326,7 +326,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
-  [--tools read,execute,…] [--headless]`. It opens the file in a headless runtime (without one it starts an empty
+  [--tools read,execute,…] [--headless] [--version]`. It opens the file in a headless runtime (without one it starts an empty
   design; with neither a file nor a flag it runs in auto mode, below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
   another `.nuocad` or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad`) with its Also save
@@ -362,7 +362,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   The app builds into `dist/app`.
 - `scripts/package-check.sh` (network): packs the tarball and refuses one that carries sources, tests, `.wasm` files
   or a source map embedding its sources, installs it into a fresh npm project with only Node, builds the plate of
-  `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, measures the plate
+  `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, checks that
+  `nuocad-mcp --version` and `nuocad-bridge --version` say the `VERSION` file's version, measures the plate
   and takes a labelled screenshot of it (drawn in software) through `nuocad-mcp` with an MCP client, type-checks a host against the declarations under
   `moduleResolution` bundler and nodenext, and bundles a host page with Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
@@ -375,6 +376,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
 
 ## Versions
 
-`package.json`'s `version` is the package's version; a release tag `vX.Y.Z` must equal it (the workflow refuses
-otherwise). The package is `private`, so `npm publish` refuses: releases are tarballs, and a registry (GitHub
-Packages) follows when one is wanted. Until 1.0 a minor version may break the surface above; the CHANGELOG says how.
+The `VERSION` file at the repository's root holds the version, `package.json` repeats it, and a release tag `vX.Y.Z` must
+name it (the workflow refuses otherwise); `docs/release.md` in the repository says how a release is made. The package
+is `private`, so `npm publish` refuses: releases are tarballs, and a registry (GitHub Packages)
+follows when one is wanted. Until 1.0 a minor version may break the surface above; the CHANGELOG says how.

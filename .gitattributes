@@ -1,0 +1,5 @@
+# A Windows checkout may turn line ends into CRLF: tests/version.test.ts wants VERSION as committed, and the shell
+# scripts that read it would keep the carriage return.
+/VERSION text eol=lf
+# Its hash is the tag of the release with the LGPL source archives (scripts/lgpl-sources.sh, vite.config.ts).
+/licenses/sources.txt text eol=lf

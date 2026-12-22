@@ -170,7 +170,7 @@ export const MAX_TITLE = 200;
 
 export interface DesktopApi {
   readonly edition: "desktop";
-  /** The app's version (package.json). */
+  /** The app's version (the VERSION file, src/version.ts). */
   readonly version: string;
   /** The operating system: "darwin", "win32" or "linux". */
   readonly platform: string;

@@ -121,6 +121,12 @@ console.log(`extension: ${Object.keys(ext.structured.generated).length} steps ge
 EOF
 node tools.mjs
 
+step "the commands say the VERSION file's version"
+for command in nuocad-mcp nuocad-bridge; do
+  said=$("node_modules/.bin/$command" --version)
+  [ "$said" = "$command $(cat "$ROOT/VERSION")" ] || { echo "$command --version says $said, VERSION $(cat "$ROOT/VERSION")" >&2; exit 1; }
+done
+
 step "serve the plate with the nuocad-mcp command and measure it through an MCP client"
 cat >"$HOST/mcp-client.mjs" <<'EOF'
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";

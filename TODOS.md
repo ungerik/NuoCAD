@@ -650,7 +650,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   since 2026-12-20: the final review's launcher findings are fixed (`~/NuoCAD` instead of the home directory as the
   fallback folder, the folder named at every start, damaged runtimes replaced, old ones removed, slow installs kept,
   signals never lost, Windows stops the whole npm tree). Before submitting a listing:
-  1. Cut the next release and re-lock the plugin to it (`scripts/plugin-runtime-lock.sh <version>`, its own commit):
+  1. Make the next release (`docs/release.md`) and re-lock the plugin to it (`scripts/plugin-runtime-lock.sh <version>`, its own commit):
      `v0.1.0`'s `file.open` lacks #66's size cap and `O_NOFOLLOW` read, and STEP comes with it.
   2. Run `scripts/listing-community-plugins.sh` (network): it runs both skills' worked examples against the runtime
      users install; the offline lane runs them against this checkout's source, so only this catches a skill naming a
