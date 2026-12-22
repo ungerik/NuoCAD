@@ -1611,14 +1611,14 @@ The tag is on `3ee6a2a4` (#62). Everything below this heading is in it; the entr
 release carries `nuocad-0.1.0.tgz`, the package an embedding app installs by URL (`docs/library.md`) and the server the
 agent plugin runs (`plugins/nuocad/`).
 
-## Unreleased: the package's type declarations check again (2026-12-20)
+### The package's type declarations check again (2026-12-20)
 
 - **`nuocad/ui`'s declarations no longer import the theme tokens' JSON**, which the package does not ship: `ThemeName`
   moved to `src/ui/themeName.ts`, so a host type-checking against the package no longer fails on
   `./generated/theme-tokens.json`. The package check's host now takes `volume_mm3` as `number | null`, which is `null`
   for a surface body (since #44). `scripts/package-check.sh` passes again.
 
-## Unreleased: views without a browser (2026-12-20)
+### Views without a browser (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V4 of `docs/plans/2026-12-18-agent-views.md`.
 
@@ -1634,7 +1634,7 @@ Not a port iteration, so the solidcraft pin is unchanged. Step V4 of `docs/plans
   ids as references, each picture with the camera it was taken from and its label table as `expect`, a pick with
   what each pixel met, ready for `bun scripts/project.ts record`.
 
-## Unreleased: the agent points at the design (2026-12-20)
+### The agent points at the design (2026-12-20)
 
 Ports `view.apply`, `view.fit`, `view.home`, `view.pick` and `selection.get` from solidcraft
 `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the pin, unchanged; the ledger rows say how each differs). Step V3 of
@@ -1657,7 +1657,7 @@ of their own.
 - **Every change's reply says whether the user can see what it made** (`userView`: in sight, outside the view,
   behind other bodies), and suggests how to show it.
 
-## Unreleased: the agent looks at the design (2026-12-20)
+### The agent looks at the design (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V2 of `docs/plans/2026-12-18-agent-views.md`.
 
@@ -1672,7 +1672,7 @@ Not a port iteration, so the solidcraft pin is unchanged. Step V2 of `docs/plans
 - **The MCP debug window's third pane** shows each session's latest picture with its camera, and takes a look of its
   own (Look) without moving anyone's view.
 
-## Unreleased: the MCP debug window (2026-12-20)
+### The MCP debug window (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V1 of `docs/plans/2026-12-18-agent-views.md`.
 
@@ -1686,7 +1686,7 @@ Not a port iteration, so the solidcraft pin is unchanged. Step V1 of `docs/plans
   alone may call `/debug`, and the page runs no inline script.
 - The bridge keeps the last 500 calls in memory (pictures within 64 MB), nothing on disk.
 
-## Unreleased: a local agent works in the open tab (2026-12-19)
+### A local agent works in the open tab (2026-12-19)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V0 of `docs/plans/2026-12-18-agent-views.md`, after
 GATE-LOCAL-BRIDGE (`scripts/gates/local-bridge/README.md`) chose the link between the bridge and the tab.
@@ -1706,7 +1706,7 @@ GATE-LOCAL-BRIDGE (`scripts/gates/local-bridge/README.md`) chose the link betwee
   SDK; `nuocad/mcp/server` answers through it too.
 - **Preferences › Compute's notes** with inline code flow as text again instead of breaking into columns.
 
-## Unreleased: reference shots and live demos of upstream's app (2026-12-20)
+### Reference shots and live demos of upstream's app (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0), built and driven, not ported.
 Tooling only: nothing in `src/` changes.
@@ -1728,7 +1728,7 @@ Tooling only: nothing in `src/` changes.
   settle limits, failed steps that still write `capture.json`, `close` of a reused PID, and leftover folders. Crop and
   clip cases run only where ffmpeg is installed.
 
-## Unreleased: components (step C1), ported from b01cd951 (2026-12-18)
+### Components (step C1), ported from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **C1 (components)**
 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 24). Every component sits once at its parent's
@@ -1769,7 +1769,7 @@ wait for L5.
   ported all 10 ledger rows at `b01cd9515700`, added `tests/components.test.ts`, `tests/ui-components.test.ts`,
   recorded session `tests/sessions/components.calls.json`, and demo `demos/components.calls.json`.
 
-## Unreleased: solid.hole (K4), ported from b01cd951 (2026-12-18)
+### solid.hole (K4), ported from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin; typed contract `schema/hole.rs` at
 `057d00a805`, extended ISO 273 clearance table at `48d0772cae`). Implements step K4 of
@@ -1807,7 +1807,7 @@ wait for L5.
   `55-tapped-hole-cosmetic` analytic verification), `tests/ui-hole.test.ts`, recorded session `tests/sessions/holes.*`,
   and added a tapped hole step to `demos/solid-modeling.*`.
 
-## Unreleased: sketch.sweep read for planar linkage motion checks, step L6 (2026-12-18)
+### sketch.sweep read for planar linkage motion checks, step L6 (2026-12-18)
 
 NuoCAD's own command (not a solidcraft port; upstream has `joint.drive` and `joint.sweep`, which are not ported), so the
 solidcraft pin is unchanged. Step L6 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (owner's decision 37).
@@ -1832,7 +1832,7 @@ solidcraft pin is unchanged. Step L6 of `docs/plans/2026-11-18-extensions-mesh-a
   crank-rocker, leg-driven and actuator-driven over-centre retracts, singularity recovery refinement, read-only and
   validation checks), `tests/hostile-params.test.ts`, and recorded session `sketch-sweep`.
 
-## Unreleased: clearance, interference and requirements at 0d753a90 (2026-12-18)
+### Clearance, interference and requirements at 0d753a90 (2026-12-18)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` for `inspect.clearance` and `inspect.interference`;
 `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, which main moved there while this branch was open) for the
@@ -1942,7 +1942,7 @@ intended contacts, `pairs_below_threshold` and the Interference dialog. The plan
   edit.
 - **Recorded sessions**: a read in a calls file names earlier results by `$<n>`, as a call does.
 
-## Unreleased: one home for shared helpers, less repeated work (2026-12-18)
+### One home for shared helpers, less repeated work (2026-12-18)
 
 Not a port iteration, so the solidcraft pin is unchanged. Designs, recorded sessions and exports come out bit for bit as
 before; each moved helper keeps the operation order of the copies it replaced.
@@ -1972,7 +1972,7 @@ before; each moved helper keeps the operation order of the copies it replaced.
   join and each body of a two-body cut by the cut; `tests/ui-sketch-selection.test.ts` covers the missing-point arc; `tests/library.test.ts` checks that the library
   offers no way into the replay memo's step results.
 
-## Unreleased: sketch.dimension far, ports from b01cd951 (2026-12-18)
+### sketch.dimension far, ports from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). On 2026-12-18 the owner chose all of
 upstream's `far`, over aligned `far` only or leaving it refused. It came in four commits, each with its tests and with
@@ -2020,7 +2020,7 @@ is left is in `TODOS.md` "Upstream changes found at b01cd951" (`sketch.dimension
   `tests/ui-sketch-constraints.test.ts`, the changed expectations in `tests/sketch-dimension-inputs.test.ts`, and
   the session `sketch-dimension-far`.
 
-## Unreleased: ports from b01cd951 (2026-12-18)
+### Ports from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). The port candidates and the 10
 UI PORT commits of the `b01cd951` pin move, one commit each with its tests; every ported row's ledger note names its
@@ -2125,7 +2125,7 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
   are read-only and `file.export_face_dxf` is file-io in the catalogue (`scripts/gen-catalogue.ts`), as upstream's
   params docs say; they had defaulted to mutating.
 
-## Unreleased: pin moved to b01cd951 (2026-12-17)
+### Pin moved to b01cd951 (2026-12-17)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (2026-12-17, Cargo version 0.67.0), the new
 ledger pin, 5,294 commits past `0d753a90`. Nothing is ported in this step; every ported unit was re-read and its
@@ -2164,7 +2164,7 @@ decision is in its ledger row. The ports that follow from it come in their own c
   facts in the porting guide, `docs/cad-api.md` (557 tools, 635,826 bytes of tool definitions; 635,168 before the
   `document.metadata*` schemas joined) and `ATTRIBUTION.md`.
 
-## Unreleased: 3MF text that reads back as written (2026-12-18)
+### 3MF text that reads back as written (2026-12-18)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged; upstream's `esc`
 (`crates/io/src/threemf.rs`) was compared there and is the same at `b01cd9515700fedc2f2bc2051b472dc93859d65e`. A
@@ -2185,7 +2185,7 @@ deliberate deviation from it, for correctness (ledger note on `file.save_mesh`).
   (`Title: U+200B left out (invisible)`). Save as mesh adds them to its
   status line. The export is never refused over a stray character. Recorded in the `design-properties` session.
 
-## Unreleased: design properties at 0d753a90 (2026-12-17)
+### Design properties at 0d753a90 (2026-12-17)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged: upstream's roadmap has not
 moved since it).
@@ -2258,7 +2258,7 @@ moved since it).
 - Research: `docs/plans/2026-11-18-extensions-mesh-assemblies.md` § "Design properties in exports" weighs metadata beyond
   upstream's for a decision; none of it is built.
 
-## Unreleased: surface bodies and Thicken (2026-12-07)
+### Surface bodies and Thicken (2026-12-07)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged. S1 and S2 were ported at
 `54dafd85` and re-read at `0d753a90` when the branch moved onto the booleans and the pin move.
@@ -2329,7 +2329,7 @@ moved since it).
   point merging (#20489) joins the wall's line to the bend's end, and the session gains a thicken cut. Tests in
   `tests/surfaces.test.ts`, and the Measure dialog's surface body in `tests/ui-measure.test.ts`.
 
-## Unreleased: STL and 3MF export at 0d753a90 (2026-12-16)
+### STL and 3MF export at 0d753a90 (2026-12-16)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged). M4 of
 `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (mesh export from the print tessellation).
@@ -2402,7 +2402,7 @@ moved since it).
     one id name two exports. A 3MF leaves out U+FFFE, U+FFFF and lone surrogates in names, as it does control
     characters (upstream writes the first two, which XML 1.0 does not allow).
 
-## Unreleased: feature demos, D4 the demo banner and Take over (2026-12-14)
+### Feature demos, D4 the demo banner and Take over (2026-12-14)
 
 - **A demo says it is one:** while a demo plays, a banner across the top of the viewport names it and its step, with a
   large Stop button (Space stops and plays on too). Its caption moves under the banner.
@@ -2441,7 +2441,7 @@ moved since it).
   - `bun scripts/project.ts record` keeps a project's voice notes and other files while its log comes out the same, also
     for a calls file that lost its title.
 
-## Unreleased: feature demos, D5 six demos covering every construction command (2026-12-14)
+### Feature demos, D5 six demos covering every construction command (2026-12-14)
 
 - **Five new demos** beside Sketch basics, several feature groups to a demo (owner: "a handful"): Shapes and curves (a
   control panel tag), Constraints and dimensions (a lever), Sketch editing (a mounting plate), Solid modeling (a pillow
@@ -2455,7 +2455,7 @@ moved since it).
   only `src/ui`, so the gallery kept the demos it started with until a restart.
 - Six NuoCAD faults the scripts worked around are listed in `TODOS.md` ("Faults found while scripting the demos").
 
-## Unreleased: the demo gallery's pictures (2026-12-14)
+### The demo gallery's pictures (2026-12-14)
 
 - **Help › Demos… is a large window of picture cards**, a grid by feature group; each card shows the finished part,
   then its title, step count, what it builds and the commands it shows (owner request: not a vertical list).
@@ -2467,13 +2467,13 @@ moved since it).
   sessions lane draws each demo's picture again and fails when more than 0.5 % of its pixels moved;
   `tests/demos.test.ts` checks the bundled picture and the card.
 
-## Unreleased: the viewport's mouse orbit (2026-12-14)
+### The viewport's mouse orbit (2026-12-14)
 
 - **Orbiting turns the view the other way left-right** (owner request; upstream's direction until now): a mouse drag,
   the Left and Right arrows and a trackpad's Shift+swipe, all alike, in `orbit` (`src/ui/viewport/camera.ts`). Up-down
   is unchanged. `tests/viewport-orbit.test.ts` drags, presses Right and swipes in the mounted app.
 
-## Unreleased: feature demos, D3 the gallery (2026-12-14)
+### Feature demos, D3 the gallery (2026-12-14)
 
 NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D3 in
 `docs/plans/2026-11-18-construction-replay.md`.
@@ -2490,7 +2490,7 @@ NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D3 i
 - Tests: `tests/demos.test.ts` (the bundled catalog, the menu item and link in the mounted app, the window keeping the
   app's keys behind it, a picked demo playing at the demo pace and the pace put back).
 
-## Unreleased: feature demos, D2 the generated track (2026-12-13)
+### Feature demos, D2 the generated track (2026-12-13)
 
 NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D2 in
 `docs/plans/2026-11-18-construction-replay.md`.
@@ -2510,7 +2510,7 @@ NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D2 i
   demo's stored track with a fresh one, `tests/ui.test.ts` checks the caption and card over the replay and the video's
   wrapping, `scripts/tests/run.sh` the voice-note rule.
 
-## Unreleased: feature demos, D1 the demo corpus (2026-12-13)
+### Feature demos, D1 the demo corpus (2026-12-13)
 
 NuoCAD's own feature, not a port unit (no ledger row). The plan is "Feature demos" in
 `docs/plans/2026-11-18-construction-replay.md`, which also gains the two owner requests it came from;
@@ -2526,7 +2526,7 @@ NuoCAD's own feature, not a port unit (no ledger row). The plan is "Feature demo
   captions, no failed step or open conflict, unique titles and orders, and a line in `demos/README.md`.
   `tests/record.test.ts` covers the demo rules, `scripts/tests/run.sh` the CLI refusals.
 
-## Unreleased: plan scans read again at 0d753a90 (2026-12-13)
+### Plan scans read again at 0d753a90 (2026-12-13)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin the booleans branch (PR #45) moved to,
 merged into this branch. The nine units plan scans ported at `54dafd85` (`sketch.insert_svg`, `sketch.drawing_bounds` and
@@ -2635,7 +2635,7 @@ what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (53
   of `sketch.insert_svg` (a drawing as one sketch group) is refused until sketch groups are ported. No recorded session
   moved.
 
-## Unreleased: plan scans to sketches (2026-12-13)
+### Plan scans to sketches (2026-12-13)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin when these steps were ported. Steps of
 `docs/plans/2026-12-13-plan-scans.md`. The booleans branch since moved the pin to `0d753a90`; the entry above says what
@@ -2866,7 +2866,7 @@ these units took from it.
   the dialog's filter never throwing; 150 cases run by default (`DXF_FUZZ_ITERATIONS` and `DXF_FUZZ_SEED` for long
   runs; 7500 cases over three seeds found nothing).
 
-## Unreleased: ports at 0d753a90 (2026-12-13)
+### Ports at 0d753a90 (2026-12-13)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin. Small *adapt* decisions of the
 `0d753a90` triage, ported with their tests; each row's ledger note says what was ported.
@@ -2908,7 +2908,7 @@ these units took from it.
   with it: `sketch.detach_point`, `sketch.unlink_curve_group`, and a Coincident on a point already at a line's
   Midpoint reporting that Midpoint (TODOS "Upstream changes found at 0d753a90").
 
-## Unreleased: pin moved to 0d753a90 (2026-12-13)
+### Pin moved to 0d753a90 (2026-12-13)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (2026-12-13, Cargo version 0.63.0), the new
 ledger pin, 18,715 commits past `54dafd85`. Nothing is ported in this step; every ported unit was re-read and its
@@ -2952,7 +2952,7 @@ decision is in its ledger row. The ports that follow from it come in their own c
   files (`crates/kernel-solidcore`, `crates/feature-sheet-metal`, `solidcore/crates/solidcore-kernel`) generate
   code into `OUT_DIR` and touch no network.
 
-## Unreleased: booleans review fixes (2026-12-13)
+### Booleans review fixes (2026-12-13)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged. Fixes from a code review
 of the booleans port; tests in `tests/booleans.test.ts` ("booleans after review").
@@ -3003,7 +3003,7 @@ Then the pre-landing review's notes:
 - **An amend may not name a body a step before it removed** (it would land and fail on replay).
 - **A replayed join that mints a name** reserves only names an extrude may hold (not a stale one on a cut).
 
-## Unreleased: booleans (2026-12-13)
+### Booleans (2026-12-13)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Ported from
 `crates/engine/src/cmd/features.rs` (combine, extrude_from) and `crates/doc/src/eval.rs` (Combine, apply_traced_with).
@@ -3043,7 +3043,7 @@ Then the pre-landing review's notes:
   values, rename, amend and a fresh replay, a consumed tool, the default scopes, the refusals), the oracle cases 03 and
   13, the recorded session `tests/sessions/booleans`, and `tests/ui-booleans.test.ts` (the dialogs).
 
-## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
+### Shell redesign stage 1, assets and tokens (2026-12-07)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Stage 1 of
 `docs/plans/2026-12-07-shell-redesign.md` (following upstream's redesigned shell, #2016).
@@ -3095,7 +3095,7 @@ Then the pre-landing review's notes:
   the `variant!(…)` macro upstream builds them with. Command search hides upstream's four agent-only commands.
 - Porting guide §2.6, §11 and §13.4 (the pin-move runbook now runs both UI generators), `ATTRIBUTION.md`, `NOTICE` and TODOS follow. Recorded sessions pass unchanged.
 
-## Unreleased: the port's scope by category, components first, and the shell redesign decided (2026-12-04 to 2026-12-07)
+### The port's scope by category, components first, and the shell redesign decided (2026-12-04 to 2026-12-07)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged.
 
@@ -3130,7 +3130,7 @@ Then the pre-landing review's notes:
   `crates/color/inputs` and `crates/panel-layout`: upstream moved its shell there after `2741cd9a`, so 671 shell
   commits were outside the UI triage's list.
 
-## Unreleased: pin moved to 54dafd85 (2026-12-01)
+### Pin moved to 54dafd85 (2026-12-01)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761` (2026-12-01, Cargo version 0.53.0), the new
 ledger pin, 12,995 commits past `578451de`. Nothing is ported in this step; every ported unit was re-read and its
@@ -3166,7 +3166,7 @@ decision is in its ledger row.
 
 `ui.baseline` stays at `2741cd9a`: 5,148 UI commits now wait for the shell-redesign decision (`TODOS.md`).
 
-## Unreleased: what the 2026-11-22 sketch round left (2026-11-23)
+### What the 2026-11-22 sketch round left (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee` (upstream read there).
 NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
@@ -3249,7 +3249,7 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   joins, and the Tangents a fit point spline still refuses (`tests/sketch-create.test.ts`, `tests/sketch-faults.test.ts`).
 
 
-## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
+### NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: the
 first part of `docs/plans/2026-11-22-mcp-library.md` (the MCP support as a library), ahead of stage 2 of the
@@ -3324,7 +3324,7 @@ agent-interface plan.
   in a worker reaching an extension's step, read and external command, and a command registered later; batch,
   history and operations as tools; the file tool, its confinement, and `nuocad-mcp` saving over stdio).
 
-## Unreleased: `Tessellation`, made for display or for print (2026-11-23)
+### `Tessellation`, made for display or for print (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: step
 M1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 13: meshes made for display and print output are
@@ -3347,13 +3347,13 @@ a product of their own).
   `tessellate(body, tolerance)`. Mesh export (step M4) writes the print mesh; mesh bodies (step M2) can check their
   kind with `edgeDefects`. `spec/cad-api.ts` declares the same signature.
 
-## Unreleased: the app bar shows the version (2026-11-23)
+### The app bar shows the version (2026-11-23)
 
 - The right end of the app bar read "solidcraft UI port", a placeholder from the first port. It now shows `v` and the
   package's version (`v0.1.0`), as upstream's toolbar shows `v{current_version()}` (`crates/ui-egui/src/toolbar.rs:250`
   at `578451de`), taken from `package.json` at build time (`src/ui/shell/AppBar.tsx`, `tests/mount.test.ts`).
 
-## Unreleased: perspective, visual styles and the navigation bar's settings, ported from 578451de (2026-11-22)
+### Perspective, visual styles and the navigation bar's settings, ported from 578451de (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui` navigation_bar_view.rs,
 lib.rs, viewport.rs, `crates/viewport` camera.rs, `crates/render` silhouette.rs). Item (4) of the UI port (TODOS.md).
@@ -3395,7 +3395,7 @@ upstream's at the pin.
   No recorded session: no command of the design log changed. Checked in Chrome on a plate with a boss: each style, the
   View menu, perspective with and without Wireframe, and the lock in an open sketch.
 
-## Unreleased: the extrude arrow on the canvas and its value box (2026-11-22)
+### The extrude arrow on the canvas and its value box (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui/src/canvas.rs` draw,
 drag_arrow_to, arrow, value_box, clear_of_dialog, snap_step, along, and `length_input.rs` model_drag). Item (2) of the
@@ -3429,7 +3429,7 @@ TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1
   kept from the viewport, a dialog closed mid-drag). Tried in Chrome: drags of the tip with the preview following, a
   click and a double-click on the stem, Esc and Enter from the canvas box, and a press on the base dot.
 
-## Unreleased: the roadmap step reads both upstream roadmap files (2026-11-23)
+### The roadmap step reads both upstream roadmap files (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
 
@@ -3441,7 +3441,7 @@ TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1
   move only there. `ROADMAP.md` still lists what works today and each feature milestone's progress count, so its
   diff names the features that shipped or advanced; the step reads both.
 
-## Unreleased: Preferences that persist (2026-11-22)
+### Preferences that persist (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the pin; read there, not moved). Item (5) of "Continue
 the UI port" (Preferences), and twelve of the parked "With Preferences" commits of "Sketch-tool UI commits triaged at
@@ -3479,7 +3479,7 @@ the UI port" (Preferences), and twelve of the parked "With Preferences" commits 
   `tests/preferences-window.test.ts` (the mounted app: the host's storage, Ctrl+,, a checkbox, Esc), and the recorded
   session `tests/sessions/preferences-sketch` (the calls the Sketch preferences change).
 
-## Unreleased: Edit Feature keeps "all" selections, and the Fillet hover lights what a click picks (2026-11-22)
+### Edit Feature keeps "all" selections, and the Fillet hover lights what a click picks (2026-11-22)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Two NuoCAD selection
 fixes (TODOS "Edit Feature keeps whole-body and whole-sketch selections" and "Fillet hover and clicks pick against the
@@ -3512,7 +3512,7 @@ committed bodies while a preview is drawn"), each matching upstream's `crates/ui
   recorded session `tests/sessions/edit-feature-all` (an `"all"` extrude and an `{all}` fillet amended as their dialogs'
   OK sends them), and a browser check of both in the app.
 
-## Unreleased: small UI ports, shell accessibility and the icon pipeline (2026-11-22)
+### Small UI ports, shell accessibility and the icon pipeline (2026-11-22)
 
 **solidcraft commit:** the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Ported from the shell NuoCAD vendored,
 `e9b1a077d7e33420791791c651f2e293962a2da1` (the toolbar's fit, egui 0.36.2's tooltip and default font), and from
@@ -3547,7 +3547,7 @@ committed bodies while a preview is drawn"), each matching upstream's `crates/ui
   `tests/ui-toolbar.test.ts`. No command changed, so no session was recorded. Checked by hand in Chrome: the font, a
   tooltip with help, a menu's keyboard focus, Ctrl+1, and the toolbar from 1920 down to 500 px in both tabs.
 
-## Unreleased: NuoCAD as a package an embedding app installs (2026-11-22)
+### NuoCAD as a package an embedding app installs (2026-11-22)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: step
 E1 (packaging) of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
@@ -3586,7 +3586,7 @@ E1 (packaging) of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
   `nuocad/mcp` and `nuocad/mcp/server` entries a host picks from, changes and extends, and what an embedding app
   (Wingwright Studio's own MCP server) needs of them; the agent-interface and extensions plans and TODOS link to it.
 
-## Unreleased: an agent can read a sketch (2026-11-21)
+### An agent can read a sketch (2026-11-21)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin). Stage 1 of
 `docs/plans/2026-11-21-agent-interface.md` (reads and change reports, with a command registry).
@@ -3632,7 +3632,7 @@ E1 (packaging) of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
   "names no step on the path that built a body" and list those steps, where they called them sketches.
 - `sketchesOf` and `profileViewParts` moved unchanged from `src/ops/cadops.ts` to `src/ops/views.ts`.
 
-## Unreleased: the sketch packages, made to work together (2026-11-22)
+### The sketch packages, made to work together (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), the pin, unchanged. Ported from it:
 43565cd33 (#4967) and 53941c82e (#15387), a95f30f18 (#6645), 07fa5e4f1 (#9945), 21f6b2d59 (#17189), 15bf23036,
@@ -3718,7 +3718,7 @@ collide", "what the parallel merges left"). Each fix started as a failing test; 
 - **The ledger:** the 25 rows these touch carry a note through `ledger.ts reconcile`; no pin moved.
 
 
-## Unreleased: the sketch docs after the eight sketch packages merged (2026-11-21)
+### The sketch docs after the eight sketch packages merged (2026-11-21)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
 
@@ -3750,7 +3750,7 @@ describing each package as it stood before its neighbours landed:
   milestone 1 row names what landed with it and that its oracle and DOF checks pass.
 - **ATTRIBUTION.md:** a row for the files the sketcher UI package (#28) added, which read upstream at `578451de`.
 
-## Unreleased: reference geometry in the sketcher, ported from 578451de (2026-11-19)
+### Reference geometry in the sketcher, ported from 578451de (2026-11-19)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), with 4e6c69e0d (#17751), 64444c14a
 (#18297), 5c64b2e84 (#17933), 1818f1a63 (#17765), 76eb8bfc9 (#18414) and 89fb5afb5 (#12705).
@@ -3825,7 +3825,7 @@ describing each package as it stood before its neighbours landed:
   that kept its geometry because a later Break Link frees it becomes a conflict again when that Break Link fails.
 - What is left is in `TODOS.md` ("Reference geometry: what the 2026-11-19 port left").
 
-## Unreleased: constraints, dimensions and what the solver reports (milestone 1, package 5), ported from 578451de (2026-11-19)
+### Constraints, dimensions and what the solver reports (milestone 1, package 5), ported from 578451de (2026-11-19)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the pin move
 merged from main). Each unit below landed in its own commit.
@@ -3950,7 +3950,7 @@ merged from main). Each unit below landed in its own commit.
 - **The Dimension tool previews a typed negative distance** (the flip) instead of clearing the sketch preview, and a
   dimension whose text move turns a length into a horizontal or vertical distance takes a negative value.
 
-## Unreleased: Sketch tools as upstream's, from 578451de (2026-11-18)
+### Sketch tools as upstream's, from 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3), read for behaviour (the ledger pin
 since #19; this branch started at `122f1135`); `ui.baseline` stays `2741cd9a`. Package 7 of milestone 1 ("Sketch by
@@ -4027,7 +4027,7 @@ hand"): the sketch tools NuoCAD has behave as upstream's do. No new command; eac
 The 212 upstream commits since `ui.baseline` that touch the sketch tools were triaged (PORT, WAITS, IRRELEVANT); what
 remains is in `TODOS.md`, "Sketch-tool UI commits triaged at 578451de", with the WAITS bucket.
 
-## Unreleased: milestone 1's oracle gate, the eight sketch cases built from their recipes (2026-11-18)
+### Milestone 1's oracle gate, the eight sketch cases built from their recipes (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since the
 pin move below). Package 8 of the milestone-1 sketch split: the checks that say "Sketch by hand" is done.
@@ -4061,7 +4061,7 @@ pin move below). Package 8 of the milestone-1 sketch split: the checks that say 
   sketch command, a hostile-params seed.
 - **`bun scripts/ledger.ts add`** makes the `not_started` row of a new fixture or skill for `port` to fill.
 
-## Unreleased: rectangular and circular patterns in the sketcher (2026-11-18)
+### Rectangular and circular patterns in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
 Ported: `sketch.pattern.rectangular` and `sketch.pattern.circular` (`crates/sketch/src/pattern.rs`,
@@ -4106,7 +4106,7 @@ quantity field's Up and Down keys of #18585).
 - **Known gap:** turning a seed and its copies together about one of the seed's own points (for example a line's start)
   is still refused; turn about another point, or move the seed alone.
 
-## Unreleased: Offset in the sketcher (2026-11-18)
+### Offset in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
 `sketch.offset` for lines, arcs and circles (`src/sketch/offset.ts`):
@@ -4160,7 +4160,7 @@ quantity field's Up and Down keys of #18585).
   shapes and their crossings (`src/sketch/shape.ts`, upstream's `shape.rs`), and a refresh reads each curve and point
   by id once instead of searching the sketch for each.
 
-## Unreleased: splines and ellipses in the sketcher (2026-11-18)
+### Splines and ellipses in the sketcher (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19). Ported
 `sketch.spline.fit_point`, `sketch.spline.control_point`, `sketch.ellipse` and `sketch.constraint.curvature` (step S1 of
@@ -4230,7 +4230,7 @@ quantity field's Up and Down keys of #18585).
 - **Recorded sessions** `tests/sessions/splines` and `tests/sessions/ellipses`; maths adapted from `curves.rs` and
   `periodic.rs` (`ATTRIBUTION.md`).
 
-## Unreleased: sketch profiles that close where curve ends nearly meet (2026-11-18)
+### Sketch profiles that close where curve ends nearly meet (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (0.45.0-rc.3, the ledger pin since #19).
 Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile detection (`crates/sketch/src/profiles.rs`).
@@ -4290,7 +4290,7 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   were drawn. Upstream leaves its test square open (`profiles_keep_a_lone_short_piece_open`) only because the
   overshooting line starts at the corner; drawn the other way it closes it, with the stub in its outline.
 
-## Unreleased: one name per sketch, ported from 578451de (2026-11-18)
+### One name per sketch, ported from 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (4ad812eac, #17968).
 
@@ -4300,7 +4300,7 @@ Package 6 of the "Sketch by hand" milestone: the rest of upstream's profile dete
   duplicate names still open and replay: the check runs when a step is made, not on replay. The app's own Create
   Sketch never passes a name, so only agents and scripts see the refusal.
 
-## Unreleased: pin moved to 578451de (2026-11-18)
+### Pin moved to 578451de (2026-11-18)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (2026-11-18, Cargo version 0.45.0-rc.3), the new
 ledger pin, 722 commits past `122f1135`. Upstream emptied the developer half of `ROADMAP.md` (703 lines): the
@@ -4342,7 +4342,7 @@ Checked and unchanged:
 `ui.baseline` stays at `2741cd9a`: the UI triage of this window's 1,465 commits waits with the earlier ones (`TODOS.md`).
 `TODOS.md` lists what this window found and did not port, by the sketch package that takes it.
 
-## Unreleased: voice notes, recorded with a design and played back by its replay (2026-11-18)
+### Voice notes, recorded with a design and played back by its replay (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). NuoCAD's own feature, on
 top of construction replay (the "Voice notes" section of `docs/plans/2026-11-18-construction-replay.md`):
@@ -4372,7 +4372,7 @@ top of construction replay (the "Voice notes" section of `docs/plans/2026-11-18-
   and `bun scripts/project.ts audio <file.nuocad> <clip> --at <revision> [--duration <seconds>]` adds one to a saved file
   (a WAV's duration is read from it). `check` counts the notes and prints their warnings. A refusal is `E_AUDIO`.
 
-## Unreleased: resolved transforms and mirrored placements in the extensions plan (2026-11-18)
+### Resolved transforms and mirrored placements in the extensions plan (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Plan text only, brought
 back in line with `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
@@ -4386,7 +4386,7 @@ back in line with `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **What Studio waits for:** W2 (the wing) no longer waits for `solid.mirror` (K2), W4 (the aircraft as an assembly)
   carries mirrored placements, and W8 (imported parts) also waits for mesh export (M4).
 
-## Unreleased: the plan for extensions, mesh bodies and assemblies (2026-11-18)
+### The plan for extensions, mesh bodies and assemblies (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). A plan, no code:
 `docs/plans/2026-11-18-extensions-mesh-assemblies.md`.
@@ -4409,7 +4409,7 @@ back in line with `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Notes in `docs/design.md`** at phase 3, "Log schema versioning" and open question 2, and under the roadmap of
   `docs/solidcraft-porting-guide.md` §16, point at the plan.
 
-## Unreleased: construction replay, and recorded sessions as tests for every change (2026-11-18)
+### Construction replay, and recorded sessions as tests for every change (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; nothing ported). Steps 2 to 4 of
 `docs/plans/2026-11-18-construction-replay.md`:
@@ -4462,7 +4462,7 @@ back in line with `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
   shows its empty start; a drag recorded as one point no longer hides the pointer.
 - The Browser's root row shows the design's file name.
 
-## Unreleased: save and open a design, the log out and in (2026-11-18)
+### Save and open a design, the log out and in (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin; the `file.save` and `file.new` ledger rows).
 NuoCAD's own feature, step 1 of `docs/plans/2026-11-18-construction-replay.md`:
@@ -4483,14 +4483,14 @@ NuoCAD's own feature, step 1 of `docs/plans/2026-11-18-construction-replay.md`:
   `PilotCadOps.fromEntries` builds a document from recorded entries.
 - `fflate` 0.8.2 (MIT, in `NOTICE`) inflates and writes the zip.
 
-## Unreleased: shared packages at their newest releases (2026-11-18)
+### Shared packages at their newest releases (2026-11-18)
 
 Not a port iteration. NuoCAD moves to the versions Wingwright Studio shares with it, so the two resolve one OCCT when
 Studio embeds NuoCAD: `replicad` and `replicad-opencascadejs` 1.1.0 → 1.2.1, `three` and `@types/three` 0.186 → 0.187.0,
 `zustand` 5.1.0, `vite` 8.3.8, `@vitejs/plugin-react` 6.3.0, `vitest` 5.1.1, `@types/node` 26.6.6. The test suite and
 the recorded sessions of #14 pass unchanged; no golden file moved.
 
-## Unreleased: Trim along a path and Break at a corner, ported from 122f1135 (2026-11-18)
+### Trim along a path and Break at a corner, ported from 122f1135 (2026-11-18)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported from `sketch_modify.rs` (`trim_path`,
 `next_crossing`, `shared_end`, `separate_end`) and the Trim drag in `sketch_tools.rs` and `viewport.rs`, with upstream's
@@ -4530,7 +4530,7 @@ segment stays.
   fails part way, the release still sends the path, where upstream treats it as crossing nothing and clicks. A drag that
   reaches the 2000-point limit says so.
 
-## Unreleased: tangent order at a corner, ported from 122f1135 (2026-11-17)
+### Tangent order at a corner, ported from 122f1135 (2026-11-17)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Follow-ups to the profiles.rs port below, from
 its pre-landing review:
@@ -4551,7 +4551,7 @@ Still open: an index pick of one of two regions bounded by the same curves (a ha
 after Edit Sketch swaps their order by area the index names the other one. Recording a point inside the region was
 tried and dropped: an edit that moves or scales the geometry carries the region away from any fixed point.
 
-## Unreleased: profiles where curves cross, ported from 122f1135 (2026-11-17)
+### Profiles where curves cross, ported from 122f1135 (2026-11-17)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported from `crates/sketch/src/profiles.rs`
 (the splitting, `profile_by_curves`, `profile_at_point`) and `ProfileSel::Points`, with upstream's split cases as tests
@@ -4594,7 +4594,7 @@ is extruded.
 - Two whole circles closer than the joining tolerance (8e-6 mm apart in upstream's
   `near_overlaps_that_are_not_one_path_keep_their_regions`) stay two overlapping discs; upstream makes them one region.
 
-## Unreleased: Extend for arcs, two curves and into empty space, ported from 122f1135 (2026-11-17)
+### Extend for arcs, two curves and into empty space, ported from 122f1135 (2026-11-17)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (`line_aim`, `grow_line`, `arc_aim`,
 `grow_arc`, `extend_pair` and the previews in `sketch_modify.rs`; the Extend tool's preview and pair chord in
@@ -4638,7 +4638,7 @@ both to where they meet.
 - A solver that aborts during Extend's test solve fails the step, and the next replay tries again. Upstream reads a
   solver error there as "the end may not move" (`solve_with(…).ok()`) and adds a new line instead.
 
-## Unreleased: grabbing a sketch line by the spot you pressed, ported from 122f1135 (2026-11-16)
+### Grabbing a sketch line by the spot you pressed, ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (`LineGrab` in `sketch_drag.rs`
 and `move_line_towards` in `cursor.rs`), with its tests in `tests/drag.test.ts`:
@@ -4657,7 +4657,7 @@ and `move_line_towards` in `cursor.rs`), with its tests in `tests/drag.test.ts`:
 planegcs targets: each round splits the spot's remaining way between the line's ends and solves toward them, stopping
 when the spot gets no nearer (at most 64 rounds).
 
-## Unreleased: snapping a sketch drag ported from 122f1135 (2026-11-16)
+### Snapping a sketch drag ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported, with tests in `tests/drag.test.ts`
 (the step) and `tests/ui.test.ts` (the snap search and the gesture):
@@ -4696,7 +4696,7 @@ together after later drags, and Undo takes back the drag and the tie at once.
 - The preview carries the constraint, so it shows what the release lands.
 - The suppress keys are read when the pointer moves, not when they are pressed.
 
-## Unreleased: Edit Sketch ported from 122f1135 (2026-11-16)
+### Edit Sketch ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). `sketch.edit` is ported (ledger status
 `ported`), with its test (`tests/sketch-edit.test.ts`, the app's in `tests/ui.test.ts`):
@@ -4726,7 +4726,7 @@ nothing. Edit Sketch with an extrude selected opens the sketch it was built from
 **NuoCAD deviation:** upstream rolls the timeline back to the sketch while it is edited, hiding the later features until
 Finish. NuoCAD's log has no timeline marker, so the later features keep showing what they last built until the finish.
 
-## Unreleased: sketch Mirror and Move/Copy ported from 122f1135 (2026-11-16)
+### Sketch Mirror and Move/Copy ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
 its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
@@ -4744,7 +4744,7 @@ to your second.
 **NuoCAD deviations:** a move without `copy` records no decision and runs again on replay, as a drag does. The sketch
 axes and origin axes are not mirror lines yet. Copies keep none of their originals' constraints.
 
-## Unreleased: sketch Fillet, Chamfers and the Rounded Rectangle ported from 122f1135 (2026-11-16)
+### Sketch Fillet, Chamfers and the Rounded Rectangle ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
 its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
@@ -4770,7 +4770,7 @@ share no end (upstream first brings them to meet), a radius that uses up a whole
 and dimensioning a rounded rectangle while drawing it (its width and height are distances between opposite sides,
 which `sketch.dimension` does not measure yet).
 
-## Unreleased: Trim, Break and Extend ported from 122f1135 (2026-11-16)
+### Trim, Break and Extend ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
 its test (`tests/sketch-modify.test.ts`, the tools in `tests/ui.test.ts`):
@@ -4797,7 +4797,7 @@ Where upstream adds a new line from an end that is held, NuoCAD refuses the exte
 Breaking at an end another curve shares (#7410) is not ported. Offsets, free-form curves and midpoint welds wait for
 their entities. `sketch.trim.path` is not ported yet.
 
-## Unreleased: Symmetry and Toggle Driven ported from 122f1135 (2026-11-16)
+### Symmetry and Toggle Driven ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Ported (ledger status `ported`), each with
 its test (`tests/sketch-create.test.ts`, the app's in `tests/ui.test.ts`):
@@ -4815,7 +4815,7 @@ its test (`tests/sketch-create.test.ts`, the app's in `tests/ui.test.ts`):
 **NuoCAD deviation:** the sketch axes (`line: "x" | "y"`) are not constraint targets yet and are refused. Draw a line on
 the axis and pick that instead.
 
-## Unreleased: the sketch CREATE shapes ported from 122f1135 (2026-11-16)
+### The sketch CREATE shapes ported from 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (the pin). Twelve CREATE commands are ported (ledger
 status `ported`), each with its test (`tests/sketch-create.test.ts`, and the tools in `tests/ui.test.ts`):
@@ -4847,7 +4847,7 @@ Replies list the created ids, not upstream's named sides, corners, support circl
 
 `sketch.rectangle.rounded` waited for `sketch.fillet`; the Fillet entry above ports both.
 
-## Unreleased: pin moved to 122f1135 (2026-11-16)
+### Pin moved to 122f1135 (2026-11-16)
 
 **solidcraft commit:** `122f1135701134e609d6a87ed8f47fd69d85ec53` (2026-11-16, Cargo version 0.43.0), the new ledger
 pin, 401 commits past `22aa00d0`. The roadmap changed by one line: projecting a sketch onto a cylinder now also covers
@@ -4876,7 +4876,7 @@ Checked and unchanged:
 Three upstream fixes to profile finding need checking against `src/sketch/profiles.ts`, and `TODOS.md` lists them.
 So does the UI triage of this window's 82 `crates/ui-egui` commits, which waits with the previous pin's.
 
-## Unreleased: sync tooling from the last runs' transcripts (2026-11-16)
+### Sync tooling from the last runs' transcripts (2026-11-16)
 
 **solidcraft commit:** none ported; the pin stays `122f1135701134e609d6a87ed8f47fd69d85ec53`. The changes come
 from reading the agent transcripts of the 2026-10-25, 2026-11-14 and 2026-11-16 sync runs:
@@ -4922,7 +4922,7 @@ from reading the agent transcripts of the 2026-10-25, 2026-11-14 and 2026-11-16 
   §13.4 runbook builds once and updates the pin facts. Guide §10 asks for amend-and-replay tests when a port
   changes what a step records.
 
-## Unreleased: sketch dragging ported from 22aa00d0 (2026-11-15)
+### Sketch dragging ported from 22aa00d0 (2026-11-15)
 
 **solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (the pin). `sketch.drag` joined the scope and is
 ported (ledger status `ported`), with its test (`tests/drag.test.ts`):
@@ -4949,7 +4949,7 @@ Not ported: snapping on release (`sketch.drag_end`'s constraint, `drag_snap.rs`)
 line (NuoCAD moves both ends by the drag, as FreeCAD does); holding a tangent line's far end first (a2ae3ffb, #4925);
 live-frame budgets (43f21e8f, #6330). `TODOS.md` lists them.
 
-## Unreleased: pin moved to 22aa00d0 (2026-11-14)
+### Pin moved to 22aa00d0 (2026-11-14)
 
 **solidcraft commit:** `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (2026-11-14, Cargo version 0.42.0), the new ledger
 pin, 6,600 commits past `2741cd9a`. The roadmap's big move is outside NuoCAD: upstream replaced its kernel, truck, with
@@ -4979,7 +4979,7 @@ rounded corner rounds the whole chain), so NuoCAD keeps its contract and refuses
 holes, chamfer, delete and parameters: `docs/plans/2026-11-14-workshop-plate-slice.md` plans them. The UI commits of
 this window are not triaged yet; `TODOS.md` ("Upstream changes found at 22aa00d0") lists that and the other findings.
 
-## Unreleased: UI changes ported from 2741cd9a (2026-10-25)
+### UI changes ported from 2741cd9a (2026-10-25)
 
 **solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (the pin). Of the 178 upstream commits under the
 watched UI paths since `f79cbc21`, these change UI NuoCAD has, and are ported, each with its test:
@@ -5017,7 +5017,7 @@ commits worth porting, and the ones that wait for unported features. The rest co
 the Render workspace, frames, assemblies, sheet metal, meshes, the browser tree, parameters, preferences, the 3D mouse,
 the shell and themes.
 
-## Unreleased: pin moved to 2741cd9a (2026-10-25)
+### Pin moved to 2741cd9a (2026-10-25)
 
 **solidcraft commit:** `2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (2026-10-25, Cargo version 0.22.0), the new ledger
 pin, 326 commits past `f79cbc21`. Upstream's roadmap moved mostly outside the scope (frames and weldments as M15, the
@@ -5067,7 +5067,7 @@ design. Snapshot, catalogue (178 in-scope ids of 460), overlay, ledger and token
 sync reports nothing pending. The porting instructions (the solidcraft-sync skill, porting guide §13.3–13.4 and
 `AGENTS.md`) now start every port iteration from upstream's `ROADMAP.md` diff since the pin.
 
-## Unreleased: UI changes ported from f79cbc21 (2026-10-22)
+### UI changes ported from f79cbc21 (2026-10-22)
 
 **solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (the pin). Of the 34 upstream commits under the
 watched UI paths since `e9490093`, three change UI NuoCAD ported. They are ported, each with its test:
@@ -5117,7 +5117,7 @@ The shell redesign stays with the owner decision in `TODOS.md`. It covers the hi
 not ported: meshes, picking buffers, the ribbon's panel cache, the 3D mouse, the start page, startup fonts,
 parameters, tapped holes, threads, Align, DXF export and the bug report form.
 
-## Unreleased: pin moved to f79cbc21 (2026-10-22)
+### Pin moved to f79cbc21 (2026-10-22)
 
 **solidcraft commit:** `f79cbc216cf93c9af2dcadda1482eb4adceba42a` (2026-10-22, Cargo version 0.19.0), the new ledger
 pin, 51 commits past `e9490093`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision is
@@ -5161,7 +5161,7 @@ UI: the ports from the 34 upstream commits under the watched UI paths are in "UI
 
 Upstream build: the version moves to 0.19.0; `rust-version` stays 1.95; no new crates and no `build.rs` change.
 
-## Unreleased: UI changes ported from e9490093 (2026-10-21)
+### UI changes ported from e9490093 (2026-10-21)
 
 **solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (the pin). Of the 76 upstream commits under the watched
 UI paths since `e9b1a077`, 34 touch UI NuoCAD ported; these are ported (each with its test):
@@ -5189,7 +5189,7 @@ timeline marker while editing a sketch, and fillet tangent chains. The shell red
 line, overlays, fonts, icons and palette) waits for an owner decision (`TODOS.md`); the icons, palette and the UI's
 command list stay vendored from `e9b1a077` until then. The other 42 UI commits concern features NuoCAD has not ported.
 
-## Unreleased: pin moved to e9490093 (2026-10-21)
+### Pin moved to e9490093 (2026-10-21)
 
 **solidcraft commit:** `e94900933dafd63e2b32594afbdc879ecd64d2f7` (2026-10-21, Cargo version 0.18.2), the new ledger
 pin, 157 commits past `e9b1a077`. The 34 ported units were re-read against it (`lastReconciled` moved); each decision
@@ -5228,7 +5228,7 @@ Upstream build: `rust-version` stays 1.95; new crates `schemars` 1.2 (with `sche
 0.1, `dyn-clone`, `ref-cast` and `serde_derive_internals` (all MIT or MIT/Apache-2.0; three are proc-macros that run at
 build time); `crates/ui-egui/build.rs` reads one more palette entry (`constraint` in the red-green variant).
 
-## Unreleased: the sketch tools (2026-10-20)
+### The sketch tools (2026-10-20)
 
 **solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin). Ported from `crates/engine/src/cmd/sketch.rs`
 and `sketch_dimensioned.rs`, `crates/sketch/src/model.rs` and `profiles.rs` (core), and `crates/ui-egui/src/tools.rs`,
@@ -5309,7 +5309,7 @@ fixed `origin` point, and a rectangle drawn from it is tied to it; sketch edits 
 than landed as failed steps; geometry ops report the sketch's solve; an extrude needs a profile pick when the sketch
 has several profiles (all of them are taken when `profiles` is absent, as upstream).
 
-## Unreleased: the CAD app, its UI ported from solidcraft (2026-10-20)
+### The CAD app, its UI ported from solidcraft (2026-10-20)
 
 **solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (the pin), whose `crates/ui-egui` the UI is
 ported from (owner decision: port solidcraft's UI rather than design a new one; the guide's rule that the
@@ -5343,7 +5343,7 @@ Core additions for the UI: the kernel seam's `tessellate()`, `PilotCadOps.displa
 `assets/icons/ui/design`, so the weekly sync reports upstream UI changes. `scripts/test.sh` gains an app
 build stage.
 
-## Unreleased: pin moved to e9b1a077 (2026-10-20)
+### Pin moved to e9b1a077 (2026-10-20)
 
 **solidcraft commit:** `e9b1a077d7e33420791791c651f2e293962a2da1` (2026-10-20, Cargo version 0.16.2), the
 new ledger pin, 139 commits past `f9342aa8` (it includes `3b4db52c`, the target the previous entry named).
@@ -5383,7 +5383,7 @@ double the distance of those steps. `legacy_per_side` is not offered. Oracle cas
 `distance: 30` for its "15 mm each side", as upstream's recipe translator does. A symmetric `1e308` no longer
 overflows to infinity; OCCT refuses it at once, and the kernel's guard against infinite lengths stays.
 
-## Unreleased: solidcraft port foundation (2026-10-19)
+### solidcraft port foundation (2026-10-19)
 
 **solidcraft commit:** `f9342aa8b6346716f67b43a993e9026d3084142e` (2026-10-19, Cargo version 0.16.2), the
 ledger pin.
