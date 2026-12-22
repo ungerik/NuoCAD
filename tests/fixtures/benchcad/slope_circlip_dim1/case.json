@@ -1,0 +1,10 @@
+{
+  "record_id": "slope_circlip_dim1",
+  "family": "circlip",
+  "standard": "DIN 471/472",
+  "category": "T5",
+  "edit_type": "slope",
+  "instruction": "Along the entire perimeter of the top surface, a 0.5 mm wide strip slopes downward at 45 degrees from horizontal.",
+  "iou": 0.9752986761381982,
+  "edit_from": 7
+}

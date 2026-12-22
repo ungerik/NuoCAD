@@ -11,7 +11,11 @@ export function isEdgeRef(r: unknown): r is EntityRef {
   return Number.isInteger(o["index"]) && (o["index"] as number) >= 0;
 }
 
-/** Fillet edges: a non-empty list of edge references, or `{all: <step>}` (one reference naming the body's step); null otherwise. */
+/** The commands that replace a solid's edges with a face each: their `edges` are parseFilletEdges's, their index picks are
+ *  recorded, and they follow their body alike. */
+export const EDGE_BLENDS: ReadonlySet<string> = new Set(["solid.fillet", "solid.chamfer"]);
+
+/** Fillet or chamfer edges: a non-empty list of edge references, or `{all: <step>}` (one reference naming the body's step); null otherwise. */
 export function parseFilletEdges(edges: unknown): { refs: EntityRef[]; all: boolean } | null {
   if (Array.isArray(edges)) return edges.length > 0 && edges.every(isEdgeRef) ? { refs: edges as EntityRef[], all: false } : null;
   if (edges !== null && typeof edges === "object" && Object.keys(edges).length === 1 && typeof (edges as { all?: unknown }).all === "string") return { refs: [{ step: (edges as { all: string }).all }], all: true };

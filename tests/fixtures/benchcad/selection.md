@@ -11,7 +11,7 @@ it. After a merge conflict in this file, keep both sides' notes and run the scri
 - **waiting for** a command the ledger has as `not_started` (the script's `GAPS`).
 - **too large**: its two STEP files are over 200 kB together.
 
-Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 kept (core), 1 kept (optional).
+Counts: 405 candidate, 145 waiting for a command, 130 too large, 50 dropped, 13 kept (core), 5 kept (optional).
 
 ## ball_knob
 
@@ -34,7 +34,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `battery_holder_box_y_f130_compute` | T4 remove_slot | candidate |  |
 | `t3med_battery_holder` | T2 rotate | waiting for solid.move |  |
 | `t2med_battery_holder` | T3 dim | candidate |  |
-| `t5hard_battery_holder_T_a` | T5 rebuild | waiting for solid.chamfer; solid.move |  |
+| `t5hard_battery_holder_T_a` | T5 rebuild | waiting for solid.move |  |
 
 ## bearing_retainer_cap
 
@@ -42,14 +42,14 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 |---|---|---|---|
 | `bearing_retainer_cap_cylinder_radius_f130` | T1 dim | candidate |  |
 | `bearing_retainer_cap_extrude_f130` | T1 dim | candidate |  |
-| `user_bearing_retainer_cap_bigger_collar` | T4 dim | waiting for solid.chamfer |  |
-| `slope_bearing_retainer_cap_f130` | T5 slope | waiting for solid.chamfer |  |
+| `user_bearing_retainer_cap_bigger_collar` | T4 dim | too large (211 kB) |  |
+| `slope_bearing_retainer_cap_f130` | T5 slope | dropped | Dropped: BenchCAD's IoU (0.896) is not that of its two files, which our copy of its scorer puts 0.079 away (tests/bench/checks.ts allows 0.02). |
 | `slope_bearing_retainer_cap_f150` | T5 slope | candidate |  |
-| `slope_bearing_retainer_cap_f70` | T5 slope | waiting for solid.chamfer |  |
+| `slope_bearing_retainer_cap_f70` | T5 slope | candidate |  |
 | `bearing_retainer_cap_cylinder_radius_f130_compute` | T4 remove_hole | candidate |  |
-| `slope_bearing_retainer_cap_f130_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_bearing_retainer_cap_f130_rev` | T4 remove_slope | candidate |  |
 | `slope_bearing_retainer_cap_f150_rev` | T4 remove_slope | candidate |  |
-| `slope_bearing_retainer_cap_f70_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_bearing_retainer_cap_f70_rev` | T4 remove_slope | candidate |  |
 | `t2med_bearing_retainer_cap` | T3 dim | candidate |  |
 
 ## bellows
@@ -82,7 +82,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `bolt_circle_radius_f130` | T1 dim | candidate |  |
 | `topup_bolt_top_slot` | T4 add_slot | candidate |  |
 | `topup_bolt_top_slot_rev` | T4 remove_slot | candidate |  |
-| `t5hard_bolt_U_a` | T5 rebuild | waiting for solid.chamfer; solid.coil, solid.thread (a helix) |  |
+| `t5hard_bolt_U_a` | T5 rebuild | waiting for solid.coil, solid.thread (a helix) |  |
 | `t3medplus_bolt_rot_diag45` | T2 rotate | waiting for solid.move |  |
 | `t2medplus_bolt_shaftlen_3x_headfaf` | T3 dim | candidate |  |
 
@@ -95,7 +95,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `user_bucket_dim3` | T1 dim | candidate |  |
 | `user_bucket_dim1_compute` | T3 dim | candidate |  |
 | `t2med_bucket` | T3 dim | candidate |  |
-| `t5hard_bucket_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_bucket_V_a` | T5 rebuild | candidate |  |
 
 ## cable_routing_panel
 
@@ -106,7 +106,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_cable_routing_panel_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `cable_routing_panel_box_y_f130_compute` | T4 add_slot | too large (221 kB) |  |
 | `t2med_cable_routing_panel` | T3 dim | too large (205 kB) |  |
-| `t5hard_cable_routing_panel_T_a` | T5 rebuild | waiting for solid.chamfer; solid.move |  |
+| `t5hard_cable_routing_panel_T_a` | T5 rebuild | waiting for solid.move |  |
 
 ## cam
 
@@ -140,7 +140,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `chair_box_z_f130` | T1 dim | candidate |  |
 | `chair_box_x_f130_compute` | T4 add_slot | candidate |  |
 | `t2med_chair` | T3 dim | candidate |  |
-| `t5hard_chair_T_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_chair_T_a` | T5 rebuild | candidate |  |
 
 ## circlip
 
@@ -150,12 +150,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `user_circlip_dim1` | T1 dim | candidate |  |
 | `user_circlip_dim2` | T1 dim | candidate |  |
 | `slope_circlip_f150` | T5 slope | candidate |  |
-| `slope_circlip_dim1` | T5 slope | waiting for solid.chamfer |  |
-| `slope_circlip_dim2` | T5 slope | waiting for solid.chamfer |  |
+| `slope_circlip_dim1` | T5 slope | kept (core) |  |
+| `slope_circlip_dim2` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the strip rises 0.5 mm, which at 60 degrees and 0.5 mm wide would be 0.87 mm. |
 | `user_circlip_dim2_compute` | T3 dim | candidate |  |
 | `slope_circlip_f150_rev` | T5 remove_slope | candidate |  |
-| `slope_circlip_dim1_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_circlip_dim2_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_circlip_dim1_rev` | T4 remove_slope | candidate |  |
+| `slope_circlip_dim2_rev` | T4 remove_slope | candidate |  |
 | `t2med_circlip` | T3 dim | candidate |  |
 
 ## clevis
@@ -167,7 +167,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_clevis_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_rot_clevis_rotate_X90_compute` | T4 remove_feature | candidate |  |
 | `t2med_clevis` | T3 dim | candidate |  |
-| `t5hard_clevis_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_clevis_U_a` | T5 rebuild | too large (213 kB) |  |
 
 ## clevis_pin
 
@@ -175,12 +175,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 |---|---|---|---|
 | `user_clevis_pin_much_longer` | T1 dim | candidate |  |
 | `user_clevis_pin_shorter` | T1 dim | candidate |  |
-| `user_clevis_pin_thicker` | T1 dim | candidate |  |
+| `user_clevis_pin_thicker` | T1 dim | kept (optional) |  |
 | `user_clevis_pin_thinner` | T1 dim | candidate |  |
-| `user_clevis_pin_much_longer_compute` | T4 add_feature | waiting for solid.chamfer |  |
+| `user_clevis_pin_much_longer_compute` | T4 add_feature | kept (core) |  |
 | `t3med_clevis_pin` | T2 rotate | waiting for solid.move |  |
 | `t2med_clevis_pin` | T3 dim | candidate |  |
-| `t5hard_clevis_pin_T_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_clevis_pin_T_a` | T5 rebuild | candidate |  |
 
 ## coil_spring
 
@@ -201,7 +201,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `connecting_rod_cylinder_radius_f130` | T1 dim | candidate |  |
 | `connecting_rod_big_end_widen` | T4 add_hole | candidate |  |
 | `connecting_rod_big_end_widen_rev` | T4 remove_hole | candidate |  |
-| `connecting_rod_big_end_widen_compute` | T4 add_feature | waiting for solid.chamfer |  |
+| `connecting_rod_big_end_widen_compute` | T4 add_feature | candidate |  |
 | `t2med_connecting_rod` | T3 dim | dropped | Dropped: not one solid (orig.step holds 1, gt.step 2). |
 | `t5hard_connecting_rod_V_a` | T5 rebuild | candidate |  |
 
@@ -209,12 +209,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `connector_faceplate_box_x_f130` | T1 dim | waiting for solid.chamfer |  |
-| `topup_dim_connector_faceplate` | T1 dim | waiting for solid.chamfer |  |
-| `topup_rot_connector_faceplate_rotate_X90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `connector_faceplate_box_x_f130_compute` | T4 remove_slot | waiting for solid.chamfer |  |
-| `t2med_connector_faceplate` | T3 dim | waiting for solid.chamfer |  |
-| `t5hard_connector_faceplate_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `connector_faceplate_box_x_f130` | T1 dim | too large (294 kB) |  |
+| `topup_dim_connector_faceplate` | T1 dim | too large (294 kB) |  |
+| `topup_rot_connector_faceplate_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `connector_faceplate_box_x_f130_compute` | T4 remove_slot | too large (269 kB) |  |
+| `t2med_connector_faceplate` | T3 dim | too large (289 kB) |  |
+| `t5hard_connector_faceplate_U_a` | T5 rebuild | too large (206 kB) |  |
 
 ## cotter_pin
 
@@ -252,11 +252,11 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `dog_bone_extrude_f150` | T1 dim | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `dog_bone_extrude_f70` | T1 dim | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `slope_dog_bone_f130` | T5 slope | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
-| `slope_dog_bone_f150` | T5 slope | waiting for solid.chamfer |  |
+| `slope_dog_bone_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the right end's bevel goes 3 mm down, the left end's 5.2 mm. |
 | `slope_dog_bone_f70` | T5 slope | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `dog_bone_extrude_f130_compute` | T4 remove_feature | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `slope_dog_bone_f130_rev` | T4 remove_slope | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
-| `slope_dog_bone_f150_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_dog_bone_f150_rev` | T4 remove_slope | candidate |  |
 | `slope_dog_bone_f70_rev` | T5 remove_slope | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 | `t2med_dog_bone` | T3 dim | dropped | Dropped: not one solid (orig.step holds 3, gt.step 3). |
 
@@ -275,18 +275,18 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `double_simplex_sprocket_circle_radius_f130` | T1 dim | waiting for solid.chamfer |  |
-| `double_simplex_sprocket_extrude_f130` | T1 dim | waiting for solid.chamfer |  |
-| `topup_rot_double_simplex_sprocket_rotate_X90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `slope_double_simplex_sprocket_f130` | T5 slope | waiting for solid.chamfer |  |
-| `slope_double_simplex_sprocket_f150` | T5 slope | waiting for solid.chamfer |  |
-| `slope_double_simplex_sprocket_f70` | T5 slope | waiting for solid.chamfer |  |
-| `double_simplex_sprocket_circle_radius_f130_compute` | T3 dim | waiting for solid.chamfer |  |
-| `slope_double_simplex_sprocket_f130_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_double_simplex_sprocket_f150_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_double_simplex_sprocket_f70_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `t3med_double_simplex_sprocket` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `t2med_double_simplex_sprocket` | T3 dim | waiting for solid.chamfer |  |
+| `double_simplex_sprocket_circle_radius_f130` | T1 dim | too large (10680 kB) |  |
+| `double_simplex_sprocket_extrude_f130` | T1 dim | too large (10685 kB) |  |
+| `topup_rot_double_simplex_sprocket_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `slope_double_simplex_sprocket_f130` | T5 slope | too large (10683 kB) |  |
+| `slope_double_simplex_sprocket_f150` | T5 slope | too large (10688 kB) |  |
+| `slope_double_simplex_sprocket_f70` | T5 slope | too large (10683 kB) |  |
+| `double_simplex_sprocket_circle_radius_f130_compute` | T3 dim | too large (10680 kB) |  |
+| `slope_double_simplex_sprocket_f130_rev` | T4 remove_slope | too large (10683 kB) |  |
+| `slope_double_simplex_sprocket_f150_rev` | T4 remove_slope | too large (10688 kB) |  |
+| `slope_double_simplex_sprocket_f70_rev` | T4 remove_slope | too large (10683 kB) |  |
+| `t3med_double_simplex_sprocket` | T2 rotate | waiting for solid.move |  |
+| `t2med_double_simplex_sprocket` | T3 dim | too large (10680 kB) |  |
 
 ## dovetail_slide
 
@@ -309,12 +309,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `dowel_pin_cylinder_radius_f130` | T1 dim | waiting for solid.chamfer |  |
-| `topup_dowel_pin_hex_socket` | T4 add_feature | waiting for solid.chamfer |  |
-| `topup_dowel_pin_hex_socket_rev` | T4 remove_feature | waiting for solid.chamfer |  |
-| `t5hard_dowel_pin_W_a` | T5 rebuild | waiting for solid.chamfer |  |
-| `t3medplus_dowel_pin_rot_diag60` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `t2medplus_dowel_pin_len_12x_radius` | T4 dim | waiting for solid.chamfer |  |
+| `dowel_pin_cylinder_radius_f130` | T1 dim | candidate |  |
+| `topup_dowel_pin_hex_socket` | T4 add_feature | candidate |  |
+| `topup_dowel_pin_hex_socket_rev` | T4 remove_feature | candidate |  |
+| `t5hard_dowel_pin_W_a` | T5 rebuild | candidate |  |
+| `t3medplus_dowel_pin_rot_diag60` | T2 rotate | waiting for solid.move |  |
+| `t2medplus_dowel_pin_len_12x_radius` | T4 dim | candidate |  |
 
 ## duct_elbow
 
@@ -370,11 +370,11 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `flat_link_extrude_f150` | T1 dim | candidate |  |
 | `flat_link_extrude_f70` | T1 dim | candidate |  |
 | `slope_flat_link_f130` | T5 slope | candidate |  |
-| `slope_flat_link_f150` | T5 slope | waiting for solid.chamfer |  |
+| `slope_flat_link_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the holes' rims are bevelled, not the end caps' outer rims. |
 | `slope_flat_link_f70` | T5 slope | candidate |  |
 | `flat_link_extrude_f130_compute` | T3 dim | candidate |  |
 | `slope_flat_link_f130_rev` | T4 remove_slope | candidate |  |
-| `slope_flat_link_f150_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_flat_link_f150_rev` | T4 remove_slope | candidate |  |
 | `slope_flat_link_f70_rev` | T5 remove_slope | candidate |  |
 | `t2med_flat_link` | T3 dim | candidate |  |
 
@@ -393,13 +393,13 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `gridfinity_bin_box_x_f130` | T1 dim | waiting for solid.chamfer |  |
-| `gridfinity_bin_box_y_f130` | T1 dim | waiting for solid.chamfer |  |
-| `gridfinity_bin_box_z_f130` | T1 dim | waiting for solid.chamfer |  |
-| `gridfinity_bin_box_z_f130_compute` | T4 remove_feature | waiting for solid.chamfer |  |
-| `t3med_gridfinity_bin` | T2 array | waiting for solid.chamfer; solid.move |  |
-| `t2med_gridfinity_bin` | T3 dim | waiting for solid.chamfer |  |
-| `t5hard_gridfinity_bin_T_a` | T5 rebuild | waiting for solid.chamfer; solid.move |  |
+| `gridfinity_bin_box_x_f130` | T1 dim | candidate |  |
+| `gridfinity_bin_box_y_f130` | T1 dim | candidate |  |
+| `gridfinity_bin_box_z_f130` | T1 dim | candidate |  |
+| `gridfinity_bin_box_z_f130_compute` | T4 remove_feature | candidate |  |
+| `t3med_gridfinity_bin` | T2 array | waiting for solid.move |  |
+| `t2med_gridfinity_bin` | T3 dim | candidate |  |
+| `t5hard_gridfinity_bin_T_a` | T5 rebuild | waiting for solid.move |  |
 
 ## grommet
 
@@ -421,23 +421,23 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `gusseted_bracket_extrude_f70` | T1 dim | candidate |  |
 | `slope_gusseted_bracket_f130` | T5 slope | candidate |  |
 | `slope_gusseted_bracket_f150` | T5 slope | candidate |  |
-| `slope_gusseted_bracket_f70` | T5 slope | waiting for solid.chamfer |  |
+| `slope_gusseted_bracket_f70` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the left edge's bevel is 6.93 mm wide on the top and 4 mm down, not the other way round (the right edge's is right). |
 | `gusseted_bracket_extrude_f70_compute` | T4 remove_feature | candidate |  |
 | `slope_gusseted_bracket_f130_rev` | T1 remove_slope | candidate |  |
 | `slope_gusseted_bracket_f150_rev` | T5 remove_slope | candidate |  |
-| `slope_gusseted_bracket_f70_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_gusseted_bracket_f70_rev` | T4 remove_slope | candidate |  |
 | `t2med_gusseted_bracket` | T3 dim | candidate |  |
 
 ## handwheel
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `handwheel_bore_widen` | T4 add_hole | waiting for solid.chamfer |  |
-| `handwheel_bore_widen_rev` | T4 remove_hole | waiting for solid.chamfer |  |
-| `user_handwheel_rim_bigger` | T1 dim | waiting for solid.chamfer |  |
-| `user_handwheel_rim_bigger_compute` | T4 remove_feature | waiting for solid.chamfer |  |
-| `t2med_handwheel` | T3 dim | waiting for solid.chamfer |  |
-| `t5hard_handwheel_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `handwheel_bore_widen` | T4 add_hole | too large (220 kB) |  |
+| `handwheel_bore_widen_rev` | T4 remove_hole | too large (220 kB) |  |
+| `user_handwheel_rim_bigger` | T1 dim | too large (220 kB) |  |
+| `user_handwheel_rim_bigger_compute` | T4 remove_feature | too large (209 kB) |  |
+| `t2med_handwheel` | T3 dim | candidate |  |
+| `t5hard_handwheel_V_a` | T5 rebuild | too large (328 kB) |  |
 
 ## heat_sink
 
@@ -448,7 +448,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_heat_sink_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_rot_heat_sink_rotate_X90_compute` | T4 remove_feature | candidate |  |
 | `t2med_heat_sink` | T3 dim | too large (232 kB) |  |
-| `t5hard_heat_sink_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_heat_sink_V_a` | T5 rebuild | too large (372 kB) |  |
 
 ## helical_gear
 
@@ -471,24 +471,24 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_hex_key_organizer_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `hex_key_organizer_box_y_f130_compute` | T3 dim | candidate |  |
 | `t2med_hex_key_organizer` | T3 dim | candidate |  |
-| `t5hard_hex_key_organizer_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_hex_key_organizer_U_a` | T5 rebuild | too large (333 kB) |  |
 
 ## hex_nut
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `hex_nut_circle_radius_f130` | T1 dim | waiting for solid.chamfer |  |
-| `hex_nut_extrude_f130` | T1 dim | waiting for solid.chamfer |  |
-| `topup_rot_hex_nut_rotate_X90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `slope_hex_nut_f130` | T5 slope | waiting for solid.chamfer |  |
-| `slope_hex_nut_f150` | T5 slope | waiting for solid.chamfer |  |
-| `slope_hex_nut_f70` | T5 slope | waiting for solid.chamfer |  |
-| `hex_nut_circle_radius_f130_compute` | T4 remove_feature | waiting for solid.chamfer |  |
-| `slope_hex_nut_f130_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_hex_nut_f150_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_hex_nut_f70_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `t3med_hex_nut` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `t2med_hex_nut` | T3 dim | waiting for solid.chamfer |  |
+| `hex_nut_circle_radius_f130` | T1 dim | kept (core) |  |
+| `hex_nut_extrude_f130` | T1 dim | candidate |  |
+| `topup_rot_hex_nut_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `slope_hex_nut_f130` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the lower rim's bevel is 8.66 mm wide on the face and 5 mm down the bore, not the other way round (the upper rim's is right). |
+| `slope_hex_nut_f150` | T5 slope | candidate |  |
+| `slope_hex_nut_f70` | T5 slope | candidate |  |
+| `hex_nut_circle_radius_f130_compute` | T4 remove_feature | candidate |  |
+| `slope_hex_nut_f130_rev` | T4 remove_slope | candidate |  |
+| `slope_hex_nut_f150_rev` | T4 remove_slope | candidate |  |
+| `slope_hex_nut_f70_rev` | T4 remove_slope | candidate |  |
+| `t3med_hex_nut` | T2 rotate | waiting for solid.move |  |
+| `t2med_hex_nut` | T3 dim | candidate |  |
 
 ## hex_standoff
 
@@ -497,12 +497,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `hex_standoff_extrude_f130` | T1 dim | candidate |  |
 | `hex_standoff_extrude_f50` | T1 dim | candidate |  |
 | `hex_standoff_extrude_f70` | T1 dim | candidate |  |
-| `slope_hex_standoff_f130` | T5 slope | waiting for solid.chamfer |  |
-| `slope_hex_standoff_f50` | T5 slope | waiting for solid.chamfer |  |
+| `slope_hex_standoff_f130` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: three of the six bevels run 2 mm down the side and 1.15 mm across the top, not the other way round. |
+| `slope_hex_standoff_f50` | T5 slope | candidate |  |
 | `slope_hex_standoff_f70` | T5 slope | waiting for solid.move |  |
 | `hex_standoff_extrude_f50_compute` | T4 remove_feature | candidate |  |
-| `slope_hex_standoff_f130_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_hex_standoff_f50_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_hex_standoff_f130_rev` | T4 remove_slope | candidate |  |
+| `slope_hex_standoff_f50_rev` | T4 remove_slope | candidate |  |
 | `slope_hex_standoff_f70_rev` | T4 remove_slope | waiting for solid.move |  |
 | `t3med_hex_standoff` | T2 rotate | waiting for solid.move |  |
 | `t2med_hex_standoff` | T3 dim | candidate |  |
@@ -527,19 +527,19 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `hollow_tube_rect_a_f130` | T1 dim | dropped | Dropped: not one solid (orig.step holds 1, gt.step 2). |
 | `hollow_tube_box_z_f130_compute` | T4 remove_feature | candidate |  |
 | `t2med_hollow_tube` | T3 dim | candidate |  |
-| `t5hard_hollow_tube_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_hollow_tube_U_a` | T5 rebuild | too large (214 kB) |  |
 
 ## i_beam
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_rot_i_beam_rotate_X90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `topup_rot_i_beam_rotate_Y90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `user_i_beam_dim1` | T1 dim | waiting for solid.chamfer |  |
-| `topup_rot_i_beam_rotate_X90_compute` | T4 remove_feature | waiting for solid.chamfer |  |
-| `t3med_i_beam` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `t2med_i_beam` | T3 dim | waiting for solid.chamfer |  |
-| `t5hard_i_beam_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `topup_rot_i_beam_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `topup_rot_i_beam_rotate_Y90` | T2 rotate | waiting for solid.move |  |
+| `user_i_beam_dim1` | T1 dim | too large (202 kB) |  |
+| `topup_rot_i_beam_rotate_X90_compute` | T4 remove_feature | candidate |  |
+| `t3med_i_beam` | T2 rotate | waiting for solid.move |  |
+| `t2med_i_beam` | T3 dim | candidate |  |
+| `t5hard_i_beam_U_a` | T5 rebuild | candidate |  |
 
 ## impeller
 
@@ -571,11 +571,11 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `keyhole_plate_extrude_f130` | T1 dim | candidate |  |
 | `keyhole_plate_rect_a_f130` | T1 dim | candidate |  |
 | `slope_keyhole_plate_f130` | T5 slope | candidate |  |
-| `slope_keyhole_plate_f150` | T5 slope | waiting for solid.chamfer |  |
+| `slope_keyhole_plate_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the front edge's bevel goes 1 mm down and 0.58 mm across the top, not the other way round (the others are right). |
 | `slope_keyhole_plate_f70` | T5 slope | candidate |  |
 | `keyhole_plate_extrude_f130_compute` | T3 dim | candidate |  |
 | `slope_keyhole_plate_f130_rev` | T5 remove_slope | candidate |  |
-| `slope_keyhole_plate_f150_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_keyhole_plate_f150_rev` | T4 remove_slope | candidate |  |
 | `slope_keyhole_plate_f70_rev` | T5 remove_slope | candidate |  |
 | `t3med_keyhole_plate` | T2 rotate | waiting for solid.move |  |
 | `t2med_keyhole_plate` | T3 dim | candidate |  |
@@ -613,7 +613,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `user_lathe_turned_part_dim2_compute` | T4 remove_feature | candidate |  |
 | `t3med_lathe_turned_part` | T2 rotate | waiting for solid.move |  |
 | `t2med_lathe_turned_part` | T3 dim | candidate |  |
-| `t5hard_lathe_turned_part_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_lathe_turned_part_V_a` | T5 rebuild | too large (214 kB) |  |
 
 ## lobed_knob
 
@@ -647,7 +647,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_manifold_block_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_manifold_block_axial_hole_rev_compute` | T4 dim | candidate |  |
 | `t2med_manifold_block` | T3 dim | candidate |  |
-| `t5hard_manifold_block_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_manifold_block_V_a` | T5 rebuild | too large (436 kB) |  |
 
 ## mesh_panel
 
@@ -659,18 +659,18 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `mesh_panel_box_x_f130_compute` | T4 remove_hole | candidate |  |
 | `t3med_mesh_panel` | T2 array | waiting for solid.move |  |
 | `t2med_mesh_panel` | T3 dim | candidate |  |
-| `t5hard_mesh_panel_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_mesh_panel_V_a` | T5 rebuild | too large (448 kB) |  |
 
 ## motor_end_cap
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_motor_end_cap_axial_hole` | T4 add_hole | waiting for solid.chamfer |  |
-| `topup_motor_end_cap_axial_hole_rev` | T4 remove_hole | waiting for solid.chamfer |  |
-| `motor_end_cap_bore_widen` | T4 add_hole | waiting for solid.chamfer |  |
-| `motor_end_cap_bore_widen_rev` | T4 remove_hole | waiting for solid.chamfer |  |
-| `t5hard_motor_end_cap_V_a` | T5 rebuild | waiting for solid.chamfer |  |
-| `t3medplus_motor_end_cap_array_x2` | T1 array | waiting for solid.chamfer; solid.move |  |
+| `topup_motor_end_cap_axial_hole` | T4 add_hole | candidate |  |
+| `topup_motor_end_cap_axial_hole_rev` | T4 remove_hole | candidate |  |
+| `motor_end_cap_bore_widen` | T4 add_hole | candidate |  |
+| `motor_end_cap_bore_widen_rev` | T4 remove_hole | candidate |  |
+| `t5hard_motor_end_cap_V_a` | T5 rebuild | candidate |  |
+| `t3medplus_motor_end_cap_array_x2` | T1 array | waiting for solid.move |  |
 
 ## mounting_angle
 
@@ -693,7 +693,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_mounting_plate_axial_hole_rev_compute` | T4 remove_hole | candidate |  |
 | `t3med_mounting_plate` | T2 rotate | waiting for solid.move |  |
 | `t2med_mounting_plate` | T3 dim | candidate |  |
-| `t5hard_mounting_plate_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_mounting_plate_U_a` | T5 rebuild | too large (204 kB) |  |
 
 ## nozzle
 
@@ -721,13 +721,13 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `parallel_key_box_x_f130` | T5 dim | waiting for solid.chamfer |  |
-| `parallel_key_box_y_f130` | T1 dim | waiting for solid.chamfer |  |
-| `parallel_key_box_z_f130` | T1 dim | waiting for solid.chamfer |  |
-| `parallel_key_box_y_f130_compute` | T4 remove_slot | waiting for solid.chamfer |  |
-| `t3med_parallel_key` | T2 mirror | waiting for solid.chamfer; solid.move; solid.mirror |  |
-| `t2med_parallel_key` | T3 dim | waiting for solid.chamfer |  |
-| `t5hard_parallel_key_T_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `parallel_key_box_x_f130` | T5 dim | candidate |  |
+| `parallel_key_box_y_f130` | T1 dim | candidate |  |
+| `parallel_key_box_z_f130` | T1 dim | candidate |  |
+| `parallel_key_box_y_f130_compute` | T4 remove_slot | candidate |  |
+| `t3med_parallel_key` | T2 mirror | waiting for solid.move; solid.mirror |  |
+| `t2med_parallel_key` | T3 dim | candidate |  |
+| `t5hard_parallel_key_T_a` | T5 rebuild | candidate |  |
 
 ## pcb_standoff_plate
 
@@ -738,7 +738,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_pcb_standoff_plate_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_pcb_standoff_plate_axial_hole_rev_compute` | T4 remove_feature | kept (core) | Retracting the posts orphans the bores' sketch on their top; the edit answers with a rebind to the plate. |
 | `t2med_pcb_standoff_plate` | T3 dim | candidate |  |
-| `t5hard_pcb_standoff_plate_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_pcb_standoff_plate_U_a` | T5 rebuild | too large (260 kB) |  |
 
 ## phone_stand
 
@@ -779,12 +779,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_rot_pipe_flange_rotate_X90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `pipe_flange_bore_widen` | T4 add_hole | candidate |  |
+| `topup_rot_pipe_flange_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `pipe_flange_bore_widen` | T4 add_hole | kept (optional) |  |
 | `pipe_flange_bore_widen_rev` | T4 remove_hole | candidate |  |
-| `t5hard_pipe_flange_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_pipe_flange_U_a` | T5 rebuild | candidate |  |
 | `t3medplus_pipe_flange_compound_z45_x30` | T2 rotate | waiting for solid.move |  |
-| `t2medplus_pipe_flange_thick_one_tenth_length` | T4 dim | waiting for solid.chamfer |  |
+| `t2medplus_pipe_flange_thick_one_tenth_length` | T4 dim | kept (optional) |  |
 
 ## piston
 
@@ -840,12 +840,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `ratchet_sector_extrude_f150` | T1 dim | candidate |  |
 | `ratchet_sector_extrude_f70` | T1 dim | candidate |  |
 | `slope_ratchet_sector_f130` | T5 slope | candidate |  |
-| `slope_ratchet_sector_f150` | T5 slope | waiting for solid.chamfer |  |
-| `slope_ratchet_sector_f70` | T5 slope | waiting for solid.chamfer |  |
+| `slope_ratchet_sector_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the bevel is 12.12 mm wide on the top and 7 mm down, not the other way round. |
+| `slope_ratchet_sector_f70` | T5 slope | candidate |  |
 | `ratchet_sector_extrude_f150_compute` | T4 add_hole | candidate |  |
 | `slope_ratchet_sector_f130_rev` | T1 remove_slope | candidate |  |
-| `slope_ratchet_sector_f150_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_ratchet_sector_f70_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_ratchet_sector_f150_rev` | T4 remove_slope | candidate |  |
+| `slope_ratchet_sector_f70_rev` | T4 remove_slope | candidate |  |
 | `t2med_ratchet_sector` | T3 dim | candidate |  |
 
 ## rect_frame
@@ -855,11 +855,11 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `rect_frame_extrude_f130` | T1 dim | candidate |  |
 | `topup_dim_rect_frame` | T1 dim | candidate |  |
 | `topup_rot_rect_frame_rotate_X90` | T2 rotate | waiting for solid.move |  |
-| `slope_rect_frame_f130` | T5 slope | waiting for solid.chamfer |  |
+| `slope_rect_frame_f130` | T5 slope | candidate |  |
 | `slope_rect_frame_f150` | T5 slope | candidate |  |
 | `slope_rect_frame_f70` | T5 slope | candidate |  |
 | `rect_frame_extrude_f130_compute` | T4 remove_feature | candidate |  |
-| `slope_rect_frame_f130_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_rect_frame_f130_rev` | T4 remove_slope | candidate |  |
 | `slope_rect_frame_f150_rev` | T4 remove_slope | kept (core) |  |
 | `slope_rect_frame_f70_rev` | T5 remove_slope | candidate |  |
 | `t2med_rect_frame` | T3 dim | candidate |  |
@@ -891,12 +891,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `round_flange_cylinder_height_f130` | T1 dim | waiting for solid.chamfer |  |
-| `round_flange_cylinder_radius_f130` | T1 dim | waiting for solid.chamfer |  |
-| `topup_rot_round_flange_rotate_X90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `topup_rot_round_flange_rotate_X90_compute` | T4 remove_feature | waiting for solid.chamfer |  |
-| `t3med_round_flange` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `t2med_round_flange` | T3 dim | waiting for solid.chamfer |  |
+| `round_flange_cylinder_height_f130` | T1 dim | candidate |  |
+| `round_flange_cylinder_radius_f130` | T1 dim | candidate |  |
+| `topup_rot_round_flange_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `topup_rot_round_flange_rotate_X90_compute` | T4 remove_feature | candidate |  |
+| `t3med_round_flange` | T2 rotate | waiting for solid.move |  |
+| `t2med_round_flange` | T3 dim | candidate |  |
 | `t5hard_round_flange_V_a` | T5 rebuild | candidate |  |
 
 ## shaft_collar
@@ -908,7 +908,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `shaft_collar_cylinder_radius_f70` | T1 dim | candidate |  |
 | `shaft_collar_cylinder_radius_f70_compute` | T4 remove_hole | candidate |  |
 | `t2med_shaft_collar` | T3 dim | candidate |  |
-| `t5hard_shaft_collar_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_shaft_collar_U_a` | T5 rebuild | candidate |  |
 
 ## sheet_metal_tray
 
@@ -919,7 +919,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `sheet_metal_tray_box_z_f130` | T1 dim | waiting for solid.shell |  |
 | `sheet_metal_tray_box_y_f70_compute` | T4 remove_feature | waiting for solid.shell |  |
 | `t2med_sheet_metal_tray` | T3 dim | waiting for solid.shell |  |
-| `t5hard_sheet_metal_tray_V_a` | T5 rebuild | waiting for solid.chamfer; solid.shell |  |
+| `t5hard_sheet_metal_tray_V_a` | T5 rebuild | waiting for solid.shell |  |
 
 ## slotted_plate
 
@@ -931,7 +931,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_slotted_plate_axial_hole_rev_compute` | T4 remove_slot | candidate |  |
 | `t3med_slotted_plate` | T2 array | waiting for solid.move |  |
 | `t2med_slotted_plate` | T3 dim | candidate |  |
-| `t5hard_slotted_plate_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_slotted_plate_V_a` | T5 rebuild | too large (326 kB) |  |
 
 ## snap_clip
 
@@ -941,12 +941,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `snap_clip_extrude_f150` | T1 dim | candidate |  |
 | `topup_rot_snap_clip_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `slope_snap_clip_f130` | T5 slope | candidate |  |
-| `slope_snap_clip_f150` | T5 slope | waiting for solid.chamfer |  |
-| `slope_snap_clip_f70` | T5 slope | waiting for solid.chamfer |  |
+| `slope_snap_clip_f150` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the bevel goes 0.4 mm down and 0.69 mm across the top, not the other way round. |
+| `slope_snap_clip_f70` | T5 slope | candidate |  |
 | `snap_clip_extrude_f130_compute` | T3 dim | candidate |  |
 | `slope_snap_clip_f130_rev` | T1 remove_slope | candidate |  |
-| `slope_snap_clip_f150_rev` | T4 remove_slope | waiting for solid.chamfer |  |
-| `slope_snap_clip_f70_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_snap_clip_f150_rev` | T4 remove_slope | candidate |  |
+| `slope_snap_clip_f70_rev` | T4 remove_slope | candidate |  |
 | `t3med_snap_clip` | T2 rotate | waiting for solid.move |  |
 | `t2med_snap_clip` | T3 dim | candidate |  |
 
@@ -965,7 +965,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `spline_hub_extrude_f130` | T1 dim | waiting for solid.chamfer |  |
+| `spline_hub_extrude_f130` | T1 dim | too large (1473 kB) |  |
 | `user_spline_hub_set_thickness` | T1 dim | too large (795 kB) |  |
 | `user_spline_hub_hub_radius_plus5pct` | T3 dim | too large (794 kB) |  |
 | `t2med_spline_hub` | T3 dim | too large (794 kB) |  |
@@ -976,12 +976,12 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `sprocket_bore_widen` | T4 add_hole | waiting for solid.chamfer |  |
-| `sprocket_bore_widen_rev` | T4 remove_hole | waiting for solid.chamfer |  |
-| `topup_sprocket_top_slot` | T4 add_slot | waiting for solid.chamfer |  |
-| `topup_sprocket_top_slot_rev` | T4 remove_slot | waiting for solid.chamfer |  |
-| `t5hard_sprocket_U_a` | T5 rebuild | waiting for solid.chamfer |  |
-| `t3medplus_sprocket_compound_diag` | T2 rotate | waiting for solid.chamfer; solid.move |  |
+| `sprocket_bore_widen` | T4 add_hole | too large (5645 kB) |  |
+| `sprocket_bore_widen_rev` | T4 remove_hole | too large (5645 kB) |  |
+| `topup_sprocket_top_slot` | T4 add_slot | too large (5679 kB) |  |
+| `topup_sprocket_top_slot_rev` | T4 remove_slot | too large (5679 kB) |  |
+| `t5hard_sprocket_U_a` | T5 rebuild | too large (19569 kB) |  |
+| `t3medplus_sprocket_compound_diag` | T2 rotate | waiting for solid.move |  |
 
 ## spur_gear
 
@@ -992,7 +992,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `spur_gear_bore_widen_rev` | T4 remove_hole | too large (2603 kB) |  |
 | `spur_gear_bore_widen_rev_compute` | T4 remove_feature | too large (2588 kB) |  |
 | `t2med_spur_gear` | T3 dim | too large (2582 kB) |  |
-| `t5hard_spur_gear_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_spur_gear_V_a` | T5 rebuild | too large (3651 kB) |  |
 
 ## standoff
 
@@ -1001,7 +1001,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `standoff_cylinder_radius_f130` | T1 dim | candidate |  |
 | `topup_standoff_radial_hole` | T4 add_hole | candidate |  |
 | `topup_standoff_radial_hole_rev` | T4 remove_hole | candidate |  |
-| `t5hard_standoff_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_standoff_U_a` | T5 rebuild | candidate |  |
 | `t3medplus_standoff_rot_diag45` | T2 rotate | waiting for solid.move |  |
 | `t2medplus_standoff_or_one_third_height` | T3 dim | candidate |  |
 
@@ -1012,11 +1012,11 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `star_blank_extrude_f130` | T1 dim | candidate |  |
 | `star_blank_extrude_f150` | T1 dim | candidate |  |
 | `star_blank_extrude_f70` | T1 dim | candidate |  |
-| `slope_star_blank_f130` | T5 slope | waiting for solid.chamfer |  |
+| `slope_star_blank_f130` | T5 slope | dropped | Dropped: BenchCAD's gt.step contradicts the instruction: the bevels go 3 mm down, which at 60 degrees and 3 mm wide would be 5.2 mm. |
 | `slope_star_blank_f150` | T5 slope | candidate |  |
 | `slope_star_blank_f70` | T5 slope | waiting for solid.move |  |
 | `star_blank_extrude_f130_compute` | T4 remove_feature | candidate |  |
-| `slope_star_blank_f130_rev` | T4 remove_slope | waiting for solid.chamfer |  |
+| `slope_star_blank_f130_rev` | T4 remove_slope | candidate |  |
 | `slope_star_blank_f150_rev` | T1 remove_slope | candidate |  |
 | `slope_star_blank_f70_rev` | T4 remove_slope | waiting for solid.move |  |
 | `t2med_star_blank` | T3 dim | candidate |  |
@@ -1025,11 +1025,11 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `topup_stepped_shaft_hex_socket` | T4 add_feature | candidate |  |
+| `topup_stepped_shaft_hex_socket` | T4 add_feature | kept (optional) |  |
 | `topup_stepped_shaft_hex_socket_rev` | T4 remove_feature | candidate |  |
 | `topup_stepped_shaft_top_slot` | T4 add_slot | candidate |  |
 | `topup_stepped_shaft_top_slot_rev` | T4 remove_slot | candidate |  |
-| `t5hard_stepped_shaft_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_stepped_shaft_V_a` | T5 rebuild | too large (232 kB) |  |
 | `t3medplus_stepped_shaft_rot_diag60` | T2 rotate | waiting for solid.move |  |
 
 ## t_pipe_fitting
@@ -1066,7 +1066,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `table_box_x_f130_compute` | T4 remove_feature | candidate |  |
 | `t3med_table` | T2 rotate | waiting for solid.move |  |
 | `t2med_table` | T3 dim | candidate |  |
-| `t5hard_table_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_table_U_a` | T5 rebuild | candidate |  |
 
 ## taper_pin
 
@@ -1079,7 +1079,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `user_taper_pin_dim1_compute` | T5 dim | candidate |  |
 | `t3med_taper_pin` | T2 rotate | waiting for solid.move |  |
 | `t2med_taper_pin` | T3 dim | candidate |  |
-| `t5hard_taper_pin_T_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_taper_pin_T_a` | T5 rebuild | candidate |  |
 
 ## tapered_boss
 
@@ -1110,7 +1110,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_threaded_adapter_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_threaded_adapter_top_slot` | T4 add_slot | candidate |  |
 | `topup_threaded_adapter_top_slot_rev` | T4 remove_slot | candidate |  |
-| `t5hard_threaded_adapter_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_threaded_adapter_U_a` | T5 rebuild | too large (306 kB) |  |
 | `t3medplus_threaded_adapter_compound_z90_x45` | T2 rotate | waiting for solid.move |  |
 | `t2medplus_threaded_adapter_shoulder_4x_stub` | T3 dim | dropped | Dropped: not one solid (orig.step holds 1, gt.step 2). |
 
@@ -1142,8 +1142,8 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 |---|---|---|---|
 | `topup_rot_turnbuckle_rotate_Y90` | T2 rotate | waiting for solid.move |  |
 | `topup_rot_turnbuckle_rotate_Z90` | T2 rotate | waiting for solid.move |  |
-| `topup_rm_turnbuckle_remove_chamfer` | T4 remove_chamfer | waiting for solid.chamfer |  |
-| `t2med_turnbuckle` | T3 dim | waiting for solid.chamfer |  |
+| `topup_rm_turnbuckle_remove_chamfer` | T4 remove_chamfer | kept (core) |  |
+| `t2med_turnbuckle` | T3 dim | candidate |  |
 | `t5hard_turnbuckle_V_a` | T5 rebuild | candidate |  |
 
 ## twisted_bracket
@@ -1187,20 +1187,20 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_u_channel_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_rm_u_channel_remove_channel` | T4 remove_feature | candidate |  |
 | `topup_rm_u_channel_remove_channel_rev` | T4 add_feature | candidate |  |
-| `t5hard_u_channel_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_u_channel_U_a` | T5 rebuild | too large (330 kB) |  |
 | `t2medplus_u_channel_slot_half_armh` | T4 dim | candidate |  |
 
 ## vented_panel
 
 | Record | Edit | State | Note |
 |---|---|---|---|
-| `vented_panel_box_x_f130` | T1 dim | waiting for solid.chamfer |  |
-| `topup_rot_vented_panel_rotate_X90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `topup_rot_vented_panel_rotate_Y90` | T2 rotate | waiting for solid.chamfer; solid.move |  |
-| `topup_rot_vented_panel_rotate_X90_compute` | T4 dim | waiting for solid.chamfer |  |
-| `t3med_vented_panel` | T2 array | waiting for solid.chamfer; solid.move |  |
-| `t2med_vented_panel` | T3 dim | waiting for solid.chamfer |  |
-| `t5hard_vented_panel_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `vented_panel_box_x_f130` | T1 dim | too large (523 kB) |  |
+| `topup_rot_vented_panel_rotate_X90` | T2 rotate | waiting for solid.move |  |
+| `topup_rot_vented_panel_rotate_Y90` | T2 rotate | waiting for solid.move |  |
+| `topup_rot_vented_panel_rotate_X90_compute` | T4 dim | too large (548 kB) |  |
+| `t3med_vented_panel` | T2 array | waiting for solid.move |  |
+| `t2med_vented_panel` | T3 dim | too large (524 kB) |  |
+| `t5hard_vented_panel_V_a` | T5 rebuild | too large (587 kB) |  |
 
 ## venturi_tube
 
@@ -1222,7 +1222,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_waffle_plate_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_waffle_plate_top_slot` | T4 add_slot | candidate |  |
 | `topup_waffle_plate_top_slot_rev` | T4 remove_slot | candidate |  |
-| `t5hard_waffle_plate_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_waffle_plate_V_a` | T5 rebuild | too large (662 kB) |  |
 | `t3medplus_waffle_plate_mirror_pair_yz` | T1 array | waiting for solid.move; solid.mirror |  |
 | `t2medplus_waffle_plate_thick_one_third_length` | T3 dim | candidate |  |
 
@@ -1244,7 +1244,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_washer_rotate_X90` | T2 rotate | waiting for solid.move |  |
 | `topup_washer_radial_hole` | T4 add_hole | dropped | Dropped: not one solid (orig.step holds 1, gt.step 2). |
 | `topup_washer_radial_hole_rev` | T4 remove_hole | dropped | Dropped: not one solid (orig.step holds 2, gt.step 1). |
-| `t5hard_washer_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_washer_U_a` | T5 rebuild | candidate |  |
 | `t3medplus_washer_rot_offset_axis` | T2 rotate | waiting for solid.move |  |
 | `t2medplus_washer_thick_half_or` | T3 dim | candidate |  |
 
@@ -1268,7 +1268,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `wire_grid_rect_b_f130_compute` | T4 remove_hole | too large (537 kB) |  |
 | `t3med_wire_grid` | T2 rotate | waiting for solid.move |  |
 | `t2med_wire_grid` | T3 dim | too large (665 kB) |  |
-| `t5hard_wire_grid_U_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_wire_grid_U_a` | T5 rebuild | too large (537 kB) |  |
 
 ## worm_screw
 
@@ -1277,7 +1277,7 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `topup_rot_worm_screw_rotate_X90` | T2 rotate | waiting for solid.move; solid.coil, solid.thread (a helix) |  |
 | `topup_worm_screw_top_slot` | T4 add_slot | waiting for solid.coil, solid.thread (a helix) |  |
 | `topup_worm_screw_top_slot_rev` | T4 remove_slot | waiting for solid.coil, solid.thread (a helix) |  |
-| `t5hard_worm_screw_U_a` | T5 rebuild | waiting for solid.chamfer; solid.coil, solid.thread (a helix) |  |
+| `t5hard_worm_screw_U_a` | T5 rebuild | waiting for solid.coil, solid.thread (a helix) |  |
 | `t3medplus_worm_screw_compound_y90_z45` | T2 rotate | waiting for solid.move; solid.coil, solid.thread (a helix) |  |
 
 ## z_bracket
@@ -1289,4 +1289,4 @@ Counts: 339 candidate, 279 waiting for a command, 81 too large, 39 dropped, 9 ke
 | `z_bracket_box_z_f130` | T1 dim | candidate |  |
 | `z_bracket_box_y_f130_compute` | T4 remove_feature | candidate |  |
 | `t2med_z_bracket` | T3 dim | candidate |  |
-| `t5hard_z_bracket_V_a` | T5 rebuild | waiting for solid.chamfer |  |
+| `t5hard_z_bracket_V_a` | T5 rebuild | too large (221 kB) |  |

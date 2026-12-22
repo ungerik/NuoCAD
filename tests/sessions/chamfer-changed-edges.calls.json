@@ -1,0 +1,29 @@
+{
+  "description": "solid.chamfer on edges later steps changed (review of PR #95): both pieces of an edge a slot cut, beside its middle and then from its middle on; {all} of a cut across two bodies refused, and an edge of one of them named by its own step chamfered above a pocket from below.",
+  "calls": [
+    {"intent": "a box", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [40, 30]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the box", "call": {"op": "solid.extrude", "params": {"distance": 20, "name": "Box"}}},
+    {"intent": "a slot across its top front edge", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [25, 0], "p1": [30, 5]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the slot", "call": {"op": "solid.extrude", "params": {"distance": 20, "operation": "cut", "targets": ["Box"]}}},
+    {"intent": "both pieces the slot left of the edge", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$3", "role": "side:l1|top"}], "distance": 1}}},
+    {"intent": "the slot from the edge's middle on", "call": {"op": "amend", "stepId": "$5", "params": {"p0": [20, 0]}}},
+    {"intent": "a box beside it", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [60, 0], "p1": [100, 30]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the second box", "call": {"op": "solid.extrude", "params": {"distance": 20, "name": "Other"}}},
+    {"intent": "a rebate across both boxes", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-5, 25], "p1": [105, 35]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the rebate", "call": {"op": "solid.extrude", "params": {"distance": 5, "operation": "cut", "targets": ["Box", "Other"]}}},
+    {"intent": "every edge of which box?", "refused": "BadParams", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": {"all": "$17"}, "distance": 1}}},
+    {"intent": "a pocket from below, near the front", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [80, 5], "p1": [84, 9]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pocket", "call": {"op": "solid.extrude", "params": {"distance": 13, "operation": "cut", "targets": ["Other"]}}},
+    {"intent": "a bevel that stays clear of the pocket", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$13", "role": "side:l1|top"}], "distance": 6}}}
+  ]
+}

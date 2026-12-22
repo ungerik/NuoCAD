@@ -383,6 +383,24 @@ describe("the runtime's replay growth", () => {
   });
 });
 
+describe("the runtime's replay growth of a chamfer", () => {
+  it("previews both distances at half their size", () => {
+    const rt = new CadRuntime(kernel, solver, fixed());
+    const { extrude } = box(rt.ops);
+    must(rt.ops.solid.chamfer({ edges: [{ step: extrude.feature!, role: "side:l1|top" }], distance: 2, distance2: 6 }, meta(rt.ops, "bevel it")));
+    expect(rt.handle({ kind: "replay.begin" }).kind).toBe("replay.begun");
+    const grown = rt.handle({ kind: "replay.grow", history: "everything", upTo: 5, fraction: 0.5 });
+    if (grown.kind !== "replay.grown" || !grown.ok) throw new Error(JSON.stringify(grown));
+    const points = [...Object.values(grown.preview.meshes)[0]!.positions];
+    const front = points.filter((_, i) => i % 3 === 2 && Math.abs(points[i - 1]!) < 1e-6);
+    const top = points.filter((_, i) => i % 3 === 1 && Math.abs(points[i + 1]! - 20) < 1e-6);
+    expect(Math.max(...front)).toBeCloseTo(17, 5); // 3 mm down the front
+    expect(Math.min(...top)).toBeCloseTo(1, 5); // 1 mm along the top
+    rt.handle({ kind: "replay.end" });
+    expect(rt.ops.getState().revision).toBe(5);
+  });
+});
+
 describe("what a file may hand the app", () => {
   // Value: protects=a deflated entry that expands far past its declared size is refused after a bounded amount of work,
   // and an opened log's params are held to the bounds every live call's pass; fails_when=the reader inflates the whole

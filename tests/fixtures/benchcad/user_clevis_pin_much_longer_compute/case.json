@@ -1,0 +1,10 @@
+{
+  "record_id": "user_clevis_pin_much_longer_compute",
+  "family": "clevis_pin",
+  "standard": "ISO 2340",
+  "category": "T4",
+  "edit_type": "add_feature",
+  "instruction": "Add a 45-degree chamfer to both circular end edges of the pin. The chamfer width equals 0.4 times the pin radius. The pin length and radius stay the same.",
+  "iou": 0.9824175824175824,
+  "edit_from": 6
+}

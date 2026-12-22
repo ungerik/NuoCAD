@@ -1,0 +1,10 @@
+{
+  "record_id": "topup_stepped_shaft_hex_socket",
+  "family": "stepped_shaft",
+  "standard": null,
+  "category": "T4",
+  "edit_type": "add_feature",
+  "instruction": "Add a centered hexagonal blind recess on the top face, with a polygon radius of 9.08 mm and a depth of 8.00 mm.",
+  "iou": 0.9872789407346769,
+  "edit_from": 8
+}

@@ -75,6 +75,55 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
   also when the two lines do not meet (#15610).
 - **An angle too narrow for its arrows** has them outside, pointing in. An unplaced text sits 48 px out (was 40).
 
+## Unreleased: chamfers on a solid's edges (`solid.chamfer`), ported from b01cd951 (2026-12-22)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). Step 3 of
+`docs/plans/2026-11-14-workshop-plate-slice.md` and the largest gap BenchCAD's parts showed (5,010 of 17,900 need it).
+
+- **`solid.chamfer`** cuts a flat bevel along edges picked as `solid.fillet` picks them (`{step, role}`, an index
+  recorded as the role it means, or `{all: <step>}`): `distance` back on both faces; `distance` and `distance2`; or
+  `distance` and `angle` (degrees, between 0 and 180). `distance` runs along the face that faces up most, as upstream;
+  `flip` takes the other. The side is set once per tangent chain, and every chain is cut whole from one pick. The three
+  sizes take expressions, and an amend switches between them (`{"distance2": null, "angle": 30}`).
+- **NuoCAD's own rule for a tie** (the upright edges of a box, whose faces lean alike): the face whose role sorts first
+  is the first face, and edges that share a face stay consistent. Upstream goes by its kernel's face order, which here
+  would move when an earlier step is amended.
+- **Names:** a bevel is `<step>:blend(<edge>)` and a corner patch `<step>:blend(<corner>)`, as a fillet's, for every edge
+  of a chain, so later steps can use them.
+- **What does not fit** is a committed failure that names the edge, also where OCCT reports success on a body that
+  crosses itself, has lost a hole the bevel ran over or lets the bevel run into another part of it (a hole from below).
+  A seam, or an edge its faces meet smoothly along, is named as taking no chamfer.
+- **An edge a later step changed** is followed by where it ran, not only by its middle: every piece a slot left of it is
+  chamfered, and so is the longer edge a join grew it into. An edge that is gone is refused, also where another edge
+  crosses the place of its middle or a new block's corner runs along it.
+- **`{all: <step>}`** of a step that changed several bodies (a cut across two) is refused naming them; name the edges.
+- **Refused by name:** `tangent_chain: false`, point picks, `body`, `name`, and `distance2` together with `angle`.
+- **Paste New keeps a chamfer's sides:** the copied steps' ids now sort as the ones they stand for. Ids minted within one
+  millisecond sorted at random, which could swap the two distances in a tie, or refuse a fillet or chamfer of a joined
+  body with "edge … does not exist".
+- **The edges a fillet or chamfer made can be picked in the view** for the next fillet or chamfer (agents could already
+  name them), and **one fillet or chamfer takes edges that several steps name**, as long as they are on one body.
+- **`solid.fillet` finds its edges by the chamfer's rule**, so some designs whose fillet reported success on the wrong
+  edges change when opened: a fillet rounds every piece a later step left of its edge (before: only the piece at the old
+  middle, and also any other edge that met or crossed it there). A selected edge that takes no fillet (its faces meet
+  smoothly along it) fails the step by name, where it was left out without a word.
+- **An amended fillet or chamfer moves to the body it names now:** when one step had changed both bodies, an amend from
+  `{all: <step>}` of one to `{all: <step>}` of the other showed the first body's shape until the design was reopened.
+- **A rebind to an edge of a surface body is refused** for a fillet or chamfer, as the direct call is, and a saved design
+  that has one shows a failed step.
+- **`surface.chamfer` beside a cone** takes its first distance along the face that faces up most, as elsewhere; a
+  wide cone could swap the two.
+- **UI:** Chamfer in SOLID › MODIFY and an edge's right-click menu opens its dialog (Chamfer Type, its sizes, Flip) with a
+  live preview; Edit Feature, the timeline and replays show it.
+- **Tests:** upstream's oracle cases `08-chamfer`, `34-chamfer-then-fillet` and `95-plate-rounded-top-chamfer` at 1e-6,
+  `tests/chamfer.test.ts`, `tests/blend-edges.test.ts`, `tests/ui-chamfer.test.ts`, the recorded sessions `chamfer`,
+  `chamfer-changed-edges` and `blend-edges`, and a step in the `solid-modeling` demo. Eight more BenchCAD cases: four in the core set (a clevis pin and a circlip that get a chamfer, a hexagonal
+  nut whose bore widens under one, a turnbuckle that loses one) and four optional. Every body matches BenchCAD's STEP file
+  within 1e-8 relative. No case has two different distances: BenchCAD's files for those contradict their
+  instructions (`tests/fixtures/benchcad/selection.md`).
+- **The BenchCAD checks** name a face by the step that made its body also where a fillet or chamfer follows with no
+  boolean between; they had reported such faces as lost.
+
 ## Unreleased: the T3 Code UI stack and themes (stages T0 to T5) (2026-12-21)
 
 Stages **T0** to **T5** of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, a new plan with the owner's decisions of

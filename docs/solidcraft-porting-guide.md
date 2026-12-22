@@ -411,7 +411,9 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   where rounds meet is `<filletStep>:blend(<cornerRole>)` after its corner (upstream names it after one of the edges
   it joins, with the others as aliases; NuoCAD has no aliases). A face the history does not explain is `face:<k>`, which
   references refuse. The round's role is qualified by the fillet's step, so a later boolean keeps it as it is. Faces,
-  edges and corners of a `solid.fillet` step are references as an extrude's are. Upstream's `inner:<face>` (a shell's
+  edges and corners of a `solid.fillet` step are references as an extrude's are. **A chamfer** (2026-12-22;
+  `GeometryKernel.chamfer`, `BRepFilletAPI_MakeChamfer`) names its bevels and corner patches the same way, and gives
+  every edge of a picked edge's tangent chain a bevel named after that edge. Upstream's `inner:<face>` (a shell's
   inner wall) waits for shell.
 - **No geometric fallback, measured.** A reference whose role does not exist on the producer at
   call time is refused with `UnresolvedReference` and the list of roles that do exist (nothing is
@@ -581,7 +583,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, through_all, to, to_offset, distance2, through_all2, taper, taper2, operation, targets}` |
 | `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolveProfiles`: OCCT's `BRepPrimAPI_MakeRevol`, the axis read again on every replay) + `boolean` for join/cut/intersect | `op solid.revolve {sketch, profiles, axis, angle, angle2, direction: symmetric, to, operation, targets, touching, name}` (surfaces plan, slice T3) |
 | `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}` |
-| `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges, distance, distance2 | angle}` |
+| `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges: refs, distance, distance2 \| angle, flip}`; the first face (`distance`'s) faces up most (+Z), once per tangent chain, and the first by role where both lean alike (`src/kernel/chamferSides.ts`) |
 | `Box` | `solid.box` (`features.rs`) | `box_solid` (`primitive`) | `op solid.box` |
 | `Cylinder` | `solid.cylinder` (`features.rs`) | `cylinder` (`primitive`) | `op solid.cylinder` |
 | `Sphere` | `solid.sphere` (`features.rs`) | `sphere` (`primitive`) | `op solid.sphere` |

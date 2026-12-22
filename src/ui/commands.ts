@@ -109,6 +109,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.edit",
   "solid.extrude",
   "solid.fillet",
+  "solid.chamfer",
   "solid.combine",
   "solid.remove",
   "solid.emboss",

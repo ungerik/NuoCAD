@@ -5112,13 +5112,14 @@ describe("replay edge cases found in review", () => {
       { rev: 1, t: 0, kind: "camera", camera: { target: [0, 0], yaw: "x" } },
       { rev: 1, t: 0, kind: "dialog", dialog: { kind: "fillet" } },
       { rev: 1, t: 0, kind: "dialog", dialog: { kind: "chamfer" } },
+      { rev: 1, t: 0, kind: "dialog", dialog: { kind: "nonsense" } },
       { rev: 1, t: 0, kind: "selection", selection: [{ kind: "nonsense" }] },
       { rev: 1, t: 0, kind: "teleport" },
       mid,
     ] as never);
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual([good, mid]);
-    expect(dialogFields({ kind: "chamfer" } as never)).toEqual([]);
+    expect(dialogFields({ kind: "nonsense" } as never)).toEqual([]);
   });
 
   // Value: protects=recorded vertex, origin and axis selections and the Redefine and Intersect dialogs survive a save and
@@ -5154,6 +5155,17 @@ describe("replay edge cases found in review", () => {
     const r = parseTrack(text, { first: "op-a", revision: 1 });
     expect(r.ok && r.events).toEqual([ev]);
     expect(dialogFields(dialog)).toEqual([["Distance", "2 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Flip", "yes"], ["Chain", "off"], ["Curves", "2"]]);
+  });
+
+  it("keeps a recorded Chamfer dialog of each type, and skips one it cannot draw", async () => {
+    const { parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const dialog = { kind: "chamfer", edges: [{ body: "Box", index: 0, ref: { step: "E1", role: "a|b" }, label: "a|b" }], size: "equal", distance: "1 mm", distance2: "2 mm", angle: "45 deg", flip: false } as const;
+    const ev = (d: object) => ({ rev: 1, t: 0, kind: "dialog", dialog: d });
+    const good = [ev(dialog), ev({ ...dialog, size: "two", flip: true }), ev({ ...dialog, size: "angle" }), ev({ ...dialog, edges: [], all: "E1" })];
+    const bad = [ev({ ...dialog, size: "round" }), ev({ ...dialog, distance2: 2 }), ev({ ...dialog, flip: "yes" }), ev({ ...dialog, edges: [{ label: 1 }] })];
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-12-22T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [...good, ...bad] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual(good);
   });
 
   // Value: protects=a recorded Move/Copy dialog survives a save and reopen in the states a person leaves it in (as Move

@@ -22,6 +22,7 @@ type HandField = FieldKind | ((params: Record<string, unknown>) => FieldKind);
 export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandField>>>> = {
   "solid.extrude": { distance: "length", distance2: "length", to_offset: "length", taper: "angle", taper2: "angle" },
   "solid.fillet": { radius: "length" },
+  "solid.chamfer": { distance: "length", distance2: "length", angle: "angle" },
   "solid.hole": { diameter: "length", head_gap: "length", depth: "length", tip_angle: "angle", cb_diameter: "length", cb_depth: "length", cs_diameter: "length", cs_angle: "angle", head_clearance: "length", thread_depth: "length" },
   "surface.thicken": { thickness: "length" },
   "surface.extrude": { distance: "length" },

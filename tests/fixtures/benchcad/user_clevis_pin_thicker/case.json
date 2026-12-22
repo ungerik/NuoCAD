@@ -1,0 +1,10 @@
+{
+  "record_id": "user_clevis_pin_thicker",
+  "family": "clevis_pin",
+  "standard": "ISO 2340",
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "Thicken the pin radius from 2.5 to 4.",
+  "iou": 0.5675675675675675,
+  "edit_from": 4
+}

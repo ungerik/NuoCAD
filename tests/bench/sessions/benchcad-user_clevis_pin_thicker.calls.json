@@ -1,0 +1,10 @@
+{
+  "description": "BenchCAD's user_clevis_pin_thicker: a clevis pin; the edit makes it thicker. The reference is tests/fixtures/benchcad/user_clevis_pin_thicker/; the edit starts at call 4.",
+  "calls": [
+    {"intent": "the pin's section (BenchCAD's cylinder is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -50], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Section"}}},
+    {"intent": "radius 2.5", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 2.5}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pin", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 100, "name": "Pin"}}},
+    {"intent": "a radius of 4", "call": {"op": "amend", "stepId": "$1", "params": {"radius": 4}}}
+  ]
+}

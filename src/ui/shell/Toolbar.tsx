@@ -28,6 +28,7 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   createSketch: "sketch.create",
   extrude: "solid.extrude",
   fillet: "solid.fillet",
+  chamfer: "solid.chamfer",
   combine: "solid.combine",
   emboss: "solid.emboss",
   engrave: "solid.engrave",

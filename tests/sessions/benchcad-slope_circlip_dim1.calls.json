@@ -1,0 +1,13 @@
+{
+  "description": "BenchCAD's slope_circlip_dim1: a circlip; the edit bevels the whole outline of its top, 0.5 mm wide at 45 degrees. The reference is tests/fixtures/benchcad/slope_circlip_dim1/; the edit starts at call 7.",
+  "calls": [
+    {"intent": "the ring's outline", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Outline"}}},
+    {"intent": "the outside", "call": {"op": "sketch.edit", "command": "sketch.arc.three_point", "params": {"start": [15.9748, 5.0368], "through": [-16.75, 0], "end": [15.9748, -5.0368]}}},
+    {"intent": "one end of the gap", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[15.9748, -5.0368], [9.5372, -3.0071]]}}},
+    {"intent": "the inside", "call": {"op": "sketch.edit", "command": "sketch.arc.three_point", "params": {"start": [9.5372, -3.0071], "through": [-10, 0], "end": [9.5372, 3.0071]}}},
+    {"intent": "the other end of the gap", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[9.5372, 3.0071], [15.9748, 5.0368]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the ring", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 1.2, "name": "Circlip"}}},
+    {"intent": "the top's whole outline", "call": {"op": "execute", "id": "solid.chamfer", "params": {"edges": [{"step": "$6", "role": "side:a1|top"}, {"step": "$6", "role": "side:l1|top"}, {"step": "$6", "role": "side:a2|top"}, {"step": "$6", "role": "side:l2|top"}], "distance": 0.5, "angle": 45}}}
+  ]
+}

@@ -9,6 +9,7 @@
 
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { CHAMFER_TYPES } from "./dialogs/calls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -102,6 +103,14 @@ export function dialogFields(d: Dialog): [string, string][] {
       ];
     case "fillet":
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
+    case "chamfer":
+      return [
+        ["Chamfer Type", CHAMFER_TYPES[d.size]],
+        ["Distance", d.distance],
+        ...(d.size === "two" ? ([["Distance 2", d.distance2]] as [string, string][]) : d.size === "angle" ? ([["Angle", d.angle]] as [string, string][]) : []),
+        ...(d.size !== "equal" && d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
+        ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"],
+      ];
     case "measure":
       return [["Items", String(d.items.length)]];
     case "engrave":
@@ -215,6 +224,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   createSketch: "Create Sketch",
   extrude: "Extrude",
   fillet: "Fillet",
+  chamfer: "Chamfer",
   combine: "Combine",
   emboss: "Emboss",
   engrave: "Engrave",
@@ -368,6 +378,10 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+    case "chamfer":
+      return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
+        && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean"
+        && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "hole":
       return (d["placement"] === "point" || d["placement"] === "sketch")
         && (d["position"] === null || (Array.isArray(d["position"]) && d["position"].length === 3 && d["position"].every(num)))

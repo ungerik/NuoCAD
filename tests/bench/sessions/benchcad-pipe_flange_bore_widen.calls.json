@@ -1,0 +1,10 @@
+{
+  "description": "BenchCAD's pipe_flange_bore_widen: a flange's plate; the edit bores it. The reference is tests/fixtures/benchcad/pipe_flange_bore_widen/; the edit starts at call 4.",
+  "calls": [
+    {"intent": "the plate's outline (BenchCAD's box is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -13.35], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "187.3 x 197.1", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-93.65, -98.55], "p1": [93.65, 98.55]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 26.7, "name": "Flange"}}},
+    {"intent": "a bore of radius 35, through", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [0, 0, 13.35], "diameter": 70}}}
+  ]
+}

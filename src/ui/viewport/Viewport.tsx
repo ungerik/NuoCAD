@@ -154,7 +154,7 @@ function pickInput(): PickInput | null {
   const kinds: Sel["kind"][] =
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "face"]
     : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
-    : s.dialog?.kind === "fillet" ? ["edge"]
+    : s.dialog?.kind === "fillet" || s.dialog?.kind === "chamfer" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
@@ -220,12 +220,13 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     }
     return;
   }
-  if (d?.kind === "fillet") {
+  if (d?.kind === "fillet" || d?.kind === "chamfer") {
     if (p?.sel.kind !== "edge") return;
     const sel = p.sel;
     const view = s.snapshot?.bodies.find((b) => b.name === sel.body)?.edges[sel.index];
-    if (!view?.ref) return s.say("Fillet: this edge has no stable reference yet (a fillet's own edges are not referencable in the pilot)", true);
+    if (!view?.ref) return s.say(`${d.kind === "fillet" ? "Fillet" : "Chamfer"}: this edge has no stable reference yet (its step does not name it by a role)`, true);
     const ref = view.ref;
+    if (ref.step === d.editing) return s.say(`${d.kind === "fillet" ? "Fillet" : "Chamfer"}: this edge was made by the step being edited`, true);
     const same = (e: EdgePick) => picksEdge(e, ref);
     const edges = d.edges.some(same) ? d.edges.filter((e) => !same(e)) : [...d.edges, { body: sel.body, index: sel.index, ref, label: view.label }];
     s.patchDialog({ edges });
@@ -541,7 +542,7 @@ export function Viewport() {
       if (!f) return [];
       return bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref?.step === f.step && x.ref.role === f.role ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
     }
-    if (dialog?.kind !== "fillet") return [];
+    if (dialog?.kind !== "fillet" && dialog?.kind !== "chamfer") return [];
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
       b.edges.forEach((e, k) => {
@@ -937,7 +938,7 @@ export function Viewport() {
     } else if (p?.sel.kind === "edge") {
       items = [
         { label: "Fillet", icon: "fillet", key: "F", run: () => void start("solid.fillet") },
-        ...(SHOW_UNPORTED ? [{ label: "Chamfer", icon: "chamfer", unported: unported().control }] : []),
+        { label: "Chamfer", icon: "chamfer", run: () => void start("solid.chamfer") },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",

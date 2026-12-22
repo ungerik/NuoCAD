@@ -1,5 +1,5 @@
 // CadOps: sketch.create, the sketch editing commands (sketchops.ts: drawing, constraints, dimensions, delete),
-// sketch.finish and sketch.cancel, solid.extrude (with profile picks, and join/cut/intersect), solid.fillet, solid.combine,
+// sketch.finish and sketch.cancel, solid.extrude (with profile picks, and join/cut/intersect), solid.fillet, solid.chamfer, solid.combine,
 // solid.emboss and inspect.measure, the display reads and live
 // preview the UI runtime uses, plus the log-level verbs every mutation needs (amend, retract,
 // resolve, undo, redo, get_state, get_operation) and the generic execute(id, params). Every mutation
@@ -33,7 +33,7 @@ import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/in
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -57,7 +57,8 @@ import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
 import { cornerSide, networkEntries, surfaceShapeParamsError } from "./surfaceshape.js";
-import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { chamferSize, type SolidChamferParams } from "./chamfer.js";
+import { EDGE_BLENDS, isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
@@ -734,6 +735,7 @@ export interface CadOps {
   readonly solid: {
     extrude(params: ExtrudeParams, meta: Meta): Result<OpResult>;
     fillet(params: { edges: EntityRef[] | { all: string }; radius: Expr }, meta: Meta): Result<OpResult>;
+    chamfer(params: SolidChamferParams, meta: Meta): Result<OpResult>;
     hole(params: HoleParams, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
@@ -908,6 +910,7 @@ const KEYS = {
   "sketch.solve": ["sketch"],
   "solid.extrude": ["sketch", "distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
+  "solid.chamfer": ["edges", "distance", "distance2", "angle", "flip", "tangent_chain"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
   "solid.remove": ["bodies"],
   "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "face", "offset_x", "offset_y", "angle"],
@@ -1538,6 +1541,24 @@ export class PilotCadOps implements CadOps {
         const refused = this.filletRefsError("solid.fillet", params.edges);
         if (refused) return fail(refused);
         return this.appendOp("solid.fillet", { edges: params.edges, radius: params.radius }, meta, this.mintStep(), this.filletDecision(params.edges));
+      })),
+    /**
+     * Upstream solid.chamfer: a flat bevel on a solid's edges, each with its tangent chain. `distance` alone goes back
+     * from the edge along both faces; with `distance2` it is along the first face and distance2 along the second; with
+     * `angle` the bevel leaves the first face at that angle. The first face is the one that faces up most, the other with
+     * `flip` (kernel/chamferSides.ts).
+     */
+    chamfer: (params: SolidChamferParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.chamfer", params, meta, () => this.expressed("solid.chamfer", params, meta, (params, meta) => {
+        const id = "solid.chamfer";
+        const bad = paramsError(id, params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+        const refused = this.filletRefsError(id, params.edges);
+        if (refused) return fail(refused);
+        const p: Record<string, unknown> = { edges: params.edges, distance: params.distance };
+        for (const k of ["distance2", "angle", "flip", "tangent_chain"] as const) if (params[k] !== undefined) p[k] = params[k];
+        return this.appendOp(id, p, meta, this.mintStep(), this.filletDecision(params.edges));
       })),
     /**
      * Upstream solid.combine: the target body joined with, cut by, or intersected with the tool bodies. The tools are
@@ -3623,7 +3644,10 @@ export class PilotCadOps implements CadOps {
       const before = { steps: this.folded.steps, state: this.state };
       const sources = [...this.state.bodies].map(([name, b]) => ({ name, maker: b.maker, step: b.step, component: b.component }));
       const fresh = new Map<string, string>();
-      for (const s of landing) fresh.set(s.stepId, this.mintStep());
+      // The copied steps' ids sort as the ids they stand for: roles hold step ids, and where a chamfer's two faces tie, the
+      // face whose role sorts first takes the first distance, in the copy as in the original.
+      const minted = landing.map(() => this.mintStep()).sort();
+      [...landing].sort((a, b) => (a.stepId < b.stepId ? -1 : 1)).forEach((s, k) => fresh.set(s.stepId, minted[k]!));
       // Body names: each body made in the copy (including consumed intermediates whose name is now taken elsewhere) gets
       // a name no body has.
       const taken = new Set(this.state.bodies.keys());
@@ -4915,6 +4939,7 @@ export class PilotCadOps implements CadOps {
       case "sketch.edit": return this.sketch.edit(params as { sketch: string }, meta);
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
+      case "solid.chamfer": return this.solid.chamfer(params as unknown as SolidChamferParams, meta);
       case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
       case "solid.remove": return this.solid.remove(params as { bodies: string[] }, meta);
       case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
@@ -5282,14 +5307,18 @@ export class PilotCadOps implements CadOps {
       const entry = entryOf(meta);
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
-      if ("rebind" in choice && (linked || onFace || onTo)) {
+      // So is a fillet's or chamfer's to a body that is a surface where the step stands (a later step may close or open it).
+      const blend = owner !== undefined && EDGE_BLENDS.has(owner.command);
+      if ("rebind" in choice && (linked || onFace || onTo || blend)) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
           const r = this.appendEntry(entry, meta, c.ownerStep);
           if (!r.ok) return r;
           const after = this.draft.state.steps.find((x) => x.stepId === c.ownerStep);
-          if (after && after.status !== "ok" && after.status !== "conflict") return fail(sketchRefused("resolve", `rebound there, ${after.command} ${after.stepId} would ${after.status === "skipped" ? "be skipped" : "fail"}${after.error ? `: ${after.error}` : ""}`));
+          if (blend) {
+            if (after?.error?.includes(OPEN_BODY)) return fail(badParams("resolve", "/choice/rebind", `an edge of a solid: where step ${owner.stepId} stands, ${OPEN_BODY}`, choice.rebind));
+          } else if (after && after.status !== "ok" && after.status !== "conflict") return fail(sketchRefused("resolve", `rebound there, ${after.command} ${after.stepId} would ${after.status === "skipped" ? "be skipped" : "fail"}${after.error ? `: ${after.error}` : ""}`));
         } finally {
           this.draft = outer;
         }
@@ -6361,7 +6390,7 @@ export class PilotCadOps implements CadOps {
    *  (recordedPicks), so the matching can follow it; any other reference as it is. */
   private meantRef(s: FoldedStep, ref: EntityRef): EntityRef {
     if (ref.role !== undefined || ref.index === undefined) return ref;
-    const picks = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
+    const picks = EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null;
     const meant = picks && !picks.all ? (recordedPicks(s) as EntityRef[] | undefined) : undefined;
     const i = picks && meant ? picks.refs.findIndex((r) => r.step === ref.step && r.index === ref.index && r.role === undefined) : -1;
     const role = i >= 0 ? meant![i]?.role : undefined;
@@ -7178,6 +7207,7 @@ export class PilotCadOps implements CadOps {
         return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
       }
       case "solid.fillet":
+      case "solid.chamfer":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "solid.pipe": {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
@@ -8209,7 +8239,7 @@ export class PilotCadOps implements CadOps {
     if (command === "sketch.toggle_driven" && params["driven"] === null) return badParams("amend", "/driven", "true or false: a driven switch records the value it set", null);
     // Edges sent back as they are (Edit Fillet always sends them) were checked when they landed; a rebind may answer them.
     // Changed edges are checked by what they mean: a pick the step already had by its rebind or its recorded edge.
-    if (command === "solid.fillet" && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
+    if (EDGE_BLENDS.has(command) && "edges" in params && canonical(params["edges"] ?? null) !== canonical(current["edges"] ?? null)) {
       const parsed = parseFilletEdges(params["edges"]);
       // The cap first: the meaning of each pick is looked up for every pick sent.
       if (parsed && parsed.refs.length > MAX_FILLET_REFS) return badParams("amend", "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
@@ -8219,7 +8249,7 @@ export class PilotCadOps implements CadOps {
       if (refused) return refused;
       // A fillet may not build on itself, or on a step that builds on it.
       const loop = parseFilletEdges(meant)!.refs.find((r) => r.step === stepId || this.dependsOn(r.step, stepId));
-      if (loop) return badParams("amend", "/edges", `a step that does not depend on ${stepId} (the fillet would build on itself)`, loop);
+      if (loop) return badParams("amend", "/edges", `a step that does not depend on ${stepId} (the ${command === "solid.fillet" ? "fillet" : "chamfer"} would build on itself)`, loop);
     }
     return null;
   }
@@ -8249,11 +8279,14 @@ export class PilotCadOps implements CadOps {
     const parsed = parseFilletEdges(edges);
     if (!parsed) return badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", edges);
     if (parsed.refs.length > MAX_FILLET_REFS) return badParams(id, "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
-    if (new Set(parsed.refs.map((r) => r.step)).size !== 1) return badParams(id, "/edges", "edges of one body (one producing step)", edges);
     for (const ref of parsed.refs) {
       const refused = this.edgeRefError(id, "/edges", ref, parsed.all);
       if (refused) return refused;
     }
+    // Several steps may name edges of one body (an extrude its own, a chamfer on it the ones it made).
+    const first = parsed.refs[0]!;
+    const away = parsed.refs.find((r) => r.step !== first.step && !this.sameBodySteps(first.step, r.step));
+    if (away) return badParams(id, "/edges", "edges of one body", edges);
     // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
     // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
     const target = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)?.bodyName;
@@ -8262,19 +8295,33 @@ export class PilotCadOps implements CadOps {
       return badParams(id, "/edges", `edges of a solid body: ${target} is a mesh body (mesh bodies have no edges); mesh.convert makes a solid of a closed one`, edges);
     }
     if (body && !this.replayer.measure(body.body).closed) {
-      return badParams(id, "/edges", `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet is not ported)`, edges);
+      return badParams(id, "/edges", `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet and surface.chamfer work where two surfaces meet)`, edges);
+    }
+    const producer = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step);
+    if (id === "solid.chamfer" && parsed.all && producer?.bodies) {
+      return badParams(id, "/edges", `the edges to chamfer: step ${producer.stepId} changed ${producer.bodies.length} bodies (${producer.bodies.map((b) => b.name).join(", ")}), and {all: <step>} names one`, edges);
     }
     // Each edge once: a role and an index may name the same edge, so compare the edges they resolve to.
     if (!parsed.all) {
-      const edgesOf = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)!.topology!.edges;
-      const seen = new Set<number>();
+      const seen = new Set<string>();
       for (const ref of parsed.refs) {
-        const edge = edgesOf.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))!;
-        if (seen.has(edge.index)) return badParams(id, "/edges", "each edge once", ref);
-        seen.add(edge.index);
+        const edge = this.edgesOf(ref.step)!.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))!;
+        const key = `${ref.step} ${edge.index}`;
+        if (seen.has(key)) return badParams(id, "/edges", "each edge once", ref);
+        seen.add(key);
       }
     }
     return null;
+  }
+
+  /** Whether two steps built or changed the same body (one of the bodies, for a step that changed several). */
+  private sameBodySteps(a: string, b: string): boolean {
+    const bodiesOf = (id: string) => {
+      const s = this.state.steps.find((x) => x.stepId === id);
+      return s?.bodies?.map((x) => x.name) ?? (s?.bodyName !== undefined ? [s.bodyName] : []);
+    };
+    const names = bodiesOf(a);
+    return bodiesOf(b).some((n) => names.includes(n));
   }
 
   /** A reference a fillet or a rebind may use: an extrude's role or index, or (for {all}) any step that built a body. */
@@ -8361,8 +8408,8 @@ export class PilotCadOps implements CadOps {
       if (key === c.conflictKey) continue;
       const res = this.folded.resolutions.get(key);
       const step = res && "rebind" in res ? res.rebind.step : ref.step;
-      if (onPath.has(step) && step !== target) {
-        return badParams("resolve", "/choice/rebind/step", `the body the fillet's other edges are on (step ${step})`, target);
+      if (onPath.has(step) && step !== target && !this.sameBodySteps(step, target)) {
+        return badParams("resolve", "/choice/rebind/step", `the body the ${owner?.command === "solid.chamfer" ? "chamfer" : "fillet"}'s other edges are on (step ${step})`, target);
       }
     }
     return null;
@@ -9014,7 +9061,7 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -9191,6 +9238,11 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
   },
   "surface.chamfer": {
     body_name: "absent: `name` names the body trim none makes (a feature has no name of its own in NuoCAD)",
+  },
+  "solid.chamfer": {
+    body: "absent: `edges` names the edges by reference ({step, role}), which says the body (upstream's body and points are picks)",
+    name: "absent: a chamfer changes a body and does not name one (a feature has no name of its own in NuoCAD)",
+    radius: "absent: a chamfer is sized by distance, with distance2 or angle; solid.fillet takes a radius",
   },
   "solid.hole": {
     far: "absent: a far-side counterbore or countersink seat is not ported yet",
@@ -9503,6 +9555,13 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     }
     case "solid.fillet":
       return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
+    case "solid.chamfer": {
+      const long = positiveLength(id, p, "distance") ?? (p["distance2"] === undefined ? null : positiveLength(id, p, "distance2"));
+      if (long) return long;
+      const size = chamferSize(p);
+      if (!size.ok) return badParams(id, size.pointer, size.expected, brief(size.value));
+      return parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]);
+    }
     case "surface.extrude":
       return (
         optionalString(id, p, "sketch") ??
@@ -9808,7 +9867,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   if (texts.length) return null;
   const bad = paramsError(id as KeyedCommand, params);
   if (bad) return bad.what;
-  const refs = id === "solid.fillet" ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
+  const refs = EDGE_BLENDS.has(id) ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
   return refs > MAX_FILLET_REFS ? `${id}: at most ${MAX_FILLET_REFS} references, not ${refs}` : null;
 }
 
@@ -10178,8 +10237,8 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
  *  pick a rebind answers stands for the rebound edge. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
   const regions = s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.sweep" || s.command === "surface.extrude" || REVOLVES.has(s.command) || SWEEPS.has(s.command);
-  const picks = regions ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
-  const refs = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
+  const picks = regions ? s.decided?.["profiles"] : EDGE_BLENDS.has(s.command) ? s.decided?.["edges"] : undefined;
+  const refs = EDGE_BLENDS.has(s.command) ? parseFilletEdges(s.params["edges"]) : null;
   const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
   if (!refs || refs.all || !resolutions) return recorded;
   let rebound = false;

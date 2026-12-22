@@ -30,7 +30,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -168,6 +168,8 @@ export function disabledReason(id: string): string | null {
     // further placement of a body (step A1) is not a body of its own to combine.
     case "solid.fillet":
       return s.snapshot?.bodies.length ? null : "no body to fillet yet";
+    case "solid.chamfer":
+      return s.snapshot?.bodies.length ? null : "no body to chamfer yet";
     case "solid.combine":
       return (s.snapshot?.bodies.filter((b) => b.placement === undefined).length ?? 0) >= 2 ? null : "combine needs two bodies";
     case "solid.remove":
@@ -361,6 +363,11 @@ export async function start(id: string): Promise<void> {
       if (sketching) await finishSketch();
       const edges = preselectedEdges();
       s.openDialog({ kind: "fillet", edges, radius: "2 mm" }, true);
+      return;
+    }
+    case "solid.chamfer": {
+      if (sketching) await finishSketch();
+      s.openDialog({ kind: "chamfer", edges: preselectedEdges(), size: "equal", distance: "1 mm", distance2: "1 mm", angle: "45 deg", flip: false }, true);
       return;
     }
     case "solid.emboss": {
@@ -723,7 +730,7 @@ export async function start(id: string): Promise<void> {
   }
 }
 
-/** Selected edges that carry a reference become the fillet's input (dialogs.rs:740-790). */
+/** Selected edges that carry a reference become the fillet's or chamfer's input (dialogs.rs:740-790). */
 function preselectedEdges(): EdgePick[] {
   const s = useStore.getState();
   const out: EdgePick[] = [];

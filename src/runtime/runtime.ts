@@ -16,6 +16,7 @@ import { checkCommand, describeCommand, listCommandSummaries, registryCount } fr
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
 import type { StepResult } from "../ops/replay.js";
+import { EDGE_BLENDS } from "../ops/edgeRefs.js";
 import type { Look } from "../ops/appearance.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
@@ -291,11 +292,11 @@ export class CadRuntime {
         const e = list?.[req.upTo - 1];
         if (!rp || !e || !(req.fraction > 0 && req.fraction <= 1)) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "a running replay, an entry of its history and a fraction in (0, 1]", [req.history, req.upTo, req.fraction]) };
         const call = growCall(e, req.fraction);
-        if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude or fillet entry", e.kind === "op" ? e.command : e.kind) };
+        if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude, fillet or chamfer entry", e.kind === "op" ? e.command : e.kind) };
         const before = rp.player.at(list!, req.upTo - 1);
         const stepComp = e.kind === "op" ? (e.component ?? ROOT_COMPONENT) : ROOT_COMPONENT;
         before.setActiveComponent(stepComp);
-        const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
+        const r = this.guard(() => before.preview((m) => (call.op === "execute" ? before.execute(call.id, call.params, m) : call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false, r.value.placements);
         return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: placedSketches(r.value.sketches, r.value.placements), bodies, meshes } };
@@ -382,10 +383,12 @@ export class CadRuntime {
     // whichever body is current (a join or a combine names the faces of every body it took in). A step that changed
     // several bodies (a cut across two) names each body's faces and edges in its part of its topology.
     const builtBy = new Map<string, StepResult>();
+    // The fillets and chamfers of each body since then: they name the edges they made.
+    const blends = new Map<string, NamedStep[]>();
     for (const s of replaySteps(this.viewFor(session))) {
+      if (EDGE_BLENDS.has(s.command) && s.status === "ok" && s.topology && s.bodyName !== undefined) blends.set(s.bodyName, [...(blends.get(s.bodyName) ?? []), { step: s.stepId, topology: s.topology }]);
       if (!NAMING_COMMANDS.has(s.command) || s.status !== "ok" || !s.topology) continue;
-      if (s.bodyName !== undefined) builtBy.set(s.bodyName, s);
-      for (const x of s.bodies ?? []) builtBy.set(x.name, s);
+      for (const name of [...(s.bodyName !== undefined ? [s.bodyName] : []), ...(s.bodies ?? []).map((x) => x.name)]) builtBy.set(name, s), blends.delete(name);
     }
     const meshes: Record<string, DisplayTessellation> = {};
     const ids = new Set<string>();
@@ -393,7 +396,7 @@ export class CadRuntime {
       const own = this.meshOf(b.body);
       const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
-      const { faces, edges, vertices } = this.refsOf(b, own.mesh, extrude?.stepId, topology, commit);
+      const { faces, edges, vertices } = this.refsOf(b, own.mesh, extrude?.stepId, topology, blends.get(b.name) ?? [], commit);
       // A component's body once per place it stands in the world (step A1): the mesh and the points a pick reads moved
       // there; what a pick names (the body, its faces and edges) is the same in every place.
       const worlds = (b.component !== undefined ? placements.bodies.get(b.component) : undefined) ?? [IDENTITY_MAT];
@@ -416,11 +419,11 @@ export class CadRuntime {
    *  to its extrude's costs tens of ms on every snapshot and preview otherwise). Only a committed snapshot stores them:
    *  a preview matches against the committed extrude's topology, which the step it previews may change, and its commit
    *  reuses the preview's Body. */
-  private refsOf(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
+  private refsOf(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[], commit: boolean): { faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] } {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
-    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology), vertices: vertexRefs(b, extrudeStep, topology) };
+    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology, blends), vertices: vertexRefs(b, extrudeStep, topology) };
     if (commit) this.refs.set(b.body, refs);
     return refs;
   }
@@ -470,12 +473,15 @@ export class CadRuntime {
   }
 }
 
-/** An extrude or fillet entry's call at `fraction` of its distance or radius (how it grows in a replay), or null. */
-export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "solid.extrude" | "solid.fillet" }> | null {
+/** An extrude, fillet or chamfer entry's call at `fraction` of its size (how it grows in a replay), or null: a chamfer's
+ *  two distances shrink alike and its angle stays, so the bevel keeps its slope. */
+export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "solid.extrude" | "solid.fillet" | "execute" }> | null {
   if (e.kind !== "op") return null;
   const p = e.params as Record<string, unknown>;
   if (e.command === "solid.extrude" && typeof p["distance"] === "number") return { op: "solid.extrude", params: { ...(p as Extract<OpCall, { op: "solid.extrude" }>["params"]), distance: p["distance"] * fraction } };
   if (e.command === "solid.fillet" && typeof p["radius"] === "number") return { op: "solid.fillet", params: { ...(p as Extract<OpCall, { op: "solid.fillet" }>["params"]), radius: p["radius"] * fraction } };
+  if (e.command === "solid.chamfer" && typeof p["distance"] === "number" && (p["distance2"] === undefined || typeof p["distance2"] === "number"))
+    return { op: "execute", id: "solid.chamfer", params: { ...p, distance: p["distance"] * fraction, ...(typeof p["distance2"] === "number" ? { distance2: p["distance2"] * fraction } : {}) } };
   return null;
 }
 
@@ -518,17 +524,30 @@ function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly 
 
 /**
  * Edge `k` of the current body refers to the extrude edge whose midpoint lies on it: the rule the replayer uses to find
- * a role on a later (filleted) body. An edge the extrude did not make (a fillet's own edge) has no stable reference yet.
+ * a role on a later (filleted) body. After fillets and chamfers (`blends`, in order) an edge is named by the first step
+ * that made it under the role it has now, so an edge a blend made is that blend's; any other has no stable reference yet.
  */
-function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined): PickRef[] {
+function edgeRefs(b: DisplayBody, mesh: DisplayTessellation, extrudeStep: string | undefined, topology: Topology | undefined, blends: readonly NamedStep[]): PickRef[] {
   return mesh.edges.map((e, k) => {
     const label = `${b.name} · edge ${k + 1}`;
     if (!extrudeStep || !topology) return { ref: null, label };
     const own = extrudeStep === b.step ? topology.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
     // A curved edge's mesh is a chord polyline within the display tolerance of it.
-    const found = own ?? topology.edges.find((t) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * MESH_TOLERANCE));
+    const lies = (t: { midpoint: Vec3 }) => onPolyline(t.midpoint, mesh.lines, e.start, e.count, 2 * MESH_TOLERANCE);
+    const now = blends.length ? b.topology?.edges.find((t) => near(t.midpoint, e.midpoint, 1e-6)) : undefined;
+    if (now) {
+      const by = [{ step: extrudeStep, topology }, ...blends].find((s) => s.topology.edges.some((t) => t.role === now.role && lies(t)));
+      if (by) return { ref: { step: by.step, role: now.role }, label };
+    }
+    const found = own ?? topology.edges.find(lies);
     return found ? { ref: { step: extrudeStep, role: found.role }, label } : { ref: null, label };
   });
+}
+
+/** A step and what it named on a body. */
+interface NamedStep {
+  readonly step: string;
+  readonly topology: Topology;
 }
 
 /** The body's corners: each the extrude vertex at its place (named by the faces that meet there), or none for a corner

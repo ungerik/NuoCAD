@@ -575,6 +575,46 @@ export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | str
   return { op: "solid.fillet", params: { edges, radius } };
 }
 
+/** Chamfer Type's choices, as upstream names them. */
+export const CHAMFER_TYPES: Readonly<Record<Extract<Dialog, { kind: "chamfer" }>["size"], string>> = { equal: "Equal Distance", two: "Two Distances", angle: "Distance and Angle" };
+
+/** The Chamfer dialog's call: the sizes its type shows, and Flip where the two faces differ. An edit clears the ones the
+ *  type does not use, so a change of type leaves no second size behind. */
+export function chamferCall(d: Extract<Dialog, { kind: "chamfer" }>): OpCall | string {
+  const positive = (v: number | string | null): v is number | string => v !== null && !(typeof v === "number" && v <= 0);
+  const distance = valueOrExpr(d.distance, parseLength);
+  if (!positive(distance)) return `Distance must be a positive length such as 1 or 1 mm${OR_EXPR}`;
+  const sizes: Record<string, unknown> = { distance };
+  if (d.size === "two") {
+    const second = valueOrExpr(d.distance2, parseLength);
+    if (!positive(second)) return `Distance 2 must be a positive length such as 1 or 1 mm${OR_EXPR}`;
+    sizes["distance2"] = second;
+  }
+  if (d.size === "angle") {
+    const angle = valueOrExpr(d.angle, parseAngle);
+    if (!positive(angle) || (typeof angle === "number" && angle >= 180)) return `Angle must be more than 0 and less than 180 degrees, such as 45 or 45 deg${OR_EXPR}`;
+    sizes["angle"] = angle;
+  }
+  if (d.size !== "equal" && d.flip) sizes["flip"] = true;
+  if (d.all === undefined && !d.edges.length) return "select edges first";
+  // An {all} chamfer's edges left alone go back as {all}, as a fillet's.
+  const edges = d.all !== undefined ? { all: d.all } : d.edges.map((e) => e.ref);
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, distance2: null, angle: null, flip: null, ...sizes } };
+  return { op: "execute", id: "solid.chamfer", params: { edges, ...sizes } };
+}
+
+/** The Chamfer dialog's sizes for a stored `solid.chamfer` step's params (Edit Feature). */
+export function chamferFields(p: Readonly<Record<string, unknown>>): Pick<Extract<Dialog, { kind: "chamfer" }>, "size" | "distance" | "distance2" | "angle" | "flip"> {
+  const has = (k: string) => p[k] !== undefined && p[k] !== null;
+  return {
+    size: has("distance2") ? "two" : has("angle") ? "angle" : "equal",
+    distance: fieldText(p["distance"], "mm"),
+    distance2: fieldText(p["distance2"], "mm", "1 mm"),
+    angle: fieldText(p["angle"], "deg", "45 deg"),
+    flip: p["flip"] === true,
+  };
+}
+
 /** The Offset dialog's call (sketch_modify_ui.rs Mod::Offset build): the curves, the distance as typed (Flip reverses its
  *  side; Symmetric hides Flip), Chain, and for Two Sides the second distance the other way. */
 export function offsetCall(d: Extract<Dialog, { kind: "offset" }>): OpCall | string {
