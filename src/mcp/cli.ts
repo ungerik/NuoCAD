@@ -3,11 +3,12 @@
 // `view` drawing the design in software (src/view/headless.ts, docs/plans/2026-12-18-agent-views.md V4). A client that
 // starts a command (Claude Code, Claude Desktop) runs it:
 //
-//   nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless]
+//   nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]
 //
 //   --commands sketch.*,inspect.*   the commands the tools accept (ids, or prefixes ending in *); default all
 //   --tools read,execute,screenshot the tools served, by their default names; default all
 //   --headless                      never move to a NuoCAD tab (auto mode's move, below)
+//   --version                       prints the version, then exits (--help prints it too)
 //
 // The design is opened from the file when one is given, else it starts empty. The file tool saves it (file.save, by
 // default to that file) and opens another (doc.open), in the file's directory (else the working directory) only.
@@ -19,7 +20,6 @@
 // Exit 0 when the client leaves · 1 the file is refused or the runtime does not start · 2 usage.
 
 import fs from "node:fs";
-import { version } from "../../package.json";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
 import { nodeFileHandlers, nodeImageReader, nodeLinkFiles, nodeMeshReader, nodeStepReader } from "./files.js";
@@ -38,10 +38,11 @@ import { DEFAULT_TOOLS, defaultInstructions, nuocadTools } from "./tools.js";
 import { HEADLESS_VIEW_INSTRUCTIONS, viewResources, viewTools } from "./view.js";
 import { headlessViewEndpoint } from "../view/headless.js";
 import { errorText } from "../util/error.js";
+import { version } from "../version.js";
 
 export { bridgeStateFile };
 
-export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless]";
+export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>] [--headless] [--version]";
 
 /** The tools the command serves: the default tools and the view tools. */
 export const SERVED_TOOLS = [...DEFAULT_TOOLS, "screenshot", "view"] as const;
@@ -55,7 +56,7 @@ export interface CliArgs {
 }
 
 /** The arguments, or what is wrong with them. */
-export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } | { ok: false; error: string; help?: true } {
+export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } | { ok: false; error: string; help?: true; version?: true } {
   let file: string | null = null;
   let commands: string[] | null = null;
   let tools: ServedToolName[] | null = null;
@@ -67,6 +68,7 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--help" || a === "-h") return { ok: false, error: USAGE, help: true };
+    if (a === "--version") return { ok: false, error: version, version: true };
     if (a === "--headless") {
       headless = true;
       continue;
@@ -92,7 +94,11 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } 
 export async function main(argv: readonly string[]): Promise<number | null> {
   const parsed = parseArgs(argv);
   if (!parsed.ok) {
-    process.stderr.write(`${parsed.help ? "" : `${parsed.error}\n`}${USAGE}\n`);
+    if (parsed.version) {
+      process.stdout.write(`nuocad-mcp ${version}\n`);
+      return 0;
+    }
+    process.stderr.write(`${parsed.help ? `nuocad-mcp ${version}` : parsed.error}\n${USAGE}\n`);
     return parsed.help ? 0 : 2;
   }
   const { file, commands, tools, headless } = parsed.args;

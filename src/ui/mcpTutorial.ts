@@ -3,7 +3,7 @@
 // to the CSP-safe in-app modal (dialogs/McpTutorialWindow.tsx) when window.open is blocked.
 
 import { create } from "zustand";
-import { version } from "../../package.json";
+import { version } from "../version.js";
 import { DEFAULT_BRIDGE_PORT, DEFAULT_BRIDGE_URL } from "../compute/bridgeProtocol";
 import type { AgentServerState } from "../electron/api.js";
 import { MCP_TUTORIAL_DATA, type TutorialEdition, type TutorialTocEntry } from "./generated/mcp-tutorial.js";

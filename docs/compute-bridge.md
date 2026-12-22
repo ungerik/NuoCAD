@@ -151,7 +151,7 @@ of the same name:
 
 ```
 npm install <path-to>/nuocad-<version>.tgz
-npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup]
+npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup] [--version]
 ```
 
 (`./node_modules/.bin/nuocad-bridge` is the same command.)

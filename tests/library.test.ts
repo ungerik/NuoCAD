@@ -437,9 +437,8 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
   const lib = { ...(build.lib as { entry: Record<string, string>; cssFileName: string }), entry: Object.fromEntries(Object.entries(allEntries).filter(([name]) => !bins.includes(name))) };
 
   // Value: protects=the nuocad-mcp and nuocad-bridge commands ship: package.json's bin names a file the build writes, and that entry gets
-  // no export and no declaration (it reads package.json for its version, outside tsconfig.lib.json's rootDir);
-  // fails_when=the bin path drifts from the entry's name, or the entry lands in exports or the declaration build (which
-  // then fails on the JSON import); why_new=the bin is new; seam=none; no_claim=that it runs (scripts/package-check.sh).
+  // no export and no declaration (it is run, never imported);
+  // fails_when=the bin path drifts from the entry's name, or the entry lands in exports or the declaration build; why_new=the bin is new; seam=none; no_claim=that it runs (scripts/package-check.sh).
   it("builds the bin package.json names, without an export or declarations", () => {
     expect(bins).toEqual(["nuocad-mcp", "nuocad-bridge"]);
     for (const name of bins) {

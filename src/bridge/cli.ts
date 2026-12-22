@@ -1,7 +1,7 @@
 // `nuocad-bridge`: the local helper of docs/compute-bridge.md, on 127.0.0.1: compute jobs, and the MCP relay through
 // which a local agent works in the NuoCAD tab that turned on Agent access (relay.ts).
 //
-//   nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup]
+//   nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup] [--version]
 //
 //   --config <file>     the config (default ~/.config/nuocad/bridge.json; none: one openai-chat adapter to
 //                       http://127.0.0.1:10000/v1, the README's `vllm serve`)
@@ -12,6 +12,7 @@
 //   --mcp-setup         prints the commands that add the bridge's MCP endpoint to Claude Code and Codex (with its
 //                       client credential, kept in the state directory), then exits; the port is --port's, else
 //                       the running bridge's (bridge-current.port), else the config's
+//   --version           prints the version, then exits (--help prints it too)
 //
 // It prints a pairing code; NuoCAD's Preferences › Compute takes it once and keeps the token it gets. Ctrl+C stops the
 // bridge: running jobs are cancelled and the programs it started are killed.
@@ -19,15 +20,15 @@
 // the state file · 2 usage.
 
 import fs from "node:fs";
-import { version } from "../../package.json";
 import { defaultConfigPath, defaultSettings, EXAMPLE_CONFIG, parseSettings, type BridgeSettings } from "./config.js";
 import { mcpClientToken, mcpSetupText, mcpTokenFile } from "./mcpToken.js";
 import { listenInRange, portFile, readPortFile, removePortFile, writePortFile } from "./portFile.js";
 import { createBridge } from "./server.js";
 import { Pairing } from "./pairing.js";
 import { errorText } from "../util/error.js";
+import { version } from "../version.js";
 
-export const USAGE = "usage: nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup]";
+export const USAGE = "usage: nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup] [--version]";
 
 export interface CliArgs {
   readonly config: string | null;
@@ -37,11 +38,12 @@ export interface CliArgs {
   readonly mcpSetup: boolean;
 }
 
-export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } | { ok: false; error: string; help?: true } {
+export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } | { ok: false; error: string; help?: true; version?: true } {
   let config: string | null = null, port: number | null = null, unpair = false, example = false, mcpSetup = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--help" || a === "-h") return { ok: false, error: USAGE, help: true };
+    if (a === "--version") return { ok: false, error: version, version: true };
     if (a === "--config") {
       const v = argv[++i];
       if (!v) return { ok: false, error: "--config needs a file" };
@@ -82,7 +84,11 @@ export function loadSettings(file: string | null): { ok: true; settings: BridgeS
 export async function main(argv: readonly string[]): Promise<number | null> {
   const parsed = parseArgs(argv);
   if (!parsed.ok) {
-    process.stderr.write(`${parsed.help ? "" : `${parsed.error}\n`}${USAGE}\n`);
+    if (parsed.version) {
+      process.stdout.write(`nuocad-bridge ${version}\n`);
+      return 0;
+    }
+    process.stderr.write(`${parsed.help ? `nuocad-bridge ${version}` : parsed.error}\n${USAGE}\n`);
     return parsed.help ? 0 : 2;
   }
   const { config, port, unpair, example, mcpSetup } = parsed.args;

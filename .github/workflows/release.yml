@@ -1,6 +1,6 @@
 name: release
 
-# On a version tag (vX.Y.Z, equal to package.json's version): the full check lane, the package check (the tarball
+# On a version tag (vX.Y.Z, equal to the VERSION file; docs/release.md): the full check lane, the package check (the tarball
 # installed into a fresh npm project with only Node, docs/library.md), and the tarball attached to the tag's GitHub
 # release, which an embedding app installs by URL (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
 # The first tag was v0.1.0 (2026-12-20).
@@ -34,11 +34,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      - name: The tag names package.json's version
+      - name: The tag names the VERSION file's version
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         run: |
-          version=$(node -p 'require("./package.json").version')
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME, package.json $version" >&2; exit 1; }
+          version=$(cat VERSION)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME, VERSION $version" >&2; exit 1; }
       - name: Install pinned dependencies
         run: bun install --frozen-lockfile
       - name: Type check, vitest, doc checks, fixtures

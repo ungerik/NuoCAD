@@ -7,7 +7,7 @@
 import { Palette } from "lucide-react";
 import { useRef, useState } from "react";
 import logo from "../assets/brand/logo.svg";
-import { version } from "../../../package.json";
+import { version } from "../../version.js";
 import { disabledReason, start } from "../actions";
 import { BY_ID } from "../commands";
 import type { HistoryStepView } from "../../ops/cadops";
@@ -155,7 +155,7 @@ export function AppBar() {
     // The hosted site's legal notice and privacy policy (src/ui/about.ts): only the app's own entry sets them.
     ...legalMenuItems(legal),
     "sep",
-    { label: "About NuoCAD", tip: "The version, the copyright and licence, and the source", run: () => openAbout() },
+    { label: `About NuoCAD v${version}`, tip: "The version, the copyright and licence, and the source", run: () => openAbout() },
   ];
   // A second click on the button that opened a menu closes it.
   const open = (e: React.MouseEvent, kind: AppBarMenuKind) => {

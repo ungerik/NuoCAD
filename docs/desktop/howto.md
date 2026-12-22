@@ -177,16 +177,15 @@ Publish macOS (signed & notarized), Windows, and Linux desktop installers alongs
   - `APPLE_API_KEY_ID` — App Store Connect API Key ID
   - `APPLE_API_ISSUER` — App Store Connect Issuer UUID
 - The `lgpl-sources-<hash>` release for the commit's `licenses/sources.txt` already published (created by `deploy.yml` on push to `main`).
-- `package.json`'s `version` updated to match the tag `vX.Y.Z`.
+- The release's pull request open and green, with the `VERSION` file bumped, and not merged yet: [release.md](../release.md) has every step of a release and why the tag comes before the merge.
 
 ### Steps
 
-1. Verify the tag matches `package.json` and push the annotated or lightweight version tag:
+1. On the pull request's branch, tag its last commit with the version in `VERSION` and push the tag:
 
    ```bash
-   VERSION=$(node -p 'require("./package.json").version')
-   git tag "v$VERSION"
-   git push origin "v$VERSION"
+   git tag "v$(cat VERSION)"
+   git push origin "v$(cat VERSION)"
    ```
 
 2. Monitor the `release` workflow on GitHub Actions. It runs:

@@ -132,7 +132,8 @@ export function McpTutorialWindow() {
       <div className="prefs tutorial" role="dialog" aria-modal="true" aria-label={dialogLabel}>
         <div className="prefs-title">
           <span>
-            MCP Tutorial <span className="tutorial-badge">{view.editionLabel}</span>
+            MCP Tutorial <span className="tutorial-badge">{view.editionLabel}</span>{" "}
+            <span className="tutorial-badge">v{view.version}</span>
           </span>
           <Button variant="secondary" size="sm" title="Save this tutorial as a standalone HTML page" onClick={() => downloadMcpTutorial(view.fullHtml, view.edition)}>
             <Download className="size-3.5" />

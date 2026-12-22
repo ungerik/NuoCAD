@@ -4,7 +4,7 @@
 // app is inert meanwhile, and Esc closes it.
 
 import { useEffect, useRef } from "react";
-import { version } from "../../../package.json";
+import { version } from "../../version.js";
 import { closeAbout, COPYRIGHT, LICENCE_NAME, licenceUrl, REPOSITORY, useAbout } from "../about";
 import { Button } from "../components/ui/button.js";
 import { desktop, DESKTOP_ASSETS, downloadUrl, RELEASES, type DesktopSystem } from "../desktop";

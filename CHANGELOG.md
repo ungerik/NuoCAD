@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## The version in a `VERSION` file (2026-12-22)
+
+The `VERSION` file at the repository's root now holds NuoCAD's version, and everything that shows it is compiled in from
+there (`src/version.ts`). The version itself is still `0.1.0`. This is no port iteration, so it names no solidcraft commit.
+
+- **Where it shows:** besides the app bar and the About window, now in the Help menu's About entry, in the title of the MCP
+  tutorial's in-app window, and in `--help` and the new `--version` of `nuocad-mcp` and `nuocad-bridge`.
+- **`package.json` repeats it for npm;** `tests/version.test.ts` fails while the two differ, a build stops on a `VERSION`
+  file without a plain `X.Y.Z`, and the release workflow checks the tag against the file.
+- **`docs/release.md` says how to make a release:** tagged and published from the pull request's branch, merged after, so
+  nuocad.com's install link never names a version that is not published yet.
+
 ## Construction planes at a distance and at an angle, solidcraft `b01cd951` (2026-12-22)
 
 Ports `construct.plane.offset` and `construct.plane.at_angle` from solidcraft

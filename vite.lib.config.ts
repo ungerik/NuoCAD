@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 import pkg from "./package.json" with { type: "json" };
+import { versionFile } from "./scripts/lib/viteVersion.js";
 import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
 
 /** Scopes every emitted rule in `nuocad/ui/style.css` (Tailwind `:root, :host` tokens, utilities, and component
@@ -29,7 +30,7 @@ const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDepen
 export default defineConfig({
   // Relative asset URLs (the UI's project worker, which reads and writes project files), resolved against the module that loads them in the host.
   base: "./",
-  plugins: [tailwindcss(), react(), scopeNuocadCss],
+  plugins: [versionFile(), tailwindcss(), react(), scopeNuocadCss],
   worker: { format: "es" },
   build: {
     outDir: "dist/lib",

@@ -326,7 +326,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
-  [--tools read,execute,…] [--headless]`. It opens the file in a headless runtime (without one it starts an empty
+  [--tools read,execute,…] [--headless] [--version]`. It opens the file in a headless runtime (without one it starts an empty
   design; with neither a file nor a flag it runs in auto mode, below) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
   another `.nuocad` or `.jsonl` path; designs with STEP, mesh, or canvas assets require `.nuocad`) with its Also save
@@ -375,6 +375,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
 
 ## Versions
 
-`package.json`'s `version` is the package's version; a release tag `vX.Y.Z` must equal it (the workflow refuses
-otherwise). The package is `private`, so `npm publish` refuses: releases are tarballs, and a registry (GitHub
-Packages) follows when one is wanted. Until 1.0 a minor version may break the surface above; the CHANGELOG says how.
+The `VERSION` file at the repository's root holds the version, `package.json` repeats it, and a release tag `vX.Y.Z` must
+name it (the workflow refuses otherwise); `docs/release.md` in the repository says how a release is made. The package
+is `private`, so `npm publish` refuses: releases are tarballs, and a registry (GitHub Packages)
+follows when one is wanted. Until 1.0 a minor version may break the surface above; the CHANGELOG says how.

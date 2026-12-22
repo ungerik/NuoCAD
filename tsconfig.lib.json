@@ -10,7 +10,6 @@
     "outDir": "dist/types"
   },
   "include": ["src/lib/*.ts"],
-  // The nuocad-mcp and nuocad-bridge commands: bins, not imports, and they read package.json outside rootDir for their
-  // version.
+  // The nuocad-mcp and nuocad-bridge commands: bins, not imports.
   "exclude": ["src/lib/nuocad-mcp.ts", "src/lib/nuocad-bridge.ts"]
 }

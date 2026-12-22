@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
+import { versionFile } from "./scripts/lib/viteVersion.js";
 import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
 
 /** Scopes every emitted CSS rule (including Tailwind `:root, :host` tokens, utilities, and component selectors) to
@@ -151,7 +152,7 @@ const licences: Plugin = {
 
 export default defineConfig({
   root: "src/ui",
-  plugins: [tailwindcss(), react(), watchDemos, licences, scopeNuocadCss],
+  plugins: [versionFile(), tailwindcss(), react(), watchDemos, licences, scopeNuocadCss],
   worker: { format: "es" },
   // The WASM packages locate their .wasm through the URLs the worker passes; pre-bundling would move them.
   optimizeDeps: { exclude: ["replicad-opencascadejs", "@salusoft89/planegcs"] },
