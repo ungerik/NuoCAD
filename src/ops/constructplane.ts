@@ -16,7 +16,7 @@
 import type { EdgeCurve, Frame, Vec3 } from "../kernel/types.js";
 import type { EntityRef } from "../log/document.js";
 import { frameDir, framePoint, toWorld } from "../geom/frame.js";
-import { applyDir, applyPoint, type Mat34 } from "../geom/placement.js";
+import { applyDir, applyPoint, placeFrame, type Mat34 } from "../geom/placement.js";
 import { add, cross, dot, sub, unit } from "../geom/vec3.js";
 import { ellipseCurve } from "../sketch/ellipse.js";
 import { lineEnds, pointById, resolvePoint, type SketchCurve, type SketchModel } from "../sketch/model.js";
@@ -200,7 +200,7 @@ export function planeNameError(name: unknown): string | null {
   return origin ? `another name: ${name} is reserved for an origin plane (${origin})` : null;
 }
 
-/** A plane's rectangle in its own coordinates, `[x0, y0, x1, y1]`: how much of it to draw. */
+/** A rectangle in a plane's own coordinates, `[x0, y0, x1, y1]`. */
 export type PlaneExtent = readonly [number, number, number, number];
 
 /** A construction plane as replay leaves it. */
@@ -211,8 +211,9 @@ export interface PlaneState {
   component: string;
   /** In the component's own coordinates. */
   readonly frame: Frame;
-  /** What the face or sketch it was measured from covers, in the plane's coordinates; null for one from neither. */
-  readonly extent: PlaneExtent | null;
+  /** Points round the flat face its definition reaches, through the planes it is measured from, in the component's
+   *  coordinates: a view draws the plane over that face. Null when it reaches none. */
+  readonly outline: readonly Vec3[] | null;
 }
 
 export interface PlaneLine {
@@ -356,13 +357,17 @@ export function edgeAxis(c: EdgeCurve): PlaneLine | null {
   return c.kind === "line" ? { origin: c.a, dir: canonicalDirection(unit(sub(c.b, c.a))) } : { origin: c.center, dir: canonicalDirection(unit(c.normal)) };
 }
 
-/** Points that bound a flat face's outline in the plane of `frame`. */
+/** Points along a flat face's outline, whose bounds in any plane are the face's to 2% of a round edge's radius (exact
+ *  for a circle along the axes of `frame`, the face's own). */
 export function outlinePoints(frame: Frame, loop: readonly EdgeCurve[]): Vec3[] {
+  const STEP = Math.PI / 8;
   return loop.flatMap((c): readonly Vec3[] => {
     if (c.kind === "line") return [c.a, c.b];
     if (c.kind === "other") return c.points;
-    if (c.kind === "arc") return [c.a, c.mid, c.b];
-    return [1, -1].flatMap((k) => [frame.xDir, frame.yDir].map((d) => add(c.center, d, k * c.r)));
+    if (c.kind === "circle") return Array.from({ length: 16 }, (_, k) => add(add(c.center, frame.xDir, c.r * Math.cos(k * STEP)), frame.yDir, c.r * Math.sin(k * STEP)));
+    const from = sub(c.a, c.center), side = cross(c.normal, from), to = sub(c.b, c.center);
+    const sweep = (Math.atan2(dot(to, side), dot(to, from)) + 2 * Math.PI) % (2 * Math.PI);
+    return [c.a, ...Array.from({ length: Math.floor(sweep / STEP) }, (_, k) => add(add(c.center, from, Math.cos((k + 1) * STEP)), side, Math.sin((k + 1) * STEP))), c.b];
   });
 }
 
@@ -373,16 +378,24 @@ export const placeLine = <L extends PlaneLine>(m: Mat34 | null, l: L): L => (m ?
 export const lineInFrame = (f: Frame, l: PlaneLine): PlaneLine => ({ origin: framePoint(f, l.origin), dir: unit(frameDir(f, l.dir)) });
 
 /** A plane with its origin moved to `at`, a point of it in its own coordinates. */
-export function originAt(plane: { readonly frame: Frame; readonly extent: PlaneExtent | null }, at: readonly [number, number]): { frame: Frame; extent: PlaneExtent | null } {
-  const { frame, extent } = plane;
-  return { frame: { ...frame, origin: tidy(toWorld(frame, at)) }, extent: extent && [extent[0] - at[0], extent[1] - at[1], extent[2] - at[0], extent[3] - at[1]] };
+export function originAt(frame: Frame, at: readonly [number, number]): Frame {
+  return { ...frame, origin: tidy(toWorld(frame, at)) };
 }
 
 /** A sketch's plane with its origin at the middle of what is drawn on it (upstream sketch_centre_plane). */
-export function sketchCentrePlane(sketch: SketchAt): { frame: Frame; extent: PlaneExtent | null } {
-  const extent = sketchExtent(sketch.model);
-  return extent ? originAt({ frame: sketch.frame, extent }, [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2]) : { frame: sketch.frame, extent };
+export function sketchCentrePlane(sketch: SketchAt): Frame {
+  const e = sketchExtent(sketch.model);
+  return e ? originAt(sketch.frame, [(e[0] + e[2]) / 2, (e[1] + e[3]) / 2]) : sketch.frame;
 }
+
+/** The plane a construction plane is measured from, with the outline of the flat face it is or reaches (PlaneState). */
+export interface MeasuredPlane {
+  readonly frame: Frame;
+  readonly outline: readonly Vec3[] | null;
+}
+
+/** A base of another component where the placement `m` puts it. */
+export const placeBase = (m: Mat34 | null, b: MeasuredPlane): MeasuredPlane => (m ? { frame: placeFrame(m, b.frame), outline: b.outline && b.outline.map((p) => applyPoint(m, p)) } : { frame: b.frame, outline: b.outline });
 
 /** What covers `points` in a plane's own coordinates. */
 export function extentOf(frame: Frame, points: readonly Vec3[]): PlaneExtent | null {
@@ -393,17 +406,17 @@ export function extentOf(frame: Frame, points: readonly Vec3[]): PlaneExtent | n
 
 /** What a plane's params refer to, found by replay in the coordinates of the plane's component. */
 export interface PlaneInputs {
-  readonly base: { readonly frame: Frame; readonly extent: PlaneExtent | null } | null;
+  readonly base: MeasuredPlane | null;
   /** `sketch`: the plane of the sketch the axis is a line of. */
   readonly axis?: PlaneLine & { readonly sketch?: Frame };
   readonly point?: Vec3 | null;
 }
 
 /** The plane a step's params and the references they name come to, or why there is none. */
-export function buildPlane(command: PlaneCommand, p: Readonly<Record<string, unknown>>, found: PlaneInputs): { frame: Frame; extent: PlaneExtent | null; warning?: string } | { error: string } {
+export function buildPlane(command: PlaneCommand, p: Readonly<Record<string, unknown>>, found: PlaneInputs): (MeasuredPlane & { readonly warning?: string }) | { error: string } {
   if (command === "construct.plane.offset") {
-    const { frame, extent } = found.base!;
-    return { frame: found.point ? planeThrough(frame, found.point) : offsetPlane(frame, Number(p["offset"])), extent };
+    const { frame, outline } = found.base!;
+    return { frame: found.point ? planeThrough(frame, found.point) : offsetPlane(frame, Number(p["offset"])), outline };
   }
   const axis = found.axis!;
   const angle = Number(p["angle"]);
@@ -418,21 +431,5 @@ export function buildPlane(command: PlaneCommand, p: Readonly<Record<string, unk
   } else start = p["through_axis"] === true ? planeOntoLine(found.base.frame, axis) : found.base.frame;
   if (!start) return { error: "the axis is square to the plane, so no plane at an angle from it goes through the axis" };
   const warning = Math.abs(angle) > EXACT_ANGLE_DEG ? `the angle ${angle}° is too large to be held exactly: give ${angle % 360}° for the same plane` : undefined;
-  return { frame: turnPlane(start, line, angle), extent: found.base?.extent ?? null, ...(warning ? { warning } : {}) };
-}
-
-/** Upstream grows the square it draws a plane as by a tenth past what it covers. */
-const MARGIN = 0.1;
-/** Half the side, in mm, of a plane drawn in a component with no body to size it by. */
-const EMPTY_HALF_MM = 50;
-
-/** The rectangle a construction plane is drawn and picked as, in its own coordinates: what the face or sketch it came
- *  from covers, else the bodies of its component (`boxes`) laid onto it, with a margin. Upstream sizes a plane with
- *  neither by the camera, which a picture for an agent does not share, so here it is the design that decides. */
-export function shownExtent(plane: PlaneState, boxes: readonly { readonly min: Vec3; readonly max: Vec3 }[]): PlaneExtent {
-  const corners = boxes.flatMap((b) => [0, 1, 2, 3, 4, 5, 6, 7].map((i): Vec3 => [i & 1 ? b.max[0] : b.min[0], i & 2 ? b.max[1] : b.min[1], i & 4 ? b.max[2] : b.min[2]]));
-  const e = plane.extent ?? extentOf(plane.frame, corners);
-  if (!e) return [-EMPTY_HALF_MM, -EMPTY_HALF_MM, EMPTY_HALF_MM, EMPTY_HALF_MM];
-  const grow = Math.max(e[2] - e[0], e[3] - e[1]) * MARGIN || EMPTY_HALF_MM;
-  return [e[0] - grow, e[1] - grow, e[2] + grow, e[3] + grow];
+  return { frame: turnPlane(start, line, angle), outline: found.base?.outline ?? null, ...(warning ? { warning } : {}) };
 }

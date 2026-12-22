@@ -51,7 +51,7 @@ import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } f
 import { featureCurves, freedAt, freedBy, isFreed, markReference, placeFreed } from "../sketch/link.js";
 import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
-import { buildPlane, edgeAxis, extentOf, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, parsePlanePoint, PLANE_ROLE, placeLine, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchCentrePlane, sketchPointAt, canonicalDirection, type PlaneCommand, type PlaneExtent, type PlaneInputs, type PlaneState } from "./constructplane.js";
+import { buildPlane, edgeAxis, isPlaneCommand, lineInFrame, originAt, outlinePoints, parsePlaneAxis, parsePlaneBase, parsePlanePoint, PLANE_ROLE, placeBase, placeLine, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchCentrePlane, sketchPointAt, canonicalDirection, type MeasuredPlane, type PlaneCommand, type PlaneInputs, type PlaneState } from "./constructplane.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, reversedSegment, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
@@ -3627,7 +3627,7 @@ export class Replayer {
    * "plane"}`, one that did not build skips the step. A resolution may rebind it to another construction plane or to a
    * flat face, whose frame then stands in for it.
    */
-  private locatePlane(step: FoldedStep, plane: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | { ref: EntityRef; frame: Frame; extent: PlaneExtent | null; component: string } {
+  private locatePlane(step: FoldedStep, plane: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | ({ ref: EntityRef; component: string } & MeasuredPlane) {
     const base = { stepId: step.stepId, command: step.command };
     const key = conflictKey(step.stepId, plane);
     const resolution = folded.resolutions.get(key);
@@ -3644,15 +3644,15 @@ export class Replayer {
       return { result: { ...base, status: "conflict", conflict, error: `the construction plane's step ${ref.step} is not on the path`, memoHit: false } };
     }
     const found = ctx.planes.get(ref.step);
-    return found ? { ref, frame: found.frame, extent: found.extent, component: found.component } : stepSkipped(base, `construction plane ${ref.step} did not build`);
+    return found ? { ref, frame: found.frame, outline: found.outline, component: found.component } : stepSkipped(base, `construction plane ${ref.step} did not build`);
   }
 
-  /** A located face's plane and what its outline covers in it; null for a curved face. */
-  private flatFace(located: { geometry: NonNullable<ReturnType<GeometryKernel["faceGeometry"]>> }): { frame: Frame; extent: PlaneExtent | null } | null {
+  /** A located face's plane and outline; null for a curved face. */
+  private flatFace(located: { geometry: NonNullable<ReturnType<GeometryKernel["faceGeometry"]>> }): MeasuredPlane | null {
     const { plane, loops } = located.geometry;
     if (!plane) return null;
     const frame = faceFrame(plane.origin, plane.normal);
-    return { frame, extent: extentOf(frame, outlinePoints(frame, loops[0] ?? [])) };
+    return { frame, outline: outlinePoints(frame, loops[0] ?? []) };
   }
 
   /**
@@ -3679,19 +3679,16 @@ export class Replayer {
     };
     let from: PlaneInputs["base"] = null;
     const b = parsePlaneBase(p["base"]);
-    if (b?.kind === "origin") from = { frame: composeFrame(own, resolveFrame(b.plane)!), extent: null };
+    if (b?.kind === "origin") from = { frame: composeFrame(own, resolveFrame(b.plane)!), outline: null };
     else if (b?.kind === "sketch") {
       const s = sketchOf(b.sketch);
       if ("result" in s) return s;
-      const rel = relativeFrame(ctx, comp, s.component);
-      const at = sketchCentrePlane(s);
-      from = rel ? { ...at, frame: placeFrame(rel, at.frame) } : at;
+      from = placeBase(relativeFrame(ctx, comp, s.component), { frame: sketchCentrePlane(s), outline: null });
     } else if (b?.kind === "plane") {
       const located = this.locatePlane(step, planeRefOf(b.plane)!, folded, ctx);
       if ("retracted" in located) return off();
       if ("result" in located) return located;
-      const rel = relativeFrame(ctx, comp, located.component);
-      from = rel ? { frame: placeFrame(rel, located.frame), extent: located.extent } : located;
+      from = placeBase(relativeFrame(ctx, comp, located.component), located);
     } else if (b?.kind === "face") {
       const located = this.locateFace(step, b.ref, folded, ctx);
       if ("retracted" in located) return off();
@@ -3702,9 +3699,8 @@ export class Replayer {
       // onto it (`centred`, on unless the call says).
       const k = this.reads.facesAt(located.now, located.at);
       const centre = command === "construct.plane.offset" && p["centred"] !== false && k.length === 1 ? this.topologyOf(located.now).faces.find((f) => f.index === k[0])?.center : undefined;
-      const at = centre ? originAt(flat, toLocal(flat.frame, centre)) : flat;
-      const rel = relativeFrame(ctx, comp, located.component);
-      from = rel ? { ...at, frame: placeFrame(rel, at.frame) } : at;
+      const at = centre ? { ...flat, frame: originAt(flat.frame, toLocal(flat.frame, centre)) } : flat;
+      from = placeBase(relativeFrame(ctx, comp, located.component), at);
     }
     let point: Vec3 | null = null;
     const at = parsePlanePoint(p["through"] ?? p["pivot"]);
@@ -3752,7 +3748,7 @@ export class Replayer {
         const flat = curve.kind === "line" ? this.flatFaceAt(ctx, edge.body, edge.at, step.decided?.["base"]) : null;
         if (!flat) return fail(`no flat face runs along edge ${edge.role}: give \`base\`, the plane the angle is measured from`);
         if (step.decided?.["base"] === undefined) ctx.decided.set(step.stepId, { base: flat.role });
-        from = rel ? { frame: placeFrame(rel, flat.frame), extent: flat.extent } : flat;
+        from = placeBase(rel, flat);
       }
     } else if (a?.kind === "face") {
       const located = this.locateFace(step, a.ref, folded, ctx);
@@ -3767,14 +3763,14 @@ export class Replayer {
     const built = buildPlane(command, p, { base: from, ...(axis ? { axis } : {}), point });
     if ("error" in built) return fail(built.error);
     const name = typeof p["name"] === "string" ? p["name"] : step.stepId;
-    ctx.planes.set(step.stepId, { stepId: step.stepId, name, component: comp, frame: built.frame, extent: built.extent });
+    ctx.planes.set(step.stepId, { stepId: step.stepId, name, component: comp, frame: built.frame, outline: built.outline });
     ctx.stepHash.set(step.stepId, hash([step.stepId, built.frame]));
     return { result: { ...base, status: "ok", ...(built.warning ? { warning: built.warning } : {}), memoHit: false } };
   }
 
   /** The flat face of `body` a plane about its straight edge (through `at`) alone is measured from (upstream
    *  flat_face_at_edge): the one of role `recorded` while it runs along the edge, else the first that does. */
-  private flatFaceAt(ctx: Ctx, body: ResolvedBody, at: Vec3, recorded: unknown): { frame: Frame; extent: PlaneExtent | null; role: string } | null {
+  private flatFaceAt(ctx: Ctx, body: ResolvedBody, at: Vec3, recorded: unknown): (MeasuredPlane & { readonly role: string }) | null {
     const surfaces = this.reads.faceSurfaces(body.body);
     const faces = ctx.topologyOf.get(body.body)?.faces ?? [];
     const flat = this.reads.facesAt(body.body, at).filter((k) => surfaces[k]?.kind === "plane").map((k) => {

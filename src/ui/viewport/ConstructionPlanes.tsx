@@ -1,20 +1,28 @@
 // The construction planes in the view (ui-egui viewport.rs :10497-10535 at b01cd951): a see-through rectangle each, in the
 // construction colour with the origin planes' edge, lit under the pointer and when selected, the plane a dialog previews
-// drawn as selected. A body in front hides a plane, and a click there takes the body's face (pick.ts), so what is seen is
-// what is picked; upstream draws and picks its planes through the bodies while a dialog waits for a plane, with a way to
-// choose what lies behind that NuoCAD does not have.
+// drawn as selected. A body in front hides a plane, except while a dialog waits for a plane: then planes are drawn over
+// the bodies, as they are picked (pick.ts). The camera sizes them (view/planes.ts), so zooming redraws them.
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import * as THREE from "three";
-import type { PlaneView } from "../../ops/cadops";
-import { planeQuad, shownPlanes } from "../../view/planes";
+import { drawnPlanes, planeQuad, shownPlanes, type DrawnPlane } from "../../view/planes";
 import { isPlaneDialog } from "../dialogs/planes";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
+import { camera, originSize } from "./camera";
 import { cssColor, disposeLine, lineSegments } from "./lines";
 
-export function ConstructionPlanes() {
+const followCamera = (f: () => void) => camera.subscribe(f);
+
+/** The side of the origin squares, which sizes the construction planes: a component using it draws again on a zoom. */
+export const useOriginSize = (): number => useSyncExternalStore(followCamera, () => originSize(camera.get()));
+
+export function ConstructionPlanes({ xray }: { xray: boolean }) {
   const planes = useStore((s) => s.preview?.snapshot.planes ?? s.snapshot?.planes);
+  const bodies = useStore((s) => s.preview?.snapshot.bodies ?? s.snapshot?.bodies);
+  const drafts = useStore((s) => s.preview?.meshes);
+  const meshes = useStore((s) => s.meshes);
+  const size = useOriginSize();
   const drafted = useStore((s) => (isPlaneDialog(s.dialog) ? (s.dialog.editing ?? s.preview?.snapshot.result.feature) : undefined));
   const base = useStore((s) => (isPlaneDialog(s.dialog) ? s.dialog.base?.ref : s.dialog?.kind === "redefine" ? s.dialog.plane : undefined));
   const hidden = useStore((s) => s.hiddenPlanes);
@@ -25,9 +33,9 @@ export function ConstructionPlanes() {
   const shown = [...shownPlanes(planes, hidden), ...(planes ?? []).filter((p) => hidden.has(p.id) && named(p.id))];
   return (
     <>
-      {shown.map((p) => {
+      {drawnPlanes(shown, size, bodies ?? [], (id) => drafts?.get(id) ?? meshes.get(id)).map((p) => {
         const selected = p.id === drafted || p.id === base || selection.some((x) => (x.kind === "cplane" || x.kind === "feature") && x.step === p.id);
-        return <PlaneSquare key={p.id} plane={p} look={hover?.kind === "cplane" && hover.step === p.id ? "hover" : selected ? "selected" : "plain"} />;
+        return <PlaneSquare key={p.id} plane={p} xray={xray} look={hover?.kind === "cplane" && hover.step === p.id ? "hover" : selected ? "selected" : "plain"} />;
       })}
     </>
   );
@@ -36,7 +44,7 @@ export function ConstructionPlanes() {
 /** Upstream's fill of a selected plane: the selected face's colour at 150 of 255. */
 const SELECTED_ALPHA = 150 / 255;
 
-function PlaneSquare({ plane, look }: { plane: PlaneView; look: "plain" | "hover" | "selected" }) {
+function PlaneSquare({ plane, xray, look }: { plane: DrawnPlane; xray: boolean; look: "plain" | "hover" | "selected" }) {
   const at = JSON.stringify([plane.frame, plane.extent]);
   const quad = useMemo(() => planeQuad(plane), [at]);
   const fill = useMemo(() => {
@@ -51,16 +59,17 @@ function PlaneSquare({ plane, look }: { plane: PlaneView; look: "plain" | "hover
     const m = fill.material as THREE.MeshBasicMaterial;
     m.color.copy(c.color);
     m.opacity = look === "selected" ? SELECTED_ALPHA : c.alpha;
-  }, [fill, look]);
+    m.depthTest = !xray;
+  }, [fill, look, xray]);
   const edge = useMemo(() => {
     const [a, b, c, d] = quad;
-    return lineSegments([a, b, b, c, c, d, d, a].flat(), { color: look === "selected" ? FIXED.sel_edge : FIXED.origin_plane_edge, width: look === "selected" ? 2 : 1.2 });
-  }, [quad, look]);
+    return lineSegments([a, b, b, c, c, d, d, a].flat(), { color: look === "selected" ? FIXED.sel_edge : FIXED.origin_plane_edge, width: look === "selected" ? 2 : 1.2, depthTest: !xray });
+  }, [quad, look, xray]);
   useEffect(() => () => disposeLine(edge), [edge]);
   return (
     <>
-      <primitive object={fill} />
-      <primitive object={edge} />
+      <primitive object={fill} renderOrder={xray ? 5 : 0} />
+      <primitive object={edge} renderOrder={xray ? 6 : 0} />
     </>
   );
 }

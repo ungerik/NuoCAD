@@ -6,7 +6,8 @@
 import type { Vec3 } from "../kernel/types.js";
 import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { PLANE_ROLE } from "../ops/constructplane.js";
-import { planeQuad } from "./planes.js";
+import { originSize, type OrbitCamera } from "./orbit.js";
+import { planeQuad, planesInScene } from "./planes.js";
 import type { ViewScene } from "./scene.js";
 
 // A construction plane by its step id, its name, or {plane: step id or name}.
@@ -63,12 +64,12 @@ export function resolveRef(ref: unknown, s: ViewScene): Found[] {
 }
 
 /** Points that bound `f` in world space (mm). */
-export function pointsOf(f: Found, s: ViewScene): Vec3[] {
+export function pointsOf(f: Found, s: ViewScene, c: OrbitCamera): Vec3[] {
   const snap = s.snapshot;
   if (!snap) return [];
   if (f.kind === "cplane") {
     const p = snap.planes?.find((x) => x.id === f.step);
-    return p ? [...planeQuad(p)] : [];
+    return p ? [...planeQuad(planesInScene([p], originSize(c), s)[0]!)] : [];
   }
   if (f.kind === "sketch") {
     const k = snap.sketches.find((x) => x.stepId === f.step);
@@ -101,14 +102,14 @@ export function pointsOf(f: Found, s: ViewScene): Vec3[] {
   return out;
 }
 
-/** The box around what `refs` names, with how many it found and the refs it found nothing for. */
-export function refsBounds(refs: readonly unknown[], s: ViewScene): { box: { min: Vec3; max: Vec3 } | null; found: number; missing: unknown[] } {
+/** The box around what `refs` names, seen from `c`, with how many it found and the refs it found nothing for. */
+export function refsBounds(refs: readonly unknown[], s: ViewScene, c: OrbitCamera): { box: { min: Vec3; max: Vec3 } | null; found: number; missing: unknown[] } {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   let found = 0;
   const missing: unknown[] = [];
   for (const r of refs) {
     const fs = resolveRef(r, s);
-    const pts = fs.flatMap((f) => pointsOf(f, s));
+    const pts = fs.flatMap((f) => pointsOf(f, s, c));
     if (!pts.length) {
       missing.push(r);
       continue;

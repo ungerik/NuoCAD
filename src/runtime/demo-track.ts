@@ -272,11 +272,11 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
     return [0, 1, 2].map((i) => (lo[i]! + hi[i]!) / 2) as V3;
   };
   const at = (ref: unknown): V3 | null => {
-    // A construction plane, by step id or name: the middle of the rectangle it shows.
+    // A construction plane, by step id or name: the middle of the face it covers, else its origin.
     if (typeof ref === "string") {
       const plane = (before.planes ?? []).find((q) => q.id === ref) ?? (before.planes ?? []).find((q) => q.name === ref);
       if (!plane) return null;
-      const [x0, y0, x1, y1] = plane.extent;
+      const [x0, y0, x1, y1] = plane.face ?? [0, 0, 0, 0];
       return v3(toWorld(plane.frame, [(x0 + x1) / 2, (y0 + y1) / 2]));
     }
     if (ref === null || typeof ref !== "object") return null;

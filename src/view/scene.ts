@@ -4,7 +4,6 @@
 
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { Snapshot } from "../runtime/protocol.js";
-import { planeQuad, shownPlanes } from "./planes.js";
 
 export interface ViewScene {
   readonly snapshot: Pick<Snapshot, "state" | "steps" | "sketches" | "bodies" | "planes"> | null;
@@ -26,8 +25,9 @@ export function sceneOfSnapshot(snapshot: Snapshot, hiddenBodies: ReadonlySet<st
   return { snapshot, meshes: new Map(Object.entries(snapshot.meshes)), hiddenBodies };
 }
 
-/** The box of what is drawn: the shown bodies (or only those of `only`), and the points of every sketch and the corners
- *  of every shown construction plane unless `only` is given; null for an empty design. The viewport frames and clips with it. */
+/** The box of what is drawn: the shown bodies (or only those of `only`), and the points of every sketch
+ *  unless `only` is given; null for an empty design. The viewport frames and clips with it. Construction planes are not in
+ *  it, as upstream's view_bounds: the camera sizes them. */
 export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>): Bounds | null {
   const snap = s.snapshot;
   if (!snap) return null;
@@ -44,7 +44,6 @@ export function sceneBounds(s: ViewScene, only?: ReadonlySet<string>): Bounds | 
     const f = k.frame;
     for (const p of k.points) add([f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]]);
   }
-  for (const p of only ? [] : shownPlanes(snap.planes, s.hiddenPlanes)) for (const q of planeQuad(p)) add(q);
   return min[0]! <= max[0]! ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
 }
 

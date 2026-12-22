@@ -5,7 +5,7 @@
 // counts them. Projection and depth come from screenFor, so a pixel here is the pixel view.pick picks and the tab draws.
 // Unlike the tab's agent canvas, the grid is laid out for this picture's camera, not the user's.
 
-import { planeQuad, shownPlanes, type Quad } from "./planes.js";
+import { planeQuad, planesInScene, shownPlanes, type Quad } from "./planes.js";
 import { PALETTE } from "./palette.js";
 import { axes, fovOf, originSize, type OrbitCamera } from "./orbit.js";
 import { toWorld } from "../geom/frame.js";
@@ -242,7 +242,7 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
 
   // The construction planes the viewport shows (ConstructionPlanes.tsx).
   const { square } = overlay(r, color, depth, ends, bias);
-  for (const p of shownPlanes(s.snapshot?.planes, s.hiddenPlanes)) square(planeQuad(p), t.construction_plane);
+  for (const p of planesInScene(shownPlanes(s.snapshot?.planes, s.hiddenPlanes), originSize(c), s)) square(planeQuad(p), t.construction_plane);
 
   if (o.axes) origin(r, c, color, depth, ends, bias);
 

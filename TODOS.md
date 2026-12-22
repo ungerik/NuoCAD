@@ -921,9 +921,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **The commands that take a plane upstream and here take only an origin plane or a face:** `canvas.*`,
     `sketch.project` of a plane, trims and mirrors, an extrude's To Object, and Measure.
   - **In the view:** the distance arrow and the angle handle on the plane; a sketch's 3D wire points as `through`;
-    `view.plane_size` and upstream's squares sized by the camera (NuoCAD sizes them by the design, so a picture
-    without a browser agrees); planes shown and picked through bodies while a dialog waits for one (NuoCAD picks what
-    is seen). A sketch whose face is gone is rebound to another face in the app; to a plane only by an agent's `resolve`.
+    `view.plane_size` (a plane's own size, dragged by its corners); upstream's list of everything under the pointer, to
+    choose a face behind the plane a click takes (hide the plane by its eye). A sketch whose face is gone is rebound to another face in the app; to a plane only by an agent's `resolve`.
   - **For agents:** `view.pick` answers a body's faces, edges and corners, never a plane, because its hit names a body. The
     planes are in `component.list`, the selection, a picture, and `view.fit` and `view.highlight` (`{plane: …}`).
 - **Why:** a sketch at a distance or an angle follows its parent; these are the ways upstream has beyond that.

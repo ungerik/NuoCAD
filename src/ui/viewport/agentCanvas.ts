@@ -5,9 +5,9 @@
 // the canvas, not a render target, keeps the colours the user sees: three.js leaves its output colour conversion out of
 // render targets, which the line materials apply and the body shader does not.
 //
-// Known limits, each in the plan: the grid and the wireframe silhouettes are built for the user's camera, and the grid
-// and the origin show as the user's switches show them; sketch glyphs (dimensions, constraints) are HTML overlays, in
-// viewport pictures only.
+// Known limits, each in the plan: the grid, the wireframe silhouettes and the squares of the origin and construction
+// planes are built for the user's camera, and the grid and the origin show as the user's switches show them; sketch
+// glyphs (dimensions, constraints) are HTML overlays, in viewport pictures only.
 
 import { useThree } from "@react-three/fiber";
 import { useEffect } from "react";

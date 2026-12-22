@@ -385,14 +385,30 @@ describe("construction planes in a design with components", () => {
   });
 });
 
-describe("how much of a construction plane is shown", () => {
-  it("covers the face or sketch it came from, else its component's bodies", () => {
+describe("the face a construction plane covers", () => {
+  // The rectangles are the plate's faces laid onto each plane by hand.
+  it("is the one its definition reaches, through the planes between, seen along the plane's normal", () => {
     const ops = fresh();
-    const alone = offset(ops, { base: "XY", offset: 1 }).feature;
-    expect(planeOf(ops, alone).extent).toEqual([-50, -50, 50, 50]);
     const s = solid(ops, [40, 30], 20);
-    expectClose(planeOf(ops, alone).extent, [-4, -4, 44, 34]);
+    const origin = offset(ops, { base: "XY", offset: 1 }).feature;
+    expect(planeOf(ops, origin).face).toBeUndefined();
     const top = offset(ops, { base: face(s.body, "top"), offset: 5 }).feature;
-    expectClose(planeOf(ops, top).extent, [-24, -19, 24, 19]);
+    expectClose(planeOf(ops, top).face!, [-20, -15, 20, 15]);
+    const higher = offset(ops, { base: top, offset: 5 }).feature;
+    expectClose(planeOf(ops, higher).face!, [-20, -15, 20, 15]);
+    // Turned 60 degrees about the line along X through its origin, the face, 10 below, looks half as deep and lies 10 sin 60
+    // down the plane.
+    const tilted = run(ops, "construct.plane.at_angle", { base: higher, axis: "X", angle: 60, direction_only: true }).feature;
+    expectClose(planeOf(ops, tilted).face!, [-20, -7.5 - 10 * Math.sin(Math.PI / 3), 20, 7.5 - 10 * Math.sin(Math.PI / 3)]);
+    // A plane of a sketch covers no face, whatever the sketch lies on.
+    const { sketch } = pad(ops, top);
+    expect(planeOf(ops, offset(ops, { base: { sketch }, offset: 2 }).feature).face).toBeUndefined();
+  });
+
+  it("is measured in the component the plane is in, wherever that stands", () => {
+    const ops = fresh();
+    run(ops, "component.create", { name: "Part", transform: [0, -1, 0, 5, 1, 0, 0, 6, 0, 0, 1, 100] });
+    const s = solid(ops, [40, 30], 20);
+    expectClose(planeOf(ops, offset(ops, { base: face(s.body, "top"), offset: 5 }).feature).face!, [-20, -15, 20, 15]);
   });
 });

@@ -51,7 +51,8 @@ import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ACCEPTS } from "../dialogs/planePicks";
 import { isPlaneDialog } from "../dialogs/planes";
 import { resolveRef } from "../../view/refs";
-import { planeQuad, shownPlanes } from "../../view/planes";
+import type { PlaneView } from "../../ops/cadops";
+import { planeQuad, planesInScene, shownPlanes } from "../../view/planes";
 import { ConstructionPlanes } from "./ConstructionPlanes";
 import { planeDialogClick, planeDialogHover } from "./planePick";
 import { planeMenuItems } from "../planeActions";
@@ -66,7 +67,7 @@ import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
-import { picksEdge, sameSel, useStore, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
+import { picksEdge, sameSel, useStore, type AppState, type Dialog, type EdgePick, type PathPick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
 import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
@@ -162,6 +163,13 @@ function planeDialogChoosesPlane(d: Dialog | null): boolean {
   return isPlaneDialog(d) && d.active === "base";
 }
 
+/** A dialog waits for a plane, origin or construction: planes are drawn and picked through the bodies (upstream
+ *  picking_plane). */
+function waitsForPlane(s: AppState): boolean {
+  const d = s.dialog;
+  return d?.kind === "createSketch" || d?.kind === "redefine" || (d?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || planeDialogChoosesPlane(d);
+}
+
 /** A construction plane picked for a sketch: as the command takes it (its step id), and its name. */
 function builtPlane(sel: Sel | undefined): { plane: string; planeLabel: string } | null {
   if (sel?.kind !== "cplane") return null;
@@ -187,7 +195,7 @@ function pickInput(): PickInput | null {
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane", "cplane"];
-  const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() || canvasChoosesPlane() || planeDialogChoosesPlane(s.dialog);
+  const choosesPlane = waitsForPlane(s) || canvasChoosesPlane();
   const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
   const showPlanes = s.showOrigin || (choosesPlane && !decal);
   return {
@@ -195,7 +203,7 @@ function pickInput(): PickInput | null {
     meshes: s.meshes,
     hidden: s.hiddenBodies,
     // The plane being edited is no plane to measure it from.
-    planes: shownPlanes(s.snapshot.planes, s.hiddenPlanes).filter((p) => !isPlaneDialog(s.dialog) || p.id !== s.dialog.editing),
+    planes: planesInScene(shownPlanes(s.snapshot.planes, s.hiddenPlanes).filter((p) => !isPlaneDialog(s.dialog) || p.id !== s.dialog.editing), originSize(camera.get()), s),
     planeSize: showPlanes ? originSize(camera.get()) : 0,
     accept: new Set(kinds),
     planesXray: choosesPlane,
@@ -385,8 +393,12 @@ function sceneBounds(only?: ReadonlySet<string>): { min: V3; max: V3 } | null {
     }
     for (const q of wireBounds(k)) box.expandByPoint(new THREE.Vector3(...q));
   }
-  for (const p of only ? [] : shownPlanes(s.preview?.snapshot.planes ?? snap.planes, s.hiddenPlanes)) for (const q of planeQuad(p)) box.expandByPoint(new THREE.Vector3(...q));
   return box.isEmpty() ? null : { min: box.min.toArray() as unknown as V3, max: box.max.toArray() as unknown as V3 };
+}
+
+/** Where the construction planes are, whatever the zoom: each one's origin, and the corners of the face it covers. */
+function planePoints(planes: readonly PlaneView[]): V3[] {
+  return planes.flatMap(({ frame, face: f }) => [frame.origin, ...(f ? planeQuad({ frame, extent: f }) : [])]);
 }
 
 /** Delete with sketch entities selected: sketch.delete (selection.delete upstream). A MidPoint glyph shared by lines
@@ -494,9 +506,9 @@ export function Viewport() {
   const preview = useStore((s) => s.preview);
   const meshes = useStore((s) => s.meshes);
   const dialog = useStore((s) => s.dialog);
-  const insertPlane = useStore((s) => (s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || (s.dialog?.kind === "insertCanvas" && !s.dialog.decal));
+  const planesXray = useStore(waitsForPlane);
   // Insert Canvas shows the origin planes but picks the nearest of them and the faces (no x-ray).
-  const insertXray = useStore((s) => s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch);
+  const canvasPlane = useStore((s) => s.dialog?.kind === "insertCanvas" && !s.dialog.decal);
   const hover = useStore((s) => s.hover);
   const selection = useStore((s) => s.selection);
   const hidden = useStore((s) => s.hiddenBodies);
@@ -530,6 +542,7 @@ export function Viewport() {
   const draftPlanes = preview?.snapshot.planes;
   useEffect(() => {
     view.bounds = sceneBounds();
+    view.guides = planePoints(draftPlanes ?? snap?.planes ?? []);
     camera.reproject();
   }, [snap, draftPlanes]);
 
@@ -1104,8 +1117,8 @@ export function Viewport() {
         {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
             (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
         {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane || planeDialogChoosesPlane(dialog)) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray || planeDialogChoosesPlane(dialog)} hover={hover} />}
-        <ConstructionPlanes />
+        {(showOrigin || planesXray || canvasPlane) && <Origin xray={planesXray} hover={hover} />}
+        <ConstructionPlanes xray={planesXray} />
         <CanvasImages />
         {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);

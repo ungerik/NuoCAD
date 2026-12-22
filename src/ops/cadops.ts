@@ -54,7 +54,7 @@ import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, roleParts, uniqueBodyName } from "./bodyMotion.js";
-import { isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, shownExtent, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
+import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
 import { recordedContinuity, SURFACE_TOOLS, surfaceEditParamsError, surfaceRefList, surfaceToolParamsError, trimTool } from "./surfacetools.js";
@@ -301,14 +301,15 @@ export interface CanvasFramed {
   readonly top_left: string;
 }
 
-/** A construction plane as a view draws and picks it: `extent` is the rectangle `[x0, y0, x1, y1]` on `frame`, both in the
- *  plane's component (`component`, absent for the root). */
+/** A construction plane as a view draws and picks it (view/planes.ts drawnPlanes, sized by the camera): its frame in the
+ *  plane's component (`component`, absent for the root), and what the flat face its definition reaches covers, as a
+ *  rectangle `[x0, y0, x1, y1]` on the plane (absent when it reaches none). */
 export interface PlaneView {
   readonly id: string;
   readonly name: string;
   readonly component?: string;
   readonly frame: Frame;
-  readonly extent: PlaneExtent;
+  readonly face?: PlaneExtent;
 }
 
 export interface State {
@@ -4512,21 +4513,16 @@ export class PilotCadOps implements CadOps {
     return this.assets.add(bytes, this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
   }
 
-  /** The construction planes as a view draws and picks them, each sized by what it was measured from, else by its
-   *  component's bodies (constructplane.ts shownExtent). */
+  /** The construction planes as a view draws and picks them. */
   planes(): PlaneView[] {
     return this.planesOf(this.state);
   }
 
   private planesOf(state: ReplayState): PlaneView[] {
-    const bodies = [...state.bodies.values()];
-    return [...state.planes.values()].map((p) => ({
-      id: p.stepId,
-      name: p.name,
-      ...(p.component !== ROOT_COMPONENT ? { component: p.component } : {}),
-      frame: p.frame,
-      extent: shownExtent(p, p.extent ? [] : bodies.filter((b) => b.component === p.component).map((b) => this.replayer.measure(b.body).bbox)),
-    }));
+    return [...state.planes.values()].map((p) => {
+      const face = extentOf(p.frame, p.outline ?? []);
+      return { id: p.stepId, name: p.name, ...(p.component !== ROOT_COMPONENT ? { component: p.component } : {}), frame: p.frame, ...(face ? { face } : {}) };
+    });
   }
 
   /** The canvases as the viewport draws them (canvas.ts CanvasView), anchors read against the sketches as solved now. */

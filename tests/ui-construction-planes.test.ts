@@ -16,11 +16,11 @@ import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog, type Sel } from "../src/ui/store.js";
 import { dialogFields, parseTrack } from "../src/ui/track.js";
-import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import { camera, DEFAULT_CAMERA, originSize } from "../src/ui/viewport/camera.js";
 import { pickAt } from "../src/ui/viewport/pick.js";
 import { planeDialogClick } from "../src/ui/viewport/planePick.js";
-import { syncCamera, toScreen } from "../src/ui/viewport/view.js";
-import { planeQuad, rayPlane } from "../src/view/planes.js";
+import { cameraFor, syncCamera, toScreen, view } from "../src/ui/viewport/view.js";
+import { planeQuad, planesInScene, rayPlane } from "../src/view/planes.js";
 import { pointsOf, resolveRef } from "../src/view/refs.js";
 import { renderScene } from "../src/view/render.js";
 import { sceneBounds, sceneOfSnapshot } from "../src/view/scene.js";
@@ -175,12 +175,13 @@ describe("editing a construction plane", () => {
 
 describe("a construction plane in the view and the lists", () => {
   /** What a click at the middle of the 800 × 600 view picks, looking down from above onto (x, y, z). */
-  const down = (target: [number, number, number], accept: readonly Sel["kind"][]) => {
+  const down = (target: [number, number, number], accept: readonly Sel["kind"][], planesXray = false) => {
     camera.set({ ...DEFAULT_CAMERA, target, distance: 300 });
     syncCamera(camera.get());
     const at = toScreen(target)!;
     const s = state();
-    return pickAt(at.x, at.y, { bodies: snap().bodies, meshes: s.meshes, hidden: s.hiddenBodies, planes: (snap().planes ?? []).filter((q) => !s.hiddenPlanes.has(q.id)), planeSize: 0, accept: new Set(accept), planesXray: false })?.sel ?? null;
+    const planes = planesInScene((snap().planes ?? []).filter((q) => !s.hiddenPlanes.has(q.id)), originSize(camera.get()), s);
+    return pickAt(at.x, at.y, { bodies: snap().bodies, meshes: s.meshes, hidden: s.hiddenBodies, planes, planeSize: 0, accept: new Set(accept), planesXray })?.sel ?? null;
   };
 
   it("is picked where it is seen: before the body behind it, not through one in front", async () => {
@@ -193,6 +194,18 @@ describe("a construction plane in the view and the lists", () => {
     expect(down([20, 15, 20], ["face", "cplane"])).toMatchObject({ kind: "face", body: "Block" });
     state().togglePlane(inside);
     expect(state().hiddenPlanes).toEqual(new Set([above, inside]));
+  });
+
+  // Upstream's rule (viewport.rs #5431): the nearest plane is picked through the face that hides it, and a face at the
+  // plane's own depth still wins.
+  it("is picked through a body while a dialog waits for a plane, but not over a face it lies on", async () => {
+    await block();
+    const inside = await offset({ base: "XY", offset: 10 });
+    expect(down([20, 15, 20], ["face", "cplane"])).toMatchObject({ kind: "face", body: "Block" });
+    expect(down([20, 15, 20], ["face", "cplane"], true)).toEqual({ kind: "cplane", step: inside });
+    state().togglePlane(inside);
+    await offset({ base: "XY", offset: 20 });
+    expect(down([20, 15, 20], ["face", "cplane"], true)).toMatchObject({ kind: "face", body: "Block" });
   });
 
   it("goes into an open dialog by a click in the view", async () => {
@@ -250,10 +263,45 @@ describe("construction planes as an agent sees them", () => {
     const found = [{ kind: "cplane", step: p }];
     for (const ref of [p, "Lid", { plane: "Lid" }, { plane: p }, { step: p, role: "plane" }]) expect(resolveRef(ref, scene)).toEqual(found);
     expect(resolveRef({ plane: "Block" }, scene)).toEqual([]);
-    expect(pointsOf(found[0] as never, scene)).toEqual(planeQuad(plane(p)));
-    // The view frames the plane with the block, and not once it is hidden.
-    expect(sceneBounds(scene)!.max[2]).toBeCloseTo(30, 9);
-    expect(sceneBounds({ ...scene, hiddenPlanes: new Set([p]) })!.max[2]).toBeCloseTo(20, 9);
+    const look = { ...DEFAULT_CAMERA, distance: 200 };
+    expect(pointsOf(found[0] as never, scene, look)).toEqual(planeQuad(planesInScene([plane(p)], originSize(look), scene)[0]!));
+    // The camera sizes a plane, so what the view frames is the design without it.
+    expect(sceneBounds(scene)!.max[2]).toBeCloseTo(20, 9);
+  });
+
+  it("is not cut off by the near and far planes, however far from the design", () => {
+    view.bounds = { min: [0, 0, 0], max: [40, 30, 20] };
+    view.guides = [[0, 0, 5000]];
+    try {
+      const c = { ...DEFAULT_CAMERA, target: [20, 15, 10] as [number, number, number], pitch: Math.PI / 2 - 0.01, distance: 100 };
+      const { near, far, position } = cameraFor(c, 640, 400);
+      const depth = position.z - 5000;
+      expect(depth).toBeGreaterThan(near);
+      expect(depth).toBeLessThan(far);
+    } finally {
+      view.bounds = null;
+      view.guides = [];
+    }
+  });
+
+  // Upstream's sizes (viewport_plane_target_tests.rs a_midplane_shows_round_the_part_when_zoomed_in,
+  // a_plane_offset_from_a_face_is_drawn_over_the_face), worked out by hand for the 40 x 30 x 20 block.
+  it("is sized by the zoom, and covers its face and the bodies it passes through", async () => {
+    const { step } = await block();
+    const over = await offset({ base: "XY", offset: 30 });
+    const inside = await offset({ base: "XY", offset: 10 });
+    const lid = await offset({ base: { face: { step, role: "top" } }, offset: 5 });
+    const scene = sceneOfSnapshot({ ...snap(), meshes: Object.fromEntries(state().meshes) });
+    const at = (id: string, size: number) => planesInScene([plane(id)], size, scene)[0]!.extent;
+    // A square of 1.2 origin squares either way.
+    expectClose(at(over, 5), [-6, -6, 6, 6]);
+    expectClose(at(over, 50), [-60, -60, 60, 60]);
+    // The block's 40 x 30 with a tenth of 40 round it, until the square is larger.
+    expectClose(at(inside, 1), [-4, -4, 44, 34]);
+    expectClose(at(inside, 50), [-60, -60, 60, 60]);
+    // The top face with the same tenth, about its centre; zoomed out, a quarter of the square.
+    expectClose(at(lid, 5), [-24, -19, 24, 19]);
+    expectClose(at(lid, 1000), [-300, -300, 300, 300]);
   });
 
   it("draws the plane in a picture made without a browser, unless it is hidden", async () => {
