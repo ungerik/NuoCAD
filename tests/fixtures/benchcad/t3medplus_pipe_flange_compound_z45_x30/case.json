@@ -1,0 +1,10 @@
+{
+  "record_id": "t3medplus_pipe_flange_compound_z45_x30",
+  "family": "pipe_flange",
+  "standard": "ASME B16.5",
+  "category": "T2",
+  "edit_type": "rotate",
+  "instruction": "Rotate the entire part 45 degrees about the Z axis, then a further 30 degrees about the X axis.",
+  "iou": 0.167348,
+  "edit_from": 4
+}
