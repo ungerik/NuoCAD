@@ -10,13 +10,14 @@ import { BY_ID, IMPLEMENTED, label } from "./commands";
 import { consumedSketches } from "../ops/views";
 import { unported } from "./unported";
 import { applyGridChoice } from "./sketch/grid";
-import { activeSketch, endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
+import { activeSketch, endTool, preselectionCall, resetToolPending, seedPicks, startTool, TOOLS, useTool, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
+import { prefs } from "./prefs";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick, type Sel } from "./store";
 import { linkKey, openUpdateLinks } from "./links";
@@ -292,7 +293,11 @@ export async function start(id: string): Promise<void> {
     // A drawing tool starts with nothing selected, so Construction then switches the drawing mode instead of the
     // curves picked before (upstream c1aa8e43d, #17440).
     if (TOOLS[id]!.kind === "draw" && s.selection.length) s.select(null);
+    // A part of what a constraint takes becomes its first picks, and the rest are clicked.
+    const seed = seedPicks(id, s.selection);
+    if (seed) s.select(null);
     startTool(id);
+    if (seed) useTool.setState({ picks: seed });
     return;
   }
   switch (id) {
@@ -737,21 +742,29 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face
   const gen = s.dialogGen;
   // From a right-click menu there is no dialog to close and no tool waiting: the sketch opens and the view turns to it.
   const fromDialog = s.dialog?.kind === "createSketch";
-  const r = await s.mutate({ op: "sketch.create", params: { plane } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
+  // A face's outline comes into the sketch with it, so its edges and their middles snap (upstream sketch.create's default).
+  const outline = typeof plane === "object" && prefs().auto_project;
+  const r = await s.mutate({ op: "sketch.create", params: { plane, ...(outline ? { project_edges: true } : {}) } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
   // The new sketch starts with the Sketch Grid choice made last (sketch/grid.ts, upstream be9ecd4d0c).
   if (r.ok) applyGridChoice(r.result.feature);
   const opened = () => {
     const id = useStore.getState().snapshot?.state.activeSketch;
     if (id) lookAtOpenedSketch(id);
   };
-  if (r.ok && !fromDialog) return opened();
+  // An outline the sketch cannot hold yet (an ellipse, a spline) is left out: the warning says which, after the hint of
+  // a tool that was waiting for the sketch, which would replace it.
+  const leftOut = () => {
+    if (r.ok && r.result.projected === null && r.result.warnings[0]) s.say(r.result.warnings[0], true);
+  };
+  if (r.ok && !fromDialog) return opened(), leftOut();
   // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
-  if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return;
+  if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return leftOut();
   const tool = toolAfterSketch;
   s.openDialog(null);
   opened();
   // A dialog command (Offset) opens as start() opens it; a tool starts.
-  if (tool) return Object.hasOwn(TOOLS, tool) ? startTool(tool) : void (await start(tool));
+  if (tool) Object.hasOwn(TOOLS, tool) ? startTool(tool) : await start(tool);
+  leftOut();
 }
 
 /** Opens Redefine Sketch Plane for a sketch (sketch_attachment_ui.rs panel): the Plane field takes an origin plane or a

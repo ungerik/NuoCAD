@@ -17,7 +17,7 @@ export type SketchEditCall = { [C in SketchEditCommand]: { readonly op: "sketch.
 
 /** One mutation, named as the CadOps method it calls. `intent` is required (design.md: every mutation carries it). */
 export type OpCall =
-  | { readonly op: "sketch.create"; readonly params: { plane: unknown; name?: string } }
+  | { readonly op: "sketch.create"; readonly params: { plane: unknown; name?: string; project_edges?: boolean } }
   | SketchEditCall
   | { readonly op: "sketch.finish"; readonly params: { sketch?: string } }
   | { readonly op: "sketch.cancel"; readonly params: Record<string, never> }

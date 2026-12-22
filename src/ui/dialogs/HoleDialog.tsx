@@ -9,7 +9,7 @@ import { defaultTappedClass, parseTappedThread, tappedSizes } from "../../ops/th
 import { Input } from "../components/ui/index.js";
 import { parseLength } from "../sketch/snap";
 import { useStore } from "../store";
-import { holeCall, shownScope, type HoleDialogState } from "./calls";
+import { drawnHolePoints, holeCall, shownScope, type HoleDialogState } from "./calls";
 import { Chip, Frame, useApply } from "./Dialogs";
 
 const CLEARANCE_OPTIONS = clearanceSizes();
@@ -55,7 +55,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
       )?.name ?? null
     );
   })();
-  const call = holeCall(d, d.editing ? null : shownScope(solidBodies, hidden), sketchFaceBody);
+  const call = holeCall(d, d.editing ? null : shownScope(solidBodies, hidden), sketchFaceBody, d.editing || d.placement !== "sketch" ? [] : drawnHolePoints(sketches.find((k) => k.stepId === d.sketch)));
   const revision = useStore((x) => x.snapshot?.state.revision);
 
   useEffect(() => {

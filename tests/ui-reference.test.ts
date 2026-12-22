@@ -7,6 +7,7 @@ import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { breakLinks, createSketchOn, openRedefine, start } from "../src/ui/actions.js";
 import { intersectCall, planeDescription, redefineCall } from "../src/ui/dialogs/Dialogs.js";
+import { setPref } from "../src/ui/prefs.js";
 import { referenceBrowserPick, referencePreselection } from "../src/ui/sketch/reference.js";
 import { activeSketch, endTool, sketchPointAt, startTool, toolClick, toolMove } from "../src/ui/sketch/tools.js";
 import { sketchSelAt } from "../src/ui/sketch/SketchOverlay.js";
@@ -62,6 +63,8 @@ describe("reference geometry in the UI", () => {
   it("sketches on a face, projects a clicked corner and breaks its link", async () => {
     await connected();
     const extrude = await plate();
+    // Without the face's outline, which would hold the corner already (tests/ui-face-outline.test.ts).
+    setPref("auto_project", false);
     useStore.getState().openDialog({ kind: "createSketch" });
     await createSketchOn({ face: { step: extrude, role: "top" } }, "the top");
     const sk = activeSketch()!;
@@ -79,6 +82,7 @@ describe("reference geometry in the UI", () => {
     expectClose([...linked[0]!.pos], [40, 30], 1e-9);
     await breakLinks([linked[0]!.id]);
     expect(activeSketch()!.points.filter((p) => p.link !== undefined)).toEqual([]);
+    setPref("auto_project", true);
   });
 
   // Value: protects=upstream 12cf0b295 (#16343, projection_preselection.rs

@@ -69,6 +69,7 @@ export interface Prefs {
   readonly first_dimension_scales_about_origin: boolean;
   readonly shortcut_again_ends_tool: boolean;
   readonly ribbon_click_ends_tool: boolean;
+  readonly auto_project: boolean;
   readonly sketch_cursor_coordinates: boolean;
   readonly sketch_open_look_at: boolean;
   readonly escape_twice_finishes_sketch: boolean;
@@ -175,6 +176,7 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   first_dimension_scales_about_origin: { default: false, page: "Sketch", check: bool },
   shortcut_again_ends_tool: { default: true, page: "Sketch", check: bool },
   ribbon_click_ends_tool: { default: true, page: "Sketch", check: bool },
+  auto_project: { default: true, page: "Sketch", check: bool },
   sketch_cursor_coordinates: { default: true, page: "Sketch", check: bool },
   sketch_open_look_at: { default: true, page: "Sketch", check: bool },
   // Off since upstream f44cc19ede (2026-12-13): Esc only cancels the tool, dialog or selection; Finish Sketch ends it.

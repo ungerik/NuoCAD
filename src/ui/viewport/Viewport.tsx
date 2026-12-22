@@ -48,7 +48,7 @@ import { DECAL_HINT, PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCa
 import type { Vec3 } from "../../kernel/types";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
-import { modelRef, referenceAt } from "../sketch/reference";
+import { modelRef, pickedModel, referenceAt } from "../sketch/reference";
 import { IdleReadout } from "../sketch/IdleReadout";
 import { facedSketch } from "../viewTurns";
 import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOverlay";
@@ -531,6 +531,7 @@ export function Viewport() {
   // A dialog's picked items are highlighted like a selection (ui-egui lib.rs:1030-1038); a picked edge is found again
   // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
   const lit: Sel[] = useMemo(() => {
+    if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
     if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "interference") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave") {
@@ -547,7 +548,7 @@ export function Viewport() {
       });
     }
     return out;
-  }, [dialog, bodies]);
+  }, [dialog, bodies, toolPicks]);
   const consumed = useMemo(() => consumedSketches(snap?.steps ?? []), [snap]);
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"

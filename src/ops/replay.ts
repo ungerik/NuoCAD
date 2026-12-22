@@ -1120,6 +1120,7 @@ export class Replayer {
    * reference names the file it was picked on.
    */
   private staleReference(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } | null {
+    if (isFrozenLink(step)) return null;
     const look = { step: (id: string) => folded.steps[ctx.order.get(id) ?? -1], maker: (id: string) => ctx.makerOf.get(id) };
     const answered = folded.resolutionSources;
     // Each reference with the files to check: its own, or, once a rebind answered it, the rebind's.
@@ -3349,7 +3350,8 @@ export class Replayer {
     };
     const refs: LinkRef[] = [];
     const geom: (ReturnType<typeof readLink> | Error | null)[] = [];
-    const detached = this.detachedRefs(step, folded, ctx);
+    const frozen = isFrozenLink(step);
+    const detached = frozen ? new Map<number, string[]>() : this.detachedRefs(step, folded, ctx);
     // A retract answering any of its references takes the step off the path, whatever the others read now.
     for (const v of list) {
       const parsed = parseLinkRef(v);
@@ -3371,6 +3373,11 @@ export class Replayer {
       const resolution = named ? folded.resolutions.get(conflictKey(step.stepId, named)) : undefined;
       const effective = resolution && "rebind" in resolution ? rebound(parsed, resolution.rebind) : parsed;
       refs.push(effective);
+      // A frozen projection keeps what it recorded: its source is not read (upstream refresh_links, `l.frozen`).
+      if (frozen) {
+        geom.push(null);
+        continue;
+      }
       // Where the source is read from: a placement it names that is not there fails the step (upstream's reason).
       const seenFrom = worldOf(effective, refs.length - 1);
       try {
@@ -6070,6 +6077,12 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
     for (let c: string | undefined = compOf(id); c !== undefined && gone.has(c); c = ctx.components.get(c)?.parent) keep(c, null);
   }
   return { kept, users };
+}
+
+/** Whether a sketch.project step is frozen (`frozen: true`, upstream Link.frozen): its links keep the geometry the step
+ *  recorded. A step that has recorded nothing yet reads its sources once. */
+function isFrozenLink(step: FoldedStep): boolean {
+  return step.command === "sketch.project" && step.params["frozen"] === true && isSketchDecision(step.decided?.["sketch"]);
 }
 
 /** The steps and body makers a step names in its params and recorded decisions, after resolutions (usedFromOutside). A

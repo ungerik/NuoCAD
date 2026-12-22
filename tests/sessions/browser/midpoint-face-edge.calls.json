@@ -1,0 +1,21 @@
+{
+  "description": "A tester's report: in a sketch on a body's face, MidPoint ignored the face's own edge. A person starts MidPoint from the toolbar, clicks the end of a drawn line, then the plate's edge: the end goes to the edge's middle.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the plate's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Plate" } } },
+    { "intent": "a sketch on the plate's top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } } } } },
+    { "intent": "a slanted line on the face", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[8, 6], [18, 24]], "connect": false } } },
+    { "intent": "from above", "read": "view.apply", "params": { "view": "top" } },
+    { "intent": "all of it in view", "read": "view.fit", "params": {} },
+    { "intent": "start MidPoint", "input": "ui.intent", "params": { "command": "sketch.constraint.midpoint" } },
+    { "intent": "the line's lower end", "input": "ui.click", "params": { "at": { "sketch": [8, 6] } } },
+    { "intent": "the face's right edge, away from its middle", "input": "ui.click", "params": { "at": { "world": [40, 8, 20] } } },
+    { "intent": "end the tool", "input": "ui.key", "params": { "key": "Escape" } },
+    { "intent": "the end sits at the edge's middle", "read": "sketch.inspect", "params": { "sketch": "$4" }, "tolerance": 0.000001, "expect": { "curves": [
+      { "type": "line", "start_at": [40, 15] },
+      { "type": "line" }
+    ] } }
+  ]
+}

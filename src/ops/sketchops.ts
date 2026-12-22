@@ -215,7 +215,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
   "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "z", "spatial", "sketch"],
-  "sketch.project": ["refs", "projection_link", "construction", "sketch"],
+  "sketch.project": ["refs", "projection_link", "construction", "frozen", "sketch"],
   "sketch.intersect": ["refs", "projection_link", "construction", "sketch"],
   "sketch.include_3d": ["refs", "construction", "sketch"],
   "sketch.break_link": ["link", "entities", "sketch"],

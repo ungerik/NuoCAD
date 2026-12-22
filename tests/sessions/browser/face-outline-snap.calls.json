@@ -1,0 +1,24 @@
+{
+  "description": "Create Sketch on a plate's top brings the face's outline in: a person starts it from the toolbar, clicks the face, and draws a line whose start, clicked beside the middle of the face's right edge, snaps to that middle.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the plate's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Plate" } } },
+    { "intent": "from above", "read": "view.apply", "params": { "view": "top" } },
+    { "intent": "all of it in view", "read": "view.fit", "params": {} },
+    { "intent": "start Create Sketch", "input": "ui.intent", "params": { "command": "sketch.create" } },
+    { "intent": "the plate's top", "input": "ui.click", "params": { "at": { "world": [12, 9, 20] } } },
+    { "intent": "start Line", "input": "ui.intent", "params": { "command": "sketch.line" } },
+    { "intent": "beside the middle of the right edge", "input": "ui.click", "params": { "at": { "world": [39.8, 15.2, 20] } } },
+    { "intent": "inside the face", "input": "ui.click", "params": { "at": { "world": [25, 21, 20] } } },
+    { "intent": "end the tool", "input": "ui.key", "params": { "key": "Escape" } },
+    { "intent": "four outline edges and a line from the edge's middle", "read": "sketch.inspect", "params": {}, "tolerance": 0.000001, "expect": { "curves": [
+      { "type": "line", "link": "j1" },
+      { "type": "line", "link": "j1" },
+      { "type": "line", "link": "j1" },
+      { "type": "line", "link": "j1" },
+      { "type": "line", "start_at": [40, 15] }
+    ] } }
+  ]
+}

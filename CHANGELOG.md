@@ -4,6 +4,37 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: a sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)
+
+Create Sketch on a body's face now brings the face's edges in, so lines snap to its corners, edges and middles. Ported
+from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`sketch.rs` sketch_on_plane, `sketch_project.rs`
+auto_project_face, `browser.rs` redefine_in_place, `prefs/sketch.rs`).
+
+- **In the app:** on by default, as upstream; Preferences › Sketch, "Project face edges into new sketches", turns it off.
+  The outline is linked: it follows the body, and one Undo takes it back with the sketch. Extrude's default region stays
+  what was drawn. The Hole dialog leaves out the centres of bores in the outline while the sketch has points of its own.
+- **For agents:** `sketch.create` takes `project_edges: true` and replies with the link (`projected`). Its default is off,
+  unlike upstream's, so calls and scripts written before draw into an empty sketch as they did.
+- **In the history** the outline is a `sketch.project` step of its own, so designs saved before are unchanged. An outline
+  with ellipses or splines is left out with a warning (linked ellipses and splines are not ported).
+- **Redefine Sketch Plane** leaves the outline where it is, `frozen`: a new option of `sketch.project` that keeps its
+  curves as they were read, for the dimensions on them. Upstream breaks the link there; NuoCAD's dimensions replay and
+  would move freed curves. When the face is lost, answering the sketch's conflict answers the outline's too.
+
+## Unreleased: constraint tools pick a body's edges and corners, ported from b01cd951 (2026-12-22)
+
+A tester's report: in a sketch on a body's face, MidPoint did nothing on the face's own edges. The command took them
+already; the tools looked for the open sketch's entities only. Ported from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (`ui-egui` `tools.rs`: d7252f224 #6348, the UI half of 3bab870ae #17976;
+`sketch_selection.rs` #25898).
+
+- **Clicks:** where nothing of the open sketch is under the pointer, Coincident, Concentric, MidPoint and Symmetry take a
+  body's edge or corner, and Collinear, Parallel, Perpendicular, Tangent and Equal its edge. The edge a click would take
+  lights up. The command projects it into the sketch in the constraint's own undo step, and the constraint follows the
+  body. Coincident within 8 px of a straight edge's middle takes that middle.
+- **Selections:** a sketch entity and a body's edge or corner selected before the tool starts are constrained at once,
+  and a selection of fewer items than the tool takes becomes its first picks (`seed_constraint_preselection`).
+
 ## Unreleased: the T3 Code UI stack and themes (stages T0 to T5) (2026-12-21)
 
 Stages **T0** to **T5** of `docs/plans/2026-12-21-t3-ui-stack-and-themes.md`, a new plan with the owner's decisions of
