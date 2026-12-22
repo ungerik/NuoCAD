@@ -18,6 +18,8 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
+import { isThemeId } from "./theme/importers.js";
+import { DEFAULT_THEME_ID } from "./theme/palettes.js";
 
 /** The key the app keeps the preferences under (prefs.rs STORAGE_KEY is `solidcraft.prefs`). */
 export const STORAGE_KEY = "nuocad.prefs";
@@ -49,6 +51,12 @@ export type Rgb = readonly [number, number, number];
 
 export interface Prefs {
   readonly theme: ThemePref;
+  /** Active UI theme id (built-in, host-provided, or custom imported). Default `"nuocad"`. */
+  readonly theme_id: string;
+  /** Optional light-mode palette override when `theme === "system"` (`null` follows `theme_id`). */
+  readonly theme_id_light: string | null;
+  /** Optional dark-mode palette override when `theme === "system"` (`null` follows `theme_id`). */
+  readonly theme_id_dark: string | null;
   readonly length_decimals: number;
   readonly angle_decimals: number;
   readonly sketch_tracking_guides: boolean;
@@ -147,9 +155,14 @@ interface Field<T> {
   readonly check: Check<T>;
 }
 
+const themeIdOrNull: Check<string | null> = (v): v is string | null => v === null || isThemeId(v);
+
 /** Every stored field, its default and page (prefs.rs preference_settings!; the defaults are upstream's). */
 export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   theme: { default: "dark", page: "Appearance", check: oneOf("dark", "light", "system") },
+  theme_id: { default: DEFAULT_THEME_ID, page: "Appearance", check: isThemeId },
+  theme_id_light: { default: null, page: "Appearance", check: themeIdOrNull },
+  theme_id_dark: { default: null, page: "Appearance", check: themeIdOrNull },
   length_decimals: { default: 2, page: "Design", check: wholeIn(0, 6) },
   angle_decimals: { default: 1, page: "Design", check: wholeIn(0, 6) },
   sketch_tracking_guides: { default: true, page: "Sketch", check: bool },
@@ -308,12 +321,21 @@ export function onOtherTab(listener: (before: Stored, after: Stored) => void): (
 
 function watch(storage: PrefsStorage, key: string): () => void {
   if (storage.subscribe) {
-    // A host's subscribe that throws leaves the storage unwatched, not the app unmounted.
+    // A host's subscribe that throws leaves the storage unwatched, not the app unmounted; so does an unsubscribe that
+    // throws, which would otherwise stop the rest of mountNuoCAD's unmount.
+    let off: () => void;
     try {
-      return storage.subscribe(key, heard);
+      off = storage.subscribe(key, heard);
     } catch {
       return () => {};
     }
+    return () => {
+      try {
+        off();
+      } catch {
+        // the host's subscription is the host's to clean up
+      }
+    };
   }
   const w = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
   if (!w.addEventListener || !w.removeEventListener) return () => {};
@@ -426,6 +448,15 @@ function withValid(base: Prefs, over: Partial<Prefs>): Prefs {
   const next = { ...base } as Record<string, unknown>;
   for (const [k, v] of Object.entries(over)) if (Object.hasOwn(FIELDS, k) && (FIELDS[k as keyof Prefs].check as Check<unknown>)(v)) next[k] = v;
   return next as unknown as Prefs;
+}
+
+/** Changes the default in force for one setting, which a setting the user has not chosen takes at once (mountNuoCAD's
+ *  palette that follows a saved Light or Dark). Nothing is written: only the user's choices are. */
+export function setDefault<K extends keyof Prefs>(key: K, value: Prefs[K]): void {
+  if (target.defaults[key] === value || !(FIELDS[key].check as Check<unknown>)(value)) return;
+  target = { ...target, defaults: { ...target.defaults, [key]: value } };
+  const s = usePrefs.getState();
+  if (!s.chosen.has(key)) usePrefs.setState({ prefs: { ...s.prefs, [key]: value } });
 }
 
 /** Restore page defaults (prefs.rs reset_preferences): every field of `page` back to the defaults in force, which it

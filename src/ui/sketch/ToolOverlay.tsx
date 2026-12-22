@@ -9,7 +9,7 @@ import type { Vec2 } from "../../kernel/types";
 import { useThree } from "@react-three/fiber";
 import { escapeTwice } from "../actions";
 import { useStore } from "../store";
-import { THEMES } from "../theme";
+import { useCadTokens } from "../theme/hooks";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { disposeMaterial, lineMaterial, segmentsWith, type LineStyle } from "../viewport/lines";
 import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -125,6 +125,8 @@ export function previewState(cmd: string | null) {
 export function ToolPreview() {
   const cmd = useStore((s) => s.tool);
   const theme = useStore((s) => s.theme);
+  const themeId = useStore((s) => s.themeId);
+  const tok = useCadTokens();
   useStore((s) => s.snapshot);
   const st = useTool(useShallow(previewState(cmd)));
   const lineType = useDrawingLineType();
@@ -142,9 +144,10 @@ export function ToolPreview() {
   const lines = useMemo(() => {
     if (!sk || !cmd) return [];
     // Another tool or theme: the materials of the last one go.
-    if (mats.current.key !== `${cmd}|${theme}`) {
+    const matKey = `${cmd}|${theme}|${themeId}|${tok.rubber_band}|${tok.preview_sketch}|${tok.error}`;
+    if (mats.current.key !== matKey) {
       mats.current.byStyle.forEach(disposeMaterial);
-      mats.current = { key: `${cmd}|${theme}`, byStyle: new Map() };
+      mats.current = { key: matKey, byStyle: new Map() };
     }
     const byStyle = mats.current.byStyle;
     const lineSegments = (positions: number[], style: LineStyle) => {
@@ -168,15 +171,15 @@ export function ToolPreview() {
     // 1.5 px `sketch_accent`).
     if (cmd === "sketch.trim" && st.trimPath) {
       const pieces = st.trimRemoved.flatMap(segs);
-      if (pieces.length) out.push(lineSegments(pieces, { color: THEMES[theme].error, width: 4, opacity: 0.8, depthTest: false }));
-      if (st.trimPath.length > 1) out.push(lineSegments(segs(st.trimPath), { color: THEMES[theme].sketch_accent, width: 1.5, depthTest: false }));
+      if (pieces.length) out.push(lineSegments(pieces, { color: tok.error, width: 4, opacity: 0.8, depthTest: false }));
+      if (st.trimPath.length > 1) out.push(lineSegments(segs(st.trimPath), { color: tok.sketch_accent, width: 1.5, depthTest: false }));
     }
     // Trim shows the piece a click removes (tools.rs Trim hover, upstream trim_piece).
     const at = cmd === "sketch.trim" && !st.trimPath && st.hoverHit?.kind === "curve" && st.cursorPx ? toSketch(sk, st.cursorPx.x, st.cursorPx.y) : null;
     if (at && st.hoverHit && model) {
       try {
         const piece = trimPiece(model, st.hoverHit.id, at).flatMap((q, i, all) => (i ? segs([all[i - 1]!, q]) : []));
-        if (piece.length) out.push(lineSegments(piece, { color: THEMES[theme].error, width: 3, depthTest: false }));
+        if (piece.length) out.push(lineSegments(piece, { color: tok.error, width: 3, depthTest: false }));
       } catch {
         // A curve the last edit removed: nothing to show until the next move.
       }
@@ -190,21 +193,21 @@ export function ToolPreview() {
       const hit = c && c.model === model && c.id === st.hoverHit.id && c.atB === atB;
       const grown = hit ? c.piece : extendPreview(model, st.hoverHit.id, reach);
       if (!hit) extendCache.current = { model, id: st.hoverHit.id, atB, piece: grown };
-      if (grown) out.push(lineSegments(segs(grown), { color: THEMES[theme].preview_new, width: 2, depthTest: false }));
+      if (grown) out.push(lineSegments(segs(grown), { color: tok.preview_new, width: 2, depthTest: false }));
     }
     // In Construction mode the shape is dashed as construction curves are (tools.rs paint_sketch_path with the mode).
     const minor = gridStep(halfHeight(camera.get())).minor;
     const dashed = lineType === 1 ? { dashed: { dash: 0.3 * minor, gap: 0.2 * minor } } : {};
-    if (shape.length) out.push(lineSegments(shape, { color: THEMES[theme].rubber_band, width: 1.5, depthTest: false, ...dashed }));
+    if (shape.length) out.push(lineSegments(shape, { color: tok.rubber_band, width: 1.5, depthTest: false, ...dashed }));
     // The inference guide: dashed 1 px rubber_band, dash 5 gap 4 (in pixels, so in sketch units here).
     const g = st.hover?.guide;
     if (g) {
       const px = (2 * halfHeight(camera.get())) / Math.max(1, view.height);
-      out.push(lineSegments(segs([g[0], g[1]]), { color: THEMES[theme].rubber_band, width: 1, depthTest: false, dashed: { dash: 5 * px, gap: 4 * px } }));
+      out.push(lineSegments(segs([g[0], g[1]]), { color: tok.rubber_band, width: 1, depthTest: false, dashed: { dash: 5 * px, gap: 4 * px } }));
     }
     for (const l of out) l.renderOrder = 10;
     return out;
-  }, [sk, model, cmd, st, theme, lineType]);
+  }, [sk, model, cmd, st, theme, themeId, tok, lineType]);
   useEffect(() => {
     // Nothing drawn before or now (a tool with no preview): no frame to render.
     if (lines.length || drawn.current) invalidate();

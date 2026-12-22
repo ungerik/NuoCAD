@@ -110,16 +110,20 @@ describe("the wording for features not ported yet", () => {
   // specificity in both dark and light themes), carries a hoverable tooltip (not swallowed by native disabled on the
   // clickable element), and reports its status when clicked instead of being dead text/buttons; fails_when=a placeholder
   // loses .unported, uses native disabled without a wrapper, or ignores clicks; why_new=dev-only placeholders strategy
-  // (Erik, 2026-12-21); seam=AppBar, Timeline, Toolbar, NavBar, Browser, Menu, DialogDock, SketchPalette, styles.css;
+  // (Erik, 2026-12-21); seam=AppBar, Timeline, Toolbar, NavBar, Browser, Menu, DialogDock, SketchPalette, styles/shell.css;
   // no_claim=visual layout.
   it("marks dev placeholders with .unported, tooltips, and click feedback", async () => {
     expect(SHOW_UNPORTED).toBe(true);
-    const css = fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui/styles.css"), "utf8");
+    // The placeholder highlight lives in the shell stylesheet; light theme is `.nuocad-root` without `.dark`.
+    const css = fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui/styles/shell.css"), "utf8");
     expect(css).toContain(".menu .row.unported");
     expect(css).toContain(".navbar button.unported");
     expect(css).toContain(".timeline .play.unported");
     expect(css).toContain(".appbar .doctab .close.unported");
-    expect(css).toContain('[data-theme="light"] .unported');
+    expect(css).toContain(".nuocad-root:not(.dark) .unported");
+    // dialogs.css's .btn comes later in the same layer: the Sketch Palette's placeholder buttons need .btn.unported.
+    expect(css).toContain(".btn.unported");
+    expect(css).toContain(".nuocad-root:not(.dark) .btn.unported");
 
     await connected();
     const rect = HTMLElement.prototype.getBoundingClientRect;

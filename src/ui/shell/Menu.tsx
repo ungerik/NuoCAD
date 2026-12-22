@@ -8,6 +8,7 @@
 // (aria-haspopup, and aria-expanded while it is open), from their first render on.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Kbd } from "../components/ui/display.js";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { focusToRestore } from "./focus";
@@ -128,19 +129,31 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
   return (
     // A press on the menu is the menu's: the viewport it opens in would take it as a click on the model (and close the
     // menu before the row's click lands).
-    <div ref={ref} className="menu" role="menu" tabIndex={-1} aria-activedescendant={lit >= 0 ? `${id}-${lit}` : undefined} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onPointerLeave={() => setLit(-1)}>
+    <div
+      ref={ref}
+      data-slot="menu-popup"
+      className="menu"
+      role="menu"
+      tabIndex={-1}
+      aria-activedescendant={lit >= 0 ? `${id}-${lit}` : undefined}
+      style={{ left: pos.x, top: pos.y }}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerUp={(e) => e.stopPropagation()}
+      onPointerLeave={() => setLit(-1)}
+    >
       {items.map((it, i) => {
         if (it === "sep") return <div key={i} className="sep" role="separator" />;
         if ("heading" in it) return <div key={i} className="heading" role="presentation">{it.heading}</div>;
         const why = it.unported ?? it.disabled ?? null;
         return (
-          <div key={i}
+          <div
+            key={i}
             id={`${id}-${i}`}
             role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={it.checked}
             aria-disabled={why ? true : undefined}
-            className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""}`}
-            style={lit === i ? { background: "var(--hover)" } : undefined}
+            className={`row ${why ? "disabled" : ""} ${it.unported ? "unported" : ""} ${lit === i ? "lit" : ""}`}
             title={it.tip ?? why ?? undefined}
             onPointerEnter={() => setLit(why ? -1 : i)}
             onClick={() => {
@@ -153,9 +166,11 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
               it.run?.();
             }}
           >
-            <span style={{ width: 16, display: "flex" }} aria-hidden="true">{it.icon ? <Icon id={it.icon} size={16} opacity={why ? 0.5 : 1} /> : it.checked ? "✓" : null}</span>
-            <span>{it.label}</span>
-            {it.key && <span className="key">{it.key}</span>}
+            <span className="flex w-4 shrink-0 items-center justify-center text-primary" aria-hidden="true">
+              {it.icon ? <Icon id={it.icon} size={16} opacity={why ? 0.5 : 1} /> : it.checked ? "✓" : null}
+            </span>
+            <span className="truncate">{it.label}</span>
+            {it.key && <Kbd className="key">{it.key}</Kbd>}
           </div>
         );
       })}

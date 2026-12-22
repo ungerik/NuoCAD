@@ -3,6 +3,7 @@
 // opens its menu; Delete retracts the selected feature. A plain vertical wheel scrolls the strip sideways (upstream #3356).
 
 import { useState } from "react";
+import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { editFeature } from "./Browser";
@@ -18,8 +19,9 @@ function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; 
   // Bars and triangles in the icon ink (assets/icons/ui/source/glyphs.rs:5-23).
   const tri = (dir: 1 | -1, x: number) => (dir === 1 ? `M${x} 6 L${x + 6} 11 L${x} 16 Z` : `M${x + 6} 6 L${x} 11 L${x + 6} 16 Z`);
   return (
-    <button
-      type="button"
+    <Button
+      variant="unstyled"
+      size="unstyled"
       className="play unported"
       aria-label={title}
       aria-disabled="true"
@@ -32,7 +34,7 @@ function Play({ glyph, title }: { glyph: "first" | "back" | "forward" | "last"; 
         {glyph === "forward" && <path d={tri(1, 8)} />}
         {glyph === "last" && <><path d={tri(1, 7.5)} /><rect x="14.4" y="6" width="1.6" height="10" /></>}
       </svg>
-    </button>
+    </Button>
   );
 }
 
@@ -82,7 +84,9 @@ export function Timeline() {
           const broken = f.status === "failed" || f.status === "conflict" || f.status === "skipped";
           const selected = selection.some((x) => x.kind === "feature" && x.step === f.step);
           return (
-            <button key={f.step}
+            <Button key={f.step}
+              variant="unstyled"
+              size="unstyled"
               className={`tlitem ${selected ? "selected" : ""} ${broken ? "error" : ""}`}
               title={tip(f)}
               onClick={(e) => s.select({ kind: "feature", step: f.step }, e.ctrlKey || e.metaKey ? "toggle" : "replace")}
@@ -95,7 +99,7 @@ export function Timeline() {
             >
               <Icon id={f.icon} size={20} />
               {broken && <span className="badge" />}
-            </button>
+            </Button>
           );
         })}
         {SHOW_UNPORTED && (

@@ -5,6 +5,7 @@
 // Edit Pattern) opens with the pattern's settings and sends the same command with its id.
 
 import { useEffect } from "react";
+import { Button, Input as UiInput } from "../components/ui/index.js";
 import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
@@ -46,7 +47,8 @@ function Quantity({ label, value, min, max, onChange, autoFocus }: { label: stri
     <>
       <span className="lbl">{label}</span>
       <span style={{ display: "flex", gap: 2, alignItems: "center" }}>
-        <input
+        <UiInput unstyled
+          numeric
           type="text"
           aria-label={label}
           value={value}
@@ -61,8 +63,8 @@ function Quantity({ label, value, min, max, onChange, autoFocus }: { label: stri
           }}
         />
         <span style={{ display: "flex", flexDirection: "column" }}>
-          <button className="step" title={`one more (Up)`} tabIndex={-1} onClick={() => step(1)}>▲</button>
-          <button className="step" title={`one less (Down)`} tabIndex={-1} onClick={() => step(-1)}>▼</button>
+          <Button variant="unstyled" size="unstyled" className="step" title={`one more (Up)`} tabIndex={-1} onClick={() => step(1)}>▲</Button>
+          <Button variant="unstyled" size="unstyled" className="step" title={`one less (Down)`} tabIndex={-1} onClick={() => step(-1)}>▼</Button>
         </span>
       </span>
     </>
@@ -71,9 +73,9 @@ function Quantity({ label, value, min, max, onChange, autoFocus }: { label: stri
 
 function Alignment({ label, flip, centered, onFlip, onCenter }: { label: string; flip: boolean; centered: boolean; onFlip: () => void; onCenter: () => void }) {
   const toggle = (on: boolean, icon: string, title: string, run: () => void) => (
-    <button className={`btn icon-toggle ${on ? "on" : ""}`} aria-pressed={on} title={title} onClick={run}>
+    <Button variant="unstyled" size="unstyled" className={`btn icon-toggle ${on ? "on" : ""}`} aria-pressed={on} title={title} onClick={run}>
       <Icon id={icon} size={18} />
-    </button>
+    </Button>
   );
   return (
     <>
@@ -130,7 +132,7 @@ export function PatternDialog({ d }: { d: PatternDialogState }) {
           <Input text={lineText(d.center, "Select")} filled={d.center !== null} active={d.input === 1} title="click the sketch point the copies turn about" onActivate={() => patch({ input: 1 })} onClear={() => patch({ center: null, input: 1 })} />
           <Quantity label="Quantity" value={d.count} min={2} max={MAX_PATTERN_INSTANCES} onChange={(v) => patch({ count: v })} autoFocus />
           <span className="lbl">Total angle</span>
-          <input type="text" aria-label="Total angle" value={d.angle} onChange={(e) => patch({ angle: e.target.value })} onFocus={(e) => e.target.select()} />
+          <UiInput unstyled numeric type="text" aria-label="Total angle" value={d.angle} onChange={(e) => patch({ angle: e.target.value })} onFocus={(e) => e.target.select()} />
           <Alignment label="Alignment" flip={d.flip} centered={d.centered} onFlip={() => patch({ flip: !d.flip })} onCenter={() => patch({ centered: !d.centered })} />
         </>
       ) : (
@@ -142,12 +144,12 @@ export function PatternDialog({ d }: { d: PatternDialogState }) {
           <Section title="Direction 1" />
           <Quantity label="Quantity" value={d.count} min={1} max={quantityLimit(d.count2)} onChange={(v) => patch({ count: v })} autoFocus />
           <span className="lbl">Spacing</span>
-          <input type="text" aria-label="Spacing" value={d.spacing} onChange={(e) => patch({ spacing: e.target.value })} onFocus={(e) => e.target.select()} />
+          <UiInput unstyled numeric type="text" aria-label="Spacing" value={d.spacing} onChange={(e) => patch({ spacing: e.target.value })} onFocus={(e) => e.target.select()} />
           <Alignment label="Alignment" flip={d.flip} centered={d.centered} onFlip={() => patch({ flip: !d.flip })} onCenter={() => patch({ centered: !d.centered })} />
           <Section title="Direction 2" />
           <Quantity label="Quantity 2" value={d.count2} min={1} max={quantityLimit(d.count)} onChange={(v) => patch({ count2: v })} />
           <span className="lbl">Spacing 2</span>
-          <input type="text" aria-label="Spacing 2" value={d.spacing2} onChange={(e) => patch({ spacing2: e.target.value })} onFocus={(e) => e.target.select()} />
+          <UiInput unstyled numeric type="text" aria-label="Spacing 2" value={d.spacing2} onChange={(e) => patch({ spacing2: e.target.value })} onFocus={(e) => e.target.select()} />
           <Alignment label="Alignment 2" flip={d.flip2} centered={d.centered2} onFlip={() => patch({ flip2: !d.flip2 })} onCenter={() => patch({ centered2: !d.centered2 })} />
         </>
       )}

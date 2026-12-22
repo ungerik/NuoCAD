@@ -9,6 +9,9 @@
 import { create } from "zustand";
 import { computeSettings, resetComputeSettings, restoreComputeSettings, type ComputeSettings } from "../compute";
 import { desktop } from "../desktop";
+import { sameThemeFile } from "../theme/importers";
+import { onOtherTabThemes, restoreCustomThemes, sameThemeLists, snapshotCustomThemes } from "../theme/registry";
+import type { ThemeDefinition } from "../theme/types";
 import { useVoice } from "../voice";
 import { ARCBALL_SENSITIVITY, chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
 
@@ -24,6 +27,8 @@ export type Row =
   | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
   | { readonly kind: "scale"; readonly setting: "dimension_text_scale" | "arcball_sensitivity"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number; readonly enabledBy?: BoolKey; readonly format?: (v: number) => string }
   | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
+  | { readonly kind: "themes"; readonly setting: "theme_id"; readonly label: string; readonly help?: string }
+  | { readonly kind: "theme_slot"; readonly setting: "theme_id_light" | "theme_id_dark"; readonly appearance: "light" | "dark"; readonly label: string; readonly help?: string }
   | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void }
   /** NuoCAD's Compute & MCP page (ComputePage.tsx), drawn by section; `keywords` are what a search finds it by. */
   | { readonly kind: "compute"; readonly section?: "mcp" | "provider"; readonly label: string; readonly keywords: readonly string[] };
@@ -80,7 +85,17 @@ export const PAGES: readonly Page[] = [
     label: "Appearance",
     group: "Look",
     subtitle: "Colors, text and accessibility.",
-    sections: [{ title: "Theme", rows: [{ kind: "choice", setting: "theme", label: "Theme", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] }] }],
+    sections: [
+      {
+        title: "Theme",
+        rows: [
+          { kind: "choice", setting: "theme", label: "Theme", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] },
+          { kind: "themes", setting: "theme_id", label: "Color palette", help: "Built-in themes or imported T3 Code v1 and VS Code JSON themes." },
+          { kind: "theme_slot", setting: "theme_id_light", appearance: "light", label: "System light palette", help: "Optional palette used when Theme is System and the OS is in light mode." },
+          { kind: "theme_slot", setting: "theme_id_dark", appearance: "dark", label: "System dark palette", help: "Optional palette used when Theme is System and the OS is in dark mode." },
+        ],
+      },
+    ],
   },
   {
     id: "Design",
@@ -354,9 +369,11 @@ export interface PrefsWindowState {
   readonly chosen: ReadonlySet<keyof Prefs>;
   /** The Compute page's settings at the snapshot (compute.ts), which Cancel puts back too. */
   readonly compute: ComputeSettings | null;
+  /** The installed custom themes at the snapshot (theme/registry.ts), which Cancel puts back too. */
+  readonly customThemes: readonly ThemeDefinition[] | null;
 }
 
-export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set(), compute: null }));
+export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set(), compute: null, customThemes: null }));
 
 /** Opens Preferences at `page` (prefs.rs open_at), taking the snapshot Cancel puts back. Open already, it shows the page. */
 export function openPreferences(page: PageId | number = 0): void {
@@ -364,7 +381,17 @@ export function openPreferences(page: PageId | number = 0): void {
   const at = Math.max(0, Math.min(PAGES.length - 1, index < 0 ? 0 : index));
   const s = usePrefsWindow.getState();
   const keep = s.open && s.snapshot;
-  usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: keep ? s.snapshot : prefs(), chosen: keep ? s.chosen : chosenPrefs(), compute: keep ? s.compute : computeSettings() });
+  usePrefsWindow.setState({
+    open: true,
+    page: at,
+    filter: "",
+    cursor: 0,
+    reveal: null,
+    snapshot: keep ? s.snapshot : prefs(),
+    chosen: keep ? s.chosen : chosenPrefs(),
+    compute: keep ? s.compute : computeSettings(),
+    customThemes: keep ? s.customThemes : snapshotCustomThemes(),
+  });
 }
 
 // Another tab's settings taken up while the window is open become part of its snapshot, so Cancel puts back only what
@@ -383,8 +410,27 @@ onOtherTab((before, after) => {
   usePrefsWindow.setState({ snapshot: snapshot as unknown as Prefs, chosen });
 });
 
+onOtherTabThemes((before, after) => {
+  const w = usePrefsWindow.getState();
+  if (!w.open || w.customThemes === null) return;
+  // Merge only the peer tab's (before -> after) delta into the open snapshot so uncommitted local deletes/imports still
+  // roll back cleanly on Cancel (matching onOtherTab above). Themes compare as stored theme files: a theme read back
+  // from storage has its colours canonicalized, which is no change.
+  const beforeById = new Map(before.map((t) => [t.id, t] as const));
+  const afterById = new Map(after.map((t) => [t.id, t] as const));
+  const nextSnap = new Map(w.customThemes.map((t) => [t.id, t] as const));
+  for (const [id, theme] of afterById) {
+    const prev = beforeById.get(id);
+    if (!sameThemeFile(prev, theme)) nextSnap.set(id, theme);
+  }
+  for (const id of beforeById.keys()) {
+    if (!afterById.has(id)) nextSnap.delete(id);
+  }
+  usePrefsWindow.setState({ customThemes: [...nextSnap.values()] });
+});
+
 const samePrefs = (a: Prefs, b: Prefs): boolean =>
-  (Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]).every((k) => {
+  (Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]) .every((k) => {
     const x = a[k], y = b[k];
     if (k === "suppress_sketch_snap") return sameCombo(x as ModifierCombo, y as ModifierCombo);
     return JSON.stringify(x) === JSON.stringify(y);
@@ -392,7 +438,13 @@ const samePrefs = (a: Prefs, b: Prefs): boolean =>
 
 /** Whether Apply has anything to do: a setting changed since the window opened or the last Apply. */
 export function applyPending(s: PrefsWindowState = usePrefsWindow.getState()): boolean {
-  return s.open && s.snapshot !== null && (!samePrefs(s.snapshot, prefs()) || (s.compute !== null && JSON.stringify(s.compute) !== JSON.stringify(computeSettings())));
+  return (
+    s.open &&
+    s.snapshot !== null &&
+    (!samePrefs(s.snapshot, prefs()) ||
+      (s.compute !== null && JSON.stringify(s.compute) !== JSON.stringify(computeSettings())) ||
+      (s.customThemes !== null && !sameThemeLists(s.customThemes, snapshotCustomThemes())))
+  );
 }
 
 export type WindowButton = "ok" | "cancel" | "apply" | "defaults";
@@ -404,13 +456,21 @@ export function pressPrefsButton(button: WindowButton): void {
   if (!s.open) return;
   switch (button) {
     case "ok":
-      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null });
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
     case "cancel":
+      // Themes first: when the storage refuses to put them back, Cancel is refused as a whole and the window stays
+      // open on the Appearance page, whose gallery says why, so a deleted theme is not lost with the snapshot. OK
+      // still closes, keeping the changes.
+      if (s.customThemes !== null && !restoreCustomThemes(s.customThemes)) {
+        const appearance = PAGES.findIndex((pg) => pg.id === "Appearance");
+        if (appearance >= 0) showPage(appearance);
+        return;
+      }
       if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
       if (s.compute) restoreComputeSettings(s.compute);
-      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null });
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null, customThemes: null });
     case "apply":
-      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs(), compute: computeSettings() });
+      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs(), compute: computeSettings(), customThemes: snapshotCustomThemes() });
     case "defaults": {
       const page = PAGES[s.page];
       if (page?.id === "Compute") resetComputeSettings();

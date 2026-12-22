@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Result } from "../../ops/errors";
 import type { SketchInspected } from "../../sketch/inspect";
+import { Button } from "../components/ui/index.js";
 import { useStore } from "../store";
 import { reportRows } from "./reportRows";
 
@@ -50,7 +51,7 @@ export function SketchReportWindow() {
   return (
     <div className="dialog report-window" role="dialog" aria-label="Sketch Report" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
-        <button className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
+        <Button variant="unstyled" size="unstyled" className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</Button>
         <span>SKETCH REPORT</span>
       </div>
       {!collapsed && (
@@ -61,9 +62,9 @@ export function SketchReportWindow() {
           </div>
           <div className="footer">
             <span className="spacer" />
-            <button className="btn" onClick={() => useStore.setState({ sketchReport: null })}>
+            <Button variant="unstyled" size="unstyled" className="btn" onClick={() => useStore.setState({ sketchReport: null })}>
               Close
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -99,9 +100,9 @@ function ReportBody({ v }: { v: SketchInspected }) {
           </div>
         </details>
       )}
-      <button className="btn" style={{ marginTop: 6 }} onClick={() => void navigator.clipboard?.writeText(JSON.stringify(v, null, 2))}>
+      <Button variant="unstyled" size="unstyled" className="btn" style={{ marginTop: 6 }} onClick={() => void navigator.clipboard?.writeText(JSON.stringify(v, null, 2))}>
         Copy JSON
-      </button>
+      </Button>
     </div>
   );
 }

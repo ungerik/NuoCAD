@@ -20,7 +20,7 @@ export function IdleReadout() {
   const p = idlePoint(sk, projector(sk), at.x, at.y, toSketch(sk, at.x, at.y), hidesLinked(sk));
   if (!p) return null;
   return (
-    <div className="coords" style={{ left: at.x + READOUT.x, top: at.y + READOUT.y }}>
+    <div className="coords cad-num tabular-nums" style={{ left: at.x + READOUT.x, top: at.y + READOUT.y }}>
       {readoutText(p)}
     </div>
   );

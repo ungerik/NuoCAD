@@ -3,7 +3,9 @@
 // React without an <iframe> or inline <script>, so it works under Electron's strict `script-src 'self'; frame-src
 // 'none'` CSP while keeping interactive client tabs, code copy buttons, TOC navigation, and Download HTML.
 
+import { Download } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { Button } from "../components/ui/button.js";
 import { closeMcpTutorial, downloadMcpTutorial, useMcpTutorial } from "../mcpTutorial";
 
 async function copyCode(text: string): Promise<boolean> {
@@ -132,12 +134,13 @@ export function McpTutorialWindow() {
           <span>
             MCP Tutorial <span className="tutorial-badge">{view.editionLabel}</span>
           </span>
-          <button type="button" className="btn" onClick={() => downloadMcpTutorial(view.fullHtml, view.edition)}>
+          <Button variant="secondary" size="sm" title="Save this tutorial as a standalone HTML page" onClick={() => downloadMcpTutorial(view.fullHtml, view.edition)}>
+            <Download className="size-3.5" />
             Download HTML
-          </button>
-          <button ref={close} type="button" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeMcpTutorial}>
+          </Button>
+          <Button ref={close} variant="unstyled" size="unstyled" className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeMcpTutorial}>
             ×
-          </button>
+          </Button>
         </div>
         <div className="tutorial-view">
           <nav className="tutorial-toc" aria-label="On this page">

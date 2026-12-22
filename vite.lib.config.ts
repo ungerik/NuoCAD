@@ -3,8 +3,25 @@
 // Dependencies stay imports: the peers (OCCT, planegcs, React, three) are the host's single copy, so OCCT loads once,
 // and the .wasm files come from them, emitted by the host's bundler. Type declarations come from tsconfig.lib.json.
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig, type Plugin } from "vite";
 import pkg from "./package.json" with { type: "json" };
+import { scopeCssToRoot } from "./src/ui/theme/cssScope.js";
+
+/** Scopes every emitted rule in `nuocad/ui/style.css` (Tailwind `:root, :host` tokens, utilities, and component
+ *  selectors) to `.nuocad-root` so importing the library stylesheet never mutates unrelated host DOM elements. */
+const scopeNuocadCss: Plugin = {
+  name: "nuocad-scope-css",
+  enforce: "post",
+  generateBundle(_options, bundle) {
+    for (const [fileName, chunk] of Object.entries(bundle)) {
+      if (chunk.type === "asset" && fileName.endsWith(".css")) {
+        const text = typeof chunk.source === "string" ? chunk.source : Buffer.from(chunk.source).toString("utf8");
+        chunk.source = scopeCssToRoot(text, ".nuocad-root", { trustedRootSelectors: true });
+      }
+    }
+  },
+};
 
 // Node's own modules (the MCP server's transports) stay imports too.
 const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies), "node:"];
@@ -12,7 +29,7 @@ const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDepen
 export default defineConfig({
   // Relative asset URLs (the UI's project worker, which reads and writes project files), resolved against the module that loads them in the host.
   base: "./",
-  plugins: [react()],
+  plugins: [tailwindcss(), react(), scopeNuocadCss],
   worker: { format: "es" },
   build: {
     outDir: "dist/lib",

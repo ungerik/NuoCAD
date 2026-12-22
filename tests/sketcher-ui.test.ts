@@ -278,8 +278,8 @@ describe("the Dimension tool's live dimension", () => {
     await useStore.getState().settled();
     expect(rt.ops.foldedSteps().at(-1)!.params).toMatchObject({ entities: ["l1"], value: 25 });
     expect(useTool.getState().dim).toBeNull();
-    // One widget: styles.css gives .dimeditor the size its placement works with.
-    const css = /\.dimeditor \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
+    // One widget: viewport.css gives .dimeditor the size its placement works with.
+    const css = /\.dimeditor \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles/viewport.css", import.meta.url), "utf8"))![1]!;
     const px = (prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:\\s*(\\d+)px`).exec(css)?.[1]);
     expect({ width: px("width"), height: px("height") }).toEqual(DIM_EDITOR);
   });

@@ -316,7 +316,7 @@ export function roundedRadius(a: P2, e: P2): number {
   return Math.min(Math.abs(e[0] - a[0]), Math.abs(e[1] - a[1])) / 5;
 }
 
-/** Upstream's value box (sketch_dims.rs BOX), in screen pixels; styles.css .valuebox has the same size. */
+/** Upstream's value box (sketch_dims.rs BOX), in screen pixels; src/ui/styles/viewport.css .valuebox has the same size. */
 export const VALUE_BOX = { width: 76, height: 24 } as const;
 
 /** Where a tool's value boxes may go (sketch_dims.rs Room, upstream 97b9e7c98 #18030): the viewport less what floats

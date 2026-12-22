@@ -477,3 +477,32 @@ describe("Preferences › Compute & MCP UX improvements", () => {
     }
   });
 });
+
+describe("the in-app tutorial's stylesheet", () => {
+  // The base layer (src/ui/styles/index.css) clears list markers and heading weight under .nuocad-root, and the
+  // tutorial window renders inside it: without its own rules the numbered setup steps lose their numbers and the
+  // section headings their weight. fails_when=dialogs.css drops the tutorial's list-style or heading font-weight rules, or its
+  // code blocks go back to fixed colours that ignore the theme.
+  const css = fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui/styles/dialogs.css"), "utf8");
+  // Every rule whose selector list ends with `selector`, joined (`.a,\n  .b { … }` and a later `.b { … }` both count).
+  const rule = (selector: string) =>
+    [...css.matchAll(new RegExp(`^\\s*${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join("\n");
+
+  it("puts the list markers back", () => {
+    expect(fs.readFileSync(path.resolve(import.meta.dirname, "../src/ui/styles/index.css"), "utf8")).toMatch(/\.nuocad-root ol,[^{]*\{[^}]*list-style: none/);
+    expect(rule(".tutorial-prose ol")).toContain("list-style: decimal");
+    expect(rule(".tutorial-prose ul")).toContain("list-style: disc");
+  });
+
+  it("keeps the headings bold", () => {
+    for (const selector of [".tutorial-h1", ".tutorial-prose h2", ".tutorial-prose h3"]) {
+      expect(rule(selector), selector).toMatch(/font-weight: (?:600|700)/);
+    }
+  });
+
+  it("draws code blocks in the theme's code colours", () => {
+    const block = rule(".tutorial-prose .code-block");
+    expect(block).toContain("var(--color-code)");
+    expect(block).toContain("var(--color-code-foreground)");
+  });
+});

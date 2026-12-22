@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
+import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { Menu } from "../shell/Menu";
 import { SHOW_UNPORTED, unported } from "../unported";
@@ -31,8 +32,10 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
   const toggle = (m: StickyMode) => setMode(mode === m ? null : m);
   const toggleMenu = (which: OpenMenu["which"], anchor: HTMLElement) => setOpen(open?.which === which ? null : { which, anchor });
   const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null; opens?: OpenMenu["which"]; unported?: boolean } = {}) => (
-    <button
+    <Button
       key={icon}
+      variant="unstyled"
+      size="unstyled"
       {...(opts.opens ? { "aria-haspopup": "menu", "aria-expanded": open?.which === opts.opens } : {})}
       className={`${opts.active ? "active" : ""} ${opts.unported ? "unported" : ""}`.trim()}
       title={opts.disabled ?? (run ? title : `${title}\n${unported().control}`)}
@@ -41,7 +44,7 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
       onClick={run && !opts.disabled ? (e) => run(e.currentTarget) : opts.unported ? () => s.say(`${title}: ${unported().control}`) : undefined}
     >
       <Icon id={icon} size={18} opacity={run && !opts.disabled ? 1 : 0.45} />
-    </button>
+    </Button>
   );
   const menuAt = (anchor: HTMLElement, width: number) => {
     const r = anchor.getBoundingClientRect();

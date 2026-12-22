@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { start } from "../actions";
 import { IMPLEMENTED, label } from "../commands";
+import { Button } from "../components/ui/button.js";
 import { unported } from "../unported";
 import { resetToolPending } from "../sketch/tools";
 import { parseCommandLine } from "./parseLine";
@@ -55,9 +56,9 @@ export function CommandLine() {
       chip comes and goes). Each message is a new node, keyed by when it was said, so the same text said again (a second
       Ctrl+S, "Line done" after every line) is announced again. */}
       {unmet.length > 0 && (
-        <button type="button" className="reqs" title={unmet.map((r) => `• ${r.prose}: ${statusText(r.status)}${r.why ? ` (${r.why})` : ""}`).join("\n")} onClick={() => void focusRequirement(unmet[0]!.step)}>
+        <Button variant="unstyled" size="unstyled" className="reqs" title={unmet.map((r) => `• ${r.prose}: ${statusText(r.status)}${r.why ? ` (${r.why})` : ""}`).join("\n")} onClick={() => void focusRequirement(unmet[0]!.step)}>
           {unmet.length === 1 ? "1 requirement not met" : `${unmet.length} requirements not met`}
-        </button>
+        </Button>
       )}
       <span className="log" role="status" style={status?.error ? { color: "var(--error)" } : undefined}>
         <span key={status?.at ?? 0}>{status?.text ?? ""}</span>

@@ -3,6 +3,7 @@
 // CAD dialogs: it changes no construction and is never part of the session track.
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../components/ui/button.js";
 import { useStore } from "../store";
 import { buttonName, buttonPhrase, deleteNote, designNotes, keyName, recordForStep, setVoiceSettings, startVoice, stopVoice, useVoice, VOICE_BUTTONS, type VoiceMode } from "../voice";
 import { clipsAt, useNarration } from "../narration";
@@ -91,22 +92,22 @@ export function VoicePanel() {
       <div className="title">Voice Notes</div>
       <div className="body">
         <span className="lbl">Keyboard key</span>
-        <button className="btn bind" onClick={() => useVoice.setState({ capturing: capturing === "key" ? null : "key" })}>
+        <Button variant="unstyled" size="unstyled" className="btn bind" onClick={() => useVoice.setState({ capturing: capturing === "key" ? null : "key" })}>
           {capturing === "key" ? "Press a key… (Esc: cancel)" : keyName(settings.key.code)}
-        </button>
+        </Button>
         <select aria-label="Keyboard key mode" value={settings.key.mode} onChange={(e) => setVoiceSettings({ ...settings, key: { ...settings.key, mode: e.target.value as VoiceMode } })}>
           {MODES.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}
         </select>
-        <button className="btn clear" title="No key records" disabled={settings.key.code === null} onClick={() => setVoiceSettings({ ...settings, key: { ...settings.key, code: null } })}>None</button>
+        <Button variant="unstyled" size="unstyled" className="btn clear" title="No key records" disabled={settings.key.code === null} onClick={() => setVoiceSettings({ ...settings, key: { ...settings.key, code: null } })}>None</Button>
 
         <span className="lbl">Mouse button</span>
-        <button className="btn bind" onClick={() => useVoice.setState({ capturing: capturing === "mouse" ? null : "mouse" })}>
+        <Button variant="unstyled" size="unstyled" className="btn bind" onClick={() => useVoice.setState({ capturing: capturing === "mouse" ? null : "mouse" })}>
           {capturing === "mouse" ? "Press a mouse button…" : buttonName(settings.mouse.button)}
-        </button>
+        </Button>
         <select aria-label="Mouse button mode" value={settings.mouse.mode} onChange={(e) => setVoiceSettings({ ...settings, mouse: { ...settings.mouse, mode: e.target.value as VoiceMode } })}>
           {MODES.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}
         </select>
-        <button className="btn clear" title="No mouse button records" disabled={settings.mouse.button === null} onClick={() => setVoiceSettings({ ...settings, mouse: { ...settings.mouse, button: null } })}>None</button>
+        <Button variant="unstyled" size="unstyled" className="btn clear" title="No mouse button records" disabled={settings.mouse.button === null} onClick={() => setVoiceSettings({ ...settings, mouse: { ...settings.mouse, button: null } })}>None</Button>
         {hint && <span className="hint full">{hint}</span>}
         <span className="hint full">
           A note belongs to the step the design is at when you start speaking; a replay plays it there, and holds the next
@@ -121,15 +122,15 @@ export function VoicePanel() {
           notes.map((n) => (
             <div key={n.id} className="note">
               <span className="where">{noteWhere(n.rev)}</span>
-              <span className="len">{(n.durationMs / 1000).toFixed(1)} s</span>
-              <button className="btn" title="Listen" onClick={() => listen(n.asset, n.mime)}>▶</button>
-              <button className="btn" title="Delete this note from the design" onClick={() => deleteNote(n.id)}>Delete</button>
+              <span className="len cad-num tabular-nums">{(n.durationMs / 1000).toFixed(1)} s</span>
+              <Button variant="unstyled" size="unstyled" className="btn" title="Listen" onClick={() => listen(n.asset, n.mime)}>▶</Button>
+              <Button variant="unstyled" size="unstyled" className="btn" title="Delete this note from the design" onClick={() => deleteNote(n.id)}>Delete</Button>
             </div>
           ))
         )}
       </div>
       <div className="footer">
-        <button className="btn ok" onClick={close}>Close</button>
+        <Button variant="unstyled" size="unstyled" className="btn ok" onClick={close}>Close</Button>
       </div>
     </div>
   );
@@ -149,7 +150,9 @@ export function MicButton() {
   const how = [settings.key.code && `${settings.key.mode === "hold" ? "hold" : "press"} ${keyName(settings.key.code)}`, settings.mouse.button !== null && `${settings.mouse.mode === "hold" ? "hold" : "press"} ${buttonPhrase(settings.mouse.button)}`].filter(Boolean).join(", or ");
   const secs = recording ? Math.max(0, ((globalThis.performance?.now() ?? Date.now()) - recording.since) / 1000) : 0;
   return (
-    <button
+    <Button
+      variant="unstyled"
+      size="unstyled"
       className={`rbtn mic ${recording ? "on" : ""}`}
       disabled={exporting && !recording}
       title={recording ? `Recording a voice note at revision ${recording.rev}: click to stop` : `Record a voice note: click${how ? `, or ${how}` : ""} (Voice Notes… in Preferences sets the keys)`}
@@ -159,8 +162,8 @@ export function MicButton() {
         <rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" fill={recording ? "currentColor" : "none"} />
         <path d="M3 7.5 a5 5 0 0 0 10 0 M8 12.5 V14.5 M5.5 14.5 H10.5" />
       </svg>
-      {recording && <span className="secs">{secs.toFixed(0)} s</span>}
-    </button>
+      {recording && <span className="secs cad-num tabular-nums">{secs.toFixed(0)} s</span>}
+    </Button>
   );
 }
 
@@ -179,19 +182,21 @@ export function StepNotes({ disabled }: { disabled: boolean }) {
   return (
     <span className="stepnotes">
       {here.length > 0 && (
-        <button className="btn" disabled={disabled || recording !== null} title={`Hear the voice ${here.length === 1 ? "note" : "notes"} ${where}`} onClick={() => void hearStep()}>
+        <Button variant="unstyled" size="unstyled" className="btn cad-num tabular-nums" disabled={disabled || recording !== null} title={`Hear the voice ${here.length === 1 ? "note" : "notes"} ${where}`} onClick={() => void hearStep()}>
           ▶ {here.length} {here.length === 1 ? "note" : "notes"} · {secs.toFixed(1)} s
-        </button>
+        </Button>
       )}
       {!rp.source && (
-        <button
+        <Button
+          variant="unstyled"
+          size="unstyled"
           className={`btn rec ${recording ? "on" : ""}`}
           disabled={disabled}
           title={recording ? "Stop the voice note and keep it with this step" : `Record a voice note ${where}: the replay pauses while you speak, plays the note here and waits for it before the next step. Save keeps it with the design.`}
           onClick={() => void (recording ? stopVoice() : recordForStep())}
         >
           {recording ? "■ Stop note" : "● Add note"}
-        </button>
+        </Button>
       )}
     </span>
   );

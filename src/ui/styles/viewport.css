@@ -1,0 +1,643 @@
+/* 3D Viewport, Navigation Bar, Compass, Sketch Overlays, Tool Value Boxes, Replay/Demo HUDs, and Wheel Hint. */
+
+@layer components {
+  .viewport {
+    flex: 1;
+    position: relative;
+    min-width: 0;
+    background: linear-gradient(var(--viewport_top), var(--viewport_bottom));
+    overflow: hidden;
+  }
+
+  .viewport.busy {
+    cursor: progress;
+  }
+
+  .viewport canvas {
+    display: block;
+    outline: none;
+  }
+
+  .viewport .agent-note {
+    position: absolute;
+    z-index: 4;
+    max-width: 260px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: #b84cf0;
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.35;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+  }
+
+  .overlay-chip {
+    position: absolute;
+    left: 12px;
+    bottom: 48px;
+    max-width: 70%;
+    cursor: default;
+    background: color-mix(in oklch, var(--color-popover) 92%, transparent);
+    color: var(--color-popover-foreground);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 20%);
+  }
+
+  .overlay-chip.error {
+    color: var(--color-error-foreground);
+    border-color: color-mix(in oklch, var(--color-error) 40%, transparent);
+    background: var(--color-error-surface);
+  }
+
+  .dof {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--sketch_accent);
+    pointer-events: none;
+  }
+
+  .dof.error {
+    color: var(--color-error);
+  }
+
+  .coords {
+    position: absolute;
+    pointer-events: none;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: color-mix(in oklch, var(--color-popover) 88%, transparent);
+    border: 1px solid var(--color-border);
+    color: var(--color-muted-foreground);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    z-index: 5;
+  }
+
+  .navbar {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    background: color-mix(in oklch, var(--color-popover) 90%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    box-shadow: 0 6px 20px -4px rgb(0 0 0 / 28%);
+    padding: 3px 6px;
+    height: 34px;
+  }
+
+  .navbar button {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    transition: background-color 100ms ease;
+  }
+
+  .navbar button:hover:not(.unported),
+  .navbar button.active {
+    background: var(--color-accent);
+  }
+
+  .compass {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 116px;
+    height: 116px;
+  }
+
+  .snaplabel {
+    position: absolute;
+    min-width: 24px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    height: 15px;
+    white-space: nowrap;
+    font-size: 10px;
+    font-weight: 500;
+    background: var(--color-accent);
+    color: var(--color-accent-foreground);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 3px;
+    pointer-events: none;
+  }
+
+  /* Placement maths in src/ui/sketch/dims.ts (VALUE_BOX = 76x24, DIM_EDITOR = 90x22) depend on these exact dimensions. */
+  .valuebox {
+    position: absolute;
+    width: 76px;
+    height: 24px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--color-input);
+    border-radius: 5px;
+    background: var(--color-popover);
+    color: var(--color-foreground);
+    padding: 0 5px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+  }
+
+  .valuebox.locked {
+    background: var(--color-accent);
+    border-color: var(--color-primary);
+  }
+
+  .valuebox:focus {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -1px;
+  }
+
+  .dimeditor {
+    position: absolute;
+    width: 90px;
+    max-width: 220px;
+    height: 22px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--color-ring);
+    border-radius: 5px;
+    background: var(--color-card);
+    color: var(--color-foreground);
+    padding: 0 5px;
+    z-index: 5;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 22%);
+  }
+
+  .canvas-value {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    background: var(--color-popover);
+    color: var(--color-popover-foreground);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 24%);
+    z-index: 5;
+    white-space: nowrap;
+  }
+
+  .canvas-value .lbl {
+    color: var(--color-muted-foreground);
+    font-size: 11.5px;
+  }
+
+  .canvas-value input {
+    width: 72px;
+    height: 22px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--color-input);
+    border-radius: 4px;
+    background: var(--color-card);
+    color: var(--color-foreground);
+    padding: 0 5px;
+  }
+
+  .canvas-value input:focus {
+    outline: 2px solid var(--color-ring);
+    outline-offset: -1px;
+  }
+
+  .canvas-readout {
+    position: absolute;
+    padding: 2px 6px;
+    background: var(--color-popover);
+    border: 1px solid var(--manipulator);
+    border-radius: 5px;
+    color: var(--color-foreground);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  .hvhint {
+    position: absolute;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--sketch_accent);
+    pointer-events: none;
+  }
+
+  .sketch-overlay text {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sketch-overlay .dimtext {
+    font-size: 13px;
+    font-family: inherit;
+  }
+
+  .sketch-overlay .dimbox {
+    fill: var(--viewport_top);
+    opacity: 0.85;
+  }
+
+  .sketch-overlay .midtext {
+    font-size: 13px;
+    font-family: inherit;
+    dominant-baseline: text-after-edge;
+  }
+
+  .sketch-overlay .glyphtext {
+    font-size: 10.5px;
+    font-weight: 600;
+    fill: var(--glyph_text);
+  }
+
+  .glyphicon {
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    pointer-events: none;
+  }
+
+  .glyphtip {
+    position: absolute;
+    background: var(--color-popover);
+    border: 1px solid var(--color-border);
+    color: var(--color-popover-foreground);
+    border-radius: 5px;
+    padding: 3px 6px;
+    font-size: 11px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .replay-pointer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .replay-pointer path {
+    fill: #fff;
+    stroke: #111;
+    stroke-width: 1;
+  }
+
+  .replay-pointer .press {
+    fill: rgb(38 120 218 / 35%);
+  }
+
+  .replay-pointer polyline {
+    fill: none;
+    stroke: rgb(38 120 218 / 80%);
+    stroke-width: 2;
+  }
+
+  .demos-link,
+  .replay-card,
+  .replay-caption,
+  .wheel-hint,
+  .demo-banner {
+    background: color-mix(in oklch, var(--color-popover) 94%, transparent);
+    backdrop-filter: blur(12px);
+    border-color: var(--color-border);
+    border-radius: 10px;
+    color: var(--color-popover-foreground);
+    box-shadow: 0 8px 24px -6px rgb(0 0 0 / 28%);
+  }
+
+  .replay-card {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    min-width: 180px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-border);
+    font-size: 12px;
+  }
+
+  .replay-card .title {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .replay-card .k {
+    display: inline-block;
+    width: 70px;
+    color: var(--color-muted-foreground);
+  }
+
+  .replay-caption {
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+    max-width: min(520px, calc(100% - 420px));
+    min-width: 200px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-border);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .replay-caption.under-banner {
+    top: 76px;
+  }
+
+  .demos-link {
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border: 1px solid var(--color-border);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .demos-link:hover {
+    background: var(--color-accent);
+  }
+
+  .demo-banner {
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 260px);
+    padding: 8px 8px 8px 14px;
+    border: 1.5px solid var(--color-primary);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .demo-banner .demo-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .demo-banner .demo-badge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    background: currentColor;
+    animation: demo-pulse 1.2s ease-in-out infinite;
+  }
+
+  @keyframes demo-pulse {
+    50% {
+      opacity: 0.25;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .demo-banner .demo-badge .dot {
+      animation: none;
+    }
+  }
+
+  .demo-banner .demo-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .demo-banner .demo-step {
+    color: var(--color-muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .demo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 7px;
+    border: 1px solid var(--color-border);
+    background: var(--color-secondary);
+    color: var(--color-secondary-foreground);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 120ms ease, opacity 120ms ease;
+  }
+
+  .demo-btn:hover:not(:disabled) {
+    background: var(--color-accent);
+  }
+
+  .demo-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .demo-btn.primary {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  .demo-btn.primary:hover:not(:disabled) {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    opacity: 0.9;
+  }
+
+  .demo-btn.stop {
+    background: var(--color-destructive);
+    border-color: var(--color-destructive);
+    color: var(--color-destructive-foreground);
+    min-width: 88px;
+    justify-content: center;
+  }
+
+  .demo-btn.stop:hover:not(:disabled) {
+    background: var(--color-destructive);
+    color: var(--color-destructive-foreground);
+    opacity: 0.9;
+  }
+
+  .demo-close {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-muted-foreground);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .demo-close:hover {
+    background: var(--color-accent);
+    color: var(--color-foreground);
+  }
+
+  .wheel-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 48px;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 32px);
+    padding: 6px 8px 6px 10px;
+    border: 1px solid var(--color-border);
+    font-size: 12px;
+  }
+
+  .wheel-hint-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--color-primary);
+  }
+
+  .wheel-hint-text {
+    min-width: 0;
+  }
+
+  .wheel-hint-btn {
+    flex: none;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--color-border);
+    background: var(--color-secondary);
+    color: var(--color-secondary-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 120ms ease, opacity 120ms ease;
+  }
+
+  .wheel-hint-btn:hover {
+    background: var(--color-accent);
+  }
+
+  .wheel-hint-btn.primary {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  .wheel-hint-btn.primary:hover {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    opacity: 0.9;
+  }
+
+  .wheel-hint-close {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-muted-foreground);
+    cursor: pointer;
+  }
+
+  .wheel-hint-close:hover {
+    background: var(--color-accent);
+    color: var(--color-foreground);
+  }
+
+  .wheel-hint-close svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+
+  .wheel-hint-ring {
+    stroke: var(--color-primary);
+    stroke-dasharray: 100;
+    stroke-dashoffset: 0;
+    transform: rotate(-90deg);
+    transform-origin: center;
+    animation: wheel-hint-countdown linear forwards;
+  }
+
+  .wheel-hint-ring.held {
+    animation-play-state: paused;
+  }
+
+  @keyframes wheel-hint-countdown {
+    to {
+      stroke-dashoffset: 100;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wheel-hint-ring {
+      animation: none;
+    }
+  }
+
+  /* The linked files' notice on open (LinksNotice.tsx), drawn as the wheel hint, above it. */
+  .wheel-hint.links-notice {
+    bottom: 86px;
+  }
+
+  .startup {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-muted-foreground);
+    font-size: 13px;
+    pointer-events: none;
+  }
+
+  .startup.error {
+    color: var(--color-error);
+  }
+}

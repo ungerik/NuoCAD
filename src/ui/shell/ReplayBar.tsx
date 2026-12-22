@@ -4,6 +4,7 @@
 // path the final design is built from); the entry shown with its intent; and End (Esc). The timeline's own four buttons
 // stay with the history marker (timeline.roll_to), which a replay never moves.
 
+import { Button } from "../components/ui/button.js";
 import { useStore } from "../store";
 import { pause, play, seek, setFollow, setHistory, setPace, shownRevision, step, stopReplay, usePace } from "../replay";
 import { label } from "../commands";
@@ -60,23 +61,23 @@ export function ReplayBar() {
   const out = outLabel(rp.track.length ? stateAt(rp.track, shownRevision(rp)) : {});
   return (
     <div className="timeline replaybar">
-      <button className="play" title="To the start (the empty design)" disabled={exporting || rp.at === 0} onClick={() => void seek(0)}>
+      <Button variant="unstyled" size="unstyled" className="play" title="To the start (the empty design)" disabled={exporting || rp.at === 0} onClick={() => void seek(0)}>
         <Glyph d="M14.5 6 L8.5 11 L14.5 16 Z" bar="left" />
-      </button>
-      <button className="play" title="One step back" disabled={exporting || rp.at === 0} onClick={() => void step(-1)}>
+      </Button>
+      <Button variant="unstyled" size="unstyled" className="play" title="One step back" disabled={exporting || rp.at === 0} onClick={() => void step(-1)}>
         <Glyph d="M14 6 L8 11 L14 16 Z" />
-      </button>
-      <button className="play" title={rp.playing ? "Pause" : "Play"} disabled={exporting || !list.length} onClick={() => (rp.playing ? pause() : void play())}>
+      </Button>
+      <Button variant="unstyled" size="unstyled" className="play" title={rp.playing ? "Pause" : "Play"} disabled={exporting || !list.length} onClick={() => (rp.playing ? pause() : void play())}>
         {rp.playing ? <Glyph d="M7 6 H10 V16 H7 Z M12 6 H15 V16 H12 Z" /> : <Glyph d="M8 6 L15 11 L8 16 Z" />}
-      </button>
-      <button className="play" title="One step forward" disabled={exporting || rp.at >= list.length} onClick={() => void step(1)}>
+      </Button>
+      <Button variant="unstyled" size="unstyled" className="play" title="One step forward" disabled={exporting || rp.at >= list.length} onClick={() => void step(1)}>
         <Glyph d="M8 6 L14 11 L8 16 Z" />
-      </button>
-      <button className="play" title="To the end (the design as recorded)" disabled={exporting || rp.at >= list.length} onClick={() => void seek(list.length)}>
+      </Button>
+      <Button variant="unstyled" size="unstyled" className="play" title="To the end (the design as recorded)" disabled={exporting || rp.at >= list.length} onClick={() => void seek(list.length)}>
         <Glyph d="M7.5 6 L13.5 11 L7.5 16 Z" bar="right" />
-      </button>
+      </Button>
       <input className="scrub" type="range" disabled={exporting} min={0} max={list.length} value={rp.at} aria-label="Replay position" onChange={(e) => void seek(Number(e.target.value))} />
-      <span className="count">{rp.at} / {list.length}</span>
+      <span className="count cad-num tabular-nums">{rp.at} / {list.length}</span>
       <span className="caption" title={shown ? `${entryCaption(shown)}\n${shown.at}` : "the empty design"}>
         {shown ? entryCaption(shown) : "Start: the empty design"}
         {out && <span className="was"> · then: {out}</span>}
@@ -115,12 +116,12 @@ export function ReplayBar() {
           Audio
         </label>
       )}
-      <button className="btn" style={{ marginLeft: 8 }} title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions. The video is made and saved on this machine; nothing leaves it unless you share the file" disabled={exporting || rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
+      <Button variant="unstyled" size="unstyled" className="btn ml-2" title="Play the replay from the start and save it as a video (WebM): the viewport, the pointer and the captions. The video is made and saved on this machine; nothing leaves it unless you share the file" disabled={exporting || rp.playing || !list.length} onClick={() => void exportReplayVideo()}>
         Export Video
-      </button>
-      <button className="btn end" title={`End the replay (Esc)${rp.source ? `: back to ${useStore.getState().doc.name}` : ""}`} onClick={() => void stopReplay()}>
+      </Button>
+      <Button variant="unstyled" size="unstyled" className="btn end" title={`End the replay (Esc)${rp.source ? `: back to ${useStore.getState().doc.name}` : ""}`} onClick={() => void stopReplay()}>
         End Replay
-      </button>
+      </Button>
     </div>
   );
 }

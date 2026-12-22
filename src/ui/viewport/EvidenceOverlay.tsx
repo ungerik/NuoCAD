@@ -6,7 +6,7 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useStore, type Overlay } from "../store";
-import { THEMES } from "../theme";
+import { useCadTokens } from "../theme/hooks";
 import { disposeLine, lineSegments } from "./lines";
 
 function SharedVolume({ mesh, color }: { mesh: Overlay["meshes"][number]; color: string }) {
@@ -38,7 +38,7 @@ function Gaps({ gaps, ok, bad }: { gaps: Overlay["gaps"]; ok: string; bad: strin
 export function EvidenceOverlay() {
   const overlay = useStore((s) => s.overlay);
   const revision = useStore((s) => s.snapshot?.state.revision);
-  const t = THEMES[useStore((s) => s.theme)];
+  const t = useCadTokens();
   if (!overlay || overlay.revision !== revision) return null;
   return (
     <group>

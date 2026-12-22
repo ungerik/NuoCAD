@@ -433,7 +433,7 @@ describe("the navigation bar's menus", () => {
   // limit or does not scroll, or a menu taller than the room below opens off the window's bottom; why_new=2026-12-08 ship
   // review (Codex structured P1); seam=none; no_claim=the scroll-into-view of a lit row (DOM only; Menu.tsx).
   it("keeps a menu longer than the window inside it, scrolling", () => {
-    const menu = /\.menu \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
+    const menu = /\.menu \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles/shell.css", import.meta.url), "utf8"))![1]!;
     expect(menu).toContain("max-height: calc(100vh - 8px)");
     expect(menu).toContain("overflow-y: auto");
     // The drop-down's rows at 24 px are taller than a 1000 px window: capped at 992 px it opens from the top.
@@ -442,29 +442,42 @@ describe("the navigation bar's menus", () => {
   });
 
   // Value: protects=menus opened from the always-dark .appbar (File and Help) and every other floating surface paint
-  // their own foreground colour (--text) instead of inheriting .appbar's light --app_bar_text onto a light --panel;
-  // fails_when=.menu or another popup surface drops color: var(--text) and enabled items fade to near-white in light
-  // theme; why_new=regression for light-theme File menu text contrast; seam=none; no_claim=computed cascade in browser.
+  // their own foreground colour (--color-foreground / --color-popover-foreground) instead of inheriting .appbar's text
+  // onto a light popover; fails_when=.menu or another popup surface drops explicit color and enabled items fade in
+  // light theme; why_new=regression for light-theme File menu text contrast; seam=none; no_claim=computed cascade in browser.
   it("sets text colour explicitly on menus and floating surfaces so .appbar never washes them out", () => {
-    const css = fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8");
+    const css = ["shell.css", "dialogs.css", "viewport.css"]
+      .map((f) => fs.readFileSync(new URL(`../src/ui/styles/${f}`, import.meta.url), "utf8"))
+      .join("\n");
     for (const selector of [".app", ".menu", ".sbox", ".tip", ".dialog", ".palette", ".overlay-chip", ".canvas-value"]) {
-      const rule = new RegExp(`^${selector.replace(".", "\\.")} \\{([^}]*)\\}`, "m").exec(css)?.[1];
+      const rule = new RegExp(`^\\s*${selector.replace(".", "\\.")} \\{([^}]*)\\}`, "m").exec(css)?.[1];
       expect(rule, `${selector} rule`).toBeDefined();
-      expect(rule, `${selector} foreground colour`).toContain("color: var(--text)");
+      expect(rule, `${selector} foreground colour`).toMatch(/color:\s*var\(--color-(?:popover-)?foreground\)/);
     }
   });
 
+  // Tooltips sit above every window: the MCP Tutorial's backdrop is the highest one (70), and its title bar has
+  // tooltips too, which drew under it before. Found in review (Codex).
+  it("draws tooltips above the MCP Tutorial window", () => {
+    const zIndex = (file: string, selector: string) => {
+      const css = fs.readFileSync(new URL(`../src/ui/styles/${file}`, import.meta.url), "utf8");
+      const rule = new RegExp(`^\\s*${selector.replaceAll(".", "\\.")} \\{([^}]*)\\}`, "m").exec(css)?.[1];
+      return Number(/z-index:\s*(\d+)/.exec(rule ?? "")?.[1]);
+    };
+    const tutorial = zIndex("dialogs.css", ".prefs-backdrop.tutorial-backdrop");
+    expect(tutorial).toBeGreaterThan(0);
+    expect(zIndex("shell.css", ".tip")).toBeGreaterThan(tutorial);
+  });
+
   // Value: protects=accented primary buttons (.btn.ok, .demo-btn.primary, .wheel-hint-btn.primary) keep an accented
-  // background on hover instead of losing specificity to .btn:hover:not(:disabled) and turning pale grey with white
-  // text in light theme; fails_when=.btn.ok:hover:not(:disabled) or the light-theme darken rule is removed;
+  // background and foreground on hover instead of losing specificity to .btn:hover:not(:disabled) and turning pale
+  // grey in light theme; fails_when=.btn.ok:hover:not(:disabled) drops var(--color-primary);
   // why_new=regression for hovered primary buttons turning grayed out in light theme; seam=none; no_claim=pixel look.
   it("keeps accented buttons accented on hover in both themes", () => {
-    const css = fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8");
-    const okHover = /^\.btn\.ok:hover:not\(:disabled\) \{([^}]*)\}/m.exec(css)?.[1];
-    expect(okHover).toContain("var(--accent)");
-    const okLightHover = /^\[data-theme="light"\] \.btn\.ok:hover:not\(:disabled\) \{([^}]*)\}/m.exec(css)?.[1];
-    expect(okLightHover).toContain("var(--accent)");
-    expect(okLightHover).toContain("#000");
+    const css = fs.readFileSync(new URL("../src/ui/styles/dialogs.css", import.meta.url), "utf8");
+    const okHover = /^\s*\.btn\.ok:hover:not\(:disabled\) \{([^}]*)\}/m.exec(css)?.[1];
+    expect(okHover).toContain("var(--color-primary)");
+    expect(okHover).toContain("var(--color-primary-foreground)");
   });
 
   const rows = (items: MenuItem[]) => items.filter((i): i is Extract<MenuItem, { label: string }> => typeof i === "object" && "label" in i);

@@ -351,7 +351,13 @@ describe("the entries a host loads without a DOM", () => {
     it(`${entry} loads nothing of the app and no UI package`, () => {
       const { files, packages } = closure(entry);
       expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => f.startsWith("src/ui/"))).toEqual([]);
-      expect([...packages].filter((p) => /^(react|react-dom|three|@react-three|zustand)(\/|$)/.test(p))).toEqual([]);
+      expect(
+        [...packages].filter((p) =>
+          /^(react|react-dom|three|@react-three|zustand|@base-ui|@fontsource-variable|class-variance-authority|lucide-react|tailwind-merge)(\/|$)/.test(
+            p,
+          ),
+        ),
+      ).toEqual([]);
       expect([...packages].filter((p) => p.includes("?"))).toEqual([]); // no bundler-only imports (?url, ?raw)
     });
   }
@@ -431,12 +437,31 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
   });
 
   // Value: protects=the stylesheet `nuocad/ui/style.css` exports: the package build extracts it only when the UI
-  // entry's imports reach src/ui/styles.css, which is why this change moved that import from main.tsx into App.tsx;
+  // entry's imports reach src/ui/styles/index.css, which is why this change moved that import from main.tsx into App.tsx;
   // fails_when=the import goes back to the app's entry main.tsx (the app still looks right, the package build emits no
   // style.css and a host's `import "nuocad/ui/style.css"` fails); why_new=the move is new, and only
   // scripts/package-check.sh (release tags, network) would notice; seam=none; no_claim=what the stylesheet styles.
   it("reaches the app's stylesheet from the UI entry, so the build emits style.css", () => {
     const { files } = closure("src/lib/ui.ts", true);
-    expect([...files].map((f) => path.relative(ROOT, f))).toContain("src/ui/styles.css");
+    expect([...files].map((f) => path.relative(ROOT, f))).toContain("src/ui/styles/index.css");
+  });
+
+  // Value: protects=nuocad/ui exports the runtime theme helpers documented in docs/library.md (parseThemeFile,
+  // parseVsCodeThemeFile, importThemeJson, serializeThemeFile, createVividThemeColors, BUILT_IN_THEMES); fails_when=a
+  // documented runtime export is omitted from src/lib/ui.ts; why_new=catches docs/library.md vs src/lib/ui.ts API
+  // drift; seam=none; no_claim=bundled tarball ESM resolution (covered by package-check).
+  it("exports the documented runtime theme helpers from src/lib/ui.ts", () => {
+    const uiEntry = fs.readFileSync(path.join(ROOT, "src/lib/ui.ts"), "utf8");
+    for (const sym of [
+      "mountNuoCAD",
+      "parseThemeFile",
+      "parseVsCodeThemeFile",
+      "importThemeJson",
+      "serializeThemeFile",
+      "createVividThemeColors",
+      "BUILT_IN_THEMES",
+    ]) {
+      expect(uiEntry).toMatch(new RegExp(`export\\s*\\{[^}]*\\b${sym}\\b`));
+    }
   });
 });

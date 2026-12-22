@@ -156,7 +156,7 @@ export function Tooltips() {
   if (!tip) return null;
   const { tip: head, help } = splitTooltip(tip.text);
   return (
-    <div ref={ref} id={TIP_ID} role="tooltip" className={`tip ${help === null ? "" : "help"}`} style={pos ? { left: pos.x, top: pos.y } : { left: 0, top: 0, visibility: "hidden" }}>
+    <div ref={ref} id={TIP_ID} data-slot="tooltip-popup" role="tooltip" className={`tip ${help === null ? "" : "help"}`} style={pos ? { left: pos.x, top: pos.y } : { left: 0, top: 0, visibility: "hidden" }}>
       <div>{head}</div>
       {help !== null && <div className="weak">{help}</div>}
     </div>

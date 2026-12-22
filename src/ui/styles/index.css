@@ -1,0 +1,423 @@
+/* Adapted from pingdotgg/t3code apps/web/src/index.css at 76143fe6955ccdf69291a425d65910d0c06019c3
+   (MIT License; see NOTICE and ATTRIBUTION.md).
+
+   Cascade order (Decision 5 — library CSS isolation):
+   - theme: Tailwind v4 design tokens (no global unscoped Preflight!)
+   - base: .nuocad-root-scoped element resets, typography, and scrollbars
+   - components: NuoCAD shell, viewport/sketch overlays, and dialog styles
+   - utilities: Tailwind utility classes
+*/
+@layer theme, base, components, utilities;
+@import "@fontsource-variable/inter";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./shell.css";
+@import "./viewport.css";
+@import "./dialogs.css";
+
+/* NuoCAD's own root carries `dark` (App.tsx), never the page's <html>: an embedding host's dark mode stays its own. */
+@custom-variant dark (&:is(.nuocad-root.dark, .nuocad-root.dark *));
+@custom-variant light (&:not(.nuocad-root.dark, .nuocad-root.dark *));
+
+@theme inline {
+  /* Dense CAD & tool-chrome typography tokens (matches T3 Code's apps/web/src/index.css). */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(1 / 0.6875);
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: calc(0.875 / 0.625);
+  --text-4xs: 0.5rem;
+  --text-4xs--line-height: 1;
+  --text-5xs: 0.4375rem;
+  --text-5xs--line-height: 1;
+
+  /* Semantic UI colors aligned with T3 Code's token contract for future chat component parity. */
+  --color-background: var(--background);
+  --color-foreground: var(--contrast-foreground, var(--foreground));
+  --color-card: var(--card);
+  --color-card-foreground: var(--contrast-card-foreground, var(--card-foreground));
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--contrast-popover-foreground, var(--popover-foreground));
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--contrast-secondary-foreground, var(--secondary-foreground));
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--contrast-muted-foreground, var(--muted-foreground));
+  --color-accent: var(--contrast-accent, var(--ui-accent, var(--accent)));
+  --color-accent-foreground: var(--contrast-accent-foreground, var(--ui-accent-foreground, var(--accent-foreground)));
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--contrast-border, var(--ui-border, var(--border)));
+  --color-input: var(--contrast-input, var(--ui-input, var(--input)));
+  --color-ring: var(--contrast-ring, var(--ring));
+
+  --color-placeholder: var(--contrast-placeholder, var(--placeholder));
+  --color-secondary-label: var(--contrast-secondary-label, var(--secondary-label));
+  --color-icon-muted: var(--contrast-icon-muted, var(--icon-muted));
+
+  --color-warning: var(--ui-warning, var(--warning));
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-error: var(--ui-error, var(--destructive));
+  --color-error-foreground: var(--error-foreground);
+  --color-error-surface: var(--error-surface);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-update: var(--update);
+  --color-update-foreground: var(--update-foreground);
+
+  --color-code: var(--code-background);
+  --color-code-foreground: var(--code-foreground);
+  --color-message: var(--message-surface);
+  --color-message-foreground: var(--contrast-message-foreground, var(--message-foreground));
+  --color-message-action: var(--message-action);
+  --color-message-action-foreground: var(--message-action-foreground);
+  --color-message-action-hover: var(--message-action-hover);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--contrast-sidebar-foreground, var(--sidebar-foreground));
+  --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground, var(--sidebar-muted-foreground));
+  --color-sidebar-control-surface: var(--sidebar-control-surface);
+  --color-sidebar-row-hover: var(--contrast-sidebar-row-hover, var(--sidebar-row-hover));
+  --color-sidebar-row-active: var(--contrast-sidebar-row-active, var(--sidebar-row-active));
+  --color-sidebar-row-selected: var(--contrast-sidebar-row-selected, var(--sidebar-row-selected));
+  --color-sidebar-border: var(--contrast-sidebar-border, var(--sidebar-border));
+
+  --color-toolbar: var(--ui-toolbar, var(--muted));
+  --color-toolbar-foreground: var(--toolbar-foreground);
+  --color-toolbar-border: var(--toolbar-border);
+  --color-toolbar-control: var(--toolbar-control);
+  --color-toolbar-control-foreground: var(--toolbar-control-foreground);
+  --color-toolbar-control-hover: var(--toolbar-control-hover);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-skeleton: skeleton 2.4s infinite;
+
+  @keyframes skeleton {
+    0%,
+    42% {
+      opacity: 1;
+      animation-timing-function: steps(4);
+    }
+    50%,
+    92% {
+      opacity: 0.55;
+      animation-timing-function: steps(4);
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+}
+
+/* Scoped semantic tokens under .nuocad-root (Decision 5):
+   - Reads live values written by applyTheme() via namespaced `--app-theme-*` properties on the root element,
+     with light/dark fallbacks so an embedding host's own `:root` `--background`/`--primary`/etc. are never clobbered. */
+.nuocad-root {
+  /* T3 Code's default font stacks scoped to .nuocad-root so embedding hosts keep their own :root fonts (Decisions 3 & 5). */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --radius: 0.5rem;
+  --control-radius: 0.375rem;
+
+  --background: var(--app-theme-canvas, #fcfcfc);
+  --foreground: var(--app-theme-text, #18181b);
+  --card: var(--app-theme-surface, #ffffff);
+  --card-foreground: var(--app-theme-text, #18181b);
+  --popover: var(--app-theme-surface-overlay, #ffffff);
+  --popover-foreground: var(--app-theme-text, #18181b);
+  --primary: var(--app-theme-accent, #1b4ed8);
+  --primary-foreground: var(--app-theme-accent-foreground, #ffffff);
+  --secondary: var(--app-theme-secondary, #f4f4f5);
+  --secondary-foreground: var(--app-theme-secondary-foreground, #27272a);
+  --muted: var(--app-theme-muted, #f4f4f5);
+  --muted-foreground: var(--app-theme-muted-foreground, #71717a);
+  --ui-accent: var(--app-theme-accent-surface, #f4f4f5);
+  --ui-accent-foreground: var(--app-theme-accent-surface-foreground, #18181b);
+  --destructive: var(--app-theme-error, #dc2626);
+  --destructive-foreground: var(--app-theme-destructive-foreground, #ffffff);
+  --ui-border: var(--app-theme-border, #e4e4e7);
+  --ui-input: var(--app-theme-input, #d4d4d8);
+  --ring: var(--app-theme-focus, #1b4ed8);
+
+  --placeholder: var(--app-theme-placeholder, #a1a1aa);
+  --secondary-label: var(--app-theme-secondary-label, #52525b);
+  --icon-muted: var(--app-theme-icon-muted, #71717a);
+
+  --ui-warning: var(--app-theme-warning, #d97706);
+  --warning-foreground: var(--app-theme-warning-foreground, #78350f);
+  --warning-surface: var(--app-theme-warning-surface, #fef3c7);
+  --ui-error: var(--app-theme-error, #dc2626);
+  --error-foreground: var(--app-theme-error-foreground, #991b1b);
+  --error-surface: var(--app-theme-error-surface, #fee2e2);
+  --success: #16a34a;
+  --success-foreground: #14532d;
+  --info: #2563eb;
+  --info-foreground: #1e3a8a;
+  --update: var(--app-theme-update, #1b4ed8);
+  --update-foreground: var(--app-theme-update-foreground, #ffffff);
+
+  --code-background: var(--app-theme-code-background, #f4f4f5);
+  --code-foreground: var(--app-theme-code-foreground, #18181b);
+  --message-surface: var(--app-theme-message-surface, #f4f4f5);
+  --message-foreground: var(--app-theme-message-foreground, #18181b);
+  --message-action: var(--app-theme-message-action, #ffffff);
+  --message-action-foreground: var(--app-theme-message-action-foreground, #27272a);
+  --message-action-hover: var(--app-theme-message-action-hover, #e4e4e7);
+
+  --sidebar: var(--app-theme-sidebar, #f8f8f9);
+  --sidebar-foreground: var(--app-theme-sidebar-foreground, #27272a);
+  --sidebar-muted-foreground: var(--app-theme-sidebar-muted-foreground, #71717a);
+  --sidebar-control-surface: var(--app-theme-sidebar-control-surface, #ffffff);
+  --sidebar-row-hover: var(--app-theme-sidebar-row-hover, #ededf0);
+  --sidebar-row-active: var(--app-theme-sidebar-row-active, #e4e4e7);
+  --sidebar-row-selected: var(--app-theme-sidebar-row-selected, #dbeafe);
+  --sidebar-border: var(--app-theme-sidebar-border, #e4e4e7);
+
+  --ui-toolbar: var(--app-theme-toolbar, #fcfcfc);
+  --toolbar-foreground: var(--app-theme-toolbar-foreground, #27272a);
+  --toolbar-border: var(--app-theme-toolbar-border, #e4e4e7);
+  --toolbar-control: var(--app-theme-toolbar-control, #ffffff);
+  --toolbar-control-foreground: var(--app-theme-toolbar-control-foreground, #27272a);
+  --toolbar-control-hover: var(--app-theme-toolbar-control-hover, #f4f4f5);
+
+  --app-scrollbar-thumb: rgb(0 0 0 / 22%);
+  --app-scrollbar-thumb-hover: rgb(0 0 0 / 36%);
+
+  /* Resolve Tailwind v4 `--color-*` semantic aliases on `.nuocad-root` itself (same element that declares `--background`,
+     `--popover`, `--ui-border`, etc.) so custom-property substitution never evaluates IACVT on `:root`. */
+  --color-background: var(--background);
+  --color-foreground: var(--contrast-foreground, var(--foreground));
+  --color-card: var(--card);
+  --color-card-foreground: var(--contrast-card-foreground, var(--card-foreground));
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--contrast-popover-foreground, var(--popover-foreground));
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--contrast-secondary-foreground, var(--secondary-foreground));
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--contrast-muted-foreground, var(--muted-foreground));
+  --color-accent: var(--contrast-accent, var(--ui-accent, var(--accent)));
+  --color-accent-foreground: var(--contrast-accent-foreground, var(--ui-accent-foreground, var(--accent-foreground)));
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--contrast-border, var(--ui-border, var(--border)));
+  --color-input: var(--contrast-input, var(--ui-input, var(--input)));
+  --color-ring: var(--contrast-ring, var(--ring));
+
+  --color-placeholder: var(--contrast-placeholder, var(--placeholder));
+  --color-secondary-label: var(--contrast-secondary-label, var(--secondary-label));
+  --color-icon-muted: var(--contrast-icon-muted, var(--icon-muted));
+
+  --color-warning: var(--ui-warning, var(--warning));
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-error: var(--ui-error, var(--destructive));
+  --color-error-foreground: var(--error-foreground);
+  --color-error-surface: var(--error-surface);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-update: var(--update);
+  --color-update-foreground: var(--update-foreground);
+
+  --color-code: var(--code-background);
+  --color-code-foreground: var(--code-foreground);
+  --color-message: var(--message-surface);
+  --color-message-foreground: var(--contrast-message-foreground, var(--message-foreground));
+  --color-message-action: var(--message-action);
+  --color-message-action-foreground: var(--message-action-foreground);
+  --color-message-action-hover: var(--message-action-hover);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--contrast-sidebar-foreground, var(--sidebar-foreground));
+  --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground, var(--sidebar-muted-foreground));
+  --color-sidebar-control-surface: var(--sidebar-control-surface);
+  --color-sidebar-row-hover: var(--contrast-sidebar-row-hover, var(--sidebar-row-hover));
+  --color-sidebar-row-active: var(--contrast-sidebar-row-active, var(--sidebar-row-active));
+  --color-sidebar-row-selected: var(--contrast-sidebar-row-selected, var(--sidebar-row-selected));
+  --color-sidebar-border: var(--contrast-sidebar-border, var(--sidebar-border));
+
+  --color-toolbar: var(--ui-toolbar, var(--muted));
+  --color-toolbar-foreground: var(--toolbar-foreground);
+  --color-toolbar-border: var(--toolbar-border);
+  --color-toolbar-control: var(--toolbar-control);
+  --color-toolbar-control-foreground: var(--toolbar-control-foreground);
+  --color-toolbar-control-hover: var(--toolbar-control-hover);
+}
+
+[data-theme="dark"] .nuocad-root,
+.nuocad-root.dark {
+  --background: var(--app-theme-canvas, #141519);
+  --foreground: var(--app-theme-text, #f4f4f5);
+  --card: var(--app-theme-surface, #1b1d23);
+  --card-foreground: var(--app-theme-text, #f4f4f5);
+  --popover: var(--app-theme-surface-overlay, #1e2027);
+  --popover-foreground: var(--app-theme-text, #f4f4f5);
+  --primary: var(--app-theme-accent, #3b82f6);
+  --primary-foreground: var(--app-theme-accent-foreground, #ffffff);
+  --secondary: var(--app-theme-secondary, #252830);
+  --secondary-foreground: var(--app-theme-secondary-foreground, #e4e4e7);
+  --muted: var(--app-theme-muted, #22252d);
+  --muted-foreground: var(--app-theme-muted-foreground, #a1a1aa);
+  --ui-accent: var(--app-theme-accent-surface, #272b35);
+  --ui-accent-foreground: var(--app-theme-accent-surface-foreground, #f4f4f5);
+  --destructive: var(--app-theme-error, #ef4444);
+  --destructive-foreground: var(--app-theme-destructive-foreground, #ffffff);
+  --ui-border: var(--app-theme-border, #2c303a);
+  --ui-input: var(--app-theme-input, #343946);
+  --ring: var(--app-theme-focus, #3b82f6);
+
+  --placeholder: var(--app-theme-placeholder, #71717a);
+  --secondary-label: var(--app-theme-secondary-label, #a1a1aa);
+  --icon-muted: var(--app-theme-icon-muted, #9ca3af);
+
+  --ui-warning: var(--app-theme-warning, #f59e0b);
+  --warning-foreground: var(--app-theme-warning-foreground, #fde68a);
+  --warning-surface: var(--app-theme-warning-surface, #451a03);
+  --ui-error: var(--app-theme-error, #ef4444);
+  --error-foreground: var(--app-theme-error-foreground, #fecaca);
+  --error-surface: var(--app-theme-error-surface, #450a0a);
+  --success: #22c55e;
+  --success-foreground: #bbf7d0;
+  --info: #3b82f6;
+  --info-foreground: #bfdbfe;
+  --update: var(--app-theme-update, #3b82f6);
+  --update-foreground: var(--app-theme-update-foreground, #ffffff);
+
+  --code-background: var(--app-theme-code-background, #101216);
+  --code-foreground: var(--app-theme-code-foreground, #e4e4e7);
+  --message-surface: var(--app-theme-message-surface, #1f222a);
+  --message-foreground: var(--app-theme-message-foreground, #f4f4f5);
+  --message-action: var(--app-theme-message-action, #272b35);
+  --message-action-foreground: var(--app-theme-message-action-foreground, #e4e4e7);
+  --message-action-hover: var(--app-theme-message-action-hover, #323744);
+
+  --sidebar: var(--app-theme-sidebar, #16181d);
+  --sidebar-foreground: var(--app-theme-sidebar-foreground, #e4e4e7);
+  --sidebar-muted-foreground: var(--app-theme-sidebar-muted-foreground, #9ca3af);
+  --sidebar-control-surface: var(--app-theme-sidebar-control-surface, #22252d);
+  --sidebar-row-hover: var(--app-theme-sidebar-row-hover, #222630);
+  --sidebar-row-active: var(--app-theme-sidebar-row-active, #2a2f3b);
+  --sidebar-row-selected: var(--app-theme-sidebar-row-selected, #1e3a5f);
+  --sidebar-border: var(--app-theme-sidebar-border, #282c36);
+
+  --ui-toolbar: var(--app-theme-toolbar, #181a20);
+  --toolbar-foreground: var(--app-theme-toolbar-foreground, #e4e4e7);
+  --toolbar-border: var(--app-theme-toolbar-border, #282c36);
+  --toolbar-control: var(--app-theme-toolbar-control, #22252d);
+  --toolbar-control-foreground: var(--app-theme-toolbar-control-foreground, #e4e4e7);
+  --toolbar-control-hover: var(--app-theme-toolbar-control-hover, #2b303c);
+
+  --app-scrollbar-thumb: rgb(255 255 255 / 28%);
+  --app-scrollbar-thumb-hover: rgb(255 255 255 / 42%);
+}
+
+/* Scoped base reset under .nuocad-root (replaces unscoped Tailwind Preflight so nuocad/ui/style.css never resets
+   elements outside NuoCAD's mount container in an embedding host; Decision 5). */
+@layer base {
+  .nuocad-root,
+  .nuocad-root *,
+  .nuocad-root ::after,
+  .nuocad-root ::before {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--color-border);
+  }
+
+  .nuocad-root {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--color-foreground);
+    background-color: var(--color-background);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+
+  .nuocad-root button,
+  .nuocad-root input,
+  .nuocad-root select,
+  .nuocad-root textarea {
+    font: inherit;
+    color: inherit;
+    margin: 0;
+  }
+
+  .nuocad-root button {
+    background-color: transparent;
+  }
+
+  .nuocad-root h1,
+  .nuocad-root h2,
+  .nuocad-root h3,
+  .nuocad-root h4,
+  .nuocad-root h5,
+  .nuocad-root h6 {
+    font-size: inherit;
+    font-weight: inherit;
+    margin: 0;
+  }
+
+  .nuocad-root ul,
+  .nuocad-root ol,
+  .nuocad-root menu {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .nuocad-root img,
+  .nuocad-root svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  .nuocad-root code,
+  .nuocad-root kbd,
+  .nuocad-root pre,
+  .nuocad-root samp {
+    font-family: var(--font-mono);
+  }
+
+  .nuocad-root *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .nuocad-root *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .nuocad-root *::-webkit-scrollbar-thumb {
+    background: var(--app-scrollbar-thumb);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  .nuocad-root *::-webkit-scrollbar-thumb:hover {
+    background: var(--app-scrollbar-thumb-hover);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+/* Shared numeric stability utility for CAD dimensions, coordinates, counts, and NumberField inputs (Decision 3). */
+@layer utilities {
+  .cad-num {
+    font-variant-numeric: tabular-nums;
+  }
+}

@@ -4,16 +4,21 @@
 // own: while Agent access is on, a chip says whether the agent link holds and what the agent is doing (upstream's
 // Operations panel names the running command; docs/plans/2026-12-18-agent-views.md).
 
+import { Palette } from "lucide-react";
 import { useRef, useState } from "react";
 import logo from "../assets/brand/logo.svg";
 import { version } from "../../../package.json";
 import { disabledReason, start } from "../actions";
 import { BY_ID } from "../commands";
 import type { HistoryStepView } from "../../ops/cadops";
+import { Button } from "../components/ui/button.js";
 import { Icon } from "../icons/Icon";
 import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
+import { usePrefs } from "../prefs";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
+import { effectiveThemeId, selectAppearance, selectTheme } from "../theme/hooks.js";
+import { listThemes, useThemeRegistry } from "../theme/registry";
 import { Menu, type MenuItem } from "./Menu";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { MicButton } from "./VoicePanel";
@@ -61,15 +66,23 @@ function AgentChip() {
   // While the agent moves the user's view, the chip says why (V3).
   const label = link.state === "linked" ? (showing ? `Agent: ${showing}` : call ? `Agent: ${call.intent ?? call.tool}` : "Agent") : link.state === "connecting" ? "Agent…" : "Agent: not linked";
   return (
-    <button className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`} title={`${said.text} (Preferences › Compute & MCP)`} onClick={() => openPreferences("Compute")}>
+    <Button
+      variant="unstyled"
+      size="unstyled"
+      className={`agentchip ${link.state === "linked" ? (call ? "busy" : "linked") : link.state === "connecting" ? "" : "bad"}`}
+      title={`${said.text} (Preferences › Compute & MCP)`}
+      onClick={() => openPreferences("Compute")}
+    >
       <span className="dot" />
       <span className="what">{label}</span>
-    </button>
+    </Button>
   );
 }
 
+type AppBarMenuKind = "file" | "help" | "theme";
+
 export function AppBar() {
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; anchor: Element } | null>(null);
+  const [menu, setMenu] = useState<{ kind: AppBarMenuKind; x: number; y: number; anchor: Element } | null>(null);
   // The open design's, not the replay's prefix (which may be the empty design).
   const revision = useStore(openRevision);
   useStore((s) => s.snapshot); // undo/redo enabled state follows the document
@@ -81,6 +94,30 @@ export function AppBar() {
   const legal = useAbout((a) => a.legal);
   const downloads = useAbout((a) => a.downloads);
   const update = useUpdates((u) => u.state);
+  const activeAppearance = useStore((s) => s.theme);
+  useStore((s) => s.themeId);
+  const darkUi = activeAppearance === "dark";
+  const prefs = usePrefs((s) => s.prefs);
+  const prefTheme = prefs.theme;
+  const activeThemeId = effectiveThemeId(prefs, activeAppearance);
+  useThemeRegistry();
+
+  const themeItems: MenuItem[] = [
+    { heading: "Appearance" },
+    { label: "Dark", checked: prefTheme === "dark", stay: true, run: () => selectAppearance("dark") },
+    { label: "Light", checked: prefTheme === "light", stay: true, run: () => selectAppearance("light") },
+    { label: "System", checked: prefTheme === "system", stay: true, run: () => selectAppearance("system") },
+    "sep",
+    { heading: "Color theme" },
+    ...listThemes().map((t) => ({
+      label: t.label,
+      checked: activeThemeId === t.id,
+      stay: true,
+      run: () => selectTheme(t),
+    })),
+    "sep",
+    { label: "Import or manage themes…", run: () => openPreferences("Appearance") },
+  ];
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
@@ -121,38 +158,65 @@ export function AppBar() {
     { label: "About NuoCAD", tip: "The version, the copyright and licence, and the source", run: () => openAbout() },
   ];
   // A second click on the button that opened a menu closes it.
-  const open = (e: React.MouseEvent, items: MenuItem[]) => {
+  const open = (e: React.MouseEvent, kind: AppBarMenuKind) => {
     const anchor = e.currentTarget as HTMLElement;
     if (menu?.anchor === anchor) return setMenu(null);
     const r = anchor.getBoundingClientRect();
-    setMenu({ x: r.left, y: r.bottom + 2, items, anchor });
+    setMenu({ kind, x: r.left, y: r.bottom + 2, anchor });
   };
+  const activeMenuItems = menu ? (menu.kind === "file" ? fileItems : menu.kind === "help" ? helpItems : themeItems) : null;
   const fileOpen = useRef<HTMLButtonElement>(null);
+  const themeBtn = useRef<HTMLButtonElement>(null);
   /** A button that opens a menu says so, and whether its menu is open. */
   const opens = (button: Element | null) => ({ "aria-haspopup": "menu", "aria-expanded": menu !== null && menu.anchor === button }) as const;
   const help = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="appbar">
-      <Brand />
-      <span className="wordmark">NuoCAD</span>
-      <button ref={fileOpen} className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`} {...opens(fileOpen.current)} onClick={(e) => open(e, fileItems)}>
+    <div className="appbar flex h-9 items-center gap-1.5 border-b border-toolbar-border bg-toolbar px-2.5 text-toolbar-foreground">
+      <div className="flex items-center gap-1.5 shrink-0">
+        <Brand />
+        <span className="wordmark text-xs font-semibold tracking-tight text-foreground">NuoCAD</span>
+      </div>
+      <Button
+        ref={fileOpen}
+        variant="unstyled"
+        size="unstyled"
+        className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`}
+        {...opens(fileOpen.current)}
+        onClick={(e) => open(e, "file")}
+      >
         File
-      </button>
-      <button className="iconbtn" style={{ left: 172 }} title={historyTip("Undo (Ctrl+Z)", next?.undo)} disabled={Boolean(disabledReason("edit.undo"))} onClick={() => void start("edit.undo")}>
-        <Icon id="undo" size={16} dark />
-      </button>
-      <button className="iconbtn" style={{ left: 202 }} title={historyTip("Redo (Ctrl+Y)", next?.redo)} disabled={Boolean(disabledReason("edit.redo")) || revision === 0} onClick={() => void start("edit.redo")}>
-        <Icon id="redo" size={16} dark />
-      </button>
-      <div className="tabs" style={{ left: 240 }}>
+      </Button>
+      <div className="flex items-center gap-0.5 shrink-0">
+        <Button
+          variant="unstyled"
+          size="unstyled"
+          className="iconbtn"
+          title={historyTip("Undo (Ctrl+Z)", next?.undo)}
+          disabled={Boolean(disabledReason("edit.undo"))}
+          onClick={() => void start("edit.undo")}
+        >
+          <Icon id="undo" size={16} dark={darkUi} />
+        </Button>
+        <Button
+          variant="unstyled"
+          size="unstyled"
+          className="iconbtn"
+          title={historyTip("Redo (Ctrl+Y)", next?.redo)}
+          disabled={Boolean(disabledReason("edit.redo")) || revision === 0}
+          onClick={() => void start("edit.redo")}
+        >
+          <Icon id="redo" size={16} dark={darkUi} />
+        </Button>
+      </div>
+      <div className="tabs flex items-center gap-1 min-w-0 ml-1">
         {SHOW_UNPORTED && (
           <button type="button" className="doctab home unported" aria-disabled="true" title={unported().startPage} onClick={() => useStore.getState().say(unported().startPage)}>
             Home
           </button>
         )}
         <div className="doctab active" title={dirty ? `${doc.name}: changed since it was last saved` : doc.name}>
-          {doc.name}
+          <span className="truncate">{doc.name}</span>
           {dirty && <span className="dirty">•</span>}
           {SHOW_UNPORTED && (
             <button type="button" className="close unported" aria-label="Close design" aria-disabled="true" title={unported().closeDesign} onClick={() => useStore.getState().say(unported().closeDesign)}>
@@ -161,18 +225,30 @@ export function AppBar() {
           )}
         </div>
       </div>
-      <div className="right">
+      <div className="right ml-auto flex items-center gap-1 shrink-0">
         <AgentChip />
         <MicButton />
-        <button ref={help} className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, helpItems)}>
-          <Icon id="help" size={16} dark />
-        </button>
-        <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
-          <Icon id="settings" size={16} dark />
-        </button>
-        <span className="version" title={`NuoCAD ${desktop() ? "desktop " : ""}${version} · ${COPYRIGHT}`}>v{version}</span>
+        <Button
+          ref={themeBtn}
+          variant="unstyled"
+          size="unstyled"
+          className="rbtn"
+          title="Switch UI theme"
+          aria-label="Switch UI theme"
+          {...opens(themeBtn.current)}
+          onClick={(e) => open(e, "theme")}
+        >
+          <Palette className="size-3.5" />
+        </Button>
+        <Button ref={help} variant="unstyled" size="unstyled" className="rbtn" title="Help" {...opens(help.current)} onClick={(e) => open(e, "help")}>
+          <Icon id="help" size={16} dark={darkUi} />
+        </Button>
+        <Button variant="unstyled" size="unstyled" className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
+          <Icon id="settings" size={16} dark={darkUi} />
+        </Button>
+        <span className="version cad-num tabular-nums" title={`NuoCAD ${desktop() ? "desktop " : ""}${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
-      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
+      {menu && activeMenuItems && <Menu x={menu.x} y={menu.y} items={activeMenuItems} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>
   );
 }

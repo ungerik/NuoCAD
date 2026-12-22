@@ -10,6 +10,7 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import { canvasImage, shownPixels } from "../../ops/canvas";
 import { DEFAULT_CANVAS_WIDTH } from "../../ops/canvasops";
 import { dropLocalImage, localImage, useCanvasGhost, type CanvasGhost } from "../canvases";
+import { Button, Input } from "../components/ui/index.js";
 import { setPref } from "../prefs";
 import { formatBare } from "../sketch/snap";
 import { useStore } from "../store";
@@ -67,12 +68,13 @@ function useGhost(ghost: CanvasGhost | null): void {
   useEffect(() => () => useCanvasGhost.setState({ ghost: null }), []);
 }
 
-function Field(props: { label: string; value: string; onChange: (v: string) => void; title: string; disabled?: string | null; placeholder?: string; autoFocus?: boolean }) {
+function Field(props: { label: string; value: string; onChange: (v: string) => void; title: string; disabled?: string | null; placeholder?: string; autoFocus?: boolean; numeric?: boolean }) {
   return (
     <>
       <span className="lbl">{props.label}</span>
-      <input
+      <Input unstyled
         type="text"
+        numeric={props.numeric}
         aria-label={props.label}
         value={props.value}
         placeholder={props.placeholder}
@@ -101,9 +103,9 @@ function Segments<T extends string>(props: { label: string; value: T; options: r
       <span className="lbl">{props.label}</span>
       <div className="seg" role="group" aria-label={props.label}>
         {props.options.map(([v, text, disabled]) => (
-          <button key={v} className="btn" aria-pressed={props.value === v} disabled={Boolean(disabled)} title={disabled} onClick={() => props.onChange(v)}>
+          <Button key={v} variant="unstyled" size="unstyled" className="btn" aria-pressed={props.value === v} disabled={Boolean(disabled)} title={disabled} onClick={() => props.onChange(v)}>
             {text}
-          </button>
+          </Button>
         ))}
       </div>
     </>
@@ -163,7 +165,7 @@ export function InsertCanvasDialog({ d }: { d: InsertCanvasState }) {
       <span className="hint full" role="status">{where}</span>
       <span className="lbl">File</span>
       <span className="file" title={d.file}>{d.file}</span>
-      {d.svg && <Field label="Resolution" value={d.resolution} onChange={(v) => patch({ resolution: v })} title={`the drawn picture's longest side, in pixels (1 to ${MAX_SIDE})`} placeholder="1024" />}
+      {d.svg && <Field label="Resolution" numeric value={d.resolution} onChange={(v) => patch({ resolution: v })} title={`the drawn picture's longest side, in pixels (1 to ${MAX_SIDE})`} placeholder="1024" />}
       <Check label="Frame in sketch" checked={d.frame} onChange={frame} title={sketchOpen ? "Frame the image in the sketch: a construction rectangle around it in the open sketch places and sizes it, when it lies on the sketch's plane" : "Frame the image in the sketch: a construction rectangle around it in a new sketch places and sizes it"} />
       {sizeHint && <span className="hint full">{sizeHint}</span>}
       {image?.state === "drawing" && <span className="hint full">drawing the SVG…</span>}
@@ -219,22 +221,22 @@ export function EditCanvasDialog({ d }: { d: EditCanvasState }) {
         <>
           <span className="hint full">{`Its corners follow points of ${anchorName}: change that sketch to move or size it, or untick Follow.`}</span>
           <span className="lbl" />
-          <button type="button" className="btn" style={{ justifySelf: "start" }} title={`opens ${anchorName} to change the frame that places the image`} onClick={editSketch}>
+          <Button type="button" variant="unstyled" size="unstyled" className="btn" style={{ justifySelf: "start" }} title={`opens ${anchorName} to change the frame that places the image`} onClick={editSketch}>
             Edit Sketch
-          </button>
+          </Button>
         </>
       ) : (
         <>
-          <Field label="Center X" value={d.x} onChange={(x) => patch({ x })} title="where the image's middle is on its plane (mm); a drag in the view moves it too" disabled={moves} />
-          <Field label="Center Y" value={d.y} onChange={(y) => patch({ y })} title="where the image's middle is on its plane (mm); a drag in the view moves it too" disabled={moves} />
-          <Field label="Width" value={d.width} onChange={(width) => patch({ width })} title="the image's width (mm); its height follows its shape" disabled={moves} />
-          <Field label="Angle" value={d.angle} onChange={(angle) => patch({ angle })} title="turns the image about its middle (degrees)" disabled={moves} />
+          <Field label="Center X" numeric value={d.x} onChange={(x) => patch({ x })} title="where the image's middle is on its plane (mm); a drag in the view moves it too" disabled={moves} />
+          <Field label="Center Y" numeric value={d.y} onChange={(y) => patch({ y })} title="where the image's middle is on its plane (mm); a drag in the view moves it too" disabled={moves} />
+          <Field label="Width" numeric value={d.width} onChange={(width) => patch({ width })} title="the image's width (mm); its height follows its shape" disabled={moves} />
+          <Field label="Angle" numeric value={d.angle} onChange={(angle) => patch({ angle })} title="turns the image about its middle (degrees)" disabled={moves} />
         </>
       )}
       <span className="lbl">Opacity</span>
       <div className="pair opacity">
         <input type="range" aria-label="Opacity slider" min={0} max={1} step={0.01} value={opacity} title="0 is invisible, 1 opaque" onChange={(e) => patch({ opacity: formatBare(Number(e.target.value)) })} />
-        <input type="text" aria-label="Opacity" value={d.opacity} title="0 is invisible, 1 opaque (or 0% to 100%)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ opacity: e.target.value })} />
+        <Input unstyled type="text" numeric aria-label="Opacity" value={d.opacity} title="0 is invisible, 1 opaque (or 0% to 100%)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ opacity: e.target.value })} />
       </div>
       <Check label="Flip" checked={d.flip} onChange={(flip) => patch({ flip })} title="mirrors the image left to right" disabled={d.locked ? "locked: untick Locked first" : null} />
       <Field label="Name" value={d.name} onChange={(name) => patch({ name })} title="the canvas's name in the browser" />
@@ -252,8 +254,8 @@ function PointRow({ label, value, onChange, next }: { label: "A" | "B"; value: r
     <>
       <span className={`lbl ${next ? "next" : ""}`} title={next ? "the next click on the image sets this point" : undefined}>{`Point ${label}${next ? " ◂" : ""}`}</span>
       <div className="pair">
-        <input type="text" aria-label={`Point ${label} x`} value={value[0]} title="x on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([e.target.value, value[1]])} />
-        <input type="text" aria-label={`Point ${label} y`} value={value[1]} title="y on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([value[0], e.target.value])} />
+        <Input unstyled type="text" numeric aria-label={`Point ${label} x`} value={value[0]} title="x on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([e.target.value, value[1]])} />
+        <Input unstyled type="text" numeric aria-label={`Point ${label} y`} value={value[1]} title="y on the canvas's plane (mm)" onFocus={(e) => e.target.select()} onChange={(e) => onChange([value[0], e.target.value])} />
       </div>
     </>
   );
@@ -286,15 +288,15 @@ export function CanvasPointsDialog({ d }: { d: CalibrateCanvasState | Straighten
     rows = (
       <>
         <span className="lbl">Now</span>
-        <span title="the distance between A and B on the image as it is placed now">{now === null ? "—" : `${formatBare(now)} mm`}</span>
-        <Field label="Distance" value={d.distance} onChange={(distance) => patch({ distance })} title="the true distance between A and B (mm): the image scales about A to match" />
+        <span className="cad-num tabular-nums" title="the distance between A and B on the image as it is placed now">{now === null ? "—" : `${formatBare(now)} mm`}</span>
+        <Field label="Distance" numeric value={d.distance} onChange={(distance) => patch({ distance })} title="the true distance between A and B (mm): the image scales about A to match" />
       </>
     );
   } else {
     rows = (
       <>
         <Segments label="Edge direction" value={d.direction} options={[["horizontal", "Horizontal"], ["vertical", "Vertical"], ["angle", "Angle"]] as const} onChange={(direction) => patch({ direction })} />
-        {d.direction === "angle" && <Field label="Angle" value={d.angle} onChange={(angle) => patch({ angle })} title="the direction the edge from A to B should take (degrees, -360 to 360)" />}
+        {d.direction === "angle" && <Field label="Angle" numeric value={d.angle} onChange={(angle) => patch({ angle })} title="the direction the edge from A to B should take (degrees, -360 to 360)" />}
       </>
     );
   }
@@ -346,16 +348,16 @@ export function TraceRegionDialog({ d }: { d: TraceCanvasState }) {
           {d.points.map((_, i) => (
             <li key={i}>
               <span className="dot" style={{ background: traceRegionColor(i) }} aria-hidden="true" />
-              <button type="button" className="btn" aria-pressed={d.active === i} title="highlight this region in the view" onClick={() => patch({ active: i })}>
+              <Button type="button" variant="unstyled" size="unstyled" className="btn" aria-pressed={d.active === i} title="highlight this region in the view" onClick={() => patch({ active: i })}>
                 {`Region ${i + 1}`}
-              </button>
-              <span className="tol" title="the region's tolerance: the slider sets every region's">{shown}</span>
-              <button type="button" className="btn remove" aria-label={`Remove Region ${i + 1}`} title="take this region out of the trace" onClick={() => {
+              </Button>
+              <span className="tol cad-num tabular-nums" title="the region's tolerance: the slider sets every region's">{shown}</span>
+              <Button type="button" variant="unstyled" size="unstyled" className="btn remove" aria-label={`Remove Region ${i + 1}`} title="take this region out of the trace" onClick={() => {
                 const next = removeTraceRegion(d, i);
                 if (next) patch(next);
               }}>
                 Remove
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -363,7 +365,7 @@ export function TraceRegionDialog({ d }: { d: TraceCanvasState }) {
       <span className="lbl">Tolerance</span>
       <div className="trace-tolerance">
         <input type="range" min={0} max={100} step={0.01} aria-label="Tolerance slider" value={tolerance ?? DEFAULT_TRACE_TOLERANCE} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onChange={(e) => patch({ tolerance: e.target.value })} />
-        <input type="text" aria-label="Tolerance" value={d.tolerance} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ tolerance: e.target.value })} />
+        <Input unstyled type="text" numeric aria-label="Tolerance" value={d.tolerance} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ tolerance: e.target.value })} />
       </div>
       <span className="lbl">Traces</span>
       <span title="what Trace would add to a new sketch">{found}</span>

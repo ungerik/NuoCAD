@@ -1,6 +1,7 @@
 // The Move Occurrence dialog (occurrenceMove.ts has its fields and call): a live preview of the move, and OK.
 
 import { useEffect } from "react";
+import { Input } from "../components/ui/index.js";
 import { useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
 import { moveOccurrenceCall, type MoveOccurrenceState } from "./occurrenceMove";
@@ -24,7 +25,7 @@ export function MoveOccurrenceDialog({ d }: { d: MoveOccurrenceState }) {
   const field = (label: string, key: "x" | "y" | "z" | "angle", title: string, autoFocus = false) => (
     <>
       <span className="lbl">{label}</span>
-      <input type="text" autoFocus={autoFocus} value={d[key]} title={title} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
+      <Input unstyled numeric type="text" autoFocus={autoFocus} value={d[key]} title={title} onChange={(e) => patch({ [key]: e.target.value })} onFocus={(e) => e.target.select()} />
     </>
   );
   return (
