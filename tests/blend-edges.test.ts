@@ -123,13 +123,35 @@ describe.each(["chamfer", "fillet"] as const)("the edges of a solid.%s", (comman
     const upright = edge(ops, tube, "side:l1", "side:l2");
     const conflict = ops.getState().conflicts.find((c) => c.ownerStep === blend)!;
     expect(refused(run(ops, [upright], 1), "BadParams").what).toContain("Tube is a surface body");
-    expect(refused(ops.resolve(conflict.conflictKey, { rebind: upright }, meta(ops, "the tube's")), "BadParams").what).toContain("Tube is a surface body");
+    expect(refused(ops.resolve(conflict.conflictKey, { rebind: upright }, meta(ops, "the tube's")), "BadParams").what).toContain("the body is a surface body");
+    expect(ops.getState().conflicts).toHaveLength(1);
     // A log written by hand, or by a version that let the rebind through, does not build it either.
     const entries = ops.entries().map((r) => r.entry);
     const last = entries.at(-1)!;
     const loaded = PilotCadOps.fromEntries(kernel, solver, [...entries, { ...last, kind: "resolution", conflictKey: conflict.conflictKey, choice: { rebind: upright }, intent: "by hand", operationId: "by-hand" } as never]);
     expect(step(loaded, blend).status).toBe("failed");
     expect(JSON.stringify(step(loaded, blend))).toContain("not a solid");
+  });
+});
+
+describe.each(["chamfer", "fillet"] as const)("a rebind of a solid.%s", (command) => {
+  it("reads the body where the step stands, though a later step opens it", () => {
+    const { run, section } = blends[command];
+    const ops = newOps();
+    const base = box(ops).extrude.feature!;
+    const top = edge(ops, base, "top", "side:l1");
+    const bevel = must(ops.solid.chamfer({ edges: [top], distance: 4 }, meta(ops, "a bevel"))).feature!;
+    const blend = must(run(ops, [edge(ops, bevel, "top", `${bevel}:blend(${top.role})`)], 1)).feature!;
+    must(ops.amend(bevel, { edges: [edge(ops, base, "bottom", "side:l1")] }, meta(ops, "below")));
+    const conflict = ops.getState().conflicts.find((c) => c.ownerStep === blend)!;
+    must(ops.surface.unstitch({ body: "Box", faces: [{ step: base, role: "side:l3" }], name: "Piece" }, meta(ops, "a wall off")));
+    must(ops.resolve(conflict.conflictKey, { rebind: top }, meta(ops, "the sharp edge")));
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    must(ops.undo(meta(ops, "back")));
+    expect(ops.getState().conflicts).toHaveLength(1);
+    must(ops.redo(meta(ops, "again")));
+    must(ops.retract(ops.getState().steps.at(-1)!.stepId, meta(ops, "the wall back on")));
+    expectClose(volume(ops), 24000 - (4 * 4 * 40) / 2 - section * 40);
   });
 });
 

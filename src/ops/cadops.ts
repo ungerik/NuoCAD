@@ -33,7 +33,7 @@ import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/in
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -5295,7 +5295,7 @@ export class PilotCadOps implements CadOps {
         const named = this.namedRebind(kind, to) ?? (to === choice.rebind ? undefined : to);
         if (named) decided = { rebind: named };
       } else if ("rebind" in choice) {
-        const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step) ?? (owner && EDGE_BLENDS.has(owner.command) ? this.notSolidError("resolve", "/choice/rebind", choice.rebind.step, choice.rebind) : null);
+        const refused = this.edgeRefError("resolve", "/choice/rebind", choice.rebind, bodyRef) ?? this.otherBodyError(c, choice.rebind.step);
         if (refused) return fail(refused);
         // A rebind by index records the edge it means, as a fillet's own index picks do.
         const [role] = bodyRef ? [] : (edgeDecision([choice.rebind], (id) => this.edgesOf(id)) ?? []);
@@ -5307,14 +5307,18 @@ export class PilotCadOps implements CadOps {
       const entry = entryOf(meta);
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
-      if ("rebind" in choice && (linked || onFace || onTo)) {
+      // So is a fillet's or chamfer's to a body that is a surface where the step stands (a later step may close or open it).
+      const blend = owner !== undefined && EDGE_BLENDS.has(owner.command);
+      if ("rebind" in choice && (linked || onFace || onTo || blend)) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
           const r = this.appendEntry(entry, meta, c.ownerStep);
           if (!r.ok) return r;
           const after = this.draft.state.steps.find((x) => x.stepId === c.ownerStep);
-          if (after && after.status !== "ok" && after.status !== "conflict") return fail(sketchRefused("resolve", `rebound there, ${after.command} ${after.stepId} would ${after.status === "skipped" ? "be skipped" : "fail"}${after.error ? `: ${after.error}` : ""}`));
+          if (blend) {
+            if (after?.error?.includes(OPEN_BODY)) return fail(badParams("resolve", "/choice/rebind", `an edge of a solid: where step ${owner.stepId} stands, ${OPEN_BODY}`, choice.rebind));
+          } else if (after && after.status !== "ok" && after.status !== "conflict") return fail(sketchRefused("resolve", `rebound there, ${after.command} ${after.stepId} would ${after.status === "skipped" ? "be skipped" : "fail"}${after.error ? `: ${after.error}` : ""}`));
         } finally {
           this.draft = outer;
         }
@@ -8283,8 +8287,16 @@ export class PilotCadOps implements CadOps {
     const first = parsed.refs[0]!;
     const away = parsed.refs.find((r) => r.step !== first.step && !this.sameBodySteps(first.step, r.step));
     if (away) return badParams(id, "/edges", "edges of one body", edges);
-    const open = this.notSolidError(id, "/edges", first.step, edges);
-    if (open) return open;
+    // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
+    // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
+    const target = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)?.bodyName;
+    const body = target === undefined ? undefined : this.state.bodies.get(target);
+    if (body && isMeshBody(body.body)) {
+      return badParams(id, "/edges", `edges of a solid body: ${target} is a mesh body (mesh bodies have no edges); mesh.convert makes a solid of a closed one`, edges);
+    }
+    if (body && !this.replayer.measure(body.body).closed) {
+      return badParams(id, "/edges", `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet and surface.chamfer work where two surfaces meet)`, edges);
+    }
     const producer = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step);
     if (id === "solid.chamfer" && parsed.all && producer?.bodies) {
       return badParams(id, "/edges", `the edges to chamfer: step ${producer.stepId} changed ${producer.bodies.length} bodies (${producer.bodies.map((b) => b.name).join(", ")}), and {all: <step>} names one`, edges);
@@ -8298,21 +8310,6 @@ export class PilotCadOps implements CadOps {
         if (seen.has(key)) return badParams(id, "/edges", "each edge once", ref);
         seen.add(key);
       }
-    }
-    return null;
-  }
-
-  /** A fillet or chamfer takes the edges of a solid: the refusal when step `step`'s body is a mesh or a surface body. */
-  private notSolidError(id: string, pointer: string, step: string, got: unknown): ErrorBase | null {
-    // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
-    // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
-    const target = this.state.steps.find((s) => s.stepId === step)?.bodyName;
-    const body = target === undefined ? undefined : this.state.bodies.get(target);
-    if (body && isMeshBody(body.body)) {
-      return badParams(id, pointer, `edges of a solid body: ${target} is a mesh body (mesh bodies have no edges); mesh.convert makes a solid of a closed one`, got);
-    }
-    if (body && !this.replayer.measure(body.body).closed) {
-      return badParams(id, pointer, `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet and surface.chamfer work where two surfaces meet)`, got);
     }
     return null;
   }

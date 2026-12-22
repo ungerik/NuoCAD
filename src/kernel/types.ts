@@ -479,6 +479,9 @@ export interface StepBody {
 /** Which way up a STEP file is: `z`, as NuoCAD is (its axes kept), or `y` (turned a quarter turn about X, Y becoming Z). */
 export type StepUp = "z" | "y";
 
+/** Why a fillet or chamfer refuses a body without a solid; `resolve` looks for it in the step's error. */
+export const OPEN_BODY = "the body is a surface body (open edges), not a solid: thicken it first";
+
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a

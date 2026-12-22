@@ -53,6 +53,7 @@ import {
   KernelFailure,
   MAX_TAPER_DEG,
   MIN_LENGTH_MM,
+  OPEN_BODY,
   type Body,
   type BooleanOperation,
   type BooleanResult,
@@ -5185,7 +5186,7 @@ function sameCorner(a: { readonly edge: Occ; readonly beside: readonly Occ[] }, 
 
 /** A solid's edges are what a fillet and a chamfer take: an open surface comes back open, and with a face too many. */
 function refuseOpen(operation: string, shape: Shape3D, summary: string): void {
-  if (solidCount(shape.wrapped) === 0) throw new KernelFailure(operation, "the body is a surface body (open edges), not a solid: thicken it first", summary);
+  if (solidCount(shape.wrapped) === 0) throw new KernelFailure(operation, OPEN_BODY, summary);
 }
 
 /** The shapes of the bodies edges are named on, null where that is `body` itself. */
