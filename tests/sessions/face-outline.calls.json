@@ -1,0 +1,24 @@
+{
+  "description": "A sketch made on a plate's top with the face's outline (sketch.create project_edges): a boss dimensioned to two of the outline's edges and extruded by default as the circle alone, the plate widened with both following, Redefine Sketch Plane onto the front face with the outline kept in place (frozen), and undo. Then the key refused in an amend, without effect on a plane, and one undo and one redo for a sketch and its outline.",
+  "calls": [
+    {"intent": "a sketch on XY", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the plate's outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [40, 30]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"distance": 20, "name": "Plate"}}},
+    {"intent": "a sketch on the top, with the top's outline", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "project_edges": true}}},
+    {"intent": "a boss", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [10, 10], "radius": 3}}},
+    {"intent": "8 mm from the front edge", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$5.created.points.0", "$4.created.curves.0"], "value": 8}}},
+    {"intent": "30 mm from the right edge", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$5.created.points.0", "$4.created.curves.1"], "value": 30}}},
+    {"intent": "done on the top", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the boss: the circle, not the outline", "call": {"op": "solid.extrude", "params": {"distance": 5, "name": "Boss"}}},
+    {"intent": "a wider plate, which the outline and the boss follow", "call": {"op": "amend", "stepId": "$1", "params": {"p1": [50, 30]}}},
+    {"intent": "onto the front face: the outline stays as it is, frozen", "call": {"op": "execute", "id": "sketch.redefine", "params": {"sketch": "$4", "plane": {"face": {"step": "$3", "role": "side:l1"}}}}},
+    {"intent": "back on the top", "call": {"op": "undo"}},
+    {"intent": "the outline is no key of the sketch's step", "refused": "BadParams", "call": {"op": "amend", "stepId": "$4", "params": {"project_edges": false}}},
+    {"intent": "a sketch on a plane has no outline", "call": {"op": "sketch.create", "params": {"plane": "XZ", "project_edges": true}}},
+    {"intent": "not needed", "call": {"op": "sketch.cancel", "params": {}}},
+    {"intent": "a sketch on the right face", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "side:l2"}}, "project_edges": true}}},
+    {"intent": "one undo takes the sketch and its outline back", "call": {"op": "undo"}},
+    {"intent": "and one redo brings both back", "call": {"op": "redo"}}
+  ]
+}

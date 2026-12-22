@@ -50,6 +50,7 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
       points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(p.link !== undefined ? { link: p.link } : {}) })),
       curves: structuredClone(s.model.curves),
       constraints: structuredClone(s.model.constraints),
+      ...(s.model.links?.length ? { links: structuredClone(s.model.links) } : {}),
       ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),
       ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
       // The 3D curves in world coordinates: their own are the sketch's component's.

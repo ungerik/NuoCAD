@@ -85,6 +85,21 @@ export interface PickInput {
 export interface Pick {
   readonly sel: Sel;
   readonly point: THREE.Vector3;
+  /** The further place of its component the edge or corner was picked in (BodyView.placement), which `sel` does not say;
+   *  absent in the first. */
+  readonly placement?: number;
+}
+
+/** A corner or an edge in reach of the pointer: `px` from it, `point` where it is under it. */
+interface Item {
+  readonly body: BodyView;
+  readonly index: number;
+  readonly px: number;
+  readonly point: THREE.Vector3;
+}
+
+function pickOf(kind: "vertex" | "edge", { body, index, point }: Item): Pick {
+  return { sel: { kind, body: body.name, index }, point, ...(body.placement !== undefined ? { placement: body.placement } : {}) };
 }
 
 export function pickAt(x: number, y: number, input: PickInput): Pick | null {
@@ -109,7 +124,7 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
   }
   // Corners in screen space, hidden ones excluded (Project's model vertices: sketch_tools.rs ModelRef picks them first).
   if (input.accept.has("vertex")) {
-    let best: { body: string; index: number; px: number; point: THREE.Vector3 } | null = null;
+    let best: Item | null = null;
     for (const b of input.bodies) {
       if (input.hidden.has(b.name)) continue;
       (b.vertices ?? []).forEach((v, k) => {
@@ -120,17 +135,16 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
         const world = new THREE.Vector3(...v.point);
         const depth = world.clone().sub(ray.origin).dot(ray.direction);
         if (face && !input.wireframe && depth > face.distance + slack) return;
-        best = { body: b.name, index: k, px, point: world };
+        best = { body: b, index: k, px, point: world };
       });
     }
     if (best) {
-      const b = best as { body: string; index: number; point: THREE.Vector3 };
-      return { sel: { kind: "vertex", body: b.body, index: b.index }, point: b.point };
+      return pickOf("vertex", best);
     }
   }
   // Edges in screen space, hidden ones excluded.
   if (input.accept.has("edge")) {
-    let best: { body: string; index: number; px: number; point: THREE.Vector3 } | null = null;
+    let best: Item | null = null;
     const p = new THREE.Vector2(x, y);
     for (const b of input.bodies) {
       if (input.hidden.has(b.name)) continue;
@@ -150,13 +164,12 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
           const world = new THREE.Vector3(...raySegmentClosest(ray.origin, ray.direction, a, c));
           const depth = world.clone().sub(ray.origin).dot(ray.direction);
           if (face && !input.wireframe && depth > face.distance + slack) continue;
-          best = { body: b.name, index: k, px: dist, point: world };
+          best = { body: b, index: k, px: dist, point: world };
         }
       });
     }
     if (best) {
-      const b = best as { body: string; index: number; point: THREE.Vector3 };
-      return { sel: { kind: "edge", body: b.body, index: b.index }, point: b.point };
+      return pickOf("edge", best);
     }
   }
   const plane = input.planeSize > 0 && input.accept.has("plane") ? pickPlane(raycaster, input.planeSize) : null;

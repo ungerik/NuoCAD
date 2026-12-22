@@ -1,0 +1,18 @@
+{
+  "description": "A sketch on a plate's top with the face's outline and one line and one point drawn in it: an engrave and a hole that name neither curves nor points take the line and the point, not the outline, and a bore the plate gains later stays as wide as it is drawn, with the hole and the groove unchanged.",
+  "calls": [
+    {"intent": "a sketch on XY", "call": {"op": "sketch.create", "params": {"plane": "XY"}}},
+    {"intent": "the plate's outline", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [0, 0], "p1": [40, 30]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"distance": 20, "name": "Plate"}}},
+    {"intent": "a sketch on the top, with the top's outline", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "project_edges": true}}},
+    {"intent": "the groove's line", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[5, 25], [20, 25]]}}},
+    {"intent": "where the hole goes", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [30, 15]}}},
+    {"intent": "done on the top", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a V groove along the line, not round the face", "call": {"op": "execute", "id": "solid.engrave", "params": {"sketch": "$4", "tool": {"shape": "v", "angle": 90, "depth": 2}}}},
+    {"intent": "an 8 mm hole at the point", "call": {"op": "execute", "id": "solid.hole", "params": {"sketch": "$4", "diameter": 8}}},
+    {"intent": "back to the plate's sketch", "call": {"op": "execute", "id": "sketch.edit", "params": {"sketch": "$0"}}},
+    {"intent": "a 4 mm bore, which the outline gains", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [10, 10], "radius": 2}}},
+    {"intent": "done with the plate: the hole drills the point alone", "call": {"op": "sketch.finish", "params": {}}}
+  ]
+}

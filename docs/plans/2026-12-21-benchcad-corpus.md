@@ -1,8 +1,11 @@
 # Plan: BenchCAD's parts as test cases and as an agent benchmark
 
 **Status:** proposed 2026-12-21 at the owner's request ("can we lift demo examples from benchcad.com, to be built as
-benchmark but also as tests", then "write the plan"). Nothing built. The features BenchCAD's parts need are in `TODOS.md` (2026-12-21), each with the
-records it lands with. Decision 1 (where the corpus lives) decided 2026-12-22; decisions 2 to 4 are open, at the end.
+benchmark but also as tests", then "write the plan"). **B0, B1 and B2 (the lift script, ten originals with the scorer,
+their edits) are built, 2026-12-22**; how to add a case is in `tests/fixtures/benchcad/README.md`. B3 (more cases) goes on
+with each port; B4 (the agent benchmark) is postponed and B5 (BenchCAD 2.x) dropped. The features BenchCAD's parts need
+are in `TODOS.md` (2026-12-21), each with the records it lands with. All four decisions, at the end, were made
+2026-12-22.
 
 ## Summary
 
@@ -14,10 +17,10 @@ records it lands with. Decision 1 (where the corpus lives) decided 2026-12-22; d
   as NuoCAD would make it (an amend, a new step, a retract), and a test holds both results to the reference STEP files
   exactly: a closed solid, volume, area, bounding box, and an IoU computed with booleans, not voxels.
 - **The edit check NuoCAD can make and BenchCAD cannot.** After the edit, every later step's references still resolve,
-  with no orphan or suspect row the case does not expect. BenchCAD grades an edit by the shape alone. NuoCAD's claim
+  with no orphan the case does not expect. BenchCAD grades an edit by the shape alone. NuoCAD's claim
   (P8, ask instead of guess; references bound by step id) is that an edit keeps what it did not touch, and this
   corpus is where that is measured on parts other people chose.
-- **The benchmark next.** The same cases become the task set for the agent-interface plan's eval (stage 4: fixed
+- **The benchmark later** (step B4, postponed by decision 4). The same cases become the task set for the agent-interface plan's eval (stage 4: fixed
   modelling tasks scored against oracle values): an agent edits a part, or builds one from BenchCAD's four rendered
   views, through NuoCAD's MCP. Scored with BenchCAD's own normalised IoU as well as NuoCAD's exact checks, so a number
   can be set beside the same model writing CadQuery.
@@ -42,7 +45,7 @@ records it lands with. Decision 1 (where the corpus lives) decided 2026-12-22; d
   the paper's full text (v2 HTML), not on benchcad.com's 1.0 post. The nearest the paper has is a "non-target
   preservation" check on the region outside the edited feature (Appendix A and N) and, for one model, "on 49% of the
   failed records [it] rewrites the original byte-for-byte" (Table 16, F06). The four places that cite it now say so;
-  B4 measures the rate on this corpus instead.
+  B4 would measure the rate on this corpus instead; it is postponed (decision 4).
 - **The agent-interface plan** (`2026-11-21-agent-interface.md`, "The eval"): "a fixed set of modelling tasks is run
   by an agent and scored against values the tests already hold … It is a paid run and gets a preregistered plan of
   its own first." B4 is that task set; its preregistered plan is still its own document.
@@ -86,26 +89,31 @@ That is why B1 starts from the edit records.
   normalising to the bounding box and of counting topology, for the benchmark (B4).
 - **Does not take into the tests:** BenchCAD's continuous score. A test must fail on one wrong dimension, and a
   voxel IoU at 64³ or 128³, on shapes each scaled to their own bounding box, forgives exactly that. The tests use exact values with explicit tolerances, as every oracle test here does.
-- **Does not take at all:** anything from 2.x into the repository. B5 runs 2.x locally, from a download outside the
-  checkout.
+- **Does not take at all:** anything from 2.x into the repository. B5, which would have run 2.x locally from a
+  download outside the checkout, is dropped (decision 2).
 
 ## The corpus
 
 ```
 tests/fixtures/benchcad/
   NOTICE.md                  attribution (CC-BY-4.0: title, authors, links, licence, what was changed)
-  selection.md               every record looked at: kept, or dropped with the reason (a missing command, a size)
+  README.md                  how to add a case, and what NuoCAD's fields in case.json mean
+  selection.md               all 748 records: kept, candidate, dropped with the reason, waiting for a command, too large
   <record_id>/
-    case.json                family, standard, edit_type, category, instruction, BenchCAD's iou, edit_from
+    case.json                family, standard, edit_type, category, instruction, BenchCAD's iou, edit_from, and what
+                             the case expects (the faces a removal takes away, the steps that ask, a loosened check)
     orig.step, gt.step       BenchCAD's files, unchanged
     orig.py, gt.py           BenchCAD's CadQuery, unchanged, for whoever writes or checks the calls file
 tests/sessions/benchcad-<record_id>.calls.json
                              builds orig; from call `edit_from` on, the edit (the core set; the optional cases'
                              are in tests/bench/sessions/, see "Run time")
-tests/benchcad.test.ts       the checks below, one `describe` per case
+tests/benchcad.test.ts       the core cases, the corpus's own consistency, the scorer's tests
 tests/bench/score.ts         the comparison of two solids, shared by the tests and by B4
-scripts/benchcad-lift.py     fetches the records named in selection.md and writes the folders (network; never in
-                             a test lane)
+tests/bench/checks.ts        the checks below, one `describe` per case
+tests/bench/run.ts           `scripts/test.sh --bench`: a process and a time limit of its own per case (case.ts)
+scripts/benchcad-lift.py     downloads the edit records, lists and shows them, writes the folders and selection.md
+                             (network; never in a test lane)
+scripts/project-node.mjs     scripts/project.ts on Node, which the tests run on, for recording (see "What B1 found")
 ```
 
 The calls file lives with the other recordings, so each case also gets every recorded-session check (cold replay,
@@ -119,8 +127,8 @@ left 469 edit records in 90 families (T1 148, T3 94, T4 142, T5 85, T2 none), 38
 pair is 77 kB). The families with the most: `cruciform` 11, `dovetail_slide` 10, `dog_bone`, `flat_link`,
 `gusseted_bracket` and `keyhole_plate` 9 each, `rect_frame` 8, then `bevel_gear`, `circlip`, `eyebolt`,
 `ratchet_sector`, `star_blank` (7), `ball_knob`, `bearing_retainer_cap`, `l_bracket`, `hinge`, `impeller`, `nozzle`
-(6). B0 confirms each record by reading its code; each dropped record is a line in `selection.md` naming what it
-waits for, and a record waiting for a feature moves to kept in the port unit that brings it (`TODOS.md`, "Features
+(6). Whoever takes a record confirms it by reading its code (B0 lists them by method name only); each record is a line in
+`selection.md` naming what it waits for, and a record waiting for a feature moves to kept in the port unit that brings it (`TODOS.md`, "Features
 BenchCAD's parts need").
 
 **Attribution.** CC-BY-4.0 asks for the title, the authors, a link to the licence and a note of changes.
@@ -151,7 +159,9 @@ it is run again after each port and the table moves with it. Every command below
 
 A method name says nothing about its arguments. Those checked: `taper=` (311 parts), `both=True` (1,003, symmetric),
 `revolve(180)` (545) and the hole types are ported; `sweep(isFrenet=True)` (986 parts, 7 families) against NuoCAD's
-`orientation: "perpendicular"` on a helix is to be confirmed in B1. The edits add mostly cuts, cylinders, blind cuts
+`orientation: "perpendicular"`: the same on a planar path (B1, `t2med_pipe_elbow`, to 1e-13); on a helix it waits for the
+coil. `gaps` counts 121 edit records and 156 parts for `solid.move`, six more and 156 more than this table, because it
+cannot tell that `twisted_drill`'s `translate` moves a tool and not the part. The edits add mostly cuts, cylinders, blind cuts
 and slots (T4) and rotations (T2, 98 of 104).
 
 ## The checks
@@ -160,26 +170,31 @@ For each case, on the original and on the edited design:
 
 1. **Solid gate.** `inspect.measure` answers one body, `closed`, with a volume above zero.
 2. **Measures.** Volume and area within a relative 1e-6 of the reference STEP's, bounding box within 1e-4 mm. Both
-   sides are OCCT, so the same geometry made two ways should agree far closer than that; B1 sets the tolerance from
-   its first cases, and a case never gets a looser one without a line in its `case.json` saying why (as a
+   sides are OCCT, so the same geometry made two ways agrees far closer than that. *(Set by B1, 2026-12-22)* **1e-8
+   relative and 1e-6 mm**: the 20 shapes of the first ten cases agree within 9e-12 and 1e-7 mm. A case never gets a
+   looser one without a line in its `case.json` saying why (as a
    requirement is never weakened silently, `2026-12-16-clearance-requirements.md`).
 3. **Exact IoU.** `vol(A ∩ B) / (vol A + vol B − vol(A ∩ B))` with the kernel's boolean, at least 1 − 1e-6. Done in
    `tests/bench/score.ts` on the kernel's shapes, beside the recording, so the recorded design holds no reference
-   body. The scorer is itself checked: its IoU of `orig.step` against `gt.step` must agree with the record's `iou`
-   (BenchCAD's voxel value) within the voxel grid's error, which B1 measures and writes down.
-4. **Topology.** Face and edge counts against the reference's. Reported, not failing, until B1 shows whether CadQuery
-   and NuoCAD split seams the same way; then failing where they do.
+   body. The kernel's booleans are not trusted alone: an IoU below 1 − 1e-6 needs two of the three booleans to agree
+   and a grid of 200 × 200 lines through both shapes to confirm it within 0.02, else the check throws. The scorer is
+   itself checked: BenchCAD's own measure, rebuilt in `score.ts`, must give the record's `iou` within 0.02 ("What B1
+   found" says why that is not the exact IoU).
+4. **Topology.** Face and edge counts equal the reference's. *(Failing since B1: CadQuery and NuoCAD split seams the
+   same way on all 20 shapes.)*
 
 On the edit alone:
 
 5. **The edit is NuoCAD's own way of making it.** T1 is an `amend` of the dimension or parameter the instruction
    names, T3 an amend to an expression (`parameters`, P1 of the extensions plan), T4 adding a `solid.hole` or a cut
    extrude, or retracting the step that made the feature. Never a rebuild from scratch: a case whose edit cannot be
-   made that way is a finding, written in `selection.md`.
-6. **Preservation.** Replaying the edited log leaves no orphan and no suspect row, unless `case.json` lists the ones
-   expected (removing a hole a later fillet used is meant to orphan that fillet's edge). Every role a picture's label
-   table gave a face before the edit (`view.render` with `labels: "faces"`) still resolves after it, unless the face
-   was the edit's target.
+   made that way is a finding, written in `selection.md`. The test holds the part of this a program can see: a
+   rebuilt part has new faces, so check 6 fails unless `case.json` lists the old ones as lost.
+6. **Preservation.** Replaying the edited log leaves no orphan, unless `case.json` lists the ones expected (removing a
+   hole a later fillet used is meant to orphan that fillet's edge). Every role a face had before the edit still resolves
+   after it, unless `case.json` lists it as a face the edit takes away (`lost_faces`). A reference that resolves but
+   moved is not caught by itself, only by the shape it leaves (checks 2 to 4): the suspect row that would name it is not
+   built (`docs/design.md`, the table of conflict states), and joins this check when it is.
 
 ## Run time: a core set always, the rest on request
 
@@ -192,33 +207,57 @@ On the edit alone:
   (`tests/bench/sessions/`), because everything in `tests/sessions/` runs every time. B0 adds the lane.
 - A port unit's BenchCAD cases go into the core while it has room, else into the optional set.
 
-Measured 2026-12-22 on an Apple M5 Pro, on 348 of the 469 gap-free edit records: reading both STEP files, measuring
-them and the exact IoU of check 3 took 0.13 s per record on average for the 284 that finished and are under 200 kB. A
-second of test work on that machine costs about a second of CI's wall time (687 s against 654 s for the suite). How
-long NuoCAD's own constructions of the parts take is not measured: 0.5 to 1.5 s per case is assumed from the 96
-recorded sessions (median 0.44 s, mean 1.48 s over all their checks). On that assumption ten cases add 6 to 16 s to
-CI, and all 388 records under 200 kB add 4 to 10 minutes. B1 replaces the assumption with measured times.
+Measured 2026-12-22 on an Apple M5 Pro that other work kept busy (load average 20 to 50), over all of a case's checks,
+the original's and the edit's and the recorded-session ones:
 
-Two findings for B0 and B1:
+| | Cases | Seconds per case | Together |
+|---|---|---|---|
+| Core | 9 | 0.4 to 1.7, mean 0.9 | 8 |
+| Optional | `t2med_pipe_elbow` | 2.5 | 2.5 |
 
-- 18 of the 348 records did not finish within 10 s (bevel and helical gears, coil springs, a spline hub, a
-  propeller, a cotter pin). All but the cotter pin (26 kB) are over the 200 kB limit. The kernel cannot be
-  interrupted inside a boolean, so a time limit needs a process of its own.
-- The intersection failed on 14 records (pipe elbows, a venturi, a clevis, a bellows, a cotter pin among them), and
-  the exact IoU of `orig.step` against `gt.step` differed from the record's `iou` by more than 0.02 on 194 of 313.
-  B1 finds out why (how BenchCAD places and scales the two shapes before it compares them is the first thing to
-  check) before check 3's cross-check can hold.
+So the core at its 40 cases would add about 36 s of test work, inside its 60 s, and the 349 kept and candidate records
+about 5 minutes, which is why they stay optional. `scripts/test.sh --bench --core` holds the core to its budget; it is
+not part of `--all`, since a busy machine would fail it. The optional lane gives each case a process of its own and
+stops it after 60 s: the kernel cannot be interrupted inside a boolean, and 18 of 348 records (bevel and helical gears,
+coil springs, a spline hub, a propeller, a cotter pin) did not finish one within 10 s.
+
+## What B1 found
+
+- **The record's `iou` is not an IoU of the two parts in place.** That is why the exact IoU of `orig.step` against
+  `gt.step` differed from it by more than 0.02 on 194 of 313 records. BenchCAD's scoring code centres each shape, scales
+  each **to its own** bounding box (longest side 1), and only then voxelises at 64³, counting every voxel the surface
+  touches as solid. A part made 30% larger all over scores 1. `benchcadIou` in `tests/bench/score.ts` does the same,
+  written from reading that code: over 116 records its median difference from the record is 0.0001, the 90th percentile
+  0.004, and five differ by more than 0.02 (thin walls, where one voxel decides whether an inside fills). B4 can use it
+  for numbers that compare; nothing else should.
+- **OCCT's booleans can be wrong without failing.** On 14 records the intersection throws or answers 0 for parts that
+  overlap (pipe elbows, a venturi, clevises, a torus link, bolt slots). Hence check 3's second opinion; on 334 others
+  the grid agrees within 0.009. Where the pair is the same shape twice and the booleans still fail, the case compares
+  sample points (`loosened`, only `t2med_pipe_elbow`). An intersection that hands back one of its operands would score 1,
+  so an answer of one shape is held to a coarser grid too.
+- **36 records whose code NuoCAD could run hold more than one solid** in a STEP file (every `ball_knob`: the shank
+  touches the ball in a point), so they fail check 1 and are dropped.
+- **BenchCAD's reference can contradict its instruction.** `mounting_angle_box_x_f130_compute` moves the six holes it
+  says it keeps. Read both programs before choosing a record.
+- **A bug in NuoCAD, fixed with this:** a circle extruded with a taper was refused once its radius × sin(taper) passed
+  about 1 mm (a radius of 8 mm at 9°, of 100 mm at 1°), because its conical wall was taken for a cap (`extrudeTopology`).
+  A tapered round hole in a larger profile was not refused: its wall got a cap's name.
+- **CadQuery's tapered extrude is `distance · cos(taper)` high:** it measures the distance along the slanted wall.
+- **Record on Node.** The last digit of some cosines differs between Bun and Node, so a polygon recorded by Bun fails its
+  re-record check. `scripts/project-node.mjs` records on Node.
+- **No silent damage in the ten edits.** Seven keep every named face; the three removals lose exactly the faces they
+  remove, and one of them orphans a later sketch, which asks and is rebound. The faces each case expects are in its `case.json`.
 
 ## Steps
 
 | Step | What | Depends on | State |
 |---|---|---|---|
-| B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), the optional lane `scripts/test.sh --bench`, `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | planned; the gap count done once by hand 2026-12-21 (the table above, `TODOS.md`) |
-| B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | planned |
-| B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | planned |
-| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | planned |
-| B4 The agent benchmark | the eval of the agent-interface plan on this corpus, by its own preregistered plan: tasks (edit a part by its instruction; build a part from its four views), scored by BenchCAD's normalised IoU so numbers compare, by checks 1 to 4, and by check 6 for the silent damage rate; the same model writing CadQuery in BenchCAD's harness on the same records as the baseline; tokens and rounds per task | B2; decision 4 | planned |
-| B5 BenchCAD 2.x | an adapter that lets an agent drive `nuocad-mcp` inside BenchCAD 2.x's sandbox and hand in `file.export_step`'s files; run on the Public set from a download outside the checkout, results kept out of the repository | B4; decision 2 | planned |
+| B0 Lift | `scripts/benchcad-lift.py` (reads the text and STEP columns of the edit-bench parquet at a pinned dataset revision, writes the case folders; `gaps` prints the table above from the text columns alone), the optional lane `scripts/test.sh --bench`, `NOTICE.md`, `selection.md` with every record of the candidate families looked at, kept or dropped with its reason | decision 1 (decided) | **done 2026-12-22**; `selection.md` lists all 748 records, candidates by their method names, 39 dropped with a reason |
+| B1 Ten originals | ten kept records' originals built by calls files; `tests/bench/score.ts` and checks 1 to 4; the tolerances set and written down; the scorer checked against BenchCAD's `iou` | B0 | **done 2026-12-22**: nine in the core, one optional |
+| B2 Their edits | the same ten records' edits (checks 5 and 6), at least two each of T1, T3 and T4, and a T4 removal that orphans a later step on purpose | B1 | **done 2026-12-22**: T1 two, T3 four, T4 four |
+| B3 More of the corpus | T2 and T5 records and the waiting families as each missing command is ported (the port unit that unlocks a family adds the records `TODOS.md` names for it); `code_gen` parts with references made by running their CadQuery once in the lift script; QA items as `expect` reads once `inspect.measure` takes `items` (lengths, diameters, distances; a later unit) | B2; the ports | open to every port unit |
+| B4 The agent benchmark | the eval of the agent-interface plan on this corpus, by its own preregistered plan: tasks (edit a part by its instruction; build a part from its four views), scored by BenchCAD's normalised IoU so numbers compare, by checks 1 to 4, and by check 6 for the silent damage rate; the same model writing CadQuery in BenchCAD's harness on the same records as the baseline; tokens and rounds per task | B2 | postponed (decision 4) |
+| B5 BenchCAD 2.x | an adapter that lets an agent drive `nuocad-mcp` inside BenchCAD 2.x's sandbox and hand in `file.export_step`'s files; run on the Public set from a download outside the checkout, results kept out of the repository | B4 | dropped (decision 2) |
 
 Effort: B0 about a day (half of it reading records); B1 and B2 about two to three days for ten cases, most of it
 writing the calls files from the CadQuery; B4 and B5 are scoped by their own plans.
@@ -226,8 +265,9 @@ writing the calls files from the CadQuery; B4 and B5 are scoped by their own pla
 ## Agent parity
 
 The tests' comparison (`tests/bench/score.ts`) is test code, not a command: no user feature in the UI compares a body
-with a reference STEP today. Whether it should become one (an agent or a user asking "how far is my part from this
-STEP") is decision 3. If it does, B4 must withhold it from the agent under test, since it answers the task.
+with a reference STEP today. An agent or a user asking "how far is my part from this STEP" gets a command by decision 3:
+a port of upstream's `inspect.compare`, after `solid.chamfer` and `solid.move`. B4, if it is taken up, must then
+withhold it from the agent under test, since it answers the task.
 
 ## Decisions
 
@@ -236,14 +276,15 @@ STEP") is decision 3. If it does, B4 must withhold it from the agent under test,
    constructions of the core set as `tests/sessions/benchcad-*.calls.json`, so each gets the recorded-session checks and counts for
    the command coverage gate. Not taken: downloading the files when the tests run, or a folder of its own
    (`tests/benchcad/`) with its own replay checks.
-2. **BenchCAD 2.x (B5).** The Public set needs its evaluation-only terms accepted with a Hugging Face account, which
-   is the owner's; its scores may not be published. Core needs an application and manual review, and only its scores
-   are reportable. Recommended: Public only, after B4, and Core only if a published number is wanted.
-3. **A comparison command.** Recommended: not now. A read such as `inspect.compare` (volume of the difference, IoU,
-   the faces that differ, against an imported body or STEP) would serve users checking a part against a supplier's
-   STEP and agents checking their own work, but it is a feature with its own plan, and B4 would have to hide it.
-4. **When B4's paid runs happen, and their budget.** BenchCAD 2.0's top runs cost about $11 per case; a 1.0 edit
-   task should cost far less. Recommended: preregister after B2, run once with one model at one effort, then decide.
+2. **BenchCAD 2.x (B5).** *(Decided 2026-12-22)* No. BenchCAD 1.0 is the source of tests; nothing is run on 2.x and its
+   terms are not accepted.
+3. **A comparison command.** *(Decided 2026-12-22)* Yes, after `solid.chamfer` and `solid.move`: a port of upstream's
+   `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs`), a port unit in a pull request of its own
+   (`TODOS.md`, "Compare Bodies"). It serves users checking a part against a supplier's STEP file, imported first, and
+   agents checking their own work. After `solid.move`, because it compares two bodies where they stand and an imported
+   part has to be lined up first.
+4. **When B4's paid runs happen, and their budget.** *(Decided 2026-12-22)* Not part of this work: BenchCAD is a source
+   of tests for now. B4 stays described here and is not scheduled; taking it up is a new decision.
 
 ## Not decided here
 

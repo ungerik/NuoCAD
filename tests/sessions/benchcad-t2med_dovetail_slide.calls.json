@@ -1,0 +1,12 @@
+{
+  "description": "BenchCAD's t2med_dovetail_slide: a dovetail slide, one closed profile extruded; the edit makes its length five times the profile's height. The reference is tests/fixtures/benchcad/t2med_dovetail_slide/; the edit starts at call 6.",
+  "calls": [
+    {"intent": "the section's height", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "height", "value": 11.2}}},
+    {"intent": "the section", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Section"}}},
+    {"intent": "the dovetail's outline", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[-30.3, 0], [30.3, 0], [30.3, 11.2], [6.55, 11.2], [16.6, 2.8], [-16.6, 2.8], [-6.55, 11.2], [-30.3, 11.2]], "closed": true}}},
+    {"intent": "the height drives the right side", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$2.created.curves.1"], "value": "height"}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the slide", "call": {"op": "solid.extrude", "params": {"sketch": "$1", "distance": 161.9, "name": "Slide"}}},
+    {"intent": "the length is five times the section's height", "call": {"op": "amend", "stepId": "$5", "params": {"distance": "5 * height"}}}
+  ]
+}

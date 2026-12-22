@@ -7,10 +7,15 @@
 // A pick names its source as the core takes it: a step and a role, never a point in space (porting guide §6). In
 // Construction mode the three make construction curves (sketch_palette.rs apply_mode, upstream 07fa5e4f1 #9945, read
 // at 578451de).
+// The constraint tools take a body's edge or corner as well, where nothing of the open sketch is under the pointer
+// (tools.rs Kind::Pick `model`, upstream d7252f224 #6348 and 3bab870ae #17976, read at b01cd951): the command projects it
+// into the sketch in its own step.
 
 import { create } from "zustand";
 import type { SketchView } from "../../ops/cadops";
-import type { OpCall } from "../../runtime/protocol";
+import type { BodyView, OpCall } from "../../runtime/protocol";
+import type { EntityRef } from "../../log/document";
+import { isModelOperand, OPERAND_KEYS } from "../../ops/links";
 import { label } from "../commands";
 import { useStore, type Sel } from "../store";
 import { camera } from "../viewport/camera";
@@ -58,7 +63,7 @@ function accepts(cmd: string): Sel["kind"][] {
   return ["vertex", "edge", "face", "plane"];
 }
 
-function modelInput(cmd: string): PickInput | null {
+function modelInput(kinds: readonly Sel["kind"][]): PickInput | null {
   const s = useStore.getState();
   if (!s.snapshot) return null;
   return {
@@ -66,7 +71,7 @@ function modelInput(cmd: string): PickInput | null {
     meshes: s.meshes,
     hidden: s.hiddenBodies,
     planeSize: s.showOrigin ? 0.15 * 0.4 * camera.get().distance : 0,
-    accept: new Set(accepts(cmd)),
+    accept: new Set(kinds),
     planesXray: false,
   };
 }
@@ -136,7 +141,7 @@ function sketchAt(x: number, y: number, cmd: string): Found | null {
 export function referenceAt(x: number, y: number, cmd: string): Found | { readonly refused: string } | null {
   const own = sketchAt(x, y, cmd);
   if (own) return own;
-  const input = modelInput(cmd);
+  const input = modelInput(accepts(cmd));
   const p = input ? pickAt(x, y, input) : null;
   if (!p) return null;
   return modelRef(p.sel, p.point.toArray() as [number, number, number]);
@@ -170,6 +175,93 @@ export function modelRef(sel: Sel, at?: readonly [number, number, number]): Foun
     default:
       return null;
   }
+}
+
+/** Whether a constraint tool takes a body's edge or corner as a pick (links.ts OPERAND_KEYS). The Dimension tool's command
+ *  takes them too, but the tool does not pick them yet (TODOS.md). */
+export function takesModelPicks(cmd: string | null): boolean {
+  return cmd !== null && cmd !== "sketch.dimension" && Object.hasOwn(OPERAND_KEYS, cmd);
+}
+
+/** How near (px) a Coincident pick on a body's edge must be to the edge's middle to take that middle (tools.rs
+ *  EDGE_MIDDLE_PX). */
+const EDGE_MIDDLE_PX = 8;
+
+/** A body's edge or corner as a constraint tool's pick: its operand as JSON, so it sits among the picks' ids (tools.rs
+ *  run_pick). */
+interface ModelPick {
+  readonly pick: string;
+  readonly sel: Sel;
+  readonly hover: ReferenceHover | null;
+}
+
+/** The middle of a body's straight edge (one segment as drawn), or null: a circle's edge has no middle to hold. */
+function edgeMiddle(body: BodyView | undefined, index: number): readonly [number, number, number] | null {
+  const e = body && useStore.getState().meshes.get(body.meshId)?.edges[index];
+  return e && e.count === 2 ? e.midpoint : null;
+}
+
+/** Why a constraint tool does not take an edge or a corner in a further place of its component: a constraint reads the
+ *  first (links.ts parseOperand). */
+const FURTHER_PLACE = "a constraint reads the first placement of a component placed more than once: pick the edge or corner there";
+
+/** Whether body `name` stands in more than one place (BodyView.placement), so that a selection of its edge or corner does
+ *  not say which it means. */
+export function placedAgain(name: string): boolean {
+  return useStore.getState().snapshot?.bodies.some((b) => b.name === name && b.placement !== undefined) ?? false;
+}
+
+/** The body's edge, or with `corners` its corner, that constraint tool `cmd` would take at (x, y): Coincident takes a
+ *  straight edge near its middle as that middle (#17920). One the core cannot name yet says so. */
+export function modelPickAt(x: number, y: number, cmd: string, corners: boolean): ModelPick | { readonly refused: string } | null {
+  if (!takesModelPicks(cmd)) return null;
+  const input = modelInput(corners ? ["vertex", "edge"] : ["edge"]);
+  const p = input ? pickAt(x, y, input) : null;
+  const found = p && modelRef(p.sel, p.point.toArray() as [number, number, number]);
+  if (!found || "refused" in found) return found;
+  if (p.placement !== undefined) return { refused: `${found.label}: ${FURTHER_PLACE}` };
+  const sel = p.sel;
+  if (cmd === "sketch.constraint.coincident" && sel.kind === "edge") {
+    const mid = edgeMiddle(input!.bodies.find((b) => b.name === sel.body), sel.index);
+    const at = mid && project([...mid]);
+    if (at && Math.hypot(at.x - x, at.y - y) <= EDGE_MIDDLE_PX) return { pick: JSON.stringify({ midpoint: found.ref }), sel, hover: { x: at.x, y: at.y, label: "Midpoint" } };
+  }
+  return { pick: JSON.stringify(found.ref), sel, hover: found.hover ?? null };
+}
+
+/** The operand a pick of a body's edge or corner names, or null for a pick of the sketch's own (an id, `mid:`, `axis:`). */
+export function modelOperand(pick: string): Record<string, unknown> | null {
+  if (!pick.startsWith("{")) return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(pick);
+  } catch {
+    return null; // an id of the sketch's own: a log may hold any text as one
+  }
+  return isModelOperand(v) ? (v as Record<string, unknown>) : null;
+}
+
+/** The body items a constraint tool's picks name, found on `bodies` by their references: the edges to light, and where to
+ *  ring a corner or an edge's middle. */
+export function pickedModel(picks: readonly string[], bodies: readonly BodyView[]): { edges: Sel[]; points: (readonly [number, number, number])[] } {
+  const edges: Sel[] = [], points: (readonly [number, number, number])[] = [];
+  for (const pick of picks) {
+    const o = modelOperand(pick);
+    if (!o) continue;
+    const { edge, vertex } = (o["midpoint"] ?? o) as { edge?: EntityRef; vertex?: EntityRef };
+    const named = (r: EntityRef | undefined) => (x: BodyView["edges"][number]) => r !== undefined && x.ref?.step === r.step && (r.role !== undefined ? x.ref.role === r.role : x.ref.index === r.index);
+    for (const b of bodies) {
+      if (b.placement !== undefined) continue; // the operand reads the first place
+      b.edges.forEach((e, index) => {
+        if (!named(edge)(e)) return;
+        edges.push({ kind: "edge", body: b.name, index });
+        const mid = o["midpoint"] ? edgeMiddle(b, index) : null;
+        if (mid) points.push(mid);
+      });
+      for (const v of b.vertices ?? []) if (named(vertex)(v)) points.push(v.point);
+    }
+  }
+  return { edges, points };
 }
 
 /** The pointer moved with a reference tool on: what a click would take is lit (a model item as the viewport hover, another

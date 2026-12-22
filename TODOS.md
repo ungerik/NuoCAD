@@ -85,9 +85,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
     Preferences switch and `merge_regions` for several picked regions, M. To Object, All and Two Sides landed
     2026-12-14 (CHANGELOG "Extrude extents"); the taper handle beside the tip and the face stops are left, S-M.
-  - The UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"): picking model
-    edges and corners in the 3D view with the constraint tools and Dimension, Dimension to an axis or edge, Mirror
-    about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
+  - The rest of the UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"; the
+    constraint tools pick model edges and corners since 2026-12-22): Dimension to a model edge, a corner or an axis,
+    Mirror about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
 
   **Sketch core (`src/sketch/**`, `src/ops/sketchops.ts`), one after the other:** projecting ellipses and splines
   ("Reference geometry: what the 2026-11-19 port left"); free-form offsets ("Offset: what is not ported yet");
@@ -552,6 +552,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** found by the agents that wrote `demos/` (2026-12-14); none is fixed yet. Write the session first (tests/sessions/README.md, "A bug that a sequence of steps shows").
 - **Effort:** CC S to M each. **Priority:** P2. **Depends on:** nothing.
 
+## P1 — A pipe's two walls get one name when picked (2026-12-22)
+
+- **What:** `faceRefs` (`src/runtime/runtime.ts`) names a picked face by the first face of the topology whose centre lies
+  within 1e-6 mm. A bore and the outer wall round it have one centre, so both get the reference of whichever comes first:
+  on BenchCAD's pipe elbow the 10.55 mm bore is given as `side:c1`, the 21.1 mm outer wall's role. Tell them apart by the
+  normal too, as the requirements' faces are, and check the callers that match by centre alone.
+- **Why:** a feature put on the bore lands on the outer wall, or the other way round, without a word.
+- **Context:** found by a review of the BenchCAD checks; open `tests/bench/sessions/benchcad-t2med_pipe_elbow.nuocad` and
+  read the snapshot's `faces`. Bodies of every straight pipe should show it; write the session first.
+- **Effort:** CC S. **Priority:** P1. **Depends on:** nothing.
+
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
 
 - **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
@@ -581,8 +592,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** One item is left (the rest were fixed 2026-11-23: Completed, "Sketch: what the 2026-11-22 round left, but
   the UI half"). **Sketch axes and model edges as operands, the UI half:** the core takes `x` / `y`, `{edge}`, `{vertex}`,
   `{axis}` and `{midpoint: {edge}}`, and the browser's origin axes feed Coincident, Collinear, Tangent and Symmetry.
-  Not yet: picking model edges and corners in the 3D view with the constraint tools and Dimension, with their hover
-  preview; Dimension taking an axis or an edge; a selected axis and curve applying when the tool starts (#15461);
+  The constraint tools pick model edges and corners in the 3D view, with their hover, since 2026-12-22.
+  Not yet: Dimension picking them, or an axis; Curvature and Horizontal/Vertical, whose commands take no model geometry;
+  a drawing tool's point snapping to a body's corner or an edge's middle (upstream's `vertex:` snap and `snap_wake`; a
+  projected edge's `mid:` snap works); an edge or corner in a further placement of its component, which is refused (a
+  constraint's operand takes no `path`; Project takes one); a selected axis and curve applying when the tool starts (#15461);
   Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
   amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
   reply; the operand types in `spec/cad-api.ts`.
@@ -655,16 +669,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `docs/plans/2026-12-21-benchcad-corpus.md`. BenchCAD 1.0's edit records (CC-BY-4.0; an original part, an
   instruction and the edited part, both as STEP) become recorded sessions held exactly to the reference STEP files,
-  with the edit made as an amend or retract and checked for orphan and suspect rows. Steps: B0 (the lift script,
-  attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits), B3 (more records as commands
-  are ported; `code_gen` parts; QA reads), B4 (the agent-interface eval on the corpus), B5 (BenchCAD 2.x locally).
+  with the edit made as an amend or retract and checked for orphans (suspect rows once NuoCAD has them). **Built 2026-12-22:** B0 (the lift
+  script, attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits); adding a case is in
+  `tests/fixtures/benchcad/README.md`. **Left:** B3 (more records as commands
+  are ported, and from the 339 candidates in `selection.md`; `code_gen` parts; QA reads). B4 (the agent-interface eval
+  on the corpus) is postponed: BenchCAD is a source of tests for now. B5 (BenchCAD 2.x locally) is dropped. One line for
+  a later branch: add `tests/bench/**` to the `fixtures` guard in `.gstack/pregate.json`, because the runner's cases are in
+  `scripts/tests/run.sh` (gstack takes a changed guard only from `main`, so it could not ride with the runner).
 - **Why:** parts NuoCAD did not design, checked exactly; a measured rate of silent damage by edits, where the figure
   the docs cited (about 64%) could not be found in BenchCAD's paper (2026-12-21); a count of real parts waiting for
   each unported command.
 - **Decided 2026-12-22:** the BenchCAD files live in this repository, under `tests/fixtures/benchcad/` with an
   attribution notice (the plan's decision 1); a core set of at most 40 cases (2 s each, 60 s together) runs every
-  time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"). **Open:** decisions 2 to 4 (BenchCAD 2.x's terms, a comparison command,
-  when the paid runs happen).
+  time, the rest only with `scripts/test.sh --bench` (the plan's "Run time"); no BenchCAD 2.x (decision 2); a
+  comparison command as a port (decision 3: "Compare Bodies" below); no paid agent runs for now (decision 4).
 
 ## P1 — Features BenchCAD's parts need, each with the BenchCAD tests it lands with (2026-12-21)
 
@@ -674,7 +692,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   in the ledger; its port unit lands with its own unit tests as always (porting guide §10) **and** with BenchCAD
   cases from `tests/fixtures/benchcad/` (the plan's corpus) that use it: an original that needs the feature, and the
   edit records of that family that change or add it, held to BenchCAD's STEP files by the plan's checks 1 to 6. The
-  lift script then moves those records from "waiting for `<command>`" to kept in `selection.md`.
+  lift script then moves those records from "waiting for `<command>`" to kept in `selection.md`; the corpus and its scorer
+  are built (2026-12-22), and `tests/fixtures/benchcad/README.md` says how to add a case.
   - **P1 `solid.chamfer`: the BenchCAD cases are open; the command is ported** (2026-12-22, solidcraft `b01cd951`:
     equal distance, two distances, distance and angle, `flip`, the tangent chain; `CHANGELOG.md`). It was the largest
     gap: **5,010 parts in 64 families**, and every part of `clevis_pin`, `dowel_pin`, `handwheel`, `sprocket` and
@@ -687,10 +706,26 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     - Point picks, `{body, index}` picks and `body` are refused as `solid.fillet`'s are (references name edges).
     - A chamfer larger than a face beside its edge fails naming the edge; upstream carries some of these onto the next
       face (`chamfer_carrying_face`, `crates/kernel-solidcore/src/blend.rs`).
+    - **A split edge is chamfered in one piece only** (review of PR #95): when a later step cuts the named edge away from
+      its middle, only the piece that holds the old middle is bevelled, with status ok. On a 40 × 30 × 20 box with a slot
+      through the front face from x = 25 to 30, `top|side:l1` at 1 mm takes 12.5 mm³ (the 25 mm piece) and leaves the
+      10 mm piece from x = 30 to 40 sharp. `replay.ts` hands the kernel middles only; it needs the edge's extent or the
+      names of its pieces, for `solid.fillet` too. (An edge cut *at* its middle is refused.)
+    - A chamfer that runs over a whole hole or boss is refused as one that does not fit, because OCCT drops the feature;
+      one that would rightly remove a feature lying entirely inside the bevel is refused with it.
     - `solid.vertex_chamfer` (a corner cut by a flat face) is not started.
     - `solid.fillet` still names the rounds of a chain's unpicked edges after a corner or `face:<k>`; a chamfer names
       each after its own edge, which the fillet could take over (it moves the names in saved designs, so it needs a
       decision).
+    - **`solid.fillet` loses a hole its round runs over** (review of PR #95; older than the chamfer): it takes OCCT's
+      result unchecked. The same box with a hole of diameter 6 at (20, 8) and a 12 mm round on `top|side:l1`: 8 mm deep,
+      status ok with the hole gone; 20 mm deep (through), status ok with a null volume. It needs the chamfer's checks (a
+      valid shape, the same solids, every input face kept: `chamferedShape`), which makes some saved designs that build
+      today fail.
+    - **`solid.fillet` rounds unrelated edges when the named edge was cut at its middle** (the same review): its finder
+      takes every edge through the stored middle. The same box with a slot from x = 20 to 30 and a 1 mm round on
+      `top|side:l1`: status ok with 14 faces, against 11 when the slot starts at x = 25. It should refuse, as the chamfer
+      does; the same caution about saved designs.
   - **P2 `solid.move`** (Move/Copy bodies; upstream `solid.move`, with its `about?` and `face` params still to port,
     see "Upstream changes found at 578451de"): whole-part transforms. **103 of the 104 T2 edit records** ("Rotate the
     entire part by 90 degrees about the X axis"; "copying it 50 mm along +X and uniting with the original") need it,
@@ -732,6 +767,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** per feature, its port unit plus about half a day for its BenchCAD cases. **Depends on:** B0 and B1 of
   the plan (the lift script, the corpus and the scorer) for the cases; the ports themselves depend on nothing new.
 
+## P2 — Compare Bodies: `inspect.compare`, after chamfer and move (2026-12-22)
+
+- **What:** port upstream's `inspect.compare` (Compare Bodies; `crates/engine/src/cmd/compare.rs` at the pin, its tests in
+  `compare_tests.rs`): two bodies where they stand, with the difference in volume, area and centre of mass, the largest
+  and mean distance between their surfaces, and each place where only one has material (volume, centre, faces). To check
+  a part against a supplier's STEP file, import the file first (`file.insert_step`).
+- **Why:** a person sees how far a remodelled part is from the one it copies, or what changed between two versions; an
+  agent gets numbers to correct its own work by, which a picture does not give.
+- **Watch:** OCCT's booleans failed or answered wrongly on 14 of 348 BenchCAD records and cannot be interrupted, so the
+  places come from the sampled surfaces, as upstream finds them, and the exact cuts only measure them. Colouring the
+  places (`color`, which upstream makes an undo step) may follow separately.
+- **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`
+  first; the move lines up an imported part, since the command does no aligning. Its own pull request.
+
 ## P2 — Every feature still to build: BenchCAD's needs and all of upstream's `not_started` units (table, 2026-12-22)
 
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
@@ -760,7 +809,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
 | Mirror bodies | `solid.mirror`, `Mirror` (feature) | 2 | none blocked; 3 edits | P3 (extensions plan K1) |
 | Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
-| Compare two designs | `inspect.compare` | 1 | the BenchCAD plan's scorer; its open decision 3 (whether `inspect.compare` becomes a command) recommends not now | — |
+| Compare two designs | `inspect.compare` | 1 | none blocked; after `solid.chamfer` and `solid.move` (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |
 | Draft | `solid.draft`, `Draft` (feature) | 2 | — | — |
@@ -951,14 +1000,17 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Project's options dialog** (dialogs.rs SketchProject, behind upstream's `project_options_dialog` preference, off by
     default) is not ported; Intersect's dialog and the palette's Projected Geometries switch landed 2026-11-19 (the switch
     is UI state for the session, as a body's eye is: upstream saves it with the sketch's view settings).
-  - **Auto-projection on a face sketch** (`sketch.auto_project`, `project_edges`): out of the package's scope; a sketch
-    on a face starts empty, and Project takes the face's border in one click.
+  - **Auto-projection on a face sketch, the rest** (`project_edges` and the preference landed 2026-12-22): an outline with
+    ellipses or splines is left out with a warning, as Project refuses it (above); the preference is the app's, so an
+    agent sends `project_edges` with each `sketch.create` (`sketch.auto_project` keeps upstream's session choice, and
+    NuoCAD's core has no session preferences); "Project references as construction" (`project_construction`) is not
+    ported. A projection can be `frozen` (Redefine Sketch Plane freezes a face's outline), but `sketch.freeze_link`,
+    `sketch.resume_link` and a mark on frozen curves in the sketch are not ported: an agent amends the step's `frozen`,
+    and a person has Break Link.
   - **Older upstream change that waited for this port:** projected curves pickable for Measure (0b91ff8a, #4337, with
     Measure between items). Picked regions expanding across projected references (16286249, #5302) landed 2026-11-19.
   - **Waiting for other units:** a sketch on a plane turned about a model edge follows the edge (e12fc1af4, #17811:
-    construction planes); Coincident to a model edge's midpoint lands on the midpoint (3bab870ae, #17976: the
-    constraints package (#23) landed 2026-11-21 without model edges as constraint operands, so this is unblocked; a
-    projected line's `mid:` snap already works).
+    construction planes). Coincident to a model edge's midpoint (3bab870ae, #17976) landed 2026-12-22.
 - **Why:** Reference geometry is how a sketch builds on a body; each gap shows where a design breaks or refuses.
 - **Effort:** human M / CC M in all. **Priority:** P2. **Depends on:** as named per item.
 

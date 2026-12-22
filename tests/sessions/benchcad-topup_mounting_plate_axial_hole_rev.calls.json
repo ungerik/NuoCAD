@@ -1,0 +1,18 @@
+{
+  "description": "BenchCAD's topup_mounting_plate_axial_hole_rev: a plate with four corner holes on sketch points and a central through-hole; the edit retracts the central hole. The reference is tests/fixtures/benchcad/topup_mounting_plate_axial_hole_rev/; the edit starts at call 12.",
+  "calls": [
+    {"intent": "the plate's outline (BenchCAD's box is centred on the origin)", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -8.6], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "166 x 83.5", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-83, -41.75], "p1": [83, 41.75]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 17.2, "name": "Plate"}}},
+    {"intent": "the corner holes' centres, on the plate's top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Corners"}}},
+    {"intent": "a corner hole's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [-67.1, -31.75]}}},
+    {"intent": "a corner hole's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [-67.1, 31.75]}}},
+    {"intent": "a corner hole's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [67.1, -31.75]}}},
+    {"intent": "a corner hole's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [67.1, 31.75]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "four corner holes", "call": {"op": "execute", "id": "solid.hole", "params": {"sketch": "$4", "diameter": 10.3}}},
+    {"intent": "the central hole", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [0, 0, 8.6], "diameter": 20.04}}},
+    {"intent": "no central hole", "call": {"op": "retract", "stepId": "$11"}}
+  ]
+}

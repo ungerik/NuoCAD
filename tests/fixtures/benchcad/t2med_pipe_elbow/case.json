@@ -1,0 +1,14 @@
+{
+  "record_id": "t2med_pipe_elbow",
+  "family": "pipe_elbow",
+  "standard": "ASME B16.9",
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the inner pipe radius equal to half the outer pipe radius; the elbow sweep path is unchanged.",
+  "iou": 0.546811,
+  "edit_from": 13,
+  "loosened": {
+    "why": "OCCT's booleans fail on this part laid on itself: they answer an empty intersection for two identical elbows, whose torus and cylinder walls coincide.",
+    "iou": "points"
+  }
+}

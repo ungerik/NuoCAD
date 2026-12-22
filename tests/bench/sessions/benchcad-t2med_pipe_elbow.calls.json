@@ -1,0 +1,19 @@
+{
+  "description": "BenchCAD's t2med_pipe_elbow: a pipe elbow: a ring swept along a leg, a quarter turn and a second leg; the edit makes the bore half the pipe's outer radius. The reference is tests/fixtures/benchcad/t2med_pipe_elbow/; the edit starts at call 13.",
+  "calls": [
+    {"intent": "the pipe's outer radius", "call": {"op": "execute", "id": "parameters.add", "params": {"name": "outer", "value": 21.1}}},
+    {"intent": "the pipe's section", "call": {"op": "sketch.create", "params": {"plane": "XY", "name": "Ring"}}},
+    {"intent": "outside", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 21.1}}},
+    {"intent": "inside", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 17.54}}},
+    {"intent": "the outer radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$2.created.curves.0"], "type": "radius", "value": "outer"}}},
+    {"intent": "the bore's radius", "call": {"op": "sketch.edit", "command": "sketch.dimension", "params": {"entities": ["$3.created.curves.0"], "type": "radius", "value": 17.54}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the pipe's path (Z is -y on this plane)", "call": {"op": "sketch.create", "params": {"plane": "XZ", "name": "Path"}}},
+    {"intent": "up", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [0, -42.2]]}}},
+    {"intent": "a quarter turn", "call": {"op": "sketch.edit", "command": "sketch.arc.three_point", "params": {"start": [0, -42.2], "through": [13.941717215520336, -75.85828278447966], "end": [47.6, -89.8]}}},
+    {"intent": "across", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[47.6, -89.8], [89.8, -89.8]]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the elbow", "call": {"op": "execute", "id": "solid.sweep", "params": {"sketch": "$1", "path_sketch": "$7", "path": ["$8.created.curves.0", "$9.created.curves.0", "$10.created.curves.0"], "name": "Elbow"}}},
+    {"intent": "a bore half as wide as the pipe", "call": {"op": "amend", "stepId": "$5", "params": {"value": "outer / 2"}}}
+  ]
+}

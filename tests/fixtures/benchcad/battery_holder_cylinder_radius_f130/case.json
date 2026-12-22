@@ -1,0 +1,10 @@
+{
+  "record_id": "battery_holder_cylinder_radius_f130",
+  "family": "battery_holder",
+  "standard": "IEC 60086",
+  "category": "T1",
+  "edit_type": "dim",
+  "instruction": "Widen both battery slot radius from 5.25 to 6.83.",
+  "iou": 0.568799,
+  "edit_from": 11
+}

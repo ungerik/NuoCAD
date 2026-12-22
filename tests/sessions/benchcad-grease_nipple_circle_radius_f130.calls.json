@@ -1,0 +1,18 @@
+{
+  "description": "BenchCAD's grease_nipple_circle_radius_f130: a grease nipple: a turned body, a hexagon joined round it and a bore cut along the axis; the edit widens the bore. The reference is tests/fixtures/benchcad/grease_nipple_circle_radius_f130/; the edit starts at call 12.",
+  "calls": [
+    {"intent": "half the body's section beside the Z axis (Z is -y on this plane)", "call": {"op": "sketch.create", "params": {"plane": "XZ", "name": "Half"}}},
+    {"intent": "the outline", "call": {"op": "sketch.edit", "command": "sketch.line", "params": {"points": [[0, 0], [2.3, 0], [3, -0.7], [3, -5.5], [2.75, -5.5], [2.75, -8.5], [2.75, -12.3], [3.25, -12.8], [1.788, -16], [0, -16]], "closed": true}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the body", "call": {"op": "execute", "id": "solid.revolve", "params": {"sketch": "$0", "axis": "y", "name": "Nipple"}}},
+    {"intent": "the spanner flats", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, 5.5], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Hexagon"}}},
+    {"intent": "8.083 across the corners", "call": {"op": "sketch.edit", "command": "sketch.polygon.inscribed", "params": {"center": [0, 0], "diameter": 8.083, "sides": 6, "angle": 0}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the hexagon", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 3, "operation": "join"}}},
+    {"intent": "the bore, from 1 mm under the body", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -1], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Bore"}}},
+    {"intent": "radius 1.25", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 1.25}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the bore", "call": {"op": "solid.extrude", "params": {"sketch": "$8", "distance": 18, "operation": "cut"}}},
+    {"intent": "a wider bore", "call": {"op": "amend", "stepId": "$9", "params": {"radius": 1.62}}}
+  ]
+}

@@ -890,7 +890,7 @@ and negative knowledge. The closest systems differ in where the knowledge lives:
   numeric assertions caught far more.
 - **P8, ask instead of guess.**
   - BenchCAD (2026-05): about 64% of nominally successful LLM edits silently corrupt
-    unrelated features (the figure is not in the paper (abstract v1 and v2, full text v2) nor on benchcad.com, checked 2026-12-21; `docs/plans/2026-12-21-benchcad-corpus.md` B4 measures the rate itself).
+    unrelated features (the figure is not in the paper (abstract v1 and v2, full text v2) nor on benchcad.com, checked 2026-12-21; step B4 of `docs/plans/2026-12-21-benchcad-corpus.md` would measure the rate itself; it is postponed since 2026-12-22).
   - FreeCAD still has about 50 open toponaming issues, two years after ElementMap.
   - **Nobody has the suspect row.**
 - **The Problem Statement.** MUSE (2026-05) found that LLMs "fail to reliably satisfy

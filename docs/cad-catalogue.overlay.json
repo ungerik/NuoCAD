@@ -16569,7 +16569,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "the whole command: NuoCAD's core keeps no session preference. The choice is Preferences > Sketch > Project face edges into new sketches in the app, and project_edges on each sketch.create call"
+      ],
       "dependencies": [],
       "paramsSchema": null,
       "resultSchema": null,
@@ -19710,12 +19712,12 @@
         "plane: {origin, x_dir, y_dir}",
         "plane: {face: {step, role|index}, path?} (a flat face of an extrude built before the sketch, recorded by its role; the sketch moves with the face; `path` names the placement of a part placed more than once, refused when it names none of the face's part)",
         "flip: true|false|x|y (origin and explicit planes only: a face already faces outward)",
-        "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)"
+        "name (no other sketch in the design may have it, ASCII case ignored: upstream #17968)",
+        "project_edges: true on a face projects the face's outline into the sketch, linked to the body (logged as a sketch.create and a sketch.project of the face that one undo takes back; the reply's `projected` is the link, null with a warning for an outline with ellipses or splines). Default false: upstream's default is its session's sketch.auto_project choice, which here is the app's preference and reaches the command as this key"
       ],
       "rejectedModes": [
         "plane: {face: [x, y, z], body, index, fixed} (upstream's pick by a world point; NuoCAD names the face by its step and role, with `path` beside it) and a face of a step other than an extrude (a fillet numbers its faces by position)",
         "offset",
-        "project_edges",
         "construction plane by name or id (needs construct.* first)",
         "frame: world|component (components are not ported: an explicit plane is in world coordinates, upstream's default)",
         "activate_part (activate another component's body to sketch on it; components are not ported)",
@@ -19797,6 +19799,11 @@
             ],
             "default": false,
             "description": "true turns the plane to face the other way, \"x\" or \"y\" turns it about that axis; absent or false on a face, which already faces outward"
+          },
+          "project_edges": {
+            "type": "boolean",
+            "default": false,
+            "description": "on a face: bring the face's outline in as linked, fixed curves, so drawn geometry can snap, dimension and tie to its edges, corners and middles; an extrude that names no profiles still takes what is drawn. No effect on a plane"
           }
         },
         "$defs": {
@@ -19892,6 +19899,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "projected": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "with project_edges on a face: the link that holds the outline, or null when the sketch cannot hold it (see warnings)"
           }
         }
       },
@@ -24414,6 +24428,11 @@
                   "type": "integer",
                   "x-kind": "integer",
                   "description": "the index of the reference in that step's refs"
+                },
+                "reference": {
+                  "const": true,
+                  "x-kind": "literal",
+                  "description": "the geometry is there to draw against (the outline of the sketch's face, or an edge or corner a constraint or dimension names): an engrave, a surface trim or a hole that names no curves or points leaves it out while anything else is drawn"
                 }
               },
               "required": [
@@ -26785,6 +26804,16 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "stepId of the sketch; default the active sketch"
+          },
+          "frozen": {
+            "type": "boolean",
+            "default": false,
+            "description": "the linked geometry stays as it is, under its ids, and its source is not read again; amend the step with false to make it follow again (read as it is then)"
+          },
+          "outline": {
+            "type": "boolean",
+            "default": false,
+            "description": "the linked geometry is the outline of the face the sketch lies on, there to draw against (sketch.create's project_edges sets it): an engrave, a surface trim or a hole that names no curves or points leaves it out while anything else is drawn"
           }
         },
         "$defs": {
@@ -29818,7 +29847,7 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "placement by 3D face point (`position`, or `from_position: true` with `direction`) or by finished sketch (`sketch`, optional `points`, `flip`, `single`; defaults to standalone sketch points and circle centres)",
+        "placement by 3D face point (`position`, or `from_position: true` with `direction`) or by finished sketch (`sketch`, optional `points`, `flip`, `single`; defaults to standalone sketch points and circle centres, without the bores of a face's outline (sketch.project `outline`) while there are others)",
         "hole types: simple, drilled (`tip_angle`, > 0.115 to 179 deg conical, 180 flat), counterbore (`cb_diameter`, `cb_depth`), countersink (`cs_diameter`, `cs_angle`, optional `head_clearance`)",
         "depth modes: through all (omit `depth` and `to`), blind (`depth` mm), or To Object (`to`: [x,y,z], {point}, {face}, {vertex})",
         "ISO 273 clearance hole (`clearance`: M1.6–M64, `fit`: close|normal|loose or fine|medium|coarse) with optional screw head recess (`head`: ISO 4762 / socket, ISO 7380-1 / button, ISO 10642 / countersunk; `head_gap`, default 0.5 mm)",
@@ -29894,7 +29923,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "sketch point ids to drill at (default: standalone points and circle centres)"
+            "description": "sketch point ids to drill at (default: standalone points and circle centres; the centres of the bores in the outline of the sketch's face only when there is nothing else)"
           },
           "flip": {
             "type": "boolean",
@@ -35069,7 +35098,7 @@
         "body (the surface body to trim) and keep: [x, y, z] on the side to keep, or a list of points on the regions to keep",
         "plane: XY, XZ, YZ or {origin, normal}",
         "tool: {body} (a whole cutting sheet or solid) or a face {step, role} (its surface extended)",
-        "curves: {sketch, curves?, direction?} (sketch curves swept along the sketch's normal or [x, y, z])",
+        "curves: {sketch, curves?, direction?} (sketch curves swept along the sketch's normal or [x, y, z]; absent curves: every drawn curve, the outline of the sketch's face only when it is all there is)",
         "with: another surface body, keep_with on its side to keep (the two trim each other), stitch (sew the two kept parts into one body)"
       ],
       "rejectedModes": [

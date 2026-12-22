@@ -227,8 +227,9 @@ export interface BatchFailedError extends ErrorBase<"EvaluationFailed" | "BadPar
 // ---------------------------------------------------------------------------------------------------
 
 /** `flip` turns the plane over (upstream flip_param): `true` about the plane's y axis when it points upward, else its x axis; or `"x"` / `"y"`;
- *  recorded as the axis it took. Refused on a face, which already faces out of the material. */
-export interface SketchCreateParams { readonly plane: PlaneRef; readonly name?: string; readonly flip?: boolean | "x" | "y" }
+ *  recorded as the axis it took. Refused on a face, which already faces out of the material. `project_edges` (default
+ *  false) brings the outline of the face in, as a sketch.project step of its own in the same undo step. */
+export interface SketchCreateParams { readonly plane: PlaneRef; readonly name?: string; readonly flip?: boolean | "x" | "y"; readonly project_edges?: boolean }
 export interface SketchRectangleTwoPointParams { readonly p0: Vec2; readonly p1: Vec2; readonly sketch?: string }
 export interface SketchFinishParams { readonly sketch?: string }
 /** `distance` with `extent: "symmetric"` is the total thickness, split evenly about the sketch plane (upstream's

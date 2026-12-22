@@ -195,8 +195,11 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   [docs/plans/2026-12-20-agent-plugin.md](docs/plans/2026-12-20-agent-plugin.md)): `nuocad-mcp` as the plugin's
   server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
-  oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, and recorded
-  `.nuocad` sessions checked against golden files on every run.
+  oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, recorded
+  `.nuocad` sessions checked against golden files on every run, and ten parts of the public BenchCAD dataset, built and
+  edited with NuoCAD's commands and compared with its STEP files
+  ([tests/fixtures/benchcad/README.md](tests/fixtures/benchcad/README.md); nine run every time, the slower one with
+  `scripts/test.sh --bench`).
 
 ### Planned / in progress
 
@@ -256,7 +259,8 @@ plugin's listing suite, which `bun run test` runs).
 `cargo` and `rustup` are needed only by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
-screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from `bun.lock`.
+screenshots; `ffmpeg` too for its crops and clips). `uv` is needed only by `scripts/benchcad-lift.py`, which adds
+BenchCAD test cases. TypeScript 7.0.2 comes from `bun.lock`.
 Chrome or Chromium is optional: `tests/browser-parity.test.ts` and `tests/browser-input.test.ts` run the app in a
 headless one and are skipped without it (`NUOCAD_CHROME` names one the tests do not find on their own).
 

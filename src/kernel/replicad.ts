@@ -597,8 +597,11 @@ export class ReplicadKernel implements GeometryKernel {
       const center = tuple(f.center), normal = tuple(f.normalAt());
       const along = dot(normal, frame.normal);
       let role: string;
-      if (along > 1 - 1e-6) role = "top";
-      else if (along < -1 + 1e-6) role = "bottom";
+      // Only a flat face is a cap. A cone's normal comes with the length of its radius, not 1, so that of a circle's
+      // drafted wall passes both limits from a radius × sin(taper) of about 1 mm on.
+      const flat = f.geomType === "PLANE";
+      if (flat && along > 1 - 1e-6) role = "top";
+      else if (flat && along < -1 + 1e-6) role = "bottom";
       else {
         const at = tuple(f.pointOnSurface(0.5, 0.5));
         const q = local(at);

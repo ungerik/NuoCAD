@@ -48,7 +48,7 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
       type: "object",
       properties: {
         sketch: { type: "string", description: "The sketch's step id or name; absent: the last finished sketch" },
-        curves: { type: "array", items: { type: "string" }, minItems: 1, uniqueItems: true, description: "Curve ids of the sketch; absent: every drawn (not construction) curve" },
+        curves: { type: "array", items: { type: "string" }, minItems: 1, uniqueItems: true, description: "Curve ids of the sketch; absent: every curve that is not construction geometry, the outline of the sketch's face (sketch.create project_edges) only when it is all there is" },
         tool: {
           description: "The engraving tool, turning about the sketch's normal",
           oneOf: [

@@ -1,0 +1,16 @@
+{
+  "record_id": "slope_rect_frame_f150_rev",
+  "family": "rect_frame",
+  "standard": null,
+  "category": "T4",
+  "edit_type": "remove_slope",
+  "instruction": "Remove the 8 mm fillets from the four outer vertical corners, restoring them to sharp edges.",
+  "iou": 0.9857954545454546,
+  "edit_from": 9,
+  "lost_faces": [
+    "$8:blend($3:side:l1|$3:side:l2)",
+    "$8:blend($3:side:l1|$3:side:l4)",
+    "$8:blend($3:side:l2|$3:side:l3)",
+    "$8:blend($3:side:l3|$3:side:l4)"
+  ]
+}

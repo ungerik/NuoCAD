@@ -1,0 +1,27 @@
+{
+  "description": "BenchCAD's topup_pcb_standoff_plate_axial_hole_rev_compute: a plate with four standoff posts, a bore drilled into each from its top, and a central hole; the edit retracts the posts, which orphans the bores' sketch on a post's top: NuoCAD asks, and the answer starts the bores on the plate. The reference is tests/fixtures/benchcad/topup_pcb_standoff_plate_axial_hole_rev_compute/; the edit starts at call 19.",
+  "calls": [
+    {"intent": "the plate's outline", "call": {"op": "sketch.create", "params": {"plane": {"origin": [0, 0, -2.65], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Outline"}}},
+    {"intent": "82.9 x 58.2", "call": {"op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": {"p0": [-41.45, -29.1], "p1": [41.45, 29.1]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "the plate", "call": {"op": "solid.extrude", "params": {"sketch": "$0", "distance": 5.3, "name": "Plate"}}},
+    {"intent": "the posts, on the plate's top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$3", "role": "top"}}, "name": "Posts"}}},
+    {"intent": "a post", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [31.45, 19.1], "radius": 4.05}}},
+    {"intent": "a post", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [31.45, -19.1], "radius": 4.05}}},
+    {"intent": "a post", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [-31.45, 19.1], "radius": 4.05}}},
+    {"intent": "a post", "call": {"op": "sketch.edit", "command": "sketch.circle.center", "params": {"center": [-31.45, -19.1], "radius": 4.05}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "four posts", "call": {"op": "solid.extrude", "params": {"sketch": "$4", "distance": 13.6, "operation": "join", "profiles": "all"}}},
+    {"intent": "the bores' centres, on a post's top", "call": {"op": "sketch.create", "params": {"plane": {"face": {"step": "$10", "role": "$10.faces.10.role"}}, "name": "Bores"}}},
+    {"intent": "a bore's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [31.45, 19.1]}}},
+    {"intent": "a bore's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [31.45, -19.1]}}},
+    {"intent": "a bore's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [-31.45, 19.1]}}},
+    {"intent": "a bore's centre", "call": {"op": "sketch.edit", "command": "sketch.point", "params": {"point": [-31.45, -19.1]}}},
+    {"intent": "done", "call": {"op": "sketch.finish", "params": {}}},
+    {"intent": "a bore through each post and the plate", "call": {"op": "execute", "id": "solid.hole", "params": {"sketch": "$11", "diameter": 4.4}}},
+    {"intent": "the central hole", "call": {"op": "execute", "id": "solid.hole", "params": {"position": [0, 0, 2.65], "diameter": 13.96}}},
+    {"intent": "no central hole", "call": {"op": "retract", "stepId": "$18"}},
+    {"intent": "no posts", "call": {"op": "retract", "stepId": "$10"}},
+    {"intent": "the bores start on the plate instead", "call": {"op": "resolve", "conflictKey": "01KDVDP6A85WA372RRJ0DTE575:01KDVDP4BRXEZ2JM5KRJ1WFDTR:01KDVDNHT0D9TKBPJCJ72JGE9E:01KDVDP4BRXEZ2JM5KRJ1WFDTR:top", "choice": {"rebind": {"step": "$3", "role": "top"}}}}
+  ]
+}

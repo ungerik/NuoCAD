@@ -135,6 +135,23 @@ describe("component.delete by reference counting (A2, decision 63)", () => {
     expectClose(body(ops, "Shadow")!.measures.volume_mm3!, shadow, 1e-6);
   });
 
+  // A frozen projection (sketch.project `frozen`) reads its source no more, so it keeps no step of the deleted component.
+  it("keeps the motor for a linked projection of its face, not for a frozen one", () => {
+    for (const frozen of [false, true]) {
+      const ops = new PilotCadOps(kernel, solver);
+      const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
+      const housing = box(ops, 0, 0, 40, 40, 30, "Housing");
+      must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+      const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "root sketch"))).feature;
+      must(ops.sketch.project({ refs: [{ face: { step: housing.extrude, role: "bottom" } }], frozen }, meta(ops, "the footprint")));
+      must(ops.sketch.finish({}, meta(ops, "finish")));
+      const del = must(ops.component.delete({ component: motor }, meta(ops, "delete the motor")));
+      expect(del.kept?.includes(housing.extrude) ?? false).toBe(!frozen);
+      expect(ops.sketches().find((s) => s.stepId === sk)!.curves).toHaveLength(4);
+      expect(ops.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
+    }
+  });
+
   it("lets a kept step be amended after the delete: the root part still follows it", () => {
     const { ops, motor, housing } = motorAndBracket();
     must(ops.component.delete({ component: motor }, meta(ops, "delete the motor")));

@@ -1,0 +1,10 @@
+{
+  "record_id": "t2med_dovetail_slide",
+  "family": "dovetail_slide",
+  "standard": null,
+  "category": "T3",
+  "edit_type": "dim",
+  "instruction": "Set the slide length equal to five times the cross-section height; the trapezoidal profile is unchanged.",
+  "iou": 0.007885,
+  "edit_from": 6
+}

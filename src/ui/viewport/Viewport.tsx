@@ -23,6 +23,7 @@ import { DemoBanner } from "./DemoBanner";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
+import { featureCurves } from "../../sketch/link";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
 import { isWireId, wireBounds } from "../sketch/wires";
@@ -48,7 +49,7 @@ import { DECAL_HINT, PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCa
 import type { Vec3 } from "../../kernel/types";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
-import { modelRef, referenceAt } from "../sketch/reference";
+import { modelRef, pickedModel, referenceAt } from "../sketch/reference";
 import { IdleReadout } from "../sketch/IdleReadout";
 import { facedSketch } from "../viewTurns";
 import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOverlay";
@@ -531,6 +532,7 @@ export function Viewport() {
   // A dialog's picked items are highlighted like a selection (ui-egui lib.rs:1030-1038); a picked edge is found again
   // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
   const lit: Sel[] = useMemo(() => {
+    if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
     if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "interference") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave") {
@@ -547,7 +549,7 @@ export function Viewport() {
       });
     }
     return out;
-  }, [dialog, bodies]);
+  }, [dialog, bodies, toolPicks]);
   const consumed = useMemo(() => consumedSketches(snap?.steps ?? []), [snap]);
   const dialogSketch =
     dialog?.kind === "extrude" || dialog?.kind === "emboss"
@@ -572,9 +574,9 @@ export function Viewport() {
   }, [selection, toolPicks, litCurve, dialog]);
   const profileLit = useMemo((): SketchLit | undefined => {
     if (dialog?.kind === "engrave") {
-      // The curves the groove follows: those picked, or every drawn curve while none is.
+      // The curves the groove follows: those picked, or the default's while none is.
       const sk = sketches.find((k) => k.stepId === dialogSketch);
-      const selected = new Set(dialog.curves.length ? dialog.curves : (sk?.curves ?? []).filter((c) => !c.construction).map((c) => c.id));
+      const selected = new Set(dialog.curves.length ? dialog.curves : (sk ? featureCurves(sk) : []).map((c) => c.id));
       return { hover: dialog.pickFace ? null : curveHover, selected };
     }
     if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss" && dialog?.kind !== "sweep") return undefined;

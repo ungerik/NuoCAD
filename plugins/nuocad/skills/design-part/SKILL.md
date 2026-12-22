@@ -54,7 +54,8 @@ this skill is how to use them well.
   `changed.steps`, every later step whose status moved, with a `steps_broke` notice when one no longer builds. Such a
   step stays in the history and says why; fix it with another amend rather than starting over.
 - Place features so they follow the design: on a sketch on a face (`plane: {"face": {"step": …, "role": "top"}}`)
-  rather than at fixed world coordinates, which stay where they were when the face moves.
+  rather than at fixed world coordinates, which stay where they were when the face moves. With `"project_edges": true`
+  that sketch starts with the face's outline as linked curves (`created` lists them) to dimension and constrain to.
 
 ## Worked example: a mounting plate
 

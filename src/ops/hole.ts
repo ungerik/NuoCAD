@@ -9,6 +9,7 @@
 import type { Frame, ProfileLoop, ProfileSegment, Vec2, Vec3 } from "../kernel/types.js";
 import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { cross, normalize } from "../geom/vec3.js";
+import { referenceLinks } from "../sketch/link.js";
 import { MODEL_RANGE_MM, type SketchModel } from "../sketch/model.js";
 import {
   checkTapDrill,
@@ -715,7 +716,14 @@ export function sketchHolePoints(model: SketchModel): string[] {
     if (pat.kind.type === "circular" && !regularClosedCentres.has(pat.kind.center)) excluded.add(pat.kind.center);
   }
 
-  return model.points.filter((pt) => !excluded.has(pt.id)).map((pt) => pt.id);
+  const sites = model.points.filter((pt) => !excluded.has(pt.id));
+  // NuoCAD's own: the bores in what is there to draw against (SketchLink.reference: the outline of the sketch's face, a rim
+  // a dimension names) are holes already. They are no sites while there are others, so one bored later is not drilled by a
+  // hole that names no points; a circle drawn on a bore's centre makes it one.
+  const reference = referenceLinks(model);
+  const drawnCentres = new Set(model.curves.flatMap((c) => ((c.type === "circle" || c.type === "ellipse") && c.link === undefined ? [c.center] : [])));
+  const own = sites.filter((pt) => pt.link === undefined || !reference.has(pt.link) || drawnCentres.has(pt.id));
+  return (own.length ? own : sites).map((pt) => pt.id);
 }
 
 /** Point role segment for a sketch-point hole (upstream `hole_point_role`: `point:<id>`). */

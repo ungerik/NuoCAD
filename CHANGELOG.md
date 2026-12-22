@@ -4,6 +4,65 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: BenchCAD's parts as test cases (B0 to B2) (2026-12-22)
+
+Steps **B0** to **B2** of `docs/plans/2026-12-21-benchcad-corpus.md`: parts NuoCAD did not design, built and edited with
+NuoCAD's commands and held exactly to reference STEP files. This is no port iteration, so it names no solidcraft commit.
+
+- **The corpus (`tests/fixtures/benchcad/`):** ten edit records of BenchCAD 1.0 (CC BY 4.0, `NOTICE.md`), each an original
+  part, an instruction and the edited part; `selection.md` says of all 748 records whether they are kept, candidates or
+  why not; `README.md` says how to add a case. `scripts/benchcad-lift.py` downloads and lifts them.
+- **The checks (`tests/bench/`):** one closed solid; volume and area within 1e-8, the bounding box within 1e-6 mm; an exact
+  IoU by booleans with a second opinion (by sample points for the pipe elbow, where OCCT's booleans fail); equal face and
+  edge counts; and after the edit, no named face lost and no step asking that the case does not expect. All ten pass,
+  originals and edits.
+- **Run time:** nine cases run with every `scripts/test.sh` (8 s together); the rest with `scripts/test.sh --bench`, each in
+  a process of its own with a time limit.
+- **Fixed:** a tapered circle's conical wall was taken for a cap once its radius × sin(taper) passed about 1 mm (a radius of
+  8 mm at 9°, of 100 mm at 1°). A disc was refused; a larger profile with a round hole was built, the hole's wall named
+  `top` or `bottom`. **Saved designs with such a hole name those faces anew when they open:** a sketch or feature on the
+  extrude's top, its bottom or the hole's wall may ask for its face again, or stand on the cap where it stood on the wall.
+- `scripts/project-node.mjs` runs `scripts/project.ts` on Node, for recordings whose numbers Bun rounds differently.
+
+## Unreleased: a sketch on a face starts with the face's outline, ported from b01cd951 (2026-12-22)
+
+Create Sketch on a body's face now brings the face's edges in, so lines snap to its corners, edges and middles. Ported
+from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e` (`sketch.rs` sketch_on_plane, `sketch_project.rs`
+auto_project_face, `browser.rs` redefine_in_place, `prefs/sketch.rs`).
+
+- **In the app:** on by default, as upstream; Preferences › Sketch, "Project face edges into new sketches", turns it off.
+  The outline is linked: it follows the body, and one Undo takes it back with the sketch.
+- **What is built on the sketch takes what was drawn.** Extrude's default region is the drawn one. An engrave, a surface
+  trim or a hole that names no curves or points leaves the outline out, a bore the body gains later included, unless the
+  sketch holds nothing else; so do they with a body's edge or corner that a constraint or dimension names. The outline's
+  step says so (`outline`, a new option of `sketch.project`, NuoCAD's own), and `sketch.inspect` marks such links
+  `reference`. A face projected by hand counts as drawn for these three, as before, and so does everything in designs
+  saved before.
+- **For agents:** `sketch.create` takes `project_edges: true` and replies with the link (`projected`). Its default is off,
+  unlike upstream's, so calls and scripts written before draw into an empty sketch as they did.
+- **In the history** the outline is a `sketch.project` step of its own, so designs saved before are unchanged. An outline
+  with ellipses or splines is left out with a warning (linked ellipses and splines are not ported).
+- **Redefine Sketch Plane** leaves the outline where it is, `frozen`: a new option of `sketch.project` that keeps its
+  curves as they are, with what the face gained since the sketch was made, for the dimensions on them. Upstream breaks
+  the link there; NuoCAD's dimensions replay and would move freed curves. When the face is lost, answering the sketch's
+  conflict answers the outline's too.
+
+## Unreleased: constraint tools pick a body's edges and corners, ported from b01cd951 (2026-12-22)
+
+A tester's report: in a sketch on a body's face, MidPoint did nothing on the face's own edges. The command took them
+already; the tools looked for the open sketch's entities only. Ported from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (`ui-egui` `tools.rs`: d7252f224 #6348, the UI half of 3bab870ae #17976;
+`sketch_selection.rs` #25898).
+
+- **Clicks:** where nothing of the open sketch is under the pointer, Coincident, Concentric, MidPoint and Symmetry take a
+  body's edge or corner, and Collinear, Parallel, Perpendicular, Tangent and Equal its edge. The edge a click would take
+  lights up. The command projects it into the sketch in the constraint's own undo step, and the constraint follows the
+  body. Coincident within 8 px of a straight edge's middle takes that middle.
+- **Selections:** a sketch entity and a body's edge or corner selected before the tool starts are constrained at once,
+  and a selection of fewer items than the tool takes becomes its first picks (`seed_constraint_preselection`).
+- **A component placed more than once:** the edges and corners of its first placement alone, which is where a constraint
+  reads them. A click on another placement says so.
+
 ## Unreleased: angle dimensions drawn at their corner (2026-12-22)
 
 Reported by a tester on an octagon: some angles' arcs stood outside the corner they measure. The drawing of angles is
