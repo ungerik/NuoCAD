@@ -50,7 +50,7 @@ coil, `features.rs` thread, `eval.rs`, `eval_thread.rs`), and checked against th
 
 - **Coil** (`solid.coil`, SOLID › CREATE › Coil): a round, square or triangular wire wound about an axis, sized by two of
   revolutions, height and pitch, left- or right-handed, with ends cut along the axis or square to the wire. It is a body
-  of its own, or it joins, cuts or intersects others: a cut makes a worm's or a leadscrew's groove.
+  of its own, or it joins, cuts or intersects others. A cut makes a worm's or a leadscrew's groove.
 - **Thread** (`solid.thread`, SOLID › CREATE › Thread) on the round wall of a shaft or a hole: ISO metric coarse and fine,
   UNC, UNF, G and Rp, right- or left-handed, with up to 8 starts, over the whole wall or a length from one end. Without a
   size it takes the one that fits the wall. A thread is cosmetic by default (recorded with the body, its shape
