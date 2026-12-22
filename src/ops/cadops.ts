@@ -595,6 +595,9 @@ export interface Preview {
   readonly sketches: readonly SketchView[];
   /** Where each component shows as the preview leaves it (displayPlacements). */
   readonly placements: DisplayPlacements;
+  /** Of a mirror that makes new bodies: whether an image touches or overlaps the body it was made from (upstream
+   *  mirror_meets), which the Mirror dialog starts its Operation from. */
+  readonly mirrorMeets?: boolean;
 }
 
 /** Where a UI draws each component's geometry (step A1): its bodies once per place in the world, its sketches once, at
@@ -5642,7 +5645,13 @@ export class PilotCadOps implements CadOps {
     try {
       const r = run(meta);
       if (!r.ok) return r;
-      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false), placements: this.displayPlacements(this.draft.state) });
+      const { state } = this.draft;
+      const meets = r.value.created_bodies.flatMap((n) => {
+        const body = state.bodies.get(n)?.body;
+        const m = body ? this.replayer.meetsMirrorSource(body) : null;
+        return m === null ? [] : [m];
+      });
+      return ok({ ...(meets.length ? { mirrorMeets: meets.includes(true) } : {}), result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false), placements: this.displayPlacements(this.draft.state) });
     } finally {
       this._activeComponent = active;
       this.draft = null;

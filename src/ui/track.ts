@@ -395,7 +395,7 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["about"] === null || (obj(d["about"]) && str(d["about"]["label"]) && obj(d["about"]["ref"])))
         && typeof d["copy"] === "boolean" && (d["active"] === "bodies" || d["active"] === "about") && (d["editing"] === undefined || str(d["editing"]));
     case "mirrorBodies":
-      return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean"
+      return bodyNamesOk(d["bodies"]) && (d["plane"] === null || (obj(d["plane"]) && str(d["plane"]["label"]))) && typeof d["combine"] === "boolean" && (d["decidedFor"] === undefined || str(d["decidedFor"]))
         && (d["active"] === "bodies" || d["active"] === "plane") && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);

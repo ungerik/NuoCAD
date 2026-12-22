@@ -4,12 +4,13 @@
 import { useEffect } from "react";
 import type { OpCall } from "../../runtime/protocol";
 import { Input } from "../components/ui/index.js";
-import { useStore } from "../store";
-import { mirrorBodiesCall, moveBodiesCall, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
+import { previewKey, useStore } from "../store";
+import { mirrorBodiesCall, moveBodiesCall, operationOpen, withOperation, type MirrorBodiesState, type MoveBodiesState } from "./bodyMotion";
 import { Chip, Frame, useApply } from "./Dialogs";
 
-/** The preview, the line that says what is missing (once bodies are picked), and what OK runs. */
-function useMotionCall(call: OpCall | string, picked: boolean, intent: string): ReturnType<typeof useApply> {
+/** The preview, the line that says what is missing (once bodies are picked), and what OK runs: the call previewed, or
+ *  `decided` of it. */
+function useMotionCall(call: OpCall | string, picked: boolean, intent: string, decided: (previewed: OpCall) => OpCall = (c) => c): ReturnType<typeof useApply> {
   const s = useStore.getState();
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
@@ -19,7 +20,7 @@ function useMotionCall(call: OpCall | string, picked: boolean, intent: string): 
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
-    const r = await s.mutate(call, intent);
+    const r = await s.mutate(decided(call), intent);
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   return useApply(call, () => void apply());
@@ -75,7 +76,18 @@ export function MoveBodiesDialog({ d }: { d: MoveBodiesState }) {
 
 export function MirrorBodiesDialog({ d }: { d: MirrorBodiesState }) {
   const s = useStore.getState();
-  const ok = useMotionCall(mirrorBodiesCall(d), d.bodies.length > 0, `${d.editing ? "edit the mirror of" : "mirror"} ${d.bodies.join(", ")}`);
+  // The operation starts from where the image lands, once for each pick of bodies and plane. An OK pressed before the
+  // preview has said it is set by the same answer.
+  const open = operationOpen(d);
+  const call = mirrorBodiesCall(open ? { ...d, combine: false } : d);
+  const meets = useStore((x) => (typeof call !== "string" && x.previewFor === previewKey(call, x.snapshot?.state.revision) ? x.preview?.snapshot.mirrorMeets : undefined));
+  const ok = useMotionCall(call, d.bodies.length > 0, `${d.editing ? "edit the mirror of" : "mirror"} ${d.bodies.join(", ")}`, (c) => {
+    const set = open && meets !== undefined ? mirrorBodiesCall(withOperation(d, meets)) : c;
+    return typeof set === "string" ? c : set;
+  });
+  useEffect(() => {
+    if (open && meets !== undefined) s.patchDialog(withOperation(d, meets));
+  }, [open, meets]);
   const origin = typeof d.plane?.value === "string" ? d.plane.value : d.plane ? "picked" : "";
   return (
     <Frame title={d.editing ? "EDIT MIRROR" : "MIRROR"} ok={ok}>
@@ -98,7 +110,7 @@ export function MirrorBodiesDialog({ d }: { d: MirrorBodiesState }) {
         <option value="YZ">YZ</option>
       </select>
       <span className="lbl">Operation</span>
-      <select value={d.combine ? "join" : "new"} disabled={d.editing !== undefined} title={d.editing ? "a mirror keeps its operation: make a new one instead" : "Join: each image becomes part of its own body. New Body: each is a body of its own"} onChange={(e) => s.patchDialog({ combine: e.target.value === "join" })}>
+      <select value={d.combine ? "join" : "new"} disabled={d.editing !== undefined} title={d.editing ? "a mirror keeps its operation: make a new one instead" : "Join: each image becomes part of its own body. New Body: each is a body of its own. Set to Join when an image touches its body, until you choose"} onChange={(e) => s.patchDialog(withOperation(d, e.target.value === "join"))}>
         <option value="new">New Body</option>
         <option value="join">Join</option>
       </select>

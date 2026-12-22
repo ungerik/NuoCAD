@@ -398,6 +398,8 @@ export class Replayer {
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
+  /** A mirror image's source body, with the plane it was reflected in, in the source's coordinates (meetsMirrorSource). */
+  private readonly mirrored = new WeakMap<Body, { readonly source: Body; readonly plane: { readonly origin: Vec3; readonly normal: Vec3 } }>();
   private readonly placedMeasures = new WeakMap<Body, Map<string, Measures>>();
   private readonly placedBodies = new WeakMap<Body, Map<string, Body>>();
   /** A body's display triangles for an outline (outlineMesh). */
@@ -1344,8 +1346,16 @@ export class Replayer {
       // the placements as they are, as its plane is read.
       const rel = mirror ? relativeFrame(ctx, ownComp, source.component) : source.component === ownComp ? null : (recordedFrame(step.decided?.["copy_frame"]) ?? relativeFrame(ctx, ownComp, source.component));
       const m = rel ? mulMat(rel, motions[0]!) : motions[0]!;
+      const copyOf = (): Body => {
+        const body = this.kernel.transform(source.body, m);
+        if (plane) {
+          const into = relativeFrame(ctx, source.component, ownComp);
+          this.mirrored.set(body, { source: source.body, plane: into ? { origin: applyPoint(into, plane.origin), normal: applyDir(into, plane.normal) } : plane });
+        }
+        return body;
+      };
       const made = this.buildBody(step, ctx, keyOf(["copy", rel]), name, step.stepId, () => ({
-        body: this.kernel.transform(source.body, m),
+        body: copyOf(),
         topology: copiedNames(movedTopology(named(source), m), step.stepId, (r) => qualified(ctx, r)),
       }));
       if (made.result.status === "ok") this.copyCarries(ctx, source, { name, maker: step.stepId, topology: made.result.topology! }, m);
@@ -5938,6 +5948,35 @@ export class Replayer {
     return m;
   }
 
+  /** Whether a mirror's new body touches or overlaps the body it was made from (upstream mirror_meets, at solidcraft
+   *  b01cd951), which is when that body reaches the mirror plane: what lies on the plane stays where it is, and a body
+   *  wholly to one side has its image on the other. False for a surface or a mesh, which cannot be joined; null when
+   *  `body` is no mirror image. */
+  meetsMirrorSource(body: Body): boolean | null {
+    const made = this.mirrored.get(body);
+    if (!made) return null;
+    const { source, plane } = made;
+    if (this.isSurface(source)) return false;
+    const len = Math.hypot(...plane.normal);
+    const n = plane.normal.map((x) => x / len) as unknown as Vec3;
+    const level = n[0] * plane.origin[0] + n[1] * plane.origin[1] + n[2] * plane.origin[2];
+    // How far the body reaches along the normal: read off its box when that is an axis, else off the body turned so that
+    // the normal is Z.
+    const axis = n.findIndex((x) => Math.abs(Math.abs(x) - 1) < 1e-12);
+    let low: number, high: number;
+    if (axis >= 0) {
+      const { min, max } = this.measure(source).bbox;
+      [low, high] = n[axis]! > 0 ? [min[axis]!, max[axis]!] : [-max[axis]!, -min[axis]!];
+    } else {
+      const k = Math.abs(n[0]) < 0.9 ? 1 / Math.hypot(n[1], n[2]) : 1 / Math.hypot(n[0], n[2]);
+      const u: Vec3 = Math.abs(n[0]) < 0.9 ? [0, -n[2] * k, n[1] * k] : [n[2] * k, 0, -n[0] * k];
+      const v: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+      const { min, max } = this.kernel.measure(this.kernel.transform(source, [...u, 0, ...v, 0, ...n, 0])).bbox;
+      [low, high] = [min[2], max[2]];
+    }
+    return low <= level + MIRROR_TOUCH && high >= level - MIRROR_TOUCH;
+  }
+
   measure(body: Body): Measures {
     let m = this.measures.get(body);
     if (!m) {
@@ -5981,6 +6020,8 @@ export class Replayer {
 }
 
 /** Per fold, what each sketch session's projections read (Replayer.sessionReads). */
+/** How near (mm) a body must come to a mirror plane to touch its image: twice the kernel's tolerance, as upstream. */
+const MIRROR_TOUCH = 2e-7;
 const SESSION_READS = new WeakMap<Folded, Map<string, string[]>>();
 
 /** Each step's session opener, worked out once per fold (one pass over the log): replay asks for every sketch step and

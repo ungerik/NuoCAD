@@ -18,7 +18,8 @@ Ported from solidcraft at the ledger pin `b01cd9515700fedc2f2bc2051b472dc93859d6
   it finds it where it now is. A copy's faces are named by the step that made the copy, so a rename breaks nothing. Looks,
   threads and imported colours go along with a move and start out the same on a copy.
 - **In the app:** Move/Copy (M) and Mirror on SOLID › MODIFY and CREATE and in the browser's body menu, with a live
-  preview, and Edit Feature on both. The demo "Moving, copying and mirroring" shows them.
+  preview, and Edit Feature on both. As upstream, Mirror's Operation starts on Join when the image touches or overlaps
+  its body and on New Body when it stands apart; a choice made by hand stays until the bodies or the plane change. The demo "Moving, copying and mirroring" shows them.
 - **Mesh bodies** move, copy and mirror too; the kernel's `transform` could not carry one before.
 - **Not ported, refused by name:** mirroring features, construction planes, construction geometry that goes along with a
   move, and copying component placements (`TODOS.md`, "Moving and mirroring bodies").

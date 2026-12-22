@@ -4705,7 +4705,7 @@
       "status": "ported",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: mirrors bodies in XY/XZ/YZ, a plane by point and normal or by a sketch frame, or a flat face, as new bodies (a step each, one undo) or with combine joined to the body itself; bodies by maker; the image's faces named <mirror step>:<role> when joined; a cosmetic thread's hand turned. Refused by name: features, components (component.mirror), placements, body_name, construction planes; a mesh or surface body with combine. src/ops/bodyMotion.ts; tests/solid-mirror.test.ts, oracle 54-mirror-body-fillets; Mirror dialog with Join or New Body as a choice (no mirror_meets)"
+      "notes": "b01cd9515700: mirrors bodies in XY/XZ/YZ, a plane by point and normal or by a sketch frame, or a flat face, as new bodies (a step each, one undo) or with combine joined to the body itself; bodies by maker; the image's faces named <mirror step>:<role> when joined; a cosmetic thread's hand turned. Refused by name: features, components (component.mirror), placements, body_name, construction planes; a mesh or surface body with combine. src/ops/bodyMotion.ts; tests/solid-mirror.test.ts, oracle 54-mirror-body-fillets; Mirror dialog with upstream's starting operation (mirror_meets: Join when an image reaches its body)"
     },
     {
       "id": "solid.move",

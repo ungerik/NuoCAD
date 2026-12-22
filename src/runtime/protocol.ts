@@ -111,6 +111,8 @@ export interface Snapshot {
 
 export interface PreviewSnapshot {
   readonly result: OpResult;
+  /** Of a solid.mirror that makes new bodies: whether an image touches or overlaps the body it was made from. */
+  readonly mirrorMeets?: boolean;
   readonly sketches: readonly SketchView[];
   readonly bodies: readonly BodyView[];
   readonly meshes: Readonly<Record<string, DisplayTessellation>>;

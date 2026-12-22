@@ -45,6 +45,9 @@ export interface MirrorBodiesState {
   readonly plane: { readonly value: unknown; readonly label: string } | null;
   /** Operation: Join (each image into its own body) or New Body. */
   readonly combine: boolean;
+  /** The bodies and plane (mirrorPicks) the operation was last set for, by the preview's answer or by hand: it stays
+   *  until they change (upstream preview.rs mirror_decided). */
+  readonly decidedFor?: string;
   readonly active: "bodies" | "plane";
   readonly editing?: string;
 }
@@ -78,6 +81,25 @@ export function moveBodiesCall(d: MoveBodiesState): OpCall | string {
   // An amend sets keys: the ones this move no longer has are taken out.
   for (const k of ["translate", "axis", "angle", "about", "origin"]) if (!(k in params)) params[k] = null;
   return { op: "amend", stepId: d.editing, params };
+}
+
+/** What a Mirror's operation is set for once: its bodies and plane. Null while either is missing. */
+export function mirrorPicks(d: MirrorBodiesState): string | null {
+  return d.bodies.length && d.plane ? JSON.stringify([d.bodies, d.plane.value]) : null;
+}
+
+/** Whether the operation of a new Mirror is still to be set for its bodies and plane. Until then the dialog previews new
+ *  bodies, whose answer says whether an image meets the body it was made from. */
+export function operationOpen(d: MirrorBodiesState): boolean {
+  const picks = mirrorPicks(d);
+  return d.editing === undefined && picks !== null && d.decidedFor !== picks;
+}
+
+/** The dialog with its operation set for its bodies and plane: Join when an image meets its body, else New Body
+ *  (upstream decide_mirror_operation), or what the user chose. */
+export function withOperation(d: MirrorBodiesState, combine: boolean): MirrorBodiesState {
+  const picks = mirrorPicks(d);
+  return { ...d, combine, ...(picks === null ? {} : { decidedFor: picks }) };
 }
 
 /** The solid.mirror call the fields make (an amend of the edited step), or why they make none yet. */

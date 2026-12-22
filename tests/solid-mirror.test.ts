@@ -147,6 +147,42 @@ describe("solid.mirror", () => {
     expectReopens(ops);
   });
 
+  // Upstream's cases for the Mirror dialog's starting operation (patterns_tests.rs mirror_meets at b01cd951).
+  it("says in a preview whether an image touches or overlaps the body it was made from", () => {
+    const ops = fresh();
+    box(ops, { name: "Block", p0: [0, 0], p1: [10, 10], distance: 10 });
+    const meets = (plane: MirrorParams["plane"], bodies = ["Block"]) => must(ops.preview((m) => ops.solid.mirror({ bodies, plane }, m))).mirrorMeets;
+    const at = (x: number, normal: Vec3 = [1, 0, 0]) => ({ origin: [x, 0, 0] as Vec3, normal });
+    expect([30, 10, 7, 0, -30].map((x) => meets(at(x)))).toEqual([false, true, true, true, false]);
+    expect([30, 10, 0, -30].map((x) => meets(at(x, [-2, 0, 0])))).toEqual([false, true, true, false]);
+    // Square to (1, 1, 0), the box reaches x + y = 20 at its far edge.
+    expect([20, 20.01, 25].map((x) => meets(at(x, [1, 1, 0])))).toEqual([true, false, false]);
+    // A round body on a slant is read by its own reach, not by its box, whose corner goes further.
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.execute("sketch.circle.center", { center: [100, 0], diameter: 20 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, name: "Round", operation: "new" }, meta(ops, "a round body")));
+    const reach = 100 + 10 * Math.SQRT2;
+    expect([reach - 0.01, reach + 0.01].map((x) => meets(at(x, [1, 1, 0]), ["Round"]))).toEqual([true, false]);
+    expect(meets(at(10), ["Round", "Block"])).toBe(true); // one of several is enough
+    // A joined mirror and any other command have no answer, and asking lands nothing.
+    const revision = ops.getState().revision;
+    expect(must(ops.preview((m) => ops.solid.mirror({ bodies: ["Block"], plane: at(10), combine: true }, m))).mirrorMeets).toBeUndefined();
+    expect(must(ops.preview((m) => ops.solid.move({ bodies: ["Block"], translate: [1, 0, 0], copy: true }, m))).mirrorMeets).toBeUndefined();
+    expect(ops.getState().revision).toBe(revision);
+  });
+
+  it("reads a placed body against the plane where both stand", () => {
+    const ops = fresh();
+    must(ops.component.create({ name: "Frame", transform: [1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0] }, meta(ops, "a placed frame")));
+    box(ops, { name: "Leg", p0: [-5, 0], p1: [5, 10], distance: 10 });
+    const meets = (plane: MirrorParams["plane"]) => must(ops.preview((m) => ops.solid.mirror({ bodies: ["Leg"], plane }, m))).mirrorMeets;
+    expect(meets("YZ")).toBe(true); // the frame's own YZ cuts the leg
+    must(ops.component.activate({ component: "root" }, meta(ops, "the design")));
+    expect(meets("YZ")).toBe(false);
+    expect(meets({ origin: [95, 0, 0], normal: [1, 0, 0] })).toBe(true);
+  });
+
   it("refuses what it cannot do, by name, and lands nothing", () => {
     const ops = fresh();
     const { extrude } = box(ops);
@@ -192,6 +228,8 @@ describe("a mesh body", () => {
       ["Scan (2)", 1000, [-5, 0, 20], [5, 10, 30]],
       ["Scan (3)", 1000, [-5, 0, -10], [5, 10, 0]],
     ]);
+    // It touches the plane, but a mesh is never joined.
+    expect(must(ops.preview((m) => ops.solid.mirror({ bodies: ["Scan"], plane: "XY" }, m))).mirrorMeets).toBe(false);
     expect(refused(ops.execute("solid.mirror", { bodies: ["Scan"], plane: "XY", combine: true }, meta(ops, "join the image")), "BadParams").what).toMatch(/mesh body/);
   });
 });
