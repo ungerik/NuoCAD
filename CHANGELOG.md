@@ -95,14 +95,14 @@ now upstream's (`crates/sketch/src/dims.rs`: `dim_frame`, `dim_frame_at`, `dim_r
   A seam, or an edge its faces meet smoothly along, is named as taking no chamfer.
 - **An edge a later step changed** is followed by where it ran, not only by its middle: every piece a slot left of it is
   chamfered, and so is the longer edge a join grew it into. An edge that is gone is refused, also where another edge
-  crosses the place of its middle.
+  crosses the place of its middle or a new block's corner runs along it.
 - **`{all: <step>}`** of a step that changed several bodies (a cut across two) is refused naming them; name the edges.
 - **Refused by name:** `tangent_chain: false`, point picks, `body`, `name`, and `distance2` together with `angle`.
 - **Paste New keeps a chamfer's sides:** the copied steps' ids now sort as the ones they stand for. Ids minted within one
   millisecond sorted at random, which could swap the two distances in a tie, or refuse a fillet or chamfer of a joined
   body with "edge … does not exist".
 - **The edges a fillet or chamfer made can be picked in the view** for the next fillet or chamfer (agents could already
-  name them).
+  name them), and **one fillet or chamfer takes edges that several steps name**, as long as they are on one body.
 - **`surface.chamfer` beside a cone** takes its first distance along the face that faces up most, as elsewhere; a
   wide cone could swap the two.
 - **UI:** Chamfer in SOLID › MODIFY and an edge's right-click menu opens its dialog (Chamfer Type, its sizes, Flip) with a

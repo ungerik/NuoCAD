@@ -345,6 +345,17 @@ describe("mesh.convert", () => {
     expect(vol("Base")).toBeCloseTo(8000, 6);
   });
 
+  it("lets a chamfer name every edge of the converted body by the step that imported the mesh", () => {
+    const { ops, asset } = withAsset(cubeStl());
+    const r = must(ops.execute("file.insert_mesh", { path: asset, name: "Scan", units: "mm", gap: 0 }, meta(ops, "the scan")));
+    must(ops.execute("component.activate", { component: r.component }, meta(ops, "work in the import")));
+    must(ops.execute("mesh.convert", { body: "Scan" }, meta(ops, "make it a solid")));
+    const c = must(ops.solid.chamfer({ edges: { all: r.generated!["mesh-1"]! }, distance: 1 }, meta(ops, "break its edges")));
+    expect(c.evaluation).toMatchObject({ status: "ok" });
+    // 12 edges of 1/2 mm² by 10 mm, less what the three at each of the 8 corners share: 2/3 mm³.
+    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(1000 - 60 + 8 * (2 / 3), 6);
+  });
+
   // Value: protects=a mesh.convert whose mesh import is gone or builds nothing leaves no body and does not throw: a
   // retract of the import takes its component, and the convert in it goes with it (retracted); a log replayed without
   // the import's file builds no mesh, and the convert is skipped naming the import step (replay's stepSkipped for a

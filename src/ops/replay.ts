@@ -2020,21 +2020,30 @@ export class Replayer {
         for (const id of stepIds) {
           if (!ctx.bodyOfStep.has(id)) return stepSkipped(base, `producer step ${id} did not build`);
         }
-        if (stepIds.length !== 1) return stepFailed(base, `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`);
-        const producer = ctx.bodyOfStep.get(stepIds[0]!)!;
+        const producerOf = (ref: EntityRef) => ctx.bodyOfStep.get(ref.step)!;
+        const producer = producerOf(effective[0]!);
+        const sameBody = (a: StepPart, b: StepPart) => a.maker === b.maker && a.name === b.name;
+        // Several steps may name edges of one body: an extrude its own, a chamfer on it the ones it made.
+        if (!effective.every((ref) => producerOf(ref).parts.some((x) => producer.parts.some((y) => sameBody(x, y))))) {
+          return stepFailed(base, `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`);
+        }
         // {all} names one body: which of several is not said, and their order moves when that step is amended.
         if (chamfer && all && producer.parts.length > 1) return stepFailed(base, `step ${effective[0]!.step} changed ${producer.parts.length} bodies (${producer.parts.map((x) => x.name).join(", ")}): name the edges to chamfer instead of {all: <step>}`);
         // The body of the step the edges are on (a cut across two bodies changed both): every edge on one of them.
         const part = all ? producer.parts[0]! : partOf(producer, "edges", effective[0]!);
         const mids: Vec3[] = [];
+        // The body each edge is named on, and the hash of the step that made it so.
+        const namedOn: Body[] = [], namedBy: string[] = [];
         if (!all) {
           for (let i = 0; i < refs.length; i++) {
             const eff = effective[i]!;
-            const edge = producer.topology.edges.find((e) => (eff.role !== undefined ? e.role === eff.role : e.index === eff.index));
-            if (!edge) return conflictOf(refs[i]!, producer.topology.edges.map((e) => e.role), `edge ${eff.role ?? eff.index} does not exist on step ${eff.step}`);
-            if (partOf(producer, "edges", eff) !== part) return stepFailed(base, `all edges must belong to one body; step ${eff.step} changed ${part.name} and ${partOf(producer, "edges", eff).name}, and the edges name both`);
+            const maker = producerOf(eff);
+            const edge = maker.topology.edges.find((e) => (eff.role !== undefined ? e.role === eff.role : e.index === eff.index));
+            if (!edge) return conflictOf(refs[i]!, maker.topology.edges.map((e) => e.role), `edge ${eff.role ?? eff.index} does not exist on step ${eff.step}`);
+            const on = partOf(maker, "edges", eff);
+            if (!sameBody(on, part)) return stepFailed(base, `all edges must belong to one body; the edges name both ${part.name} and ${on.name} (step ${eff.step})`);
             // Each edge once: the API refuses a repeat, and a hand-written log must not make OCCT scan it again.
-            if (!mids.some((m) => m === edge.midpoint)) mids.push(edge.midpoint);
+            if (!mids.some((m) => m === edge.midpoint)) mids.push(edge.midpoint), namedOn.push(on.body), namedBy.push(ctx.stepHash.get(eff.step) ?? maker.hash);
           }
         }
         // The fillet applies to the body as it is now (after earlier fillets on it), located by the producer's roles. A body
@@ -2043,13 +2052,13 @@ export class Replayer {
         if (!current) return stepFailed(base, `body ${part.name} is gone (step ${ctx.consumed.get(part.name) ?? "?"} removed it): name the edges of the step that combined it`);
         if (current.maker !== part.maker) return stepFailed(base, `body ${part.name} is now a different body (made by step ${current.maker}, not ${part.maker})`);
         const ownResolutions = refs.map((r) => folded.resolutions.get(conflictKey(step.stepId, r)) ?? null);
-        const key = hash([step.stepId, chamfer ? chamfer.size : radius, all ? "all" : mids, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
+        const key = hash([step.stepId, chamfer ? { ...chamfer.size, namedBy } : radius, all ? "all" : mids, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
         return this.buildBody(step, ctx, key, part.name, current.maker, () => {
           // Faces the fillet did not replace keep their roles; a round is `<fillet step>:blend(<edge>)`, qualified by the
           // step so a boolean keeps it as it is (qualified).
           const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
           const names = { topology, blend: (replaced: string) => `${step.stepId}:blend(${replaced})` };
-          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, part.body) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names);
+          return chamfer ? this.kernel.chamfer(current.body, all ? "all" : mids, chamfer.size, names, namedOn) : this.kernel.fillet(current.body, all ? "all" : mids, radius as number, names);
         });
       }
       default:

@@ -8275,11 +8275,14 @@ export class PilotCadOps implements CadOps {
     const parsed = parseFilletEdges(edges);
     if (!parsed) return badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", edges);
     if (parsed.refs.length > MAX_FILLET_REFS) return badParams(id, "/edges", `at most ${MAX_FILLET_REFS} references`, `${parsed.refs.length} references`);
-    if (new Set(parsed.refs.map((r) => r.step)).size !== 1) return badParams(id, "/edges", "edges of one body (one producing step)", edges);
     for (const ref of parsed.refs) {
       const refused = this.edgeRefError(id, "/edges", ref, parsed.all);
       if (refused) return refused;
     }
+    // Several steps may name edges of one body (an extrude its own, a chamfer on it the ones it made).
+    const first = parsed.refs[0]!;
+    const away = parsed.refs.find((r) => r.step !== first.step && !this.sameBodySteps(first.step, r.step));
+    if (away) return badParams(id, "/edges", "edges of one body", edges);
     // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
     // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
     const target = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)?.bodyName;
@@ -8296,15 +8299,25 @@ export class PilotCadOps implements CadOps {
     }
     // Each edge once: a role and an index may name the same edge, so compare the edges they resolve to.
     if (!parsed.all) {
-      const edgesOf = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)!.topology!.edges;
-      const seen = new Set<number>();
+      const seen = new Set<string>();
       for (const ref of parsed.refs) {
-        const edge = edgesOf.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))!;
-        if (seen.has(edge.index)) return badParams(id, "/edges", "each edge once", ref);
-        seen.add(edge.index);
+        const edge = this.edgesOf(ref.step)!.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))!;
+        const key = `${ref.step} ${edge.index}`;
+        if (seen.has(key)) return badParams(id, "/edges", "each edge once", ref);
+        seen.add(key);
       }
     }
     return null;
+  }
+
+  /** Whether two steps built or changed the same body (one of the bodies, for a step that changed several). */
+  private sameBodySteps(a: string, b: string): boolean {
+    const bodiesOf = (id: string) => {
+      const s = this.state.steps.find((x) => x.stepId === id);
+      return s?.bodies?.map((x) => x.name) ?? (s?.bodyName !== undefined ? [s.bodyName] : []);
+    };
+    const names = bodiesOf(a);
+    return bodiesOf(b).some((n) => names.includes(n));
   }
 
   /** A reference a fillet or a rebind may use: an extrude's role or index, or (for {all}) any step that built a body. */
@@ -8391,7 +8404,7 @@ export class PilotCadOps implements CadOps {
       if (key === c.conflictKey) continue;
       const res = this.folded.resolutions.get(key);
       const step = res && "rebind" in res ? res.rebind.step : ref.step;
-      if (onPath.has(step) && step !== target) {
+      if (onPath.has(step) && step !== target && !this.sameBodySteps(step, target)) {
         return badParams("resolve", "/choice/rebind/step", `the body the ${owner?.command === "solid.chamfer" ? "chamfer" : "fillet"}'s other edges are on (step ${step})`, target);
       }
     }

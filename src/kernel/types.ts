@@ -493,10 +493,10 @@ export interface GeometryKernel {
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames): { body: Body; topology: Topology };
   /** A flat bevel on the edges whose midpoints are given and on each one's whole tangent chain (every edge that takes one
    *  when `edgeMidpoints` is "all"). Faces are named as a fillet's are, each edge of a chain giving its bevel its own
-   *  name. The midpoints are of edges of `namedOn`, the body as an earlier step made it (default: `body`): what is left of
-   *  such an edge now is chamfered, every piece of it. A KernelFailure when a given edge is gone or takes no chamfer (a
+   *  name. Midpoint `i` is of an edge of `namedOn[i]`, the body as an earlier step made it (default: `body`): what is left
+   *  of such an edge now is chamfered, every piece of it. A KernelFailure when a given edge is gone or takes no chamfer (a
    *  seam, faces that meet smoothly) or the size does not fit. */
-  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: Body): { body: Body; topology: Topology };
+  chamfer(body: Body, edgeMidpoints: readonly Vec3[] | "all", size: ChamferSize, names?: FilletNames, namedOn?: readonly Body[]): { body: Body; topology: Topology };
   /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
    *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure

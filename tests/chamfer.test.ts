@@ -324,6 +324,80 @@ describe("solid.chamfer on an edge a later step changed", () => {
     expectClose(volume(ops), 50 * 30 * 20 - 50 / 2);
   });
 
+  /** Joins a block standing on XY to the box. */
+  const join = (ops: PilotCadOps, p0: [number, number], p1: [number, number], height = 20) => {
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a block")));
+    must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "its outline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: height, operation: "join", targets: ["Box"] }, meta(ops, "joined")));
+  };
+  const slot = (ops: PilotCadOps, from: number, to: number) => cut(ops, () => ops.sketch.rectangleTwoPoint({ p0: [from, 0], p1: [to, 5] }, meta(ops, "a slot")), 20);
+
+  it.each([
+    ["a short piece that a join made longer", 75, 25, 35, 65],
+    ["a long one beside a narrow slot", 100, 30, 32, 98],
+  ])("cuts both pieces when one is %s", (_, length, from, to, left) => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    join(ops, [40, 0], [length, 30]);
+    slot(ops, from, to);
+    const before = volume(ops);
+    expect(must(chamfer(ops, { edges: [e], distance: 1 })).evaluation.status).toBe("ok");
+    expectClose(volume(ops), before - left / 2);
+  });
+
+  it.each([
+    ["at its end", 0, 8, 32],
+    ["over most of its first half", 0, 15, 25],
+    ["in its first half", 10, 16, 24],
+  ])("leaves the corner a taller block in front makes %s alone", (_, from, to, left) => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    join(ops, [from, -10], [to, 0], 30);
+    const before = volume(ops);
+    const r = must(chamfer(ops, { edges: [e], distance: 1 }));
+    expect(r.evaluation).toMatchObject({ status: "ok" });
+    // In the first half both pieces beside the block are cut.
+    expectClose(volume(ops), before - (left + (from > 0 ? from : 0)) / 2);
+  });
+
+  it("refuses an edge a wall now stands along", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    join(ops, [0, -10], [40, 0], 30);
+    const r = must(chamfer(ops, { edges: [e], distance: 1 }));
+    expect(r.evaluation.status).toBe("failed");
+    expect(JSON.stringify(r.evaluation)).toContain("names an edge the body no longer has");
+  });
+
+  it("follows an amend to an edge with the same middle, as a cold replay does", () => {
+    const { ops, base } = boxed();
+    const e = edge(ops, base, "top", "side:l1");
+    slot(ops, 5, 10);
+    const second = slot(ops, 30, 35);
+    const c = must(chamfer(ops, { edges: [e], distance: 1 })).feature!;
+    expectClose(volume(ops), 23000 - 30 / 2);
+    // The middle piece alone, x = 10 to 30: its middle is the whole edge's.
+    const middle = topologyOf(ops, second).edges.find((x) => Math.hypot(x.midpoint[0] - 20, x.midpoint[1], x.midpoint[2] - 20) < 1e-6)!;
+    must(ops.amend(c, { edges: [{ step: second, role: middle.role }] }, meta(ops, "only the middle one")));
+    expectClose(volume(ops), 23000 - 20 / 2);
+    const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    expectClose(volume(cold), volume(ops));
+  });
+
+  it("takes edges two steps name on one body, and refuses edges of two bodies", () => {
+    const { ops, base } = boxed();
+    const first = must(chamfer(ops, { edges: [edge(ops, base, "top", "side:l1")], distance: 2 })).feature!;
+    const bevel = topologyOf(ops, first).edges.find((x) => x.role.includes(":blend(") && (x.role.startsWith("top|") || x.role.endsWith(")|top")))!;
+    const before = volume(ops);
+    const r = must(chamfer(ops, { edges: [{ step: first, role: bevel.role }, edge(ops, base, "bottom", "side:l3")], distance: 0.2 }));
+    expect(r.evaluation.status).toBe("ok");
+    // The 135° edge of the bevel loses 0.2² · sin 135° / 2, the square one 0.2² / 2.
+    expectClose(volume(ops), before - 40 * 0.02 * (Math.SQRT1_2 + 1));
+    const other = box(ops, { p0: [60, 0], p1: [80, 20], name: "Other" }).extrude.feature!;
+    expect(refused(chamfer(ops, { edges: [edge(ops, base, "bottom", "side:l3"), edge(ops, other, "top", "side:l1")], distance: 1 }), "BadParams").what).toContain("one body");
+  });
+
   it("refuses an edge that is gone, though another one crosses the place of its middle", () => {
     const { ops, base } = boxed();
     const e = edge(ops, base, "top", "side:l1");

@@ -226,6 +226,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     const view = s.snapshot?.bodies.find((b) => b.name === sel.body)?.edges[sel.index];
     if (!view?.ref) return s.say(`${d.kind === "fillet" ? "Fillet" : "Chamfer"}: this edge has no stable reference yet (its step does not name it by a role)`, true);
     const ref = view.ref;
+    if (ref.step === d.editing) return s.say(`${d.kind === "fillet" ? "Fillet" : "Chamfer"}: this edge was made by the step being edited`, true);
     const same = (e: EdgePick) => picksEdge(e, ref);
     const edges = d.edges.some(same) ? d.edges.filter((e) => !same(e)) : [...d.edges, { body: sel.body, index: sel.index, ref, label: view.label }];
     s.patchDialog({ edges });

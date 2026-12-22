@@ -286,6 +286,26 @@ describe("CadRuntime", () => {
     run([own.find((e) => e.ref!.role!.includes("side:l2"))!.ref], 0.2);
   });
 
+  it("names each edge by the step that made it after several blends, however small", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const extrude = plate(rt).bodies[0]!.step;
+    const chamfer = (edges: unknown, distance: number) => {
+      const r = mutate(rt, { op: "execute", id: "solid.chamfer", params: { edges, distance } }, "bevel it");
+      if (!r.ok) throw new Error(r.error.what);
+      expect(rt.ops.getState().steps.at(-1)!.status).toBe("ok");
+      return r.snapshot.bodies[0]!;
+    };
+    // 0.01 mm: both edges of the bevel lie within the display's tolerance of the edge it replaced.
+    const first = chamfer([{ step: extrude, role: "side:l1|top" }], 0.01);
+    const second = chamfer([{ step: extrude, role: "side:l3|top" }], 2);
+    const refs = second.edges.map((e) => `${e.ref!.step} ${e.ref!.role}`);
+    expect(new Set(refs).size).toBe(refs.length);
+    const by = (step: string) => second.edges.filter((e) => e.ref!.step === step);
+    expect([by(first.step).length, by(second.step).length]).toEqual([4, 4]);
+    // An edge of each step at once.
+    chamfer([by(first.step), by(second.step), by(extrude)].map((edges) => edges.find((e) => e.ref!.role!.includes("side:l2") && !e.ref!.role!.includes("side:l1|side:l2"))!.ref), 0.001);
+  });
+
   it("names an edge that ends at the middle of the one it cut by the chamfer that made it", () => {
     const rt = new CadRuntime(kernel, solver);
     const extrude = plate(rt).bodies[0]!.step;
