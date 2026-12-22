@@ -89,18 +89,27 @@ def open_gaps() -> list[tuple[str, list[str]]]:
     return [(name, methods) for name, units, methods in GAPS if not units or any(status[u] == "not_started" for u in units)]
 
 
+def is_pinned(file: Path) -> bool:
+    with file.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest() == EDITS_SHA256
+
+
 def fetch() -> Path:
     file = CACHE / "edit_bench.parquet"
     if not file.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
+        # A file of this run's own, checked before it takes the cache's name: another run may be reading that one.
         part = file.with_suffix(f".{os.getpid()}.part")
         print(f"downloading {EDITS} at {REVISION[:8]} (114 MB) to {file}", file=sys.stderr)
-        urllib.request.urlretrieve(f"https://huggingface.co/datasets/{DATASET}/resolve/{REVISION}/{EDITS}", part)
-        part.replace(file)
-    with file.open("rb") as f:
-        got = hashlib.file_digest(f, "sha256").hexdigest()
-    if got != EDITS_SHA256:
-        refuse(f"{file} is not the pinned file (sha256 {got}); delete it and fetch again")
+        try:
+            urllib.request.urlretrieve(f"https://huggingface.co/datasets/{DATASET}/resolve/{REVISION}/{EDITS}", part)
+            if not is_pinned(part):
+                refuse(f"the download of {EDITS} is not the pinned file (its sha256 is another)")
+            part.replace(file)
+        finally:
+            part.unlink(missing_ok=True)
+    elif not is_pinned(file):
+        refuse(f"{file} is not the pinned file (its sha256 is another); delete it and fetch again")
     return file
 
 
@@ -207,7 +216,8 @@ def notes() -> dict[str, str]:
     for line in SELECTION.read_text().splitlines():
         m = re.fullmatch(r"\s*\|\s*`(\w+)`\s*\|[^|]*\|[^|]*\|(.*)\|\s*", line)
         if not m:
-            if re.match(r"\s*\|?\s*`\w+`\s*\|", line):
+            # Every line of the table but its head; and a record that lost the pipe before it.
+            if re.match(r"\s*(\|(?!\s*(Record\s*\||-))|`\w+`\s*\|)", line):
                 refuse(f"selection.md has a row that is no `| record | edit | state | note |`: {line}")
             continue
         note = m[2].strip()

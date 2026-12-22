@@ -673,7 +673,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   script, attribution, the selection log), B1 (ten originals and the scorer), B2 (their edits); adding a case is in
   `tests/fixtures/benchcad/README.md`. **Left:** B3 (more records as commands
   are ported, and from the 339 candidates in `selection.md`; `code_gen` parts; QA reads). B4 (the agent-interface eval
-  on the corpus) is postponed: BenchCAD is a source of tests for now. B5 (BenchCAD 2.x locally) is dropped.
+  on the corpus) is postponed: BenchCAD is a source of tests for now. B5 (BenchCAD 2.x locally) is dropped. One line for
+  a later branch: add `tests/bench/**` to the `fixtures` guard in `.gstack/pregate.json`, because the runner's cases are in
+  `scripts/tests/run.sh` (gstack takes a changed guard only from `main`, so it could not ride with the runner).
 - **Why:** parts NuoCAD did not design, checked exactly; a measured rate of silent damage by edits, where the figure
   the docs cited (about 64%) could not be found in BenchCAD's paper (2026-12-21); a count of real parts waiting for
   each unported command.

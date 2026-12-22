@@ -195,28 +195,39 @@ expect "test.sh --bench: unknown flag exits 2 with usage" 2 "unknown argument: -
 expect "test.sh --bench: unknown record exits 2" 2 "no case no_such_record" -- "$S/test.sh" --bench no_such_record
 expect "test.sh --bench: a limit that is no number exits 2" 2 "takes a positive number" -- "$S/test.sh" --bench --limit soon
 # Value: protects=a case stopped at its limit fails the lane; fails_when=a stopped case counts as passed, or its exit code is
-# lost on the way out; why_new=only usage errors were checked; seam=none; no_claim=a case that fails its checks.
+# lost on the way out; why_new=only usage errors were checked; seam=none; no_claim=a case that fails its checks, or whose
+# vitest dies while it writes the report.
 expect "test.sh --bench: a case over its limit exits 1" 1 "stopped after 0.2 s" -- sh -c "'$S/test.sh' --bench --limit 0.2 t2med_pipe_elbow 1>&2"
 
-# --- benchcad-lift.py: the notes in selection.md ------------------------------------------------------------
+# --- benchcad-lift.py: the notes in selection.md, and the download ------------------------------------------
 # Value: protects=the notes people wrote survive a rewrite of selection.md, however the table is indented, and a row the
-# parser cannot read or two notes on one record stop the script; fails_when=a note is dropped without a word;
-# why_new=the script needs BenchCAD's data, so no lane runs it; seam=benchcad-lift.py's notes() with SELECTION on a
-# scratch file and duckdb left out; no_claim=what the other commands read from the dataset.
-lift_notes() {
-  printf '%b' "$1" >"$TMP/selection.md"
-  python3 -I -c 'import importlib.util, pathlib, sys, types
+# parser cannot read or two notes on one record stop the script; a download that is not the pinned file never gets the
+# cache's name and leaves nothing behind; fails_when=a note is dropped without a word, or wrong bytes are cached;
+# why_new=the script needs BenchCAD's data, so no lane runs it; seam=the script's functions, with SELECTION and CACHE in
+# the scratch folder, duckdb left out and the download replaced; no_claim=what the commands read from the dataset.
+lift() {
+  python3 -I -B -c 'import importlib.util, pathlib, sys, types
 sys.modules["duckdb"] = types.ModuleType("duckdb")
 spec = importlib.util.spec_from_file_location("lift", sys.argv[1])
 lift = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lift)
-lift.SELECTION = pathlib.Path(sys.argv[2])
-print(sorted(lift.notes().items()))' "$S/benchcad-lift.py" "$TMP/selection.md"
+lift.SELECTION, lift.CACHE = pathlib.Path(sys.argv[2], "selection.md"), pathlib.Path(sys.argv[2], "benchcad")
+lift.urllib.request.urlretrieve = lambda url, to: pathlib.Path(to).write_bytes(b"not the dataset")
+exec(sys.argv[3])' "$S/benchcad-lift.py" "$TMP" "$1"
+}
+lift_notes() {
+  printf '%b' "$1" >"$TMP/selection.md"
+  lift 'print(sorted(lift.notes().items()))'
 }
 HEAD_ROW='| Record | Edit | State | Note |\n|---|---|---|---|\n'
 expect "benchcad-lift: notes kept, indented rows too" 0 "\[('a', 'Dropped: two solids'), ('b', 'read')\]" -- lift_notes "$HEAD_ROW| \`a\` | T1 | dropped | Dropped: two solids |\n  | \`b\` | T1 | candidate | read |\n| \`c\` | T1 | candidate | |\n"
 expect "benchcad-lift: two notes on one record are refused" 1 "two notes on a" -- lift_notes "$HEAD_ROW| \`a\` | T1 | dropped | one |\n| \`a\` | T1 | dropped | two |\n"
-expect "benchcad-lift: a row it cannot read is refused" 1 "has a row that is no" -- lift_notes "$HEAD_ROW| \`a\` | T1 | dropped\n"
+expect "benchcad-lift: a row cut short is refused" 1 "has a row that is no" -- lift_notes "$HEAD_ROW| \`a\` | T1 | dropped\n"
+expect "benchcad-lift: a row without the pipe after its record is refused" 1 "has a row that is no" -- lift_notes "$HEAD_ROW| \`a\` T1 | dropped | Dropped: two solids |\n"
+expect "benchcad-lift: a row without the pipe before its record is refused" 1 "has a row that is no" -- lift_notes "$HEAD_ROW\`a\` | T1 | dropped | Dropped: two solids |\n"
+expect "benchcad-lift: a row without its record's backticks is refused" 1 "has a row that is no" -- lift_notes "$HEAD_ROW| a | T1 | dropped | Dropped: two solids |\n"
+expect "benchcad-lift: a download that is not the pinned file is refused" 1 "is not the pinned file" -- lift 'lift.fetch()'
+expect "benchcad-lift: and nothing of it stays in the cache" 0 "" -- sh -c "test -d '$TMP/benchcad' && test -z \"\$(ls -A '$TMP/benchcad')\""
 
 # --- D5 sync against the fake repo (renames entry, pending event visible) ----------------------------------
 D=$(scratch sync)

@@ -84,6 +84,9 @@ describe("the BenchCAD scorer", () => {
     const same = Object.create(kernel) as GeometryKernel;
     same.boolean = (operation, target, tools) => (operation === "intersect" ? { body: target.body, topology: { faces: [], edges: [], vertices: [] }, pieces: 1 } : kernel.boolean(operation, target, tools));
     expect(exactIou(same, cube(0), cube(5)).iou).toBeCloseTo(1 / 3, 9);
+    // Two parts of equal volume, area, box and face count, 2% apart: a 1 mm square hole moved by 2 mm.
+    const holed = (x: number) => kernel.boolean("cut", { body: cube(0), faceRoles: [] }, [{ body: boxOf({ p0: [x, 4], p1: [x + 1, 5], distance: 10 }), faceRoles: [] }]).body!;
+    expect(exactIou(same, holed(3), holed(5)).iou).toBeCloseTo(980 / 1000, 9);
   });
 
   // Value: protects=booleans that fail or contradict each other are an error, not a score, and two that agree carry the
