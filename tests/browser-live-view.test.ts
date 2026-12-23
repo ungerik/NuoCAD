@@ -423,6 +423,42 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     await expect.poll(bottom).toBeLessThanOrEqual(300);
   });
 
+  it("draws when something changed, and not while nothing does", async () => {
+    const v = await open({ view: "top" }, { readable: true });
+    await v.drawn();
+    await v.inView(`(window.draws = 0, ["drawElements", "drawArrays", "clear"].forEach((name) => { const p = window.WebGL2RenderingContext.prototype, own = p[name]; p[name] = function (...a) { window.draws++; return own.apply(this, a); }; }))`);
+    const draws = () => v.inView<number>("window.draws");
+    await v.drawn();
+    expect(await draws()).toBe(0);
+    for (const change of [
+      () => callTool(v.tools, "view", { id: "view.highlight", params: { refs: [{ body: "Plate" }] } }, v.ctx),
+      () => v.page.click(WIDTH / 2, HEIGHT / 2),
+      () => v.inView(`(document.querySelector("select").value = "front", document.querySelector("select").dispatchEvent(new Event("change")))`),
+      () => v.page.evaluate(`document.getElementById("app").style.width = "700px"`),
+      () => run(v, ...box("Slab", [60, 0], [100, 30], 12)),
+    ]) {
+      const before = await draws();
+      await change();
+      await expect.poll(draws, { timeout: 5000 }).toBeGreaterThan(before);
+      await v.drawn(); // settled
+    }
+  });
+
+  it("names a body that is too large to show, shows the rest, and does not ask for them again", async () => {
+    const design = plate();
+    await run(design, ...box("Scan", [60, 0], [100, 30], 12));
+    const inflated = async () => {
+      const s = await design.snapshot(), id = s.bodies.find((b) => b.name === "Scan")!.meshId;
+      return { ...s, meshes: { ...s.meshes, [id]: { ...s.meshes[id]!, normals: new Float32Array(3e6) } } };
+    };
+    design.tools.splice(0, design.tools.length, ...viewTools(headlessViewEndpoint(inflated)));
+    const v = await open({}, { design, readable: true });
+    await v.drawn();
+    expect(await v.inView(`document.querySelector("#live").textContent`)).toMatch(/^Live · revision \d+ · too large to show here: Scan$/);
+    expect(await v.inView(`[...document.querySelectorAll("#bodies label")].map((x) => x.textContent)`)).toEqual(["Plate"]);
+    expect((await v.polls()).filter(([, , scene]) => scene)).toHaveLength(1);
+  });
+
   it("says that it is not live while the server refuses it, comes back by itself, and asks nothing while it is hidden", async () => {
     const v = await open({}, { readable: true });
     await v.drawn();

@@ -698,13 +698,15 @@ function appTools(endpoint: ViewEndpoint | null): Tool[] {
         const st = await ctx.state();
         if (!st.ok) return refusal(st.error);
         const bodies = st.value.bodies.map((b) => b.name);
-        // The refs the view cannot frame, found as the view finds them, so the agent does not take them for framed.
-        const scene = r.refs ? (await endpoint.scene(null, st.value.revision)).scene : null;
-        const missing = scene ? r.refs!.filter((ref) => !resolveInScene(ref, scene).length) : [];
+        // What the view does not show or cannot frame, found as the view finds it, so the agent does not take it for shown.
+        const { scene } = await endpoint.scene(null, st.value.revision);
+        const omitted = scene?.omitted ?? [];
+        const missing = scene ? (r.refs ?? []).filter((ref) => !resolveInScene(ref, scene).length) : [];
         const unsaved = endpoint.unsaved?.() === true;
-        const structured = { viewer: VIEWER_URI, revision: st.value.revision, bodies, view: r.view ?? "iso", ...(r.refs ? { refs: r.refs } : {}), ...(missing.length ? { missing } : {}), ...(unsaved ? { unsaved } : {}) };
+        const structured = { viewer: VIEWER_URI, revision: st.value.revision, bodies, view: r.view ?? "iso", ...(r.refs ? { refs: r.refs } : {}), ...(omitted.length ? { omitted } : {}), ...(missing.length ? { missing } : {}), ...(unsaved ? { unsaved } : {}) };
         const text = [
           `A live 3D view of the design (revision ${st.value.revision}, ${bodies.length} ${bodies.length === 1 ? "body" : "bodies"}${bodies.length ? `: ${bodies.slice(0, 12).join(", ")}${bodies.length > 12 ? ", …" : ""}` : ""}) is shown to the user below this call where the client shows MCP Apps. It follows the design as it changes and shows view.highlight's marks; what the user clicks in it reaches you with their next message.`,
+          ...(omitted.length ? [`Left out, since their meshes are too large for the view: ${omitted.join(", ")}. A screenshot shows them.`] : []),
           ...(missing.length ? [`Not framed, since the view shows nothing by these refs: ${missing.map((m) => JSON.stringify(m)).join(", ")}.`] : []),
           ...(unsaved ? ["The design has changes no file holds, and the view says \"not saved\": they are gone when the session ends."] : []),
           "A client without MCP Apps shows only this text: take a screenshot to see the design, and describe it to the user.",

@@ -26,7 +26,7 @@ import type { Snapshot } from "../src/runtime/protocol.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
 import { resolveRef } from "../src/view/refs.js";
 import { sceneOfSnapshot } from "../src/view/scene.js";
-import { sceneAnswer, sceneKey } from "../src/view/scenePayload.js";
+import { sceneAnswer, sceneKey, scenePayload } from "../src/view/scenePayload.js";
 import { agent, bridge, cleanUp, structured, tab, text } from "./bridge-support.js";
 import { kernel, solver } from "./support.js";
 
@@ -252,6 +252,34 @@ describe("the live 3D view's tools", () => {
     const refs = ["Plate", "nope", { body: "Pin" }, plate.faces[0]!.ref, { edge: plate.edges[0]!.ref }, { edge: plate.faces[0]!.ref }, plate.vertices![0]!.ref, { sketch: scene.sketches[0]!.step }, plane.id, plane.name, { plane: plane.name }, { step: plane.id, role: "plane" }, null, 3];
     for (const ref of refs) expect(resolveInScene(ref, scene), JSON.stringify(ref)).toEqual(resolveRef(ref, s));
     expect(resolveInScene({ step: plane.id, role: "plane" }, scene)).toEqual([{ kind: "cplane", step: plane.id }]);
+  });
+
+  it("leaves out the bodies whose meshes do not fit in one answer, the largest first, and names them", async () => {
+    const { snapshot, ctx } = served();
+    const snap = await snapshot(), s = sceneOfSnapshot(snap);
+    const whole = scenePayload(s);
+    expect(whole).not.toHaveProperty("omitted");
+    const [plate, pin] = ["Plate", "Pin"].map((name) => snap.bodies.find((b) => b.name === name)!.meshId);
+    // The pin is round: its mesh is many times the plate's.
+    const chars = (id: string) => JSON.stringify(whole.meshes[id]).length;
+    expect(chars(pin!)).toBeGreaterThan(5 * chars(plate!));
+    const some = scenePayload(s, chars(pin!) / 2);
+    expect(some.bodies.map((b) => b.name)).toEqual(["Plate"]);
+    expect(Object.keys(some.meshes)).toEqual([plate]);
+    expect(some.omitted).toEqual(["Pin"]);
+    expect(some.bounds).toEqual(whole.bounds);
+    expect(scenePayload(s, 0)).toMatchObject({ bodies: [], omitted: ["Plate", "Pin"], sketches: whole.sketches });
+
+    // A scan of a million triangles: the answer stays below what a client takes, and the agent is told what it lacks.
+    const mesh = snap.meshes[pin!]!;
+    const scan = { ...snap, meshes: { ...snap.meshes, [pin!]: { ...mesh, positions: new Float32Array(1.5e6), normals: new Float32Array(1.5e6), indices: new Uint32Array(3e6) } } };
+    const tools = viewTools(headlessViewEndpoint(async () => scan));
+    const a = (await callTool(tools, SCENE_TOOL, {}, ctx)).structured as SceneAnswer;
+    expect(a.scene).toMatchObject({ omitted: ["Pin"] });
+    expect(JSON.stringify(a).length).toBeLessThan(10_485_760);
+    const shown = await callTool(tools, SHOW_TOOL, { refs: ["Pin"] }, ctx);
+    expect(shown.structured).toMatchObject({ omitted: ["Pin"], missing: ["Pin"] });
+    expect(shown.text).toContain("too large for the view: Pin");
   });
 
   it("the key holds for the same scene and changes with what the user hid", async () => {
@@ -599,6 +627,25 @@ describe("the bridge's relay", () => {
     expect(scene.isError).toBe(true);
     expect((structured(scene)["error"] as { code: string }).code).toBe("Unavailable");
     expect(text(scene)).toContain("no NuoCAD tab");
+  });
+
+  it("lists no live 3D view for a tab linked through an older bridge, which cannot serve its page", async () => {
+    const { url, token } = await bridge({ headlessRuntime: false });
+    const { ctx, tools } = served();
+    // A bridge up to v0.3.0 names no pages in its hello.
+    const older: typeof fetch = async (input, init) => {
+      const res = await fetch(input, init);
+      if (!String(input).includes("/v1/tab/requests") || !res.body) return res;
+      const text = res.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream<string, string>({ transform: (s, out) => out.enqueue(s.replace(/,"pages":\[[^\]]*\]/, "")) }));
+      return new Response(text.pipeThrough(new TextEncoderStream()), { status: res.status, headers: res.headers });
+    };
+    const t = tab(url, token, ctx, { tools: [...nuocadTools(), ...tools], fetch: older });
+    await t.reach("linked");
+    const c = await agent(url);
+    const names = (await c.listTools()).tools.map((x) => x.name);
+    expect(names).toEqual(expect.arrayContaining(["execute", "screenshot", "view"]));
+    expect(names).not.toContain(SHOW_TOOL);
+    expect(names).not.toContain(SCENE_TOOL);
   });
 
   it("relays the view's scene calls to a linked tab", async () => {

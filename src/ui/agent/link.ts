@@ -11,6 +11,7 @@
 
 import { bridgeRoot } from "../../compute/bridgeClient.js";
 import { bearer, sseEvents } from "../../compute/net.js";
+import { pageOf } from "../../mcp/apps.js";
 import type { McpSurface } from "../../mcp/dispatch.js";
 import { isRecord } from "../../util/json.js";
 import { errorText } from "../../util/error.js";
@@ -60,7 +61,16 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
   let tabId: string | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retry = firstRetry;
-  const answerer = createAnswerer({ surface: o.surface, ...(o.onCall ? { onCall: o.onCall } : {}) });
+  /** The app pages the linked bridge serves, by its hello. One up to v0.3.0 names none and has none: this tab, which a
+   *  website may bring up to date before the user's bridge, then lists no tool that shows one (show_design). */
+  let pages: readonly unknown[] = [];
+  const surface: McpSurface = {
+    ...o.surface,
+    get tools() {
+      return o.surface.tools.filter((t) => pageOf(t._meta) === null || pages.includes(pageOf(t._meta)));
+    },
+  };
+  const answerer = createAnswerer({ surface, ...(o.onCall ? { onCall: o.onCall } : {}) });
   const set = (s: LinkState) => !stopped && o.onState(s);
 
   const post = (path: string, body: unknown) =>
@@ -128,6 +138,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
         const data: unknown = JSON.parse(ev.data || "null");
         if (ev.event === "hello" && isRecord(data) && typeof data["tabId"] === "string") {
           tabId = data["tabId"];
+          pages = Array.isArray(data["pages"]) ? data["pages"] : [];
           retry = firstRetry;
           set({ state: "linked" });
         } else if (ev.event === "request" && tabId) {

@@ -96,6 +96,8 @@ export class View3D {
   private picks: readonly Picked[] = [];
   private marksKey = "";
   private selectionKey = "";
+  /** Whether what is on the canvas is out of date (render). */
+  private stale = true;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: false });
@@ -107,6 +109,9 @@ export class View3D {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.15;
     this.controls.screenSpacePanning = true;
+    const redraw = () => (this.stale = true);
+    this.controls.addEventListener("change", redraw);
+    canvas.addEventListener("webglcontextrestored", redraw);
     this.scene.add(new AmbientLight(0xffffff, 1.1));
     // Lights fixed to the camera, their targets too (x right, y up, z toward the eye), as the app aims its lighting from
     // the view: a model far from the origin is lit as one on it.
@@ -137,6 +142,7 @@ export class View3D {
     this.camera.right = h * aspect;
     this.camera.updateProjectionMatrix();
     for (const m of this.fatMaterials) m.resolution.set(this.width, this.height);
+    this.stale = true;
   }
 
   /** Draws `data` in place of what was drawn; `refit`: frames it (the first scene), else the camera stays. The marks and
@@ -202,6 +208,7 @@ export class View3D {
     this.marksKey = this.selectionKey = "";
     if (refit) this.standard("iso");
     else this.standBack();
+    this.stale = true;
   }
 
   /** The bodies, for the list, with whether each is shown. */
@@ -214,6 +221,7 @@ export class View3D {
     if (!d) return;
     this.shown.set(placeKey(d.body), shown);
     d.mesh.visible = d.edges.visible = shown;
+    this.stale = true;
     // A pick on a hidden body is not drawn.
     this.selectionKey = "";
     this.setSelection(this.picks);
@@ -265,6 +273,7 @@ export class View3D {
     this.camera.zoom = 1;
     this.standBack();
     this.controls.update();
+    this.stale = true;
   }
 
   /** Puts the camera outside the whole model, along the direction it looks from. The picture of an orthographic camera
@@ -330,6 +339,7 @@ export class View3D {
     const key = JSON.stringify(marks);
     if (key === this.marksKey) return;
     this.marksKey = key;
+    this.stale = true;
     this.clear(this.marksGroup);
     this.noteAt = null;
     if (!marks?.found.length) return;
@@ -344,6 +354,7 @@ export class View3D {
     const key = picks.map(pickedKey).join("|");
     if (key === this.selectionKey) return;
     this.selectionKey = key;
+    this.stale = true;
     this.clear(this.selectionGroup);
     for (const p of picks) this.drawEntity(this.selectionGroup, p, SELECTED, false);
   }
@@ -512,9 +523,13 @@ export class View3D {
     return { kind: "face", body: d.body.name, index, label: d.body.faces[index]?.label ?? `${d.body.name} · face ${index + 1}`, ref: d.body.faces[index]?.ref ?? null };
   }
 
-  render(): void {
-    this.controls.update();
+  /** Draws when something changed since it last drew, and says whether it did: an open chat may show its view for hours. */
+  render(): boolean {
+    this.controls.update(); // goes on with a drag's momentum, and tells of a camera it moved
+    if (!this.stale) return false;
+    this.stale = false;
     this.renderer.render(this.scene, this.camera);
+    return true;
   }
 
   private clear(g: Group): void {

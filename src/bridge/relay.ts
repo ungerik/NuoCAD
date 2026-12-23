@@ -68,7 +68,7 @@ import { appendNote, BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, ch
 import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
 import { uiTools } from "../mcp/ui.js";
-import { SCENE_TOOL, VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
+import { SCENE_TOOL, VIEW_INSTRUCTIONS, VIEWER_URI, viewResources, viewTools } from "../mcp/view.js";
 import { modelTools } from "../mcp/apps.js";
 import { isViewerUri, viewerResource } from "../mcp/app/resource.js";
 import { errorText } from "../util/error.js";
@@ -835,7 +835,8 @@ export function createRelay(options: RelayOptions): Relay {
     tab = t;
     log(`agent access: a ${peer} linked`);
     statusChanged();
-    port.send("hello", { tabId: t.id });
+    // The pages this relay serves itself (isViewerUri): the tab lists the tools that show one only where it is served.
+    port.send("hello", { tabId: t.id, pages: [VIEWER_URI] });
     toolsChanged();
     return {
       id: t.id,

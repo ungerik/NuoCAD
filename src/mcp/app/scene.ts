@@ -76,6 +76,8 @@ export interface ScenePayload {
   /** The sketches a feature used up, which the viewport does not show: drawn only as the agent's mark on one. */
   readonly usedSketches: readonly SceneSketch[];
   readonly planes: readonly ScenePlane[];
+  /** The names of the bodies left out, since their meshes do not fit in one answer (scenePayload.ts MAX_SCENE_CHARS). */
+  readonly omitted?: readonly string[];
   /** What each step built (Snapshot.built), so an older ref finds its face, edge or corner as it is named now. */
   readonly built: Built;
 }

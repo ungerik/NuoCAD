@@ -789,7 +789,11 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   `ui/request-display-mode`, size changes, theme variables) rather than `@modelcontextprotocol/ext-apps`, whose `App`
   needs the SDK and zod in the page. It polls `design_scene` while it is visible, as the extension has no push from
   server to view (`pace.ts`): every second, every five once a minute passed without a change or the user at the view,
-  four seconds after an error.
+  four seconds after an error. It draws only when something changed (`view3d.ts` `render`), so an open chat costs no
+  graphics power.
+- **Bodies too large to send** (`scenePayload.ts` `MAX_SCENE_CHARS`, 9 million characters, below Claude Code's 10,485,760):
+  the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s reply. Without that the
+  answer never arrived, and the open app encoded the whole scene again every few seconds.
 - **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
   change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
   undo), and a body by the step that made it, and tells the model its new ref. A pick that names nothing any more goes.
@@ -812,7 +816,8 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   `text/html;profile=mcp-app`) asks for no domains (`_meta.ui.csp` empty) and the three display modes.
 - **Who serves the HTML**: `nuocad-mcp` (when `show_design` is served), and the bridge's relay and the desktop app's
   agent server for every session, tab or none: the relay answers `ui://nuocad/viewer.html` itself and adds it to the
-  resource list, so the app's bundle carries no second three.js.
+  resource list, so the app's bundle carries no second three.js. nuocad.com may be newer than the user's bridge: the
+  relay names its pages in `hello`, and the tab lists `show_design` and `design_scene` only where the page is served.
 - Tested in `tests/mcp-apps.test.ts`: `_meta` on tools and resources through the value layer, the SDK server, the auto
   front and the relay; the app-only tool listed to a client that names no extension, and answered; the HTML served,
   self-contained; the scene's meshes decoding to the runtime's, its refs, its key, what the user hid; highlights without

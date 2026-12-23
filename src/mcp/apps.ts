@@ -31,6 +31,13 @@ export function appOnly(meta: unknown): boolean {
   return Array.isArray(v) && !v.includes("model");
 }
 
+/** The page a tool's `_meta` names (`ui://…`), null for a tool without one. */
+export function pageOf(meta: unknown): string | null {
+  const ui = isRecord(meta) ? meta["ui"] : undefined;
+  const uri = isRecord(ui) ? ui["resourceUri"] : undefined;
+  return typeof uri === "string" ? uri : null;
+}
+
 /** The tools of `list` a model should see: all but those only an app calls. NuoCAD's servers list every tool to every
  *  client and leave this to it, as the extension does: a client can handle app-only tools without naming the extension in
  *  its `initialize` (Claude Code 2.1.354 keeps them from its model and passes them on to T3 Code), and one left out of

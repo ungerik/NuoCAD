@@ -134,8 +134,7 @@ class ViewerApp {
     this.bindPicking();
     const frame = () => {
       if (this.stopped) return;
-      this.view!.render();
-      this.placeNote();
+      if (this.view!.render()) this.placeNote();
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -257,11 +256,14 @@ class ViewerApp {
       if (JSON.stringify(picks) !== JSON.stringify(this.picks)) this.select(picks);
       else this.view.setSelection(picks);
       this.renderBodies();
-      this.message(a.scene.bodies.length || a.scene.sketches.length || a.scene.planes.some((p) => !p.hidden) ? null : "The design is empty: nothing to show yet.");
+      const shows = a.scene.bodies.length || a.scene.sketches.length || a.scene.planes.some((p) => !p.hidden);
+      this.message(shows ? null : a.scene.omitted ? "The design is too large to show here: ask for a screenshot of it." : "The design is empty: nothing to show yet.");
     }
     this.view.setMarks(a.marks);
     this.note.textContent = a.marks?.note ?? "";
-    this.live.textContent = `Live · revision ${a.revision}${a.where === "tab" ? " · the open NuoCAD app" : ""}`;
+    const omitted = this.scene?.omitted ?? [];
+    const left = omitted.length ? ` · too large to show here: ${omitted.slice(0, 3).join(", ")}${omitted.length > 3 ? ", …" : ""}` : "";
+    this.live.textContent = `Live · revision ${a.revision}${a.where === "tab" ? " · the open NuoCAD app" : ""}${left}`;
     this.unsaved.classList.toggle("on", this.lost !== null || a.unsaved === true);
     this.unsaved.textContent = this.lost ? `Changes lost: revision ${this.lost.from} was not saved` : "Not saved";
     this.unsaved.title = this.lost

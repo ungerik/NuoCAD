@@ -6,7 +6,7 @@
 import { arrayToBase64, type SceneAnswer, type SceneBody, type SceneFound, type SceneMarks, type ScenePayload, type ScenePlane, type SceneRef, type SceneSketch } from "../mcp/app/scene.js";
 import { toWorld } from "../geom/frame.js";
 import type { Vec3 } from "../kernel/types.js";
-import type { PickRef } from "../runtime/protocol.js";
+import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { consumedSketches } from "../ops/views.js";
 import { curvePolyline } from "../sketch/geom.js";
 import { turned } from "./cameras.js";
@@ -48,17 +48,40 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
   return `r${snap.state.revision}-${h.toString(36)}`;
 }
 
+/** About how many characters the bodies of one answer may take. Claude Code 2.1.354 gives a view no answer past
+ *  10,485,760 characters, and the view would ask for the whole scene again and again, each time encoded on the main
+ *  thread of the user's open app. The rest is left for the sketches and what each step built. */
+export const MAX_SCENE_CHARS = 9_000_000;
+
+/** The meshes that fit in `max` characters together, the small ones first, so one large scan does not hide the rest. */
+function fitting(bodies: readonly BodyView[], meshes: ViewScene["meshes"], max: number): ReadonlySet<string> {
+  const chars = new Map<string, number>();
+  for (const b of bodies) {
+    const m = meshes.get(b.meshId);
+    // Base64 takes four characters for three bytes; a face, an edge or a corner about 120 for its ref, label and range.
+    if (m) chars.set(b.meshId, (chars.get(b.meshId) ?? ((m.positions.length + m.normals.length + m.indices.length + m.lines.length) * 16) / 3) + (b.faces.length + b.edges.length + (b.vertices?.length ?? 0)) * 120);
+  }
+  let sum = 0;
+  return new Set([...chars].sort((a, b) => a[1] - b[1]).filter(([, n]) => (sum += n) <= max).map(([id]) => id));
+}
+
 /** The scene `s` draws: its bodies with their looks and refs, their meshes, the sketches the viewport shows and the
- *  construction planes, sized as the Home view of the design shows them. */
-export function scenePayload(s: ViewScene): ScenePayload {
+ *  construction planes, sized as the Home view of the design shows them. Bodies past `max` characters are named alone. */
+export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload {
   const snap = s.snapshot;
   const bounds = sceneBounds(s);
   if (!snap) return { units: "mm", bounds: null, bodies: [], meshes: {}, sketches: [], usedSketches: [], planes: [], built: {} };
   const meshes: Record<string, ScenePayload["meshes"][string]> = {};
   const bodies: SceneBody[] = [];
+  const fit = fitting(snap.bodies, s.meshes, max);
+  const omitted = new Set<string>();
   for (const b of snap.bodies) {
     const m = s.meshes.get(b.meshId);
     if (!m) continue;
+    if (!fit.has(b.meshId)) {
+      omitted.add(b.name);
+      continue;
+    }
     meshes[b.meshId] ??= {
       positions: arrayToBase64(m.positions),
       normals: arrayToBase64(m.normals),
@@ -107,7 +130,7 @@ export function scenePayload(s: ViewScene): ScenePayload {
     quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
     hidden: hiddenPlanes.has(p.id),
   }));
-  return { units: "mm", bounds: bounds ? { min: [...bounds.min] as unknown as Vec3, max: [...bounds.max] as unknown as Vec3 } : null, bodies, meshes, sketches: snap.sketches.filter(isShown).map(drawn), usedSketches: snap.sketches.filter((k) => !isShown(k)).map(drawn), planes, built: snap.built ?? {} };
+  return { units: "mm", bounds: bounds ? { min: [...bounds.min] as unknown as Vec3, max: [...bounds.max] as unknown as Vec3 } : null, bodies, meshes, sketches: snap.sketches.filter(isShown).map(drawn), usedSketches: snap.sketches.filter((k) => !isShown(k)).map(drawn), planes, ...(omitted.size ? { omitted: [...omitted] } : {}), built: snap.built ?? {} };
 }
 
 /** The marks as the view draws them: each ref resolved in the design as it is now (one that names nothing now draws

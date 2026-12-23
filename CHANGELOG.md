@@ -22,7 +22,10 @@ and others). This is no port iteration, so it names no solidcraft commit.
   renamed, and the highlight never moves to another that takes the name.
 - **Not saved:** the view says when the design has changes no file holds, and that they are lost if the agent's session
   started anew without them. `nuocad-mcp` now tells agents to save each finished piece of work; nothing is saved by itself.
-- **Clients without MCP Apps** get everything as before, and a few lines of text from `show_design`.
+- **Very large designs:** the view leaves out the bodies whose meshes a client would not take, the largest first, and names
+  them; the agent is told too.
+- **Clients without MCP Apps** get everything as before, and a few lines of text from `show_design`. nuocad.com offers the
+  view only through a `nuocad-bridge` that has it, from this release on.
 - **Fixed:** `view.highlight` right after a change could refuse what the change had just made, as the open tab did not show
   it yet; it waits for it now, as `view.fit` does.
 - **For embedding apps:** a snapshot's bodies carry `maker`, the step that made each, which no rename changes
