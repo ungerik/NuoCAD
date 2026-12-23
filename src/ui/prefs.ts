@@ -18,6 +18,7 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
+import { DEFAULT_NAVIGATION } from "./viewport/navigationDefaults.js";
 import { isThemeId } from "./theme/importers.js";
 import { DEFAULT_THEME_ID } from "./theme/palettes.js";
 
@@ -188,16 +189,16 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   extrude_view_isometric: { default: false, page: "Tools", check: bool },
   extrude_view_return: { default: false, page: "Tools", check: bool },
   // Navigation (prefs/fields/navigation.rs): upstream's defaults, the turntable orbit with no flip key.
-  arcball_orbit: { default: false, page: "Navigation", check: bool },
-  arcball_sensitivity: { default: 2, page: "Navigation", check: numberIn(ARCBALL_SENSITIVITY.min, ARCBALL_SENSITIVITY.max) },
-  free_orbit: { default: false, page: "Navigation", check: bool },
-  free_orbit_key: { default: "none", page: "Navigation", check: oneOf("none", "alt", "ctrl") },
-  free_orbit_upright: { default: false, page: "Navigation", check: bool },
+  arcball_orbit: { default: DEFAULT_NAVIGATION.arcball_orbit, page: "Navigation", check: bool },
+  arcball_sensitivity: { default: DEFAULT_NAVIGATION.arcball_sensitivity, page: "Navigation", check: numberIn(ARCBALL_SENSITIVITY.min, ARCBALL_SENSITIVITY.max) },
+  free_orbit: { default: DEFAULT_NAVIGATION.free_orbit, page: "Navigation", check: bool },
+  free_orbit_key: { default: DEFAULT_NAVIGATION.free_orbit_key, page: "Navigation", check: oneOf("none", "alt", "ctrl") },
+  free_orbit_upright: { default: DEFAULT_NAVIGATION.free_orbit_upright, page: "Navigation", check: bool },
   nav_drag_keeps_mode: { default: true, page: "Navigation", check: bool },
-  upright_orbit_unrolls: { default: true, page: "Navigation", check: bool },
+  upright_orbit_unrolls: { default: DEFAULT_NAVIGATION.upright_orbit_unrolls, page: "Navigation", check: bool },
   // Wheel and trackpad (prefs.rs at b01cd951, upstream 0efc31d7 #16464): browser only upstream, as NuoCAD always is.
   // The notice's "Don't ask again" has no row, but Restore page defaults resets it, as upstream's page does.
-  browser_scroll_wheel: { default: "automatic", page: "Navigation", check: oneOf("automatic", "always_zoom", "always_pan") },
+  browser_scroll_wheel: { default: DEFAULT_NAVIGATION.browser_scroll_wheel, page: "Navigation", check: oneOf("automatic", "always_zoom", "always_pan") },
   browser_wheel_hint_dismissed: { default: false, page: "Navigation", check: bool },
   sketch_keys_only: { default: false, page: "Shortcuts", check: bool },
   // Insert Canvas's "Frame the image in the sketch" (prefs/fields/unpaged.rs at 0d753a90): kept for the next image, set

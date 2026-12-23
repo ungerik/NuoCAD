@@ -18,6 +18,10 @@
       "types": "./dist/types/lib/sdk.d.ts",
       "import": "./dist/lib/sdk.js"
     },
+    "./viewer": {
+      "types": "./dist/types/lib/viewer.d.ts",
+      "import": "./dist/lib/viewer.js"
+    },
     "./ui": {
       "types": "./dist/types/lib/ui.d.ts",
       "import": "./dist/lib/ui.js"

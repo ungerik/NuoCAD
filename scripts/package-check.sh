@@ -6,7 +6,8 @@
 #      the `nuocad-mcp` command with a client of the MCP SDK (an optional peer, installed with the others), which also
 #      reads the live 3D view's page;
 #   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
-#   3. bundles a host page with Vite: `nuocad/ui`, its stylesheet, and a worker serving `nuocad/worker` with the
+#   3. renders the React viewer with no WebGL or kernel packages available;
+#   4. bundles a host page with Vite: `nuocad/ui`, `nuocad/viewer`, the stylesheet, and a worker serving `nuocad/worker` with the
 #      .wasm files of the peer packages, and checks both .wasm files were emitted.
 # Needs the network (npm installs the tarball's dependencies and peers). The release workflow runs it on every tag and
 # on a manual run (workflow_dispatch); scripts/test.sh does not. Exit 0 ok · 1 a check failed · 3 environment.
@@ -38,7 +39,7 @@ cd "$ROOT"
 TARBALL=$(npm pack --silent --pack-destination "$WORK" | tail -1)
 TARBALL="$WORK/$TARBALL"
 LISTING=$(tar -tzf "$TARBALL")
-for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/worker.js package/dist/lib/sdk.js \
+for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/viewer.js package/dist/types/lib/viewer.d.ts package/dist/lib/worker.js package/dist/lib/sdk.js \
   package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE \
   package/licenses/LGPL-2.1.txt package/licenses/OCCT-LGPL-exception.txt package/licenses/sources.txt \
   package/CLA.md package/CONTRIBUTING.md; do
@@ -65,13 +66,17 @@ cd "$HOST"
 printf '{ "name": "nuocad-host", "private": true, "type": "module" }\n' >package.json
 # shellcheck disable=SC2086  # PEERS is a list of package specs
 npm install --silent --no-audit --no-fund "$TARBALL" $PEERS
+# Strict hosts also need replicad's optional Manifold declarations and OCCT's Symbol.dispose.
 # The host's bundler is its own: the repository's Vite version, installed into the host.
-npm install --silent --no-audit --no-fund --save-dev "vite@$(node -p 'require(process.argv[1]).version' "$ROOT/node_modules/vite/package.json")"
+npm install --silent --no-audit --no-fund --save-dev "manifold-3d@^3.0.1" \
+  "@types/react@$(node -p 'require(process.argv[1]).version' "$ROOT/node_modules/@types/react/package.json")" \
+  "vite@$(node -p 'require(process.argv[1]).version' "$ROOT/node_modules/vite/package.json")"
 
 step "build the plate under Node"
 cp "$ROOT/tests/sessions/plate.nuocad" "$HOST/plate.nuocad"
 cat >"$HOST/plate.mjs" <<'EOF'
 import fs from "node:fs";
+import { serialize } from "node:v8";
 import { loadCadRuntime, readProject } from "nuocad";
 
 const read = readProject(new Uint8Array(fs.readFileSync("plate.nuocad")));
@@ -79,6 +84,7 @@ if (!read.ok) throw new Error(read.error.what);
 const runtime = await loadCadRuntime();
 const opened = runtime.handle({ kind: "open", log: read.project.log });
 if (opened.kind !== "opened" || !opened.ok) throw new Error(`open: ${JSON.stringify(opened)}`);
+fs.writeFileSync("plate.snapshot", serialize(runtime.handle({ kind: "snapshot" }).snapshot));
 const measured = runtime.handle({ kind: "measure" });
 if (measured.kind !== "measured" || !measured.ok) throw new Error(`measure: ${JSON.stringify(measured)}`);
 const volume = measured.bodies[0]?.measures.volume_mm3 ?? NaN;
@@ -170,6 +176,8 @@ step "type-check a host against the declarations"
 cat >"$HOST/src/host.ts" <<'EOF'
 import { loadCadRuntime, type CadRuntime } from "nuocad";
 import type { Request, Response, Snapshot } from "nuocad/sdk";
+import { createElement, createRef } from "react";
+import { DesignViewer, type DesignViewerHandle, type DesignViewerProps } from "nuocad/viewer";
 import { mountNuoCAD, type MountOptions } from "nuocad/ui";
 import { serveRuntime, type WasmLocations } from "nuocad/worker";
 import { nuocadTools, toolContext, type Tool, type ToolContext } from "nuocad/mcp";
@@ -187,6 +195,10 @@ export async function volumes(): Promise<(number | null)[]> {
   const r: Response = runtime.handle(request);
   return r.kind === "measured" && r.ok ? r.bodies.map((b) => b.measures.volume_mm3) : [];
 }
+export const viewer = (snapshot: Snapshot) => {
+  const props: DesignViewerProps = { snapshot, initialSettings: { visualStyle: 2 } };
+  return createElement(DesignViewer, { ...props, ref: createRef<DesignViewerHandle>() });
+};
 export const bodies = (s: Snapshot): string[] => s.bodies.map((b) => b.name);
 export const serve = (wasm: WasmLocations): Promise<void> => serveRuntime(wasm);
 export const mount = (el: HTMLElement, runtime: Worker): void => {
@@ -198,10 +210,27 @@ for resolution in bundler nodenext; do
   module=$([ "$resolution" = nodenext ] && echo nodenext || echo esnext)
   cat >"$HOST/tsconfig.$resolution.json" <<EOF
 { "compilerOptions": { "target": "es2022", "module": "$module", "moduleResolution": "$resolution", "strict": true,
-  "noEmit": true, "skipLibCheck": false, "lib": ["es2022", "dom"], "types": [] }, "files": ["src/host.ts"] }
+  "noEmit": true, "skipLibCheck": false, "lib": ["es2022", "esnext.disposable", "dom"], "types": [] }, "files": ["src/host.ts"] }
 EOF
   "$ROOT/node_modules/.bin/tsc" -p "$HOST/tsconfig.$resolution.json" || { echo "the declarations do not check under moduleResolution $resolution" >&2; exit 1; }
 done
+
+step "render a viewer in isolation without the editor or WebGL peers"
+cat >"$HOST/viewer.mjs" <<'EOF'
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DesignViewer } from "nuocad/viewer";
+import { readFileSync } from "node:fs";
+import { deserialize } from "node:v8";
+
+const snapshot = deserialize(readFileSync("plate.snapshot"));
+const html = renderToStaticMarkup(createElement(DesignViewer, { snapshot }));
+if (!html.includes("3D design viewer") || !html.includes("Display settings")) throw new Error(html);
+EOF
+mkdir "$WORK/viewer-aside"
+mv node_modules/three node_modules/@react-three node_modules/replicad node_modules/replicad-opencascadejs node_modules/@salusoft89 "$WORK/viewer-aside/"
+node viewer.mjs
+mv "$WORK/viewer-aside/"* node_modules/
 
 step "bundle a host page with Vite"
 cat >"$HOST/index.html" <<'EOF'
@@ -210,6 +239,8 @@ cat >"$HOST/index.html" <<'EOF'
 EOF
 cat >"$HOST/src/main.js" <<'EOF'
 import { mountNuoCAD } from "nuocad/ui";
+import { DesignViewer } from "nuocad/viewer";
+window.DesignViewer = DesignViewer;
 import "nuocad/ui/style.css";
 
 const runtime = new Worker(new URL("./cad.worker.js", import.meta.url), { type: "module" });

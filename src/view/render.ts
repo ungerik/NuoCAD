@@ -7,7 +7,7 @@
 
 import { planeQuad, planesInScene, shownPlanes, type Quad } from "./planes.js";
 import { PALETTE } from "./palette.js";
-import { axes, fovOf, originSize, type OrbitCamera } from "./orbit.js";
+import { axes, eye, fovOf, originSize, type OrbitCamera } from "./orbit.js";
 import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
@@ -18,9 +18,8 @@ import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";
 import { sceneBounds, type ViewScene } from "./scene.js";
 import { gridLayout, gridSegments } from "./grid.js";
-
-/** Samples per pixel along each axis in the picture (the id pass takes one). */
-const SS = 2;
+import { candidatesOf, silhouetteSegments } from "./silhouette.js";
+import { styleDraws, type VisualStyle } from "./settings.js";
 
 type RGB = readonly [number, number, number];
 const rgb = (hex: string): RGB => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
@@ -152,11 +151,16 @@ export interface RenderOptions {
   readonly grid?: boolean;
   /** The origin: its axes, plane squares and point. */
   readonly axes?: boolean;
+  readonly visualStyle?: VisualStyle;
+  /** A single sample per pixel while navigating. Stationary frames and captures use four. */
+  readonly interactive?: boolean;
 }
 
 /** The scene drawn from `c` at `width` × `height`, and, when `ids` asks, each body's, face's or edge's visible pixels. */
 export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height: number, ids: IdKind | null = null, o: RenderOptions = {}): SoftwarePicture {
   const t = PALETTE;
+  const SS = o.interactive ? 1 : 2;
+  const draws = styleDraws(o.visualStyle ?? 0);
   const screen = screenFor(c, width, height);
   const perspective = fovOf(c) > 0;
   const r = raster(screen, SS, perspective);
@@ -198,7 +202,7 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   // Each face in its look (appearance.*): opaque faces first, then the see-through ones blended over them without
   // hiding what is behind (upstream's Glass class, without sorting them back to front).
   const lit = (rgbOf: RGB, lk: number): RGB => [Math.min(255, rgbOf[0] * lk), Math.min(255, rgbOf[1] * lk), Math.min(255, rgbOf[2] * lk)];
-  for (const glass of [false, true]) for (const { mesh: m, looks } of bodies) {
+  if (draws.faces) for (const glass of [false, true]) for (const { mesh: m, looks } of bodies) {
     const I = m.indices, N = m.normals;
     const tris = triangleLooks(m, looks, body);
     if (glass && !tris) continue;
@@ -230,7 +234,29 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
       color.set(colour, 3 * px);
     });
   };
-  for (const { mesh: m } of bodies) for (let i = 0; i + 1 < m.lines.length / 3; i += 2) ink(r.at(lineEnd(m, i)), r.at(lineEnd(m, i + 1)), edge, 0.62 * SS);
+  if (draws.edges) {
+    const wire = rgb(t.text);
+    const hidden = mix(body, wire, 0.35);
+    // Faint occluded edges first so a crossing visible edge always wins.
+    if (draws.hiddenEdges) for (const { mesh } of bodies) {
+      for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) {
+        const pair = ends(lineEnd(mesh, i), lineEnd(mesh, i + 1));
+        if (pair) segment(r, pair[0], pair[1], 0.5 * SS, (px, d) => {
+          if (d > depth[px]! + bias) color.set(hidden, 3 * px);
+        });
+      }
+    }
+    for (const { mesh } of bodies) {
+      for (let i = 0; i + 1 < mesh.lines.length / 3; i += 2) {
+        ink(r.at(lineEnd(mesh, i)), r.at(lineEnd(mesh, i + 1)), draws.faces ? edge : wire, 0.62 * SS);
+      }
+      if (!draws.faces) {
+        const lines = silhouetteSegments(candidatesOf(mesh), perspective ? { eye: eye(c) } : { towardEye: back });
+        const at = (i: number) => r.at([lines[i]!, lines[i + 1]!, lines[i + 2]!]);
+        for (let i = 0; i < lines.length; i += 6) ink(at(i), at(i + 3), wire, 0.65 * SS);
+      }
+    }
+  }
   const open = s.snapshot?.state.activeSketch ?? null;
   for (const k of labelledSketches(s)) {
     const colour = rgb(k.stepId === open ? t.sketch : t.sketch_fixed);
@@ -241,10 +267,10 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
   }
 
   // The construction planes the viewport shows (ConstructionPlanes.tsx).
-  const { square } = overlay(r, color, depth, ends, bias);
+  const { square } = overlay(r, color, depth, ends, bias, SS);
   for (const p of planesInScene(shownPlanes(s.snapshot?.planes, s.hiddenPlanes), originSize(c), s)) square(planeQuad(p), t.construction_plane);
 
-  if (o.axes) origin(r, c, color, depth, ends, bias);
+  if (o.axes) origin(r, c, color, depth, ends, bias, SS);
 
   const img: Rgba = { data: new Uint8Array(width * height * 4), width, height };
   for (let y = 0; y < height; y++)
@@ -255,13 +281,17 @@ export function renderScene(s: ViewScene, c: OrbitCamera, width: number, height:
           const k = (y * SS + sy) * r.W + x * SS + sx;
           (cr += color[3 * k]!), (cg += color[3 * k + 1]!), (cb += color[3 * k + 2]!);
         }
-      img.data.set([Math.round(cr / (SS * SS)), Math.round(cg / (SS * SS)), Math.round(cb / (SS * SS)), 255], 4 * (y * width + x));
+      const offset = 4 * (y * width + x);
+      img.data[offset] = Math.round(cr / (SS * SS));
+      img.data[offset + 1] = Math.round(cg / (SS * SS));
+      img.data[offset + 2] = Math.round(cb / (SS * SS));
+      img.data[offset + 3] = 255;
     }
   return { img, pixels: ids ? idPass(s, screen, perspective, ids, bias) : null };
 }
 
 /** Draws see-through lines and plane squares over the picture, behind the model where it is in front. */
-function overlay(r: Raster, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number) {
+function overlay(r: Raster, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number, SS: number) {
   const over = (px: number, d: number, colour: RGB, a: number) => {
     if (d > depth[px]! + bias) return;
     for (let k = 0; k < 3; k++) color[3 * px + k] = color[3 * px + k]! * (1 - a) + colour[k]! * a;
@@ -285,9 +315,9 @@ function overlay(r: Raster, color: Float32Array, depth: Float32Array, ends: (p: 
 /** The origin as the viewport draws it (scene.tsx Origin), at originSize: each positive half-axis solid to the size
  *  and dashed on to 1.8 times it, the three plane squares filled and edged, all behind the model where it is in front,
  *  and the origin's point on top. */
-function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number): void {
+function origin(r: Raster, c: OrbitCamera, color: Float32Array, depth: Float32Array, ends: (p: Vec3, q: Vec3) => [P, P] | null, bias: number, SS: number): void {
   const size = originSize(c);
-  const { line, square } = overlay(r, color, depth, ends, bias);
+  const { line, square } = overlay(r, color, depth, ends, bias, SS);
   const planes: [Vec3, Vec3][] = [[[1, 0, 0], [0, 1, 0]], [[1, 0, 0], [0, 0, 1]], [[0, 1, 0], [0, 0, 1]]];
   for (const [u, v] of planes) {
     const q = (a: number, b: number): Vec3 => [(u[0] * a + v[0] * b) * size, (u[1] * a + v[1] * b) * size, (u[2] * a + v[2] * b) * size];

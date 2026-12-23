@@ -335,6 +335,12 @@ function closure(entry: string, bundler = false): { files: Set<string>; packages
   return { files, packages };
 }
 
+it("nuocad/viewer loads without the editor store, a CAD runtime, WebGL or the kernel", () => {
+  const { files, packages } = closure("src/lib/viewer.ts", true);
+  expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => /^src\/(ui\/(store|App|mount)\.|runtime\/|kernel\/replicad)/.test(f))).toEqual([]);
+  expect([...packages].filter((p) => /^(zustand|three|@react-three|replicad|@salusoft89)/.test(p))).toEqual([]);
+});
+
 describe("the entries a host loads without a DOM", () => {
   // Value: protects=nuocad/mcp stays the tools layer alone (docs/plans/2026-11-22-mcp-library.md, "Package"): no MCP SDK,
   // and none of the op layer, kernel or solver, so a server in another process than the runtime (an Electron main

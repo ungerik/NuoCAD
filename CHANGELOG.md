@@ -4,6 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Read-only React viewer (2026-12-22)
+
+The npm package exports `DesignViewer` from `nuocad/viewer`. Hosts can show several designs on one page, navigate
+each independently, configure its display and capture a PNG without mounting the editor.
+See [the React example](docs/library.md#read-only-react-viewer).
+
 ## A live 3D view of the design in the chat (2026-12-23)
 
 An agent can show the design as a 3D view inside the conversation, in clients that show MCP Apps (Claude, VS Code, T3 Code

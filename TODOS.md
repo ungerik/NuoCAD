@@ -166,6 +166,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P2 — Address an embedded read-only viewer from MCP
+
+- **What** — For E8 (embedding viewport components), allow a host to opt a `DesignViewer` instance into the existing
+  view tools for camera, display settings and captures. See “Reusable components for embedding apps” in the extensions plan.
+- **Why** — The host supplies an independent snapshot and can mount several viewers. The app's MCP session has no
+  way to identify which one it may control. The host needs to provide that association and remove it on unmount.
+
 ## P2 — References across components into a placed component: what the frame mapping leaves
 
 - **What:** step A2's frame mapping, occurrence path and recorded frames are built (2026-12-20, "Frames, as upstream at

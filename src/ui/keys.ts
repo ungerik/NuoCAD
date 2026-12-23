@@ -84,13 +84,19 @@ function startHold(key: string, shift: boolean, now: number): void {
   raf(frame);
 }
 
+// A read-only viewer may be mounted beside the editor. Its keys must never reach editor commands,
+// including file shortcuts which run in the capture phase before React sees them.
+function inViewer(e: KeyboardEvent): boolean {
+  return Boolean((e.target as Element | null)?.closest?.("[data-nuocad-viewer]"));
+}
+
 export function installKeys(): () => void {
   const move = (e: PointerEvent) => (pointer = { x: e.clientX, y: e.clientY });
   // The file keys, also from a text field or a box that keeps its keys to itself (a value box, the S box): this listener
   // runs in the capture phase, first. preventDefault keeps the browser from saving the page (S) or opening a file (O);
   // Chrome keeps Ctrl+N for a new window, so New Design is in the File menu.
   const fileKey = (e: KeyboardEvent) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (inViewer(e) || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     // Ctrl+, opens Preferences (prefs.rs, the File menu's key), also from a field.
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
@@ -102,6 +108,7 @@ export function installKeys(): () => void {
   };
   const WINDOW_KEYS = new Set(["Escape", "Enter", "Delete", "Backspace", " "]);
   const key = (e: KeyboardEvent) => {
+    if (inViewer(e)) return;
     const s = useStore.getState();
     const t = e.target as HTMLElement;
     if (
