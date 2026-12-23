@@ -161,6 +161,16 @@ export function turnOf(decided: Readonly<Record<string, unknown>> | undefined): 
   return x && y ? { x_dir: x, y_dir: y } : undefined;
 }
 
+/** Why a step's recorded turn is none: Paste New writes two unit directions at right angles, and any others (a damaged
+ *  file) would put the solid elsewhere and leave its faces without names. */
+export function turnError(decided: Readonly<Record<string, unknown>> | undefined): string | null {
+  if (decided?.["turn"] === undefined) return null;
+  const t = turnOf(decided);
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (t && [dot(t.x_dir, t.x_dir) - 1, dot(t.y_dir, t.y_dir) - 1, dot(t.x_dir, t.y_dir)].every((e) => Math.abs(e) < 1e-6)) return null;
+  return `the way the step is turned (decided.turn) is damaged: x_dir and y_dir must be unit directions at right angles, got ${JSON.stringify(decided["turn"])}`;
+}
+
 /** The solid and the frame it stands on, for params that passed primitiveParamsError: a box runs from the frame's origin
  *  along its three axes, a cylinder along its normal, a sphere and a torus lie about its origin (a torus about its
  *  normal). */

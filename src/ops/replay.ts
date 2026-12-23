@@ -84,7 +84,7 @@ import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
-import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnOf } from "./primitives.js";
+import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
@@ -4795,6 +4795,8 @@ export class Replayer {
     if (!isPrimitive(step.command)) return stepFailed(step, `${step.command} makes no basic solid`);
     const wrong = primitiveParamsError(step.command, p);
     if (wrong) return stepFailed(step, `${wrong[0]}: ${wrong[1]}`);
+    const damaged = turnError(step.decided);
+    if (damaged) return stepFailed(step, damaged);
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return stepFailed(step, `unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
     const { solid, frame } = primitiveSolid(step.command, p, turnOf(step.decided));

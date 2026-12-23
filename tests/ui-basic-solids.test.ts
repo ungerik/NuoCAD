@@ -16,6 +16,7 @@ import { faceMiddle, facePlane, flatNormal, newPrimitiveDialog, placedOn, placeT
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { useStore } from "../src/ui/store.js";
+import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { dialogFields, dialogTitle, eventShapeOk } from "../src/ui/track.js";
 import { connected, mutated } from "./ui-support.js";
 
@@ -108,6 +109,13 @@ describe("the basic solids' dialogs", () => {
     patch({ centred: false });
     await apply();
     near(body("Body1").bbox!.min, [-4, -3, -4]);
+    // Standing on +Z about its centre, the box lies half its height further up; a size that defines a parameter places it
+    // by the value, as the parameter is not there yet.
+    clickFace("Base", [0, 0, 1], [0, 0, 10]);
+    patch({ centred: true, sizes: { length: "l = 20", width: "6", height: "h" } });
+    expect(placeTexts(dialog())).toEqual(["0 mm", "0 mm", "10 mm + (h) / 2"]);
+    patch({ centred: false });
+    expect(placeTexts(dialog())).toEqual(["0 mm - (20) / 2", "-3 mm", "10 mm"]);
     // A box Paste New brought in turned does not lie along the axes: the point fills its corner.
     const view = snapshot().bodies[0]!, step = snapshot().steps[0]!;
     expect(placedOn({ editing: step.stepId }, { ...snapshot(), steps: [{ ...step, turned: true }] }, view, [0, 0, 10], { origin: [0, 0, 10], normal: [0, 0, 1] }, "top").on).toMatchObject({ point: [0, 0, 10], normal: null });
@@ -216,6 +224,15 @@ describe("the basic solids' dialogs", () => {
     patch({ operation: "cut", targets: ["Block"] });
     near((sent() as { params: { base: Vec3 } }).params.base, [10, 10, 90]);
     expect(recorded()).toBe(true);
+    // The second place upright, 200 mm up: picked on its top, the cut goes along the axis the first place has.
+    const second = snapshot().state.occurrences!.filter((o) => o.component === part)[1]!.id;
+    await make("occurrence.move", { occurrence: second, to_matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 200] });
+    clickFace("Block", [0, 0, 1], [10, 10, 210], 1);
+    patch({ operation: "new", targets: [] });
+    expect((sent() as { params: object }).params).not.toHaveProperty("axis");
+    patch({ operation: "cut", targets: ["Block"] });
+    near((sent() as { params: { base: Vec3 } }).params.base, [10, 10, 90]);
+    expect((sent() as { params: { axis: unknown } }).params.axis).toBe("X");
   });
 
   it("cuts with the bodies clicked while Target Bodies is active, and an edit back to New Body lets them go", async () => {
@@ -279,6 +296,53 @@ describe("the basic solids' dialogs", () => {
     expect(primitiveCall(newPrimitiveDialog("solid.sphere", { sizes: { diameter: "-3" } }))).toMatch(/^Diameter must be/);
     expect(primitiveCall(newPrimitiveDialog("solid.torus", { sizes: { major: "5", minor: "5" } }))).toMatch(/^Minor Radius must be less/);
     expect(primitiveCall(newPrimitiveDialog("solid.box", { operation: "cut", targets: ["B"], centred: true }))).toMatchObject({ params: { center: [0, 0, 0], operation: "cut", targets: ["B"] } });
+  });
+
+  it("keeps a box's centre and every form of an axis through an edit that changes nothing", async () => {
+    await connected();
+    for (const [id, params, kept] of [
+      ["solid.box", { length: 10, width: 6, height: 4, center: [1, 2, 3] }, { center: [1, 2, 3] }],
+      ["solid.cylinder", { diameter: 4, height: 9, axis: " x " }, { axis: "X" }],
+      ["solid.cylinder", { diameter: 4, height: 9, axis: { x: 0, y: 1, z: 1 } }, { axis: [0, 1, 1] }],
+    ] as const) {
+      const step = (await make(id, params)).feature!, made = () => snapshot().state.bodies.at(-1)!.measures.bbox;
+      const was = made();
+      await editFeature(step);
+      expect((sent() as { params: object }).params).toMatchObject(kept);
+      await apply();
+      near([...made().min, ...made().max], [...was.min, ...was.max]);
+    }
+  });
+
+  it("gives the edges picked in the view the names a fillet takes", async () => {
+    await connected();
+    await make("solid.box", { length: 10, width: 6, height: 4 });
+    const pin = (await make("solid.cylinder", { diameter: 4, height: 9, base: [30, 0, 0] })).feature;
+    const [box, cylinder] = snapshot().bodies;
+    expect(box!.edges).toHaveLength(12);
+    for (const e of box!.edges) expect(e.ref).toMatchObject({ step: box!.step, role: expect.stringMatching(/^[+-][xyz]\|[+-][xyz]$/) });
+    expect(cylinder!.edges.map((e) => e.ref)).toContainEqual(expect.objectContaining({ step: pin, role: "side|top" }));
+  });
+
+  it("closes by its own button only, and finishes an open sketch before it starts", async () => {
+    await connected();
+    await start("solid.cylinder");
+    expect(endRunningCommand("solid.box", "button")).toBe(false);
+    expect(dialog().command).toBe("solid.cylinder");
+    expect(endRunningCommand("solid.cylinder", "button")).toBe(true);
+    expect(useStore.getState().dialog).toBeNull();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    expect(snapshot().state.activeSketch).toBeTruthy();
+    await start("solid.sphere");
+    expect(snapshot().state.activeSketch ?? null).toBeNull();
+    expect(dialog().command).toBe("solid.sphere");
+  });
+
+  it("takes no malformed dialog from a recorded session", () => {
+    const whole = { ...newPrimitiveDialog("solid.cylinder"), on: { body: "B", label: "top", point: [0, 0, 0], normal: null, carry: Array(12).fill(0) } };
+    const ok = (over: object) => eventShapeOk({ kind: "dialog", rev: 1, t: 0, dialog: { ...whole, ...over } } as never);
+    expect(ok({})).toBe(true);
+    for (const wrong of [{ command: "solid.cone" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }]) expect(ok(wrong)).toBe(false);
   });
 
   it("shows a demo's step with its values", () => {

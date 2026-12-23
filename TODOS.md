@@ -814,6 +814,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`,
   both ported 2026-12-22; the move lines up an imported part, since the command does no aligning. Its own pull request.
 
+## P2 — A target picked again under a reused body name keeps the old body (2026-12-23)
+
+- **What:** every command with `targets` (extrude, revolve, loft, sweep, pipe, coil, thicken, the basic solids) keeps the
+  bodies a step recorded when an amend gives the same names (`amendDecision` and `keptMakers`, `src/ops/cadops.ts`). Cut
+  body A, rename A to C and B to A, then edit the cut and pick the new A: the names are the recorded ones, so the cut
+  stays on C and the amend reports success.
+- **Why:** the rule is what lets a restated target survive a rename. The amend can't tell a name restated from a body
+  picked anew.
+- **Where to start:** let the dialogs say which body was picked (its maker step beside the name), and an amend from an
+  agent keep the rule, or refuse a name that now belongs to another body than the recorded one and list both.
+- **Effort:** M, for all of them at once. **Priority:** P2. **Depends on:** nothing.
+
 ## P3 — Basic solids: what is left (2026-12-23)
 
 - **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`. Left out, each
@@ -829,8 +841,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Edit Feature on a solid moved since** (`solid.move`): a face picked for its place is read where the body is now.
   - **A face selected before the command starts**, on a component that stands in several places: the dialog opens without a
     place, as a selection does not say which of them was clicked. A click with the dialog open does.
+  - **A cylinder's axis typed as expressions** is replaced by numbers when a face is picked, also when it already points
+    that way: the dialog has no parameter values to compare with.
+- **As upstream's dialog does it** (`box_corner`, `crates/ui-egui/src/dialogs.rs`), so both apps place alike:
+  - A box lies along the design's axes, so one placed on a sloped face is centred on the spot clicked and sinks into the
+    body by half. `solid.move` turns it.
+  - A size that defines a parameter (`h = 20`) places the box by its value: it no longer meets the face once `h` changes.
+    With the parameter there first and `h` typed, it does.
 - **Differences to know:** a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
   the radius and the centre.
+- **Large solids are slow to draw:** the view meshes every body to 0.01 mm (`MESH_TOLERANCE`, `src/runtime/runtime.ts`), a
+  revolve's too. A sphere of 250 mm radius takes about 9 s and one of 1000 mm over 100 s, on a busy machine, and
+  the call can't be stopped. A tolerance that grows with the body's size would do, used by the edge matching as well.
 - **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.
 - **Effort:** S for cone and wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
 

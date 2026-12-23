@@ -271,6 +271,21 @@ describe("a basic solid carried on", () => {
     }
   });
 
+  it("fails with the reason when a file's recorded turn is damaged, rather than build another solid", () => {
+    const made = fresh();
+    run(made, "solid.box", { length: 10, width: 20, height: 30, center: [0, 0, 0] });
+    const reopenedWith = (turn: unknown) => {
+      const entries = made.entries().map((r) => ("command" in r.entry && r.entry.command === "solid.box" ? { ...r.entry, decided: { turn } } : r.entry));
+      return PilotCadOps.fromEntries(kernel, solver, entries as Parameters<typeof PilotCadOps.fromEntries>[2]).getState();
+    };
+    expectClose(reopenedWith({ x_dir: [0, 1, 0], y_dir: [-1, 0, 0] }).bodies[0]!.measures.bbox.max, [10, 5, 15], 1e-6);
+    for (const turn of [{ x_dir: [0.2, 0, 0], y_dir: [0, 1, 0] }, { x_dir: [1, 0, 0], y_dir: [0.6, 0.8, 0] }, { x_dir: [1, 0, 0] }, null]) {
+      const state = reopenedWith(turn);
+      expect(state.bodies).toHaveLength(0);
+      expect(JSON.stringify(state.steps)).toMatch(/decided\.turn\) is damaged/);
+    }
+  });
+
   it("keeps a box in its place in a frame turned or mirrored to its own", () => {
     const p = { length: 2, width: 3, height: 4, corner: [1, 1, 1] };
     const corners = (q: Record<string, unknown>, turn?: ReturnType<typeof movedPrimitive>["turn"]) => {
@@ -322,6 +337,32 @@ describe("a basic solid's amends", () => {
     expect(ops.getState().revision).toBe(rev);
     must(ops.amend(t, { operation: "new", targets: null }, meta(ops, "a body again")));
     expect(ops.getState().bodies).toHaveLength(2);
+  });
+
+  it("fail with the reason when a parameter makes a ring cross itself, and come back when it no longer does", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "tube", expression: "2 mm" });
+    const ring = run(ops, "solid.torus", { major: 5, minor: "tube", name: "Ring" }).feature;
+    const step = () => ops.getState().steps.find((s) => s.stepId === ring)!;
+    run(ops, "parameters.change", { name: "tube", expression: "6 mm" });
+    expect(step().status).not.toBe("ok");
+    expect(JSON.stringify(step())).toMatch(/less than major/);
+    expect(ops.getState().bodies).toHaveLength(0);
+    run(ops, "parameters.change", { name: "tube", expression: "1 mm" });
+    expect(step().status).toBe("ok");
+    expectClose(measured(ops, "Ring").volume_mm3, 2 * PI * PI * 5, 1e-9);
+  });
+
+  it("take a new place after they were moved to another component, but no new operation", () => {
+    const ops = fresh();
+    const pin = run(ops, "solid.cylinder", { diameter: 4, height: 10, name: "Pin" }).feature;
+    const part = run(ops, "component.create", { name: "Part" }).component!;
+    run(ops, "component.activate", { component: "root" });
+    run(ops, "component.move_features", { features: [pin], component: part });
+    must(ops.amend(pin, { base: [5, 0, 0], axis: "X" }, meta(ops, "lying down")));
+    expectClose(measured(ops, "Pin").bbox.min, [5, -2, -2], 1e-6);
+    expectClose(measured(ops, "Pin").bbox.max, [15, 2, 2], 1e-6);
+    expect(refused(ops.amend(pin, { operation: "cut" }, meta(ops, "as a cut")), "BadParams").what).toMatch(/an unmoved step/);
   });
 });
 
