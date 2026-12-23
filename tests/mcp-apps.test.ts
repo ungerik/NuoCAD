@@ -268,7 +268,9 @@ describe("the live 3D view's tools", () => {
     expect(Object.keys(some.meshes)).toEqual([plate]);
     expect(some.omitted).toEqual(["Pin"]);
     expect(some.bounds).toEqual(whole.bounds);
-    expect(scenePayload(s, 0)).toMatchObject({ bodies: [], omitted: ["Plate", "Pin"], sketches: whole.sketches });
+    const none = scenePayload(s, 0);
+    expect(none).toMatchObject({ bodies: [], sketches: [], usedSketches: [] });
+    expect(none.omitted).toEqual(["Plate", "Pin", ...[...whole.sketches, ...whole.usedSketches].map((k) => `sketch ${k.step}`)]);
 
     // A scan of a million triangles: the answer stays below what a client takes, and the agent is told what it lacks.
     const mesh = snap.meshes[pin!]!;
@@ -280,6 +282,31 @@ describe("the live 3D view's tools", () => {
     const shown = await callTool(tools, SHOW_TOOL, { refs: ["Pin"] }, ctx);
     expect(shown.structured).toMatchObject({ omitted: ["Pin"], missing: ["Pin"] });
     expect(shown.text).toContain("too large for the view: Pin");
+  });
+
+  it("leaves out the sketches that do not fit, those a feature used up first, and names them", async () => {
+    const { snapshot } = served();
+    const s = sceneOfSnapshot(await snapshot()), whole = scenePayload(s);
+    const guide = whole.sketches[0]!, size = JSON.stringify([whole.planes, whole.built]).length + JSON.stringify(guide).length;
+    // Room for the guide line alone: the used-up sketches, which show only when the agent lights them, wait for the rest.
+    const some = scenePayload(s, size);
+    expect(some.sketches).toEqual([guide]);
+    expect(some.usedSketches).toEqual([]);
+    // What a body too large leaves free still takes the small ones.
+    const pin = s.snapshot!.bodies.find((b) => b.name === "Pin")!.meshId;
+    const beside = scenePayload(s, JSON.stringify(whole).length - JSON.stringify(whole.meshes[pin]).length / 2);
+    expect(beside.omitted).toEqual(["Pin"]);
+    expect(beside.usedSketches).toEqual(whole.usedSketches);
+
+    // Eight sketches of 400 circles each are 12 million characters of points, with no body at all.
+    const [k] = s.snapshot!.sketches.filter((x) => x.curves.some((c) => c.type === "circle"));
+    const circle = k!.curves.find((c) => c.type === "circle")!;
+    const sketches = Array.from({ length: 8 }, (_, i) => ({ ...k!, stepId: `big${i}`, curves: Array.from({ length: 400 }, (_, j) => ({ ...circle, id: `c${j}` })) }));
+    const a = sceneAnswer({ ...s, snapshot: { ...s.snapshot!, bodies: [], sketches, steps: [] } }, null, null, "tab");
+    expect(JSON.stringify(a).length).toBeLessThan(10_485_760);
+    expect(a.scene!.sketches.length).toBeGreaterThan(3);
+    expect(a.scene!.sketches.length + a.scene!.omitted!.length).toBe(8);
+    expect(a.scene!.omitted![0]).toMatch(/^sketch big\d$/);
   });
 
   it("the key holds for the same scene and changes with what the user hid", async () => {
@@ -326,6 +353,22 @@ describe("a design opened in place of another", () => {
     const a = lineDesign(10), b = lineDesign(20);
     expect(a.state.revision).toBe(b.state.revision);
     expect(sceneKey(sceneOfSnapshot(a), "tab")).not.toBe(sceneKey(sceneOfSnapshot(b), "tab"));
+  });
+
+  it("has a key of its own when only the shape of a sketch differs: a radius, its plane, a 3D curve", () => {
+    // Recorded designs number their steps alike, so these pairs share every step id, point and revision.
+    const key = (...calls: readonly (readonly [string, Record<string, unknown>])[]) => {
+      const r = recordCalls(kernel, solver, { description: "a sketch", calls: calls.map(([id, params]) => ({ intent: id, call: id === "sketch.create" || id === "sketch.finish" ? { op: id, params } : { op: "sketch.edit", command: id, params } })) } as Parameters<typeof recordCalls>[2]);
+      if (!r.ok) throw new Error(r.what);
+      const opened = new CadRuntime(kernel, solver).handle({ kind: "open", log: r.log });
+      if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
+      return sceneKey(sceneOfSnapshot(opened.snapshot), "tab");
+    };
+    const circle = (radius: number, plane = "XY") => key(["sketch.create", { plane }], ["sketch.circle.center", { center: [0, 0], radius }], ["sketch.finish", {}]);
+    const curve = (z: number) => key(["sketch.create", { plane: "XY" }], ["sketch.options", { sketch_3d: true }], ["sketch.line3d", { points: [[0, 0, 0], [50, 0, z]] }], ["sketch.finish", {}]);
+    expect(circle(10)).toBe(circle(10));
+    expect(new Set([circle(10), circle(200), circle(10, "XZ")]).size).toBe(3);
+    expect(curve(30)).not.toBe(curve(40));
   });
 
   it("has a key of its own when its bodies have the same names, sketches and mesh ids", () => {
@@ -416,7 +459,7 @@ describe("what the user picked, after a change", () => {
     for (const operation of ["join", "cut"] as const) {
       const c = await changed((run) => boss(run, operation));
       expect(c.ref).not.toEqual(c.pick.ref);
-      expect(repick(c.pick, c.before, c.after)).toEqual({ ...c.pick, index: c.top, label: `Plate · face ${c.top + 1}`, ref: c.ref });
+      expect(repick(c.pick, c.before, c.after)).toEqual([{ ...c.pick, index: c.top, label: `Plate · face ${c.top + 1}`, ref: c.ref }]);
     }
   });
 
@@ -446,12 +489,32 @@ describe("what the user picked, after a change", () => {
     await run("solid.extrude", { distance: 5, operation: "join" });
     const joined = await scene();
     expect(joined.bodies.map((b) => b.name)).toEqual(["Plate"]);
-    const there = repick(pick, before, joined)!;
+    const [there] = repick(pick, before, joined);
     expect(there).toMatchObject({ kind: "face", body: "Plate" });
     expect(height(joined, there as { body: string; index: number })).toBe(30);
 
     await change(() => ctx.mutate({ op: "undo" }, ctx.meta("undo")));
-    expect(repick(there, joined, await scene())).toEqual(pick);
+    expect(repick(there!, joined, await scene())).toEqual([pick]);
+  });
+
+  it("is every piece a slot leaves of the face, whichever side was clicked", async () => {
+    const { ctx, call } = served();
+    const change = async (f: () => Promise<{ ok: boolean }>) => {
+      await ctx.state(); // the revision the change is decided on
+      expect((await f()).ok).toBe(true);
+    };
+    const run = (id: string, params: Record<string, unknown>) => change(() => ctx.execute(id, params, ctx.meta(id)));
+    const scene = async () => ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!;
+    const before = await scene();
+    const plate = before.bodies.find((b) => b.name === "Plate")!, index = plate.faces.findIndex((f) => f.ref?.role === "top");
+    const pick = { kind: "face", body: "Plate", index, label: plate.faces[index]!.label, ref: plate.faces[index]!.ref } as const;
+    await run("sketch.create", { plane: "XY" });
+    await run("sketch.rectangle.two_point", { p0: [15, -5], p1: [20, 35] });
+    await run("sketch.finish", {});
+    await run("solid.extrude", { distance: 30, operation: "cut" });
+    const cut = await scene();
+    const pieces = repick(pick, before, cut);
+    expect(pieces.map((p) => (p.kind === "face" ? p.ref!.role!.replace(/^.*:/, "") : p.kind)).sort()).toEqual(["top", "top#2"]);
   });
 
   it("follows a body that was renamed", async () => {
@@ -464,8 +527,8 @@ describe("what the user picked, after a change", () => {
     const r = await ctx.mutate({ op: "amend", stepId, params: { name: "Base" } }, ctx.meta("rename"));
     expect(r.ok ? null : r.error).toBeNull();
     const after = await scene();
-    expect(repick({ kind: "body", body: "Plate", label: "Plate" }, before, after)).toEqual({ kind: "body", body: "Base", label: "Base" });
-    expect(repick({ kind: "face", body: "Plate", index: 2, label: plate.faces[2]!.label, ref: plate.faces[2]!.ref }, before, after)).toEqual({ kind: "face", body: "Base", index: 2, label: "Base · face 3", ref: plate.faces[2]!.ref });
+    expect(repick({ kind: "body", body: "Plate", label: "Plate" }, before, after)).toEqual([{ kind: "body", body: "Base", label: "Base" }]);
+    expect(repick({ kind: "face", body: "Plate", index: 2, label: plate.faces[2]!.label, ref: plate.faces[2]!.ref }, before, after)).toEqual([{ kind: "face", body: "Base", index: 2, label: "Base · face 3", ref: plate.faces[2]!.ref }]);
   });
 
   it("follows a body that was renamed and changed before the view asked again, and not another that took its name", async () => {
@@ -485,7 +548,7 @@ describe("what the user picked, after a change", () => {
     await run("solid.extrude", { distance: 5, name: "Plate" });
     const after = await scene();
     expect(after.bodies.map((b) => b.name).sort()).toEqual(["Base", "Pin", "Plate"]);
-    expect(repick({ kind: "body", body: "Plate", label: "Plate" }, before, after)).toEqual({ kind: "body", body: "Base", label: "Base" });
+    expect(repick({ kind: "body", body: "Plate", label: "Plate" }, before, after)).toEqual([{ kind: "body", body: "Base", label: "Base" }]);
   });
 
   it("does not take another design's mesh of the same id for its own", () => {
@@ -493,17 +556,17 @@ describe("what the user picked, after a change", () => {
     const a = scene(plateDesign(12)), b = scene(plateDesign(20));
     expect(a.bodies[0]!.meshId).toBe(b.bodies[0]!.meshId);
     // Without a ref, only the mesh could tell that face 2 there is the one picked.
-    expect(repick({ kind: "face", body: "Plate", index: 2, label: "Plate · face 3", ref: null }, a, b)).toBeNull();
+    expect(repick({ kind: "face", body: "Plate", index: 2, label: "Plate · face 3", ref: null }, a, b)).toEqual([]);
   });
 
   it("stays as it was while its body does, and goes with its body", async () => {
     const c = await changed(async () => {});
-    expect(repick(c.pick, c.before, c.before)).toEqual(c.pick);
-    expect(repick(c.pick, c.before, { ...c.after, bodies: c.after.bodies.filter((b) => b.name !== "Plate") })).toBeNull();
+    expect(repick(c.pick, c.before, c.before)).toEqual([c.pick]);
+    expect(repick(c.pick, c.before, { ...c.after, bodies: c.after.bodies.filter((b) => b.name !== "Plate") })).toEqual([]);
     // Without a ref the number alone names it, which holds only while its body's mesh does.
     const other = { ...c.after, bodies: c.after.bodies.map((b) => ({ ...b, meshId: `${b.meshId}x` })) };
-    expect(repick({ ...c.pick, ref: null }, c.before, other)).toBeNull();
-    expect(repick({ kind: "body", body: "Lid", label: "Lid" }, c.before, c.after)).toBeNull();
+    expect(repick({ ...c.pick, ref: null }, c.before, other)).toEqual([]);
+    expect(repick({ kind: "body", body: "Lid", label: "Lid" }, c.before, c.after)).toEqual([]);
   });
 });
 

@@ -1031,10 +1031,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   and the page (`src/mcp/app/viewer/`), `view.highlight` shown there with or without a tab, the user's clicks sent to the
   model. Run by hand in T3 Code with Claude Code 2.1.354 the same day. Left: the plan's open decisions (editing from the
   view: parameter sliders and Undo; one viewer with `DesignViewer` of `nuocad/viewer`, once PR #89 and it are in `main`);
-  every change sends every mesh again, and past 9 million characters the largest bodies are left out (Claude Code 2.1.354
-  gives a view no answer past 10,485,760; the ten bodies of `components.nuocad` are 0.1 million): send only the meshes the
-  view does not hold, in parts, when large designs feel slow or miss a body; and the plugin's skills do not name `show_design` yet, since the plugin starts the
-  last release, which lacks it: add it with the next.
+  every change sends every mesh again, and past 9 million characters the largest bodies and sketches are left out (Claude
+  Code 2.1.354 gives a view no answer past 10,485,760; the ten bodies of `components.nuocad` are 0.1 million): send only the
+  meshes the view does not hold, in parts, when large designs feel slow or miss a body; "Changes lost: revision N was not
+  saved" can be wrong after a gap in the view's polls (hidden, or idle), in which a file took that revision; and the plugin's
+  skills do not name `show_design` yet, since the plugin starts the last release, which lacks it: add it with the next.
+- **Refs a command refuses (found 2026-12-23 in V11's review)**: `selection.get`, `view.pick` and a screenshot's labels
+  give a face's ref with its role and its number both (`{step, index, role}`, `src/runtime/runtime.ts` `faceRefs`), and
+  `sketch.create` and the other commands take one of the two (`src/ops/sketchplane.ts` `parseFaceRef`), so an agent that
+  passes the ref on as it stands is refused and has to drop the number. The live 3D view gives the role alone
+  (`src/mcp/app/scene.ts` `commandRef`): do the same in the three, and in the refs that recorded calls expect
+  (`tests/calls-export.test.ts`).
+- **A sketch's box has only its points (found 2026-12-23 in V11's review)**: `sceneBounds` (`src/view/scene.ts`) takes a
+  circle by its centre, so the app's Fit and an agent's screenshot of a design that is one large circle frame its centre.
+  The live 3D view adds the curves (`src/view/scenePayload.ts` `drawnBounds`); look at upstream's `view_bounds` first.
 - **V6 (Electron) built 2026-12-20** as the electron-edition plan's EL6 (PR #83): the bridge's relay in Electron's
   main process (`src/electron/agentServer.ts`: `/mcp`, `/mcp/status` and `/debug` on loopback, the bridge's client
   credential and port file), and the window linked over preload IPC (`src/ui/agent/windowLink.ts`), answering through

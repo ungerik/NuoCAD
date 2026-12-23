@@ -284,10 +284,11 @@ export class View3D {
     const all = new Box3();
     if (this.data?.bounds) all.set(new Vector3(...this.data.bounds.min), new Vector3(...this.data.bounds.max));
     for (const b of this.bodies) all.expandByObject(b.mesh);
+    for (const p of this.data?.planes ?? []) if (!p.hidden) for (const q of p.quad) all.expandByPoint(new Vector3(...q));
     const reach = all.isEmpty() ? 100 : all.getSize(new Vector3()).length() + all.distanceToPoint(target) + 10;
     const d = this.camera.position.clone().sub(target).normalize();
     this.camera.position.copy(target).addScaledVector(d, reach * 2);
-    // The grid reaches past the model, and construction planes may too.
+    // The grid reaches past the model.
     this.camera.near = -reach * 4;
     this.camera.far = reach * 8;
     this.camera.updateProjectionMatrix();

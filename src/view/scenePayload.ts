@@ -27,7 +27,7 @@ const refOf = (p: PickRef | undefined): SceneRef => (p?.ref ? { step: p.ref.step
 /** A key that changes whenever what the scene draws does: the revision, every mesh and look, the sketches and planes, what
  *  is hidden, the open sketch. A revision and mesh ids alone do not tell two designs apart (each runtime counts its own
  *  from 1, and a design of sketches has no mesh), so the key also takes where the design lives, the bodies' steps and
- *  measures and the sketches' points. */
+ *  measures and the sketches' planes, points and curves. */
 export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
   const snap = s.snapshot;
   if (!snap) return `${where}-empty`;
@@ -39,7 +39,7 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
     [...s.hiddenBodies].sort().join(","),
     [...(s.hiddenPlanes ?? [])].sort().join(","),
     snap.state.activeSketch ?? "",
-    snap.sketches.map((k) => `${k.stepId}:${k.finished}:${k.curves.length}:${k.points.map((p) => p.pos.join(" ")).join(";")}`).join(","),
+    JSON.stringify(snap.sketches.map((k) => [k.stepId, k.finished, k.frame, k.points.map((p) => [p.id, p.pos]), k.curves, k.wires])),
     JSON.stringify(snap.planes ?? []),
   ];
   // FNV-1a over the parts: a short key, since the view sends it back on every poll.
@@ -48,32 +48,74 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
   return `r${snap.state.revision}-${h.toString(36)}`;
 }
 
-/** About how many characters the bodies of one answer may take. Claude Code 2.1.354 gives a view no answer past
+/** About how many characters the scene of one answer may take. Claude Code 2.1.354 gives a view no answer past
  *  10,485,760 characters, and the view would ask for the whole scene again and again, each time encoded on the main
- *  thread of the user's open app. The rest is left for the sketches and what each step built. */
+ *  thread of the user's open app. The rest is left for the agent's marks. */
 export const MAX_SCENE_CHARS = 9_000_000;
 
-/** The meshes that fit in `max` characters together, the small ones first, so one large scan does not hide the rest. */
-function fitting(bodies: readonly BodyView[], meshes: ViewScene["meshes"], max: number): ReadonlySet<string> {
+/** About how many characters each mesh of `bodies` takes, with the refs of its bodies, by its id. */
+function meshChars(bodies: readonly BodyView[], meshes: ViewScene["meshes"]): Map<string, number> {
   const chars = new Map<string, number>();
   for (const b of bodies) {
     const m = meshes.get(b.meshId);
     // Base64 takes four characters for three bytes; a face, an edge or a corner about 120 for its ref, label and range.
     if (m) chars.set(b.meshId, (chars.get(b.meshId) ?? ((m.positions.length + m.normals.length + m.indices.length + m.lines.length) * 16) / 3) + (b.faces.length + b.edges.length + (b.vertices?.length ?? 0)) * 120);
   }
-  let sum = 0;
-  return new Set([...chars].sort((a, b) => a[1] - b[1]).filter(([, n]) => (sum += n) <= max).map(([id]) => id));
+  return chars;
+}
+
+/** The box of what the view draws: sceneBounds, which takes a sketch by its points alone (a circle by its centre), with
+ *  every curve of `sketches` in it. */
+function drawnBounds(s: ViewScene, sketches: readonly SceneSketch[]): ScenePayload["bounds"] {
+  const b = sceneBounds(s);
+  const min = [...(b?.min ?? [Infinity, Infinity, Infinity])], max = [...(b?.max ?? [-Infinity, -Infinity, -Infinity])];
+  for (const k of sketches) for (const c of k.curves) for (const p of c.points) for (let i = 0; i < 3; i++) (min[i] = Math.min(min[i]!, p[i]!)), (max[i] = Math.max(max[i]!, p[i]!));
+  return min[0]! <= max[0]! ? { min: min as unknown as Vec3, max: max as unknown as Vec3 } : null;
 }
 
 /** The scene `s` draws: its bodies with their looks and refs, their meshes, the sketches the viewport shows and the
- *  construction planes, sized as the Home view of the design shows them. Bodies past `max` characters are named alone. */
+ *  construction planes, sized as the Home view of the design shows them. It takes about `max` characters: the bodies and
+ *  sketches that do not fit are named alone, the largest first, and before them the sketches the viewport does not show. */
 export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload {
   const snap = s.snapshot;
-  const bounds = sceneBounds(s);
   if (!snap) return { units: "mm", bounds: null, bodies: [], meshes: {}, sketches: [], usedSketches: [], planes: [], built: {} };
+  const open = snap.state.activeSketch ?? null;
+  // Those the viewport draws: the open one, and beside it every finished one no feature used up.
+  const consumed = consumedSketches(snap.steps ?? []);
+  const isShown = (k: (typeof snap.sketches)[number]) => k.stepId === open || (k.finished && !consumed.has(k.stepId));
+  const drawn = (k: (typeof snap.sketches)[number]): SceneSketch => ({
+    step: k.stepId,
+    open: k.stepId === open,
+    curves: [
+      ...k.curves.map((c) => ({ id: c.id, construction: c.construction, points: curvePolyline(k, c).map((p) => toWorld(k.frame, p)) })),
+      ...(k.wires ?? []).map((w) => ({ id: w.id, construction: false, points: w.pts.map((p) => [...p] as unknown as Vec3) })),
+    ],
+  });
+  const sketches = snap.sketches.filter(isShown).map(drawn), usedSketches = snap.sketches.filter((k) => !isShown(k)).map(drawn);
+  // Planes as the Home view of the design sizes them (the viewport sizes them by its zoom; the view keeps one size).
+  const home = turned(DEFAULT_CAMERA, "home", 16 / 10, sceneBounds(s));
+  const hiddenPlanes = s.hiddenPlanes ?? new Set<string>();
+  const all = snap.planes ?? [];
+  const planes: ScenePlane[] = planesInScene(all, originSize(home), s).map((p) => ({
+    id: p.id,
+    name: all.find((x) => x.id === p.id)?.name ?? p.id,
+    quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
+    hidden: hiddenPlanes.has(p.id),
+  }));
+  const built = snap.built ?? {};
+
+  // The small ones first, so one large scan does not hide the rest.
+  let room = max - JSON.stringify([planes, built]).length;
+  const fit = new Set<string | SceneSketch>();
+  const take = (sizes: readonly (readonly [string | SceneSketch, number])[]) => {
+    for (const [x, chars] of [...sizes].sort((a, b) => a[1] - b[1])) if (chars <= room) (fit.add(x), (room -= chars));
+  };
+  const sized = (list: readonly SceneSketch[]) => list.map((k) => [k, JSON.stringify(k).length] as const);
+  take([...meshChars(snap.bodies, s.meshes), ...sized(sketches)]);
+  take(sized(usedSketches));
+
   const meshes: Record<string, ScenePayload["meshes"][string]> = {};
   const bodies: SceneBody[] = [];
-  const fit = fitting(snap.bodies, s.meshes, max);
   const omitted = new Set<string>();
   for (const b of snap.bodies) {
     const m = s.meshes.get(b.meshId);
@@ -108,29 +150,9 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
       vertices: (b.vertices ?? []).map((p) => ({ ref: refOf(p), label: p.label, point: [...p.point] as unknown as Vec3 })),
     });
   }
-  const open = snap.state.activeSketch ?? null;
-  // Those the viewport draws: the open one, and beside it every finished one no feature used up.
-  const consumed = consumedSketches(snap.steps ?? []);
-  const isShown = (k: (typeof snap.sketches)[number]) => k.stepId === open || (k.finished && !consumed.has(k.stepId));
-  const drawn = (k: (typeof snap.sketches)[number]): SceneSketch => ({
-    step: k.stepId,
-    open: k.stepId === open,
-    curves: [
-      ...k.curves.map((c) => ({ id: c.id, construction: c.construction, points: curvePolyline(k, c).map((p) => toWorld(k.frame, p)) })),
-      ...(k.wires ?? []).map((w) => ({ id: w.id, construction: false, points: w.pts.map((p) => [...p] as unknown as Vec3) })),
-    ],
-  });
-  // Planes as the Home view of the design sizes them (the viewport sizes them by its zoom; the view keeps one size).
-  const home = turned(DEFAULT_CAMERA, "home", 16 / 10, bounds);
-  const hiddenPlanes = s.hiddenPlanes ?? new Set<string>();
-  const all = snap.planes ?? [];
-  const planes: ScenePlane[] = planesInScene(all, originSize(home), s).map((p) => ({
-    id: p.id,
-    name: all.find((x) => x.id === p.id)?.name ?? p.id,
-    quad: planeQuad(p).map((v) => [...v] as unknown as Vec3) as unknown as ScenePlane["quad"],
-    hidden: hiddenPlanes.has(p.id),
-  }));
-  return { units: "mm", bounds: bounds ? { min: [...bounds.min] as unknown as Vec3, max: [...bounds.max] as unknown as Vec3 } : null, bodies, meshes, sketches: snap.sketches.filter(isShown).map(drawn), usedSketches: snap.sketches.filter((k) => !isShown(k)).map(drawn), planes, ...(omitted.size ? { omitted: [...omitted] } : {}), built: snap.built ?? {} };
+  for (const k of [...sketches, ...usedSketches]) if (!fit.has(k)) omitted.add(`sketch ${k.step}`);
+  const fits = (k: SceneSketch) => fit.has(k);
+  return { units: "mm", bounds: drawnBounds(s, [...sketches, ...usedSketches]), bodies, meshes, sketches: sketches.filter(fits), usedSketches: usedSketches.filter(fits), planes, ...(omitted.size ? { omitted: [...omitted] } : {}), built };
 }
 
 /** The marks as the view draws them: each ref resolved in the design as it is now (one that names nothing now draws

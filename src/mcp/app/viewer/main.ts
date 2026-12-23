@@ -9,7 +9,7 @@
 import { Host, type CallToolResult, type DisplayMode, type HostContext } from "./host.js";
 import { Pace } from "./pace.js";
 import { pickedKey, View3D, VIEWS } from "./view3d.js";
-import { repick, resolveInScene, sameDesign, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
+import { commandRef, repick, resolveInScene, sameDesign, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
 
 declare const __NUOCAD_VERSION__: string;
 const VERSION = typeof __NUOCAD_VERSION__ === "string" ? __NUOCAD_VERSION__ : "dev";
@@ -252,7 +252,7 @@ class ViewerApp {
       if (framed === null) this.frameInput();
       if (a.scene.bounds) this.framed = a.scene;
       // The picks follow their refs into the new design; one that names nothing there goes, and the model is told.
-      const picks = before ? this.picks.flatMap((p) => repick(p, before, a.scene!) ?? []) : this.picks;
+      const picks = before ? this.picks.flatMap((p) => repick(p, before, a.scene!)) : this.picks;
       if (JSON.stringify(picks) !== JSON.stringify(this.picks)) this.select(picks);
       else this.view.setSelection(picks);
       this.renderBodies();
@@ -365,7 +365,7 @@ class ViewerApp {
 function item(p: Picked): Record<string, unknown> {
   if (p.kind === "body") return { kind: "body", body: p.body, label: p.label };
   if (p.kind === "sketch_curve") return { kind: "sketch_curve", label: p.label, ref: { sketch: p.sketch, id: p.id } };
-  return { kind: p.kind, body: p.body, index: p.index, label: p.label, ref: p.ref };
+  return { kind: p.kind, body: p.body, index: p.index, label: p.label, ref: commandRef(p.ref) };
 }
 
 const refText = (r: { step: string; role?: string; index?: number } | null) => (r ? ` {step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}` : "");
@@ -378,7 +378,7 @@ function contextText(picks: readonly Picked[]): string {
     const of = picks.filter((p) => p.kind === kind);
     if (!of.length) continue;
     lines.push(`${heads[kind]}:`);
-    for (const p of of) lines.push(`- ${p.label}${p.kind === "sketch_curve" ? ` {sketch: ${p.sketch}, id: ${p.id}}` : p.kind === "body" ? "" : refText(p.ref)}`);
+    for (const p of of) lines.push(`- ${p.label}${p.kind === "sketch_curve" ? ` {sketch: ${p.sketch}, id: ${p.id}}` : p.kind === "body" ? "" : refText(commandRef(p.ref))}`);
   }
   return lines.join("\n");
 }

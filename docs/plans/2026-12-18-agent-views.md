@@ -763,7 +763,7 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   display meshes; the sketches the viewport shows (the open one, and the finished ones no feature used up) as world
   polylines, 3D curves included; apart from them the used-up ones (`usedSketches`), which the view draws only as the
   agent's mark, as the app does; the construction planes as the Home view sizes them; the key (revision, meshes and
-  looks, the bodies' measures, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
+  looks, the bodies' measures, the sketches' planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
   resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
 - **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again at each answer, so
@@ -791,12 +791,15 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   server to view (`pace.ts`): every second, every five once a minute passed without a change or the user at the view,
   four seconds after an error. It draws only when something changed (`view3d.ts` `render`), so an open chat costs no
   graphics power.
-- **Bodies too large to send** (`scenePayload.ts` `MAX_SCENE_CHARS`, 9 million characters, below Claude Code's 10,485,760):
-  the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s reply. Without that the
-  answer never arrived, and the open app encoded the whole scene again every few seconds.
+- **Bodies and sketches too large to send** (`scenePayload.ts` `MAX_SCENE_CHARS`, 9 million characters, below Claude Code's
+  10,485,760): the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s reply; the
+  used-up sketches go first. Without that the answer never arrived, and the open app encoded the whole scene again every few
+  seconds.
 - **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
   change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
-  undo), and a body by the step that made it, and tells the model its new ref. A pick that names nothing any more goes.
+  undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece of it,
+  as a highlight is: nothing says which one the user meant. A pick that names nothing any more goes. The model gets a ref
+  as a command takes it (`commandRef`): the role, or the number where there is no role, never both.
 - **Changes no file holds** (`SceneAnswer.unsaved`). `nuocad-mcp`'s design is in the server's memory, and a client may
   start the server anew at any message (T3 Code does after a change to its settings), which in the first run lost two changes
   without a word. The view says "Not saved" from the first change to the next `file.save`, and "Changes lost: revision N was

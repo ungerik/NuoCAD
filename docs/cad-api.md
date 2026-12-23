@@ -374,7 +374,7 @@ upstream at `b01cd951`):
 - `show_design` and `design_scene` (built 2026-12-23, V11; NuoCAD's own, upstream has none): the live 3D view a client that
   shows MCP Apps draws in the chat. `show_design` (`{view?, refs?}`, read-only) is the agent's: its reply is a few lines
   of text, with the refs the view cannot frame named in it and in `structured.missing`, the bodies too large for one
-  answer in `structured.omitted`, `structured.unsaved: true` while
+  answer in `structured.omitted` (a sketch as `sketch <step id>`), `structured.unsaved: true` while
   a design no app shows (`nuocad-mcp`'s own, the bridge's without a tab) has changes no file holds (never for the open
   tab's, which its user saves; the view itself says it there too), and its `_meta.ui.resourceUri` names the page. `design_scene` (`{since?}`,
   read-only) is the page's own, listed to every client with `_meta.ui.visibility: ["app"]`, by which a client keeps it from

@@ -15,14 +15,15 @@ and others). This is no port iteration, so it names no solidcraft commit.
 - **The agent points:** what `view.highlight` lights shows in this view, with the agent's note. With no NuoCAD open it was
   refused before.
 - **You point:** click a face, an edge, a corner, a sketch curve or (⌥) a body, and the agent knows which one you mean in
-  your next message. The pick stays on its face when the design changes, and your selection in the app is left alone.
+  your next message, by a reference its commands take. The pick stays on its face when the design changes, on every piece
+  when a cut splits it, and your selection in the app is left alone.
 - **Highlights stay on their face, edge or corner** while its body is chamfered, joined, cut or undone, in this view and in
   the app. Before, a lit face went dark with the next change of its body. A face that a later step split stays lit in every
   piece. `view.fit` takes such older references too. A body or a construction plane lit by its name stays lit when it is
   renamed, and the highlight never moves to another that takes the name.
 - **Not saved:** the view says when the design has changes no file holds, and that they are lost if the agent's session
   started anew without them. `nuocad-mcp` now tells agents to save each finished piece of work; nothing is saved by itself.
-- **Very large designs:** the view leaves out the bodies whose meshes a client would not take, the largest first, and names
+- **Very large designs:** the view leaves out the bodies and sketches a client would not take, the largest first, and names
   them; the agent is told too.
 - **Clients without MCP Apps** get everything as before, and a few lines of text from `show_design`. nuocad.com offers the
   view only through a `nuocad-bridge` that has it, from this release on.

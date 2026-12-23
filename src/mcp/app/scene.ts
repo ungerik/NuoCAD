@@ -9,6 +9,10 @@ import { follower, type Built } from "../../view/names.js";
 /** A stable reference as the commands take it: `{step, role}` (or `{step, index}`), null where the step names none. */
 export type SceneRef = { readonly step: string; readonly role?: string; readonly index?: number } | null;
 
+/** `r` as a command takes it: by its role, or by its number where it has none. The scene's refs hold both, so that a ref
+ *  of either form finds its entity (resolveInScene); a command refuses the two together (sketchplane.ts parseFaceRef). */
+export const commandRef = (r: SceneRef): SceneRef => (r?.role !== undefined ? { step: r.step, role: r.role } : r);
+
 /** One body: its mesh by id, its look, and what each face, edge and corner is, as a pick names it. */
 export interface SceneBody {
   readonly name: string;
@@ -68,7 +72,7 @@ export interface ScenePlane {
 
 export interface ScenePayload {
   readonly units: "mm";
-  /** The box of what is drawn (scene.ts sceneBounds), null for an empty design. */
+  /** The box of what is drawn, the sketches' curves too; null for an empty design. */
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 } | null;
   readonly bodies: readonly SceneBody[];
   readonly meshes: Readonly<Record<string, SceneMesh>>;
@@ -76,7 +80,8 @@ export interface ScenePayload {
   /** The sketches a feature used up, which the viewport does not show: drawn only as the agent's mark on one. */
   readonly usedSketches: readonly SceneSketch[];
   readonly planes: readonly ScenePlane[];
-  /** The names of the bodies left out, since their meshes do not fit in one answer (scenePayload.ts MAX_SCENE_CHARS). */
+  /** What is left out, since it does not fit in one answer (scenePayload.ts MAX_SCENE_CHARS): bodies by their names, and
+   *  sketches as `sketch <step id>`. */
   readonly omitted?: readonly string[];
   /** What each step built (Snapshot.built), so an older ref finds its face, edge or corner as it is named now. */
   readonly built: Built;
@@ -129,26 +134,26 @@ export type Picked =
   | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number; readonly label: string; readonly ref: SceneRef }
   | { readonly kind: "sketch_curve"; readonly sketch: string; readonly id: string; readonly label: string };
 
-/** The pick `p`, made on the design `before`, in the design `after`, with its index, label and ref as they are there:
- *  null when nothing there is it. A change numbers a body's faces anew, so the old index may name another face now: the
+/** The pick `p`, made on the design `before`, in the design `after`, with its index, label and ref as they are there: none
+ *  when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it, since nothing says
+ *  which of them the user meant. A change numbers a body's faces anew, so the old index may name another face now: the
  *  entity is found by its ref (resolveInScene), on whichever body took it in. A body is known by the step that made it,
  *  whatever it is called. */
-export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked | null {
-  if (p.kind === "sketch_curve") return after.sketches.some((k) => k.step === p.sketch && k.curves.some((c) => c.id === p.id)) ? p : null;
+export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Picked[] {
+  if (p.kind === "sketch_curve") return after.sketches.some((k) => k.step === p.sketch && k.curves.some((c) => c.id === p.id)) ? [p] : [];
   // The mesh's id and its points: each runtime counts its ids from 1, so the id alone may be another design's mesh.
   const sameMesh = (a: SceneBody, b: SceneBody) => a.meshId === b.meshId && before.meshes[a.meshId]?.positions === after.meshes[b.meshId]?.positions;
   const was = before.bodies.find((b) => b.name === p.body);
   const now = was && after.bodies.find((b) => b.maker === was.maker);
-  if (p.kind === "body") return now ? { ...p, body: now.name, label: now.name } : null;
-  const at = (b: SceneBody | undefined, index: number): Picked | null => {
+  if (p.kind === "body") return now ? [{ ...p, body: now.name, label: now.name }] : [];
+  const at = (b: SceneBody | undefined, index: number): Picked[] => {
     const e = b && (p.kind === "face" ? b.faces : p.kind === "edge" ? b.edges : b.vertices)[index];
-    return e ? { ...p, body: b.name, index, label: e.label, ref: e.ref } : null;
+    return e ? [{ ...p, body: b.name, index, label: e.label, ref: e.ref }] : [];
   };
   if (was && now && sameMesh(was, now)) return at(now, p.index);
   // An index is a place in the old numbers: only a role names the entity on another mesh.
-  if (p.ref?.role === undefined) return null;
-  const f = resolveInScene({ [p.kind]: p.ref }, after)[0];
-  return f && "index" in f ? at(after.bodies.find((b) => b.name === f.body), f.index) : null;
+  if (p.ref?.role === undefined) return [];
+  return resolveInScene({ [p.kind]: p.ref }, after).flatMap((f) => ("index" in f ? at(after.bodies.find((b) => b.name === f.body), f.index) : []));
 }
 
 /** What `ref` (as view.fit takes it) names in the scene: refs.ts resolveRef on the scene's own data, so it finds what the

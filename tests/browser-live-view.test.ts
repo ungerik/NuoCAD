@@ -231,6 +231,26 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     })()`);
   }
 
+  /** Whether a pixel of the colour `is` says (of r, g and b) is drawn at each of `points`, within two pixels. */
+  async function drawnAt(page: Page, points: readonly (readonly [number, number])[], is: string, name: string): Promise<boolean[]> {
+    const png = await page.screenshot();
+    if (PICTURES) fs.writeFileSync(path.join(PICTURES, `${name}.png`), Buffer.from(png, "base64"));
+    return page.evaluate<boolean[]>(`(async () => {
+      const b = await createImageBitmap(await (await fetch("data:image/png;base64,${png}")).blob());
+      const c = new OffscreenCanvas(b.width, b.height).getContext("2d");
+      c.drawImage(b, 0, 0);
+      const k = b.width / innerWidth;
+      return ${JSON.stringify(points)}.map(([x, y]) => {
+        const d = c.getImageData(Math.round((x - 2) * k), Math.round((y - 2) * k), Math.ceil(5 * k), Math.ceil(5 * k)).data;
+        for (let i = 0; i < d.length; i += 4) {
+          const [r, g, b] = d.slice(i, i + 3);
+          if (${is}) return true;
+        }
+        return false;
+      });
+    })()`);
+  }
+
   /** The face of the plate every corner of which lies at z = `z`. */
   const faceAt = (s: Snapshot, z: number) => {
     const b = s.bodies[0]!, m = s.meshes[b.meshId]!;
@@ -541,6 +561,17 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(now.items[0]).toMatchObject({ index: faceAt(after, 12), ref: { step: top.step, role: top.role } });
   });
 
+  it("gives the model a ref a command takes as it stands", async () => {
+    const v = await open({ view: "top" });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(() => picked(v.page)).not.toBeNull();
+    const { ref } = (await picked(v.page))!.items[0]!;
+    // A command refuses a ref with a role and a number both (sketchplane.ts parseFaceRef).
+    expect((await v.page.evaluate<ModelContext>("window.context")).content[0]!.text).toContain(`{step: ${ref!.step}, role: ${ref!.role}}`);
+    await run(v, ["sketch.create", { plane: { face: ref } }], ["sketch.finish", {}]);
+  });
+
   it("tells the model nothing while nothing is picked", async () => {
     // A client adds whatever the view sends to the user's next message, so "0 picked" would be noise there.
     const v = await open({ view: "top" });
@@ -662,6 +693,26 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(await says((await preview(plane, "iso")).page)).toContain("empty");
     await run(plane, ["construct.plane.offset", { base: "XY", offset: 40 }]);
     expect(await says((await preview(plane, "iso")).page)).toBe("");
+  });
+
+  it("draws a large circle whole, though the only point of its sketch is the centre", async () => {
+    const design = designIn(new CadRuntime(kernel, solver));
+    await run(design, ["sketch.create", { plane: "XY" }], ["sketch.circle.center", { center: [0, 0], radius: 200 }], ["sketch.finish", {}]);
+    const v = await preview(design, "iso"), { min, max } = v.scene.bounds!;
+    expect([...min, ...max].map(Math.round)).toEqual([-200, -200, 0, 200, 200, 0]);
+    // The points nearest to the eye and farthest from it, and the two at the sides, all on the circle.
+    const at = [-45, 135, 45, 225].map((deg) => pixel(v.scene, [1, -1, 1], [200 * Math.cos((deg * Math.PI) / 180), 200 * Math.sin((deg * Math.PI) / 180), 0]));
+    // On the dark ground a finished sketch is nearly white, the grid a dark grey.
+    expect(await drawnAt(v.page, at, "Math.min(r, g, b) > 150", "circle")).toEqual([true, true, true, true]);
+  });
+
+  it("draws a construction plane far above a small design", async () => {
+    const design = plate();
+    await run(design, ["construct.plane.offset", { base: "XY", offset: 5000 }]);
+    const v = await preview(design, "top"), [a, , c] = v.scene.planes[0]!.quad;
+    // Beside the plate, a little inside the plane's corner; the plane is a pale orange on the blue-grey ground.
+    const corner = a.map((x, i) => c[i]! + (x - c[i]!) * 0.95) as unknown as V3;
+    expect(await drawnAt(v.page, [pixel(v.scene, [0, -1e-4, 1], corner)], "r > b + 5", "plane")).toEqual([true]);
   });
 
   it("picks what the user sees at the point: the nearest corner, no curve or edge a body covers there", async () => {
