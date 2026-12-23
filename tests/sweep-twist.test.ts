@@ -347,6 +347,29 @@ describe("solid.sweep with a twist", () => {
     no(ops, () => sweep({ twist: -112, operation: "cut", targets: ["Socket"] }), "make one of the two about 1% larger or smaller");
   }, 60_000);
 
+  it("refuses two such bars also when a round part takes up most of their profile, and when both are tools of a third", () => {
+    const { ops, up, sweep } = setup();
+    const drop = [line(ops, [[2, -4], [7, 0], [2, 4]]), () => ops.sketch.arcCenterPoint({ center: [-0.0385, 0], start: [2, 4], end: [2, -4] } as never, meta(ops, "254 deg of arc"))];
+    sketch(ops, "Drop", "XY", ...drop);
+    const teardrop = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Drop", path_sketch: "P", path: [up], ...params } as never, meta(ops, "a teardrop"));
+    must(teardrop({ twist: 224, name: "Drop" }));
+    no(ops, () => teardrop({ twist: -112, operation: "intersect", targets: ["Drop"] }), "make one of the two about 1% larger or smaller");
+    for (const [name, twist] of [["Right", 224], ["Left", -112]] as const) must(sweep({ twist, name }));
+    must(sweep({ name: "Plain" }));
+    must(ops.solid.combine({ target: "Plain", tools: ["Right", "Left"], operation: "join" } as never, meta(ops, "all three")));
+    expect(ops.getState().steps.at(-1)).toMatchObject({ status: "failed", error: expect.stringContaining("make one of the two about 1% larger or smaller") });
+  }, 60_000);
+
+  it("does not go by the size of a chip far from the twisted tool, which would take a minute", () => {
+    const { ops, sweep } = setup();
+    sketch(ops, "Base", "XY", square(ops, 30));
+    must(ops.solid.extrude({ distance: 40, name: "Block" } as never, meta(ops, "a block")));
+    sketch(ops, "Dot", "XY", square(ops, 0.025, 40));
+    must(ops.solid.extrude({ distance: 0.05, operation: "join", targets: ["Block"] } as never, meta(ops, "a chip beside it")));
+    must(sweep({ twist: 180, operation: "cut", targets: ["Block"] }));
+    near(volume(ops, "Block"), 3600 * 40 - 4000 + 0.05 ** 3, 1e-9);
+  }, 20_000);
+
   it("joins two shafts end to end that are threaded in opposite hands", () => {
     const ops = fresh();
     const half = (z: number, hand: string, name: string) => {
@@ -519,6 +542,11 @@ describe("twistMotion's paths in the kernel", () => {
   const frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
   const corners: [number, number][] = [[-2, -2], [2, -2], [2, 2], [-2, 2]];
   const outer = { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) };
+
+  it("refuses a path that runs back by 0.004 mm between two of the places it is looked at", () => {
+    const points: Vec3[] = [[0, 0, 0], [0, 0, 265.769140625], [0.0666666667, 0, 15.91328125], [0.2, 0, 250.432421875]];
+    expect(() => kernel.sweepPath({ frame, outer, holes: [] }, { pieces: [{ kind: "bezier", points, curveId: "b" }] }, "parallel", 0.1)).toThrow(/crosses itself/);
+  });
 
   it("refuses a path with a small loop between two far ends", () => {
     // It comes back to its own point at 0.5625 ± 0.035 of its parameter.

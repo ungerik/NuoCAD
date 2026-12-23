@@ -166,11 +166,16 @@ function carried(piece: SpacePiece, r: Vec3, a: number, b: number): Vec3 {
   return unit(add(q, t, -dot(q, t)));
 }
 
-/** The value of a span's quintic, given by the jets at its ends, at `x` in 0…1 of its width `h`. */
-function quinticAt(a: VecJet, b: VecJet, h: number, x: number): Vec3 {
+/** The Bézier poles of a span's quintic, given by the jets at its ends, `h` wide. */
+function quinticNet(a: VecJet, b: VecJet, h: number): Vec3[] {
   const p1 = add(a[0], a[1], h / 5), p4 = add(b[0], b[1], -h / 5);
   const p2 = add(add(scale(p1, 2), a[0], -1), a[2], (h * h) / 20), p3 = add(add(scale(p4, 2), b[0], -1), b[2], (h * h) / 20);
-  let q: Vec3[] = [a[0], p1, p2, p3, p4, b[0]];
+  return [a[0], p1, p2, p3, p4, b[0]];
+}
+
+/** The value of such a span's quintic at `x` in 0…1 of its width. */
+function quinticAt(a: VecJet, b: VecJet, h: number, x: number): Vec3 {
+  let q = quinticNet(a, b, h);
   while (q.length > 1) q = q.slice(0, -1).map((v, i) => add(scale(v, 1 - x), q[i + 1]!, x));
   return q[0]!;
 }
@@ -423,6 +428,34 @@ function outerHull(loop: ProfileLoop): Vec2[] {
   return widened(kept.map((i) => all[i]!), missed + (bulge > 1e-12 ? 1.1 * bulge : 0));
 }
 
+const choose = (n: number, k: number): number => { let c = 1; for (let i = 0; i < k; i++) c = (c * (n - i)) / (i + 1); return c; };
+/** What the i-th pole of a quintic and the j-th of a quartic add to the (i + j)-th of their product. */
+const PRODUCT = Array.from({ length: 6 }, (_, i) => Array.from({ length: 5 }, (_, j) => (choose(5, i) * choose(4, j)) / choose(9, i + j)));
+
+/** Whether every one of `corners` leaves the section's plane all along a span: its speed along the section's normal is a
+ *  polynomial, which is positive where all its Bézier coefficients are, halved until they tell. */
+function leavesItsPlane(a: State, b: State, h: number, normal: Vec3, corners: readonly Vec3[]): boolean {
+  const nets = [(s: State) => s.p, (s: State) => s.e[0], (s: State) => s.e[1], (s: State) => s.e[2]].map((of) => quinticNet(of(a), of(b), h)) as [Vec3[], Vec3[], Vec3[], Vec3[]];
+  const n = nets[1].map((x, i) => combine(x, nets[2][i]!, nets[3][i]!, normal));
+  // A corner's speed is the path's and so much of each axis's, and so is its part along the normal.
+  const along = nets.map((net) => {
+    const out = new Array<number>(10).fill(0);
+    for (let j = 0; j < 5; j++) { const d = scale(sub(net[j + 1]!, net[j]!), 5 / h); for (let i = 0; i < 6; i++) out[i + j]! += PRODUCT[i]![j]! * dot(n[i]!, d); }
+    return out;
+  }) as [number[], number[], number[], number[]];
+  const slow = 1e-9 * Math.max(len3(a.p[1]), len3(b.p[1]));
+  const positive = (c: readonly number[], depth: number): boolean => {
+    if (!(c[0]! > slow && c[9]! > slow)) return false;
+    if (c.every((x) => x > 0)) return true;
+    if (depth === 0) return false;
+    const low: number[] = [], high: number[] = [];
+    let q = [...c];
+    while (q.length) { low.push(q[0]!), high.unshift(q[q.length - 1]!); q = q.slice(0, -1).map((x, i) => (x + q[i + 1]!) / 2); }
+    return positive(low, depth - 1) && positive(high, depth - 1);
+  };
+  return corners.every((c) => positive(along[0].map((x, i) => x + c[0] * along[1][i]! + c[1] * along[2][i]! + c[2] * along[3][i]!), 12));
+}
+
 /** A hull (counter-clockwise) with every side moved out by `by`. */
 function widened(points: readonly Vec2[], by: number): Vec2[] {
   if (!(by > 0) || points.length < 3) return [...points];
@@ -454,9 +487,8 @@ export function twistCrosses(m: TwistMotion, frame: Frame, outer: ProfileLoop): 
   const around = outerHull(outer);
   const [corners, coarse] = [around, roundHull(around)].map((ps) => ps.map((p) => toStart(m, frame, p))) as [Vec3[], Vec3[]];
   const normal = sectionNormal(m, frame);
-  for (const s of m.pieces.flatMap((x) => x.states)) {
-    const n = normalAt(s, normal), slow = 1e-9 * len3(s.p[1]);
-    if (corners.some((c) => !(dot(n, speedAt(s, c)) > slow))) return "the sweep crosses itself: the path bends, or the twist turns, more tightly than the profile reaches from the path; use a smaller profile, a gentler bend or less twist";
+  for (const piece of m.pieces) for (let k = 0; k < piece.spans; k++) {
+    if (!leavesItsPlane(piece.states[k * STATIONS]!, piece.states[(k + 1) * STATIONS]!, 1 / piece.spans, normal, corners)) return "the sweep crosses itself: the path bends, or the twist turns, more tightly than the profile reaches from the path; use a smaller profile, a gentler bend or less twist";
   }
   const total = m.pieces.length, known = new Map<number, Slice>();
   // Places run 0…total, one a piece; past the end of a closed path they run on from its start.
