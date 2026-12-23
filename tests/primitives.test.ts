@@ -367,13 +367,25 @@ describe("a basic solid carried on", () => {
     };
     const volumes = (ops: PilotCadOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
     expectClose(volumes(cutWith([a], ["A"])), [1000 - PI * 10, 1000], 1e-6);
-    // More than it names, fewer, none that is a step, one twice, and one where it names none, which means every body.
-    for (const ops of [cutWith([a, b], ["A"]), cutWith([b, a], ["A"]), cutWith([], ["A"]), cutWith([null], ["A"]), cutWith([a, a], ["A", "B"]), cutWith([a])]) {
+    // One body under two names is no damage: an edit may name it by its old and its new one.
+    expectClose(volumes(cutWith([a, a], ["A", "C"])), [1000 - PI * 10, 1000], 1e-6);
+    // More than it names, fewer, none that is a step, and one where it names none, which means every body.
+    for (const ops of [cutWith([a, b], ["A"]), cutWith([b, a], ["A"]), cutWith([], ["A"]), cutWith([null], ["A"]), cutWith([a])]) {
       expectClose(volumes(ops), [1000, 1000], 1e-6);
-      expect(JSON.stringify(ops.getState().steps)).toMatch(/are not those it names \((A|A, B|none)\): the file is damaged/);
+      expect(JSON.stringify(ops.getState().steps)).toMatch(/are not those it names \((A|none)\): the file is damaged/);
       must(ops.amend(cut!, { targets: ["A"] }, meta(ops, "the target again")));
       expectClose(volumes(ops), [1000 - PI * 10, 1000], 1e-6);
     }
+  });
+
+  it("defines a parameter without a unit in a direction, as its preview does", () => {
+    const ops = fresh();
+    const params = { radius: 5, height: 20, axis: ["slope = 1", 1, 0], name: "Pin" };
+    const seen = must(ops.preview((m) => ops.execute("solid.cylinder", params, m)));
+    run(ops, "solid.cylinder", params);
+    expectClose(measured(ops, "Pin").bbox.max, kernel.measure(seen.bodies[0]!.body).bbox.max, 1e-9);
+    must(ops.parameters.change({ name: "slope", expression: "0" }, meta(ops, "along Y")));
+    expectClose(measured(ops, "Pin").bbox.max, [5, 20, 5], 1e-6);
   });
 
   it("publishes the least sizes it takes", () => {

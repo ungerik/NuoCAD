@@ -77,10 +77,10 @@ describe("CadRuntime", () => {
   });
 
   it("names a tube's bore and its outside apart, though their centres are the same", () => {
-    const walls = (make: (rt: CadRuntime) => void) => {
+    const walls = (make: (rt: CadRuntime) => void, which = 0) => {
       const rt = new CadRuntime(kernel, solver);
       make(rt);
-      const b = rt.snapshot().bodies[0]!;
+      const b = rt.snapshot().bodies[which]!;
       return { rt, of: (radius: number) => b.faces.find((f) => f.wall?.radius === radius)!.ref! };
     };
     const run = (rt: CadRuntime, call: OpCall) => {
@@ -97,7 +97,12 @@ describe("CadRuntime", () => {
       run(rt, { op: "sketch.finish", params: {} });
       run(rt, { op: "solid.extrude", params: { distance: 10 } });
     });
-    for (const { rt, of } of [cut, drawn]) {
+    // The second of two tubes one cut made: the step numbers its faces after the first one's.
+    const both = walls((rt) => {
+      for (const [name, z] of [["One", 0], ["Two", 50]] as const) run(rt, { op: "execute", id: "solid.cylinder", params: { radius: 10, height: 10, base: [0, 0, z], name } });
+      run(rt, { op: "execute", id: "solid.cylinder", params: { radius: 4, height: 100, operation: "cut" } });
+    }, 1);
+    for (const { rt, of } of [cut, drawn, both]) {
       expect(of(4).role).not.toBe(of(10).role);
       run(rt, { op: "execute", id: "solid.thread", params: { face: { step: of(4).step, role: of(4).role } } });
       expect(rt.ops.getState().threads).toMatchObject([{ internal: true }]);

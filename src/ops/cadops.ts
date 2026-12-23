@@ -3193,8 +3193,9 @@ export class PilotCadOps implements CadOps {
         // A parameter that already has this expression is only read (the plan's "How parameters live in the log"): the
         // same definition typed into a second box adds nothing.
         if (findParam((this.draft?.state ?? this.state).parameters, d.name)?.expression.trim() === d.expression.trim()) continue;
-        // A bare number takes the field's unit; an expression with its own unit keeps it (parameters.ts inferUnit).
-        const unit = d.kind === "angle" ? "deg" : d.kind === "length" ? "mm" : undefined;
+        // A bare number takes the field's unit, none for a direction or a count; an expression with its own unit keeps it
+        // (parameters.ts inferUnit).
+        const unit = d.kind === "angle" ? "deg" : d.kind === "length" ? "mm" : d.kind === "auto" ? undefined : "";
         const r = this.changeParameters("parameters.add", { name: d.name, expression: d.expression, ...(unit !== undefined ? { unit } : {}) }, next(`define ${d.name}`));
         if (!r.ok) return fail(badParams(who, at(d.pointer), `a definition the design can take (${r.error.context["reason"] ?? r.error.what})`, `${d.name} = ${d.expression}`));
         defined.push(d.name);
@@ -5328,8 +5329,10 @@ export class PilotCadOps implements CadOps {
       const called = made && typeof made.params["name"] === "string" ? made.params["name"] : String(fallback);
       const by = this.state.consumedBy.get(maker);
       const used = by !== undefined && this.folded.steps.find((x) => x.stepId === by)?.command !== "component.delete";
+      // The body an edit finds by that name: one of the design, or one a later step used up.
+      const other = (name: string) => ![undefined, maker].includes(this.bodyMaker(name));
       let shown = called;
-      while (!used && this.state.bodies.has(shown)) shown += GONE;
+      while (!used && other(shown)) shown += GONE;
       return shown;
     }
     return String(fallback);

@@ -160,6 +160,20 @@ describe("an amend that gives a body name another body has taken", () => {
     expect(names(ops, step)).toEqual({ targets: ["A"] });
   });
 
+  it("takes the body that has the name of a deleted one, though a later step used it up", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const a = cube(ops, "A", 0), b = cube(ops, "B", 30);
+    cube(ops, "D", 35);
+    const step = CUTS["solid.box"]!(ops);
+    must(ops.retract(a, meta(ops, "A goes")));
+    must(ops.amend(b, { name: "A" }, meta(ops, "B is A")));
+    must(ops.solid.combine({ target: "D", tools: ["A"], operation: "join" }, meta(ops, "A is used up")));
+    expect(names(ops, step)).toEqual({ targets: ["A (missing)"] });
+    must(ops.amend(step, { targets: ["A"] }, meta(ops, "the one there is"), { current_names: true }));
+    // The slot runs through the first half of what is one bar now: 5 mm of it are only the cube cut.
+    expectClose(bodies(ops)["D"]!.volume_mm3, 1500 - 5 * 4, 1e-9);
+  });
+
   it("a requirement takes the body that has the name of one deleted with its component", () => {
     const ops = new PilotCadOps(kernel, solver);
     cube(ops, "D", 60);

@@ -7636,14 +7636,14 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
   return { min, max };
 }
 
-/** Whether a file was damaged so that `step` records other target bodies than it names: a step for each name, the same one
- *  only for the same name. A step on a sketch may record the sketch's face's body and name none; a basic solid has no
- *  sketch. */
+/** Whether a file was damaged so that `step` records other target bodies than it names: a step for each name (one twice is
+ *  a body named by its old and its new name, which an edit may do). A step on a sketch may record the sketch's face's body
+ *  and name none; a basic solid has no sketch. */
 export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "decided">): boolean {
   const made = step.decided?.["targets"], names = step.params["targets"];
   if (!Array.isArray(made)) return false;
   if (made.some((m) => typeof m !== "string")) return true;
-  return Array.isArray(names) && names.length ? made.length !== names.length || new Set(made).size !== new Set(names).size : isPrimitive(step.command);
+  return Array.isArray(names) && names.length ? made.length !== names.length : isPrimitive(step.command);
 }
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
@@ -7652,10 +7652,12 @@ export const MESH_TOLERANCE = 0.01;
  *  which nothing can stop, and `2 m` is on the way to `2 mm` being typed. */
 const MESH_SHARE = 1 / 20000;
 
-/** Of the faces a step named, the one that is `same` as face `index` of the body. Two can share a centre (the walls of a
- *  tube, a disc level with the ring around it): then it is the one the step numbered so. */
-export function namedFace<F extends { readonly index: number }>(faces: readonly F[] | undefined, index: number, same: (f: F) => boolean): F | undefined {
-  return faces?.find((f) => f.index === index && same(f)) ?? faces?.find(same);
+/** Of the faces a step named on a body, the one that is `same` as face `index` of it. Two can share a centre (the walls of
+ *  a tube, a disc level with the ring around it): then it is the one in that place, as a step lists a body's faces in the
+ *  body's order (their numbers run on over all the bodies it changed). */
+export function namedFace<F>(faces: readonly F[] | undefined, index: number, same: (f: F) => boolean): F | undefined {
+  const own = faces?.[index];
+  return own && same(own) ? own : faces?.find(same);
 }
 
 /** Whether two faces are the same face of a body as a step's topology names it: at the same centre, with the same normal
