@@ -380,7 +380,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     the refusal of a path that bends tighter than the profile reaches from it (`tooTight`): main's lands such a sweep,
     a solid that crosses itself (a disc of radius 1 round a bend of radius 0.5 measures closed, at π²/4).
   - No dialogs yet for revolve, loft and the surface sweep and loft (main's Sweep dialog is `solid.sweep`'s).
-  - Not ported, refused by name: twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
+  - Not ported, refused by name (`solid.sweep` has its twist since 2026-12-23): twist, rails and `rail_fit` (MakePipeShell's auxiliary-spine modes), a body's edges as
     a sweep path, path curves of several sketches, a body face as a profile or section, `tip: tangent`, centerline,
     connectors, `leave`, continuity above g0 and crown (a fitted loft), `sampled_ends`, angle and scale expressions,
     construction axes, cone or torus face axes, `new_component`, `keep_removed`.
@@ -502,10 +502,37 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sends any direction), upstream's automatic switching between New Body and Join while the dialog is open, Tangent
   Chain, and double-clicking a curve to pick its whole chain. A path of model edges
   (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
-  (`face`), `twist`, `scale`, guide rails and `whole_curves`. A section drawn slanted to its
+  (`face`), `scale`, guide rails and `whole_curves`. A section drawn slanted to its
   path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
   assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
   only for a path that runs partly along the direction.
+- **Done 2026-12-23: `twist` on `solid.sweep`** (`src/kernel/twist.ts`), with the dialog's Twist field. **Left:**
+  - A twist along a path with corners is refused (but for `orientation: "parallel"`); upstream mitres the twisted walls at
+    the corner. It needs each wall carried on to the mitre plane and cut there. A round profile about the path, which no
+    twist changes, is refused there as well.
+  - With a direction as `orientation`, a twisted sweep follows upstream (the section stays square to the path), and the
+    untwisted one OCCT's binormal mode (above). Along a path that runs partly along the direction, putting on even a tiny
+    twist therefore changes the shape: a section swept along one Bézier curve measured 1677 mm³ without and 2100 with it.
+    Building the untwisted sweep with the twist's walls would settle both.
+  - Two bodies twisted about one axis by the same angle, in the same or in opposite hands (a knurl): OCCT returns a wrong
+    solid without an error, at every fuzzy value tried. It is found (`src/kernel/booleanCheck.ts`) and refused; one body
+    about 1% larger, or 0.05 mm to the side, works. The same goes for a bar and the same bar twisted by less than about
+    half a degree. The check asks the kernel's own point search wherever
+    the triangles of the result and its operands disagree, and usually takes under two seconds. A result it lets pass is
+    off by less than about 0.1% of a body, or only by slivers thinner than 0.003 mm; of a body some thousand times as long as
+    thick, few lines meet a short stretch, and a loss of a few percent can pass. Such slivers are 2% of a strip 0.02 mm
+    thick. A body thinner than about 0.006 mm is refused for that reason.
+    The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
+    for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
+    added up over the pieces of a path).
+  - Round a closed path the profile has to come back side for side, as upstream's `closing_offset` has it: a square with one
+    side drawn in two pieces is refused at a quarter turn.
+  - A sweep without a twist whose path runs into itself makes a solid that counts the crossing twice. With a twist it is
+    refused (`twistCrosses`), which would do for every sweep if it could carry a section round a mitre.
+  - A path that starts in the profile's plane and comes back through it at the profile: the twisted sweep takes the
+    profile for the section at the start, beside the path, as upstream's `at_path_start` does; the untwisted one takes it
+    where the path meets it.
+  - `measure` of a plain sweep round a single circle takes about 9 s (not the twisted one's); not looked into.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
@@ -750,10 +777,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `t2med_pan_head_screw` (T3, the shank from the head) and `t2med_table` (T3, the legs from the top's length). No
     case turns an angled plane: the one record that does, `t_pipe_fitting_cylinder_radius_f90_rev`, is dropped in
     `selection.md` with the reason, so `tests/construct-plane.test.ts` holds that command alone.
-  - **P3 twist on `solid.sweep`** (upstream's `twist?`, in "a face profile, a path of body edges, twist, scale,
-    guide rails" not ported): CadQuery's `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records.
-    Lands with: one `twisted_drill` original, `twisted_drill_circle_radius_f130` (T1) and
-    `t2med_twisted_drill` (T3, the twist from the depth).
+  - **Twist on `solid.sweep`: ported 2026-12-23, its BenchCAD cases wait for a decision on file size.** CadQuery's
+    `twistExtrude`, **every part of `twisted_drill` (156)**; 6 edit records. All six are over the corpus's 200 kB: the STEP
+    files of `twisted_drill_circle_radius_f130` (T1) are 336 kB and those of `t2med_twisted_drill` (T3, the twist from the
+    depth) 258 kB. NuoCAD built and edited both on 2026-12-23: volume within 5e-6 and area within 1e-5 of BenchCAD's
+    files, and all of the corpus's case tests passed. They took most of a minute each on a busy machine, so they belong to
+    the optional set. **Owner:** accept up to 500 kB for this family, as for screw threads (2026-12-22), or leave them out.
   - **P3 `solid.mirror`** (step K2 of the extensions plan; **ported 2026-12-22, with its BenchCAD
     record**): only 3 edit records (T2 "Mirror the entire
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which
@@ -929,7 +958,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Align a body | `solid.align`, `Align` (feature) | 2 | — (BenchCAD's 115 whole-part edits need `solid.move`, ported 2026-12-22) | — |
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
-| Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
 | Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | Compare two designs | `inspect.compare` | 1 | none blocked; next after `solid.chamfer` and `solid.move`, both ported (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |

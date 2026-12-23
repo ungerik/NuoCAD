@@ -144,30 +144,37 @@ export function sectionPolygon(curves: readonly SectionCurve[]): Vec2[] {
   });
 }
 
+/** A value of a motion at a knot with its first and second derivative. */
+export type Jet = readonly [value: number, first: number, second: number];
+
+/** The poles of the quintic B-spline that has `jets` at `knots`, three times each inside and six times at the ends. */
+export function quinticPoles(knots: readonly number[], jets: readonly Jet[]): number[] {
+  const n = knots.length - 1;
+  const flat = knots.flatMap((k, i) => Array.from({ length: i === 0 || i === n ? 6 : 3 }, () => k));
+  // Each span as a quintic Bézier that has f, f' and f'' at both of its ends; read as one B-spline by blossoming.
+  const spans = knots.slice(0, -1).map((a, i) => {
+    const h = knots[i + 1]! - a, A = jets[i]!, B = jets[i + 1]!;
+    const c1 = A[0] + (A[1] * h) / 5, c4 = B[0] - (B[1] * h) / 5;
+    return [A[0], c1, 2 * c1 - A[0] + (A[2] * h * h) / 20, 2 * c4 - B[0] + (B[2] * h * h) / 20, c4, B[0]];
+  });
+  return Array.from({ length: flat.length - 6 }, (_, i) => {
+    const us = flat.slice(i + 1, i + 6);
+    let span = 0;
+    while (span < n - 1 && !(us[2]! <= knots[span + 1]!)) span++;
+    const a = knots[span]!, b = knots[span + 1]!;
+    let p = spans[span]!;
+    for (const u of us) p = p.slice(0, -1).map((v, j) => v + ((p[j + 1]! - v) * (u - a)) / (b - a));
+    return p[0]!;
+  });
+}
+
 /** The motion from turn angle `t0` to `t1` (radians), `t0 < t1`. Always two spans or more: by its inner knots the kernel
  *  tells a screw wall from other surfaces when it measures a body. */
 export function screwMotion(t0: number, t1: number): ScrewMotion {
   const n = Math.max(2, Math.ceil(((t1 - t0) / TAU) * SPANS_PER_TURN - 1e-9));
   const knots = Array.from({ length: n + 1 }, (_, i) => (i === n ? t1 : t0 + ((t1 - t0) * i) / n));
   const mults = knots.map((_, i) => (i === 0 || i === n ? 6 : 3));
-  const flat = knots.flatMap((k, i) => Array.from({ length: mults[i]! }, () => k));
-  // Each span as a quintic Bézier that has f, f' and f'' at both of its ends; read as one B-spline by blossoming.
-  const poles = (f: (t: number) => readonly [number, number, number]): number[] => {
-    const spans = knots.slice(0, -1).map((a, i) => {
-      const h = knots[i + 1]! - a, A = f(a), B = f(knots[i + 1]!);
-      const c1 = A[0] + (A[1] * h) / 5, c4 = B[0] - (B[1] * h) / 5;
-      return [A[0], c1, 2 * c1 - A[0] + (A[2] * h * h) / 20, 2 * c4 - B[0] + (B[2] * h * h) / 20, c4, B[0]];
-    });
-    return Array.from({ length: flat.length - 6 }, (_, i) => {
-      const us = flat.slice(i + 1, i + 6);
-      let span = 0;
-      while (span < n - 1 && !(us[2]! <= knots[span + 1]!)) span++;
-      const a = knots[span]!, b = knots[span + 1]!;
-      let p = spans[span]!;
-      for (const u of us) p = p.slice(0, -1).map((v, j) => v + ((p[j + 1]! - v) * (u - a)) / (b - a));
-      return p[0]!;
-    });
-  };
+  const poles = (f: (t: number) => Jet): number[] => quinticPoles(knots, knots.map(f));
   return {
     cos: poles((t) => [Math.cos(t), -Math.sin(t), -Math.cos(t)]),
     sin: poles((t) => [Math.sin(t), Math.cos(t), -Math.sin(t)]),

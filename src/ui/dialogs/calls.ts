@@ -8,6 +8,7 @@ import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
+import { MAX_TWIST_DEG } from "../../kernel/twist";
 import { unported } from "../unported";
 
 /** A recorded value as its field shows it (an Edit dialog's text): a number with its unit, an expression as typed, else
@@ -229,7 +230,8 @@ export function pipeCall(d: Extract<Dialog, { kind: "pipe" }>): OpCall | string 
 
 /** The Sweep dialog's call (upstream dialogs.rs:10906-10956, dialogs_sweep.rs:338-348): the profiles as Extrude sends
  *  them, the path's curves (those of the first curve's sketch by id, others as {sketch, curve}), Orientation (Turn with
- *  Path sends none, Keep as Drawn "parallel", Follow Direction its vector), Operation and Target Bodies. */
+ *  Path sends none, Keep as Drawn "parallel", Follow Direction its vector), Twist (none while empty or 0), Operation and
+ *  Target Bodies. */
 export function sweepCall(d: Extract<Dialog, { kind: "sweep" }>): OpCall | string {
   if (!d.sketch || (!d.profiles.length && !(d.editing && d.all))) return "select profiles first: click closed regions of a sketch";
   if (!d.path.length) return "select the path first: click curves of a sketch (Path)";
@@ -237,10 +239,12 @@ export function sweepCall(d: Extract<Dialog, { kind: "sweep" }>): OpCall | strin
   const path = d.path.map((x) => (x.sketch === home ? x.curve : { sketch: x.sketch, curve: x.curve }));
   if (d.orientation === "direction" && !d.direction) return `Follow Direction needs a direction, which the dialog cannot pick yet ${unported().option}: use Turn with Path or Keep as Drawn`;
   const orientation = d.orientation === "parallel" ? "parallel" : d.orientation === "direction" ? [...d.direction!] : undefined;
-  const params: Record<string, unknown> = { path_sketch: home, path, ...(orientation !== undefined ? { orientation } : {}), ...operationParams(d) };
+  const twist = valueOrExpr(d.twist ?? "", parseAngle);
+  if (typeof twist === "number" && Math.abs(twist) > MAX_TWIST_DEG) return `Twist must be within four turns (${MAX_TWIST_DEG} deg) either way`;
+  const params: Record<string, unknown> = { path_sketch: home, path, ...(orientation !== undefined ? { orientation } : {}), ...(twist ? { twist } : {}), ...operationParams(d) };
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
   const profiles = d.editing && d.all ? "all" : asDefault ? undefined : profilePicks(d.profiles);
-  if (d.editing) return { op: "amend", stepId: d.editing, params: { orientation: null, operation: null, targets: null, sketch: d.sketch, ...params, profiles: profiles ?? null } };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { orientation: null, twist: null, operation: null, targets: null, sketch: d.sketch, ...params, profiles: profiles ?? null } };
   return { op: "execute", id: "solid.sweep", params: { sketch: d.sketch, ...params, ...(profiles !== undefined ? { profiles } : {}) } };
 }
 

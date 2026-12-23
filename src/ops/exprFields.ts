@@ -28,6 +28,7 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.hole": { diameter: "length", head_gap: "length", depth: "length", tip_angle: "angle", cb_diameter: "length", cb_depth: "length", cs_diameter: "length", cs_angle: "angle", head_clearance: "length", thread_depth: "length" },
   "solid.move": { translate: "length", origin: "length", angle: "angle" },
   "solid.coil": { diameter: "length", section_size: "length", revolutions: "unitless", height: "length", pitch: "length", start_angle: "angle" },
+  "solid.sweep": { twist: "angle" },
   "solid.thread": { length: "length", offset: "length" },
   "solid.box": { length: "length", width: "length", height: "length", corner: "length", center: "length" },
   "solid.cylinder": { radius: "length", diameter: "length", height: "length", base: "length", axis: (p) => (typeof p["axis"] === "string" ? null : "unitless") },

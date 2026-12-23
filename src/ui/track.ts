@@ -9,13 +9,13 @@
 
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { CHAMFER_TYPES } from "./dialogs/calls";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
 import { axisNow, axisText, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
-import { MAX_EXPRESSION_BYTES } from "../ops/parameters";
 import { isPrimitive } from "../ops/primitives";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
@@ -141,7 +141,7 @@ export function dialogFields(d: Dialog): [string, string][] {
       const path: [string, string] = ["Path", d.path.map((x) => x.curve).join(", ") || "none"];
       if (d.kind === "pipe") return [path, ["Diameter", d.diameter], ["Type", d.hollow ? "Hollow" : "Solid"], ...(d.hollow ? ([["Wall", d.wall]] as [string, string][]) : []), ...op];
       const orientation = d.orientation === "parallel" ? "Keep as Drawn" : d.orientation === "direction" ? "Follow Direction" : "Turn with Path";
-      return [["Profiles", d.all ? "All profiles" : String(d.profiles.length)], path, ["Orientation", orientation], ...op];
+      return [["Profiles", d.all ? "All profiles" : String(d.profiles.length)], path, ["Orientation", orientation], ...(d.twist?.trim() ? ([["Twist", d.twist]] as [string, string][]) : []), ...op];
     }
     case "sketchPattern":
       return d.command === "sketch.pattern.circular"
@@ -421,6 +421,7 @@ function dialogShapeOk(d: unknown): boolean {
       return (d["sketch"] === null || str(d["sketch"])) && list(d["profiles"]) && (d["defaults"] === undefined || list(d["defaults"])) && (d["all"] === undefined || d["all"] === true)
         && pathPicksOk(d["path"]) && (d["pickPath"] === undefined || typeof d["pickPath"] === "boolean")
         && (d["orientation"] === "perpendicular" || d["orientation"] === "parallel" || d["orientation"] === "direction") && (d["direction"] === undefined || v3(d["direction"]))
+        && (d["twist"] === undefined || (str(d["twist"]) && (d["twist"] as string).length <= MAX_EXPRESSION_BYTES))
         && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "extrude":
       return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])

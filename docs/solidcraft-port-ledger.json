@@ -4875,7 +4875,7 @@
       "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: sketch profiles (extrude picks) along path_sketch curves, 3D wires and {sketch, curve} entries of other sketches; orientation perpendicular, parallel or a direction; new/join/cut/intersect. Not ported yet: face, path_body/path_edges, twist, scale, rails, whole_curves, keep_removed, new_component (NOT_PORTED_KEYS); b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a profile or path sketch of another component is read where the placements put it (upstream profile_with_transform, path_with_frame), the two A2 refusals gone; a sweep made below the profile's component and its own common parent records profile_frame (constructor_profile_sketch) and reads the profile and every path sketch through it while all share that common component, else each live (ReadFrames over sweep_readers; no rails, so always eligible); named targets in other components need no body in the sweep's own; tests/cross-component-frames.test.ts"
+      "notes": "b01cd9515700: sketch profiles (extrude picks) along path_sketch curves, 3D wires and {sketch, curve} entries of other sketches; orientation perpendicular, parallel or a direction; new/join/cut/intersect. Not ported yet: face, path_body/path_edges, twist, scale, rails, whole_curves, keep_removed, new_component (NOT_PORTED_KEYS); b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a profile or path sketch of another component is read where the placements put it (upstream profile_with_transform, path_with_frame), the two A2 refusals gone; a sweep made below the profile's component and its own common parent records profile_frame (constructor_profile_sketch) and reads the profile and every path sketch through it while all share that common component, else each live (ReadFrames over sweep_readers; no rails, so always eligible); named targets in other components need no body in the sweep's own; tests/cross-component-frames.test.ts; b01cd9515700: 2026-12-23: twist ported (an angle or expression within 1440 deg, even over the path length, right-handed about the way the path leaves the profile, before the orientation; supersedes twist in the list above), and in the Sweep dialog. Differs: refused along a path with corners unless orientation is parallel, and over 800 walls times turns (400 with holes, several profiles or a boolean). Tests: tests/sweep-twist.test.ts, session sweep-twist"
     },
     {
       "id": "solid.tab_slot",
@@ -6652,10 +6652,10 @@
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
       "target": "src/ops/replay.ts#solid.sweep",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: each profile swept by GeometryKernel.sweepPath along the resolved SpacePath from the end nearest the first profile centroid (path_points/path_segments_at), a closed one-plane path split at the profile (from_profile_on_closed_path), profiles fused; roles start, end, side:<curve> (ProfileRoles::swept)"
+      "notes": "b01cd9515700: each profile swept by GeometryKernel.sweepPath along the resolved SpacePath from the end nearest the first profile centroid (path_points/path_segments_at), a closed one-plane path split at the profile (from_profile_on_closed_path), profiles fused; roles start, end, side:<curve> (ProfileRoles::swept); b01cd9515700: 2026-12-23: twist: src/kernel/twist.ts, a quintic B-spline of the motion and one wall per section curve and path piece, sewn and checked by volume; the roles are those of the sweep without the twist"
     },
     {
       "id": "TabSlot",

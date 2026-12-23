@@ -131,7 +131,7 @@ describe("solid.sweep", () => {
     const d = disc(ops);
     const straight = path(ops);
     const call = (extra: Record<string, unknown>) => ops.solid.sweep({ sketch: d.id, path_sketch: straight.id, path: straight.curves, ...extra } as never, meta(ops, "refused"));
-    expect(refusal(call({ twist: 90 }))).toMatch(/twist/);
+    expect(refusal(call({ scale: 0.5 }))).toMatch(/scale/);
     expect(refusal(call({ rails: [] }))).toMatch(/rails/);
     expect(refusal(call({ path_body: "Body1" }))).toMatch(/path_body/);
     expect(refusal(call({ scale: 2 }))).toMatch(/scale must be absent/);

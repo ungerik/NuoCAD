@@ -83,6 +83,7 @@ import { DEFAULT_CONVERT_TOLERANCE, importMeshFile, MESH_UNITS, MeshReadError, m
 import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
+import { twistWallsError } from "../kernel/twist.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
 import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnError, turnOf } from "./primitives.js";
 import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
@@ -4926,8 +4927,9 @@ export class Replayer {
    * picks them) swept along `path`, curves of `path_sketch` or `{sketch, curve}` of other sketches, chained end to end
    * from the end nearest the first profile's centroid. The profile is swept where it lies: one drawn part way along the
    * path passes through the body where it is, and a closed path of one plane starts where the profile crosses it
-   * (from_profile_on_closed_path). `orientation`: perpendicular (default), parallel, or a direction [x, y, z]. Faces as an
-   * extrude's: `start`, `end` and `side:<curve>`.
+   * (from_profile_on_closed_path). `orientation`: perpendicular (default), parallel, or a direction [x, y, z]. `twist`:
+   * degrees the profile turns about the path over its length. Faces as an extrude's: `start`, `end` and `side:<curve>`,
+   * the same with a twist as without, but for a wall for each piece of the path where the plain sweep has one over several.
    */
   private sweep(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
@@ -4971,6 +4973,7 @@ export class Replayer {
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return failed(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
     const orientation = sweepOrientationOf(p["orientation"]);
     if (typeof orientation === "string" && orientation !== "perpendicular" && orientation !== "parallel") return failed(orientation);
+    const twist = typeof p["twist"] === "number" ? p["twist"] : 0;
     const curves: PathCurve[] = [];
     for (const e of followed) {
       const sk = used.get(typeof e === "string" ? pathSketch : e.sketch)!;
@@ -4981,7 +4984,7 @@ export class Replayer {
     }
     const recorded = step.decided?.["profiles"] ?? p["profiles"];
     const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component), ...framesKey(frames(sk.component), worldBack)]);
-    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey];
+    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey, ...(twist ? [twist] : [])];
     const tool = (): { body: Body; topology: Topology } => {
       const profiles = selectProfiles(target.model, recorded);
       if (!profiles.length) throw new RangeError(`sketch ${target.stepId} has no profile to sweep`);
@@ -4992,9 +4995,13 @@ export class Replayer {
       // as listed); a 3D wire's path is followed as chained.
       const onePlane = used.size === 1 && curves.every((c) => !c.wire);
       const pieces = onePlane ? fromProfileOnClosedPath(chained, profileFrame, start) : chained;
-      const swept = profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation));
+      const tooMany = twistWallsError(profiles.flatMap((prof) => [prof.outer, ...prof.holes].map((l) => sectionCurves(l).length)), pieces.length, twist, operation);
+      if (tooMany) throw new RangeError(tooMany);
+      const sweep = (turn: number) => profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation, turn));
+      const swept = sweep(twist);
       if (swept.length === 1) return swept[0]!;
-      const [first, ...rest] = swept.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
+      const roled = (xs: typeof swept): RoledBody[] => xs.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
+      const [first, ...rest] = twist ? keepNames(this.kernel, roled(swept), () => roled(sweep(0))) : roled(swept);
       const joined = this.kernel.boolean("join", first!, rest);
       if (!joined.body) throw new RangeError("the swept profiles leave no body");
       return { body: joined.body, topology: joined.topology };
@@ -7006,6 +7013,28 @@ function rolesOf(t: Topology): string[] {
   const out: string[] = [];
   for (const f of t.faces) out[f.index] = f.role;
   return out;
+}
+
+/** The faces of several swept profiles, `twisted`, renamed as their join names them without the twist: it numbers faces of
+ *  one name by where they lie, and a twist carries the far ends and the walls round the path, where they change places.
+ *  `plain` are the same profiles without the twist. */
+function keepNames(kernel: GeometryKernel, twisted: readonly RoledBody[], plain: () => readonly RoledBody[]): RoledBody[] {
+  const tag = (k: number, role: string) => `${k} ${role} `;
+  const names = new Map<string, string>();
+  try {
+    // Joined twice, so that each face tells both whose it was and what it is called; touching profiles' ends become one.
+    const parts = plain(), join = ([first, ...rest]: readonly RoledBody[]) => kernel.boolean("join", first!, rest).topology.faces;
+    const called = new Map(join(parts).map((f) => [f.index, f.role]));
+    for (const f of join(parts.map((p, k) => ({ ...p, faceRoles: p.faceRoles.map((r) => tag(k, r)) })))) names.set(f.role, called.get(f.index)!);
+  } catch (e) {
+    // The profiles sweep only with the twist: there are no names to keep.
+    if (!(e instanceof KernelFailure)) throw e;
+  }
+  // A face the untwisted join has none for (touching profiles' flat walls are one there) gets a number of its own, by its
+  // profile's place: the join would number it by where it lies.
+  const used = new Set(names.values());
+  const own = (role: string) => { let name = role; for (let n = 2; used.has(name); n++) name = `${role}#${n}`; used.add(name); return name; };
+  return twisted.map((p, k) => ({ ...p, faceRoles: p.faceRoles.map((r) => names.get(tag(k, r)) ?? own(r)) }));
 }
 
 function piecesWarning(name: string, pieces: number): string {

@@ -33661,13 +33661,15 @@
         "path_sketch + path (curve ids of path_sketch, planar curves and 3D wires alike, or {sketch, curve} for a curve of another sketch; a bare string is one curve), chained end to end from the end nearest the first profile's centroid as upstream path_points / path_segments_at",
         "a closed path of one sketch's planar curves starts where the profile's plane crosses it (upstream from_profile_on_closed_path)",
         "orientation: perpendicular (default) | parallel (any case) | a direction [x, y, z], {x, y, z} or {direction: [x, y, z]}",
+        "twist: degrees within four turns (1440) either way, or an expression over the design's parameters (`turn * 2`): the profile turns about the path evenly over its length, right-handed about the way the path leaves the profile, before the orientation's own turn; the faces keep the names they have without it, except that a flat side which runs over several path curves as one face becomes one face for each (side:l1, side:l1#2); an amend with null takes it off",
         "operation: new|join|cut|intersect, targets, name (as solid.extrude)",
         "a Break or Trim of a path curve after the sweep: the sweep follows every piece"
       ],
       "rejectedModes": [
         "face / face_body (a body face as the profile)",
         "path_body / path_edges (a path of body edges)",
-        "twist, scale (twist and end scale along the path)",
+        "scale (an end scale)",
+        "a twist along a path with corners (unless orientation is parallel), of a circle about the path too: round the corner with a tangent arc; one along a closed path that does not bring the profile back onto itself; one so tight that the sweep crosses itself; more than 800 walls times turns, or 400 with holes, of several profiles, or joined to, cut from or intersected with a body (OCCT's boolean cannot be stopped once it runs)",
         "rails / rail_fit (guide rails)",
         "whole_curves (face merging along one spline: NuoCAD keeps a wall per profile piece)",
         "keep_removed",
@@ -33859,6 +33861,23 @@
             ],
             "default": "perpendicular",
             "description": "perpendicular: the profile turns with the path; parallel: it keeps its plane (refused where the path comes within 5 deg of that plane); a non-zero world direction it keeps pointing at (refused along the path itself)"
+          },
+          "twist": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1440,
+                "maximum": 1440
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "degrees the profile turns about the path from its start to its end, evenly over its length: right-handed about the way the path runs (going up, counter-clockwise seen from above), at most four turns either way; default no twist. Round a closed path the profile must come back onto itself (a square: multiples of 90). To intersect two bodies twisted in opposite hands (a knurl), make one about 1% larger or shift it a little sideways"
           },
           "operation": {
             "enum": [

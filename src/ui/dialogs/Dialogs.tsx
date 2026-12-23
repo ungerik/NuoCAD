@@ -698,6 +698,8 @@ function SweepDialog({ d }: { d: Extract<Dialog, { kind: "sweep" }> }) {
           </option>
         )}
       </select>
+      <span className="lbl">Twist</span>
+      <Input unstyled numeric type="text" aria-label="Twist" value={d.twist ?? ""} placeholder="0 deg" title="how far the profile turns about the path from its start to its end: right-handed about the way the path runs, at most four turns (1440 deg) either way" onChange={(e) => s.patchDialog({ twist: e.target.value })} onFocus={(e) => e.target.select()} />
       <OperationRows d={d} what="sweep" />
     </Frame>
   );

@@ -803,6 +803,7 @@ export async function editFeature(step: string): Promise<void> {
       path,
       orientation: direction ? "direction" : o === "parallel" ? "parallel" : "perpendicular",
       ...(direction ? { direction } : {}),
+      twist: fieldText(p["twist"], "deg"),
       ...operation,
       ...targets,
       editing: step,
