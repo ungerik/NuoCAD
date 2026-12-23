@@ -2422,7 +2422,8 @@ export class ReplicadKernel implements GeometryKernel {
         : solid.kind === "sphere" ? new o.BRepPrimAPI_MakeSphere(axes, solid.radius)
         : new o.BRepPrimAPI_MakeTorus(axes, solid.major, solid.minor),
       );
-      shape = cast(maker.Shape() as never) as unknown as Shape3D;
+      // cast makes a handle of its own: the one Shape() returns is freed here (as in prismOf).
+      shape = cast(keep(maker.Shape() as { delete(): void }) as never) as unknown as Shape3D;
       if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) throw new KernelFailure(solid.kind, "the kernel did not build a valid solid", summary);
       return { body: { __brand: "Body", shape } as ReplicadBody, topology: primitiveTopology(shape, solid, frame) };
     } catch (e) {

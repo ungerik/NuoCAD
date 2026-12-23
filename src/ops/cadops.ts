@@ -32,7 +32,7 @@ import { withStepHeader } from "./step.js";
 import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
-import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, isRefPath, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedRequirement, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, OPEN_BODY, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchLink, type SketchModel } from "../sketch/model.js";
@@ -1230,6 +1230,8 @@ export class PilotCadOps implements CadOps {
   /** The log's fold as stored, while a call runs (mutate): `folded` is then its evaluated view, so a call's checks of
    *  other steps read numbers where the log holds expressions. Null outside a call. */
   private rawFolded: Folded | null = null;
+  /** The step being amended by its bodies' current names (withBodyNames): the view of the log shows it under them. */
+  private namedNow: string | null = null;
   /** The change the entries appended now belong to (a batch, an extension step), tagged on each entry (EntryMeta.unit). */
   private unit: string | null = null;
   /** The extension step and local name the op appended now is generated for (an extension step's build). */
@@ -3093,8 +3095,13 @@ export class PilotCadOps implements CadOps {
   }
 
   /** `f` with each hand-written tool's expressions as the numbers they come to (an expression that does not evaluate is
-   *  left as its text: its step fails in replay), so a call's checks of other steps read numbers. */
+   *  left as its text: its step fails in replay), so a call's checks of other steps read numbers; a step amended by its
+   *  bodies' current names shows those. */
   private evaluatedView(f: Folded): Folded {
+    if (this.namedNow !== null) {
+      const show = <S extends FoldedStep | FoldedRequirement>(s: S): S => (s.stepId === this.namedNow ? this.withNamesNow(s) : s);
+      f = { ...f, steps: f.steps.map(show), ...(f.requirements ? { requirements: f.requirements.map(show) } : {}) };
+    }
     let lookup: Lookup | undefined;
     let changed = false;
     const steps = f.steps.map((s) => {
@@ -3127,18 +3134,21 @@ export class PilotCadOps implements CadOps {
     if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
     const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
     const defs = this.draft ? [] : typed;
-    // A preview's other values that read a name the call defines read its expression, in the unit the parameter would take.
-    const inline = (text: string): string =>
-      renameReferences(text, (name) => {
-        const d = typed.find((x) => x.name === name);
-        if (!d) return null;
-        const r = evaluate(d.expression, this.paramLookup()), unit = d.kind === "angle" ? "deg" : "mm";
-        return r.ok && kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length") ? `((${d.expression}) * 1 ${unit})` : `(${d.expression})`;
-      });
+    // A preview adds no parameter: a value that reads a name the call defines reads that name's expression, in the unit the
+    // parameter would take. Definitions land in their order, so one reads those before it (`len = 10`, `wide = len / 2`).
+    const shown = new Map<string, string>();
+    const inline = (text: string): string => renameReferences(text, (name) => shown.get(name) ?? null);
+    const previewed = this.draft ? typed.map((d) => {
+      const expression = inline(d.expression);
+      const r = evaluate(expression, this.paramLookup()), unit = d.kind === "angle" ? "deg" : "mm";
+      const bare = r.ok && kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length");
+      if (!shown.has(d.name)) shown.set(d.name, bare ? `((${expression}) * 1 ${unit})` : `(${expression})`);
+      return { pointer: d.pointer, value: `${d.name} = ${expression}` };
+    }) : [];
     const go = (m: Meta): Result<OpResult> => {
       const named =
         defs.length ? replaceAt(p, defs.map((d) => ({ pointer: d.pointer, value: d.name })))
-        : typed.length ? replaceAt(p, fields.filter((f) => definition(f.text) === null).map((f) => ({ pointer: f.pointer, value: inline(f.text) })))
+        : previewed.length ? replaceAt(p, [...previewed, ...fields.filter((f) => definition(f.text) === null).map((f) => ({ pointer: f.pointer, value: inline(f.text) }))])
         : p;
       const lookup = this.paramLookup();
       const texts: { pointer: string; text: string; value: number }[] = [];
@@ -5275,20 +5285,23 @@ export class PilotCadOps implements CadOps {
    *  shows is one it holds and any other is read afresh; else against the names it recorded, and the result says which
    *  of them another body has now. */
   private withBodyNames(stepId: string, params: Record<string, unknown>, current: boolean, run: () => Result<OpResult>): Result<OpResult> {
-    const was = this.folded, step = was.steps.find((s) => s.stepId === stepId);
+    const step = this.folded.steps.find((s) => s.stepId === stepId) ?? this.folded.requirements?.find((s) => s.stepId === stepId);
     if (!step || params === null || typeof params !== "object" || !BODY_KEYS.some((k) => k in params)) return run();
-    const now = this.withNamesNow(step);
     if (!current) {
-      const kept = this.keptNames(step, now, params);
+      const kept = this.keptNames(step, this.withNamesNow(step), params);
       const r = run();
       return r.ok && kept.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...kept] }) : r;
     }
-    const view: Folded = { ...was, steps: was.steps.map((s) => (s === step ? now : s)) };
-    this.folded = view;
+    // Kept as a mark rather than a changed step: a parameter the same call defines (`h = 3`) lands first, and the log is
+    // read again after it.
+    const outer = this.namedNow;
+    this.namedNow = stepId;
+    this.folded = this.evaluatedView(this.folded);
     try {
       return run();
     } finally {
-      if (this.folded === view) this.folded = was;
+      this.namedNow = outer;
+      if (this.rawFolded !== null) this.folded = this.evaluatedView(this.rawFolded);
     }
   }
 
@@ -5303,12 +5316,13 @@ export class PilotCadOps implements CadOps {
   }
 
   /** `step` with the bodies it recorded under the names they have now. */
-  private withNamesNow(step: FoldedStep): FoldedStep {
+  private withNamesNow<S extends FoldedStep | FoldedRequirement>(step: S): S {
     // A thicken and a mesh conversion record the step they read the body at, which may have changed and not made it.
-    const readAt = step.command === "surface.thicken" ? "bodies" : step.command === "mesh.convert" ? "body" : null;
+    const command = "command" in step ? step.command : null;
+    const readAt = command === "surface.thicken" ? "bodies" : command === "mesh.convert" ? "body" : null;
     const params: Record<string, unknown> = { ...step.params };
     for (const k of BODY_KEYS) {
-      const v = params[k], makers: unknown = step.decided?.[k];
+      const v = params[k], makers = (step.decided as Record<string, unknown> | undefined)?.[k];
       const now = (m: unknown, name: string) => this.bodyNameNow(k === readAt && typeof m === "string" ? (this.state.makerOf.get(m) ?? m) : m, name);
       if (typeof v === "string") params[k] = now(makers, v);
       else if (Array.isArray(v)) params[k] = v.map((n: unknown, i) => (typeof n === "string" ? now(Array.isArray(makers) ? makers[i] : undefined, n) : n));
@@ -5319,7 +5333,7 @@ export class PilotCadOps implements CadOps {
 
   /** What an amend that gives a recorded name says when another body has that name now: it keeps the body it recorded
    *  (`now`: the step as its bodies are called now), which the caller may not have meant. */
-  private keptNames(step: FoldedStep, now: FoldedStep, params: Record<string, unknown>): string[] {
+  private keptNames(step: FoldedStep | FoldedRequirement, now: FoldedStep | FoldedRequirement, params: Record<string, unknown>): string[] {
     const namesOf = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).map((x: unknown) => String(x !== null && typeof x === "object" ? (x as { body?: unknown }).body : x));
     return BODY_KEYS.flatMap((k) => {
       if (!(k in params) || step.params[k] === undefined) return [];

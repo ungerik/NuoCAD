@@ -3,7 +3,8 @@
 // expected values are the solids' formulas, and for the placements by expressions upstream's own
 // (crates/engine/src/tests/primitive_points.rs).
 
-import { describe, expect, it } from "vitest";
+import { getOC } from "replicad";
+import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { movedPrimitive, primitiveSolid } from "../src/ops/primitives.js";
 import type { Vec3 } from "../src/kernel/types.js";
@@ -37,6 +38,34 @@ describe("the basic solids", () => {
       expectClose(m.bbox.max, max, 1e-6);
       expect(m.closed).toBe(true);
     }
+  });
+
+  it.each(EACH)("%s frees the kernel handle its body was copied from", (id, params) => {
+    const ops = fresh();
+    // The one Shape() returns: replicad's cast makes a handle of its own for the body.
+    const shape = vi.spyOn((getOC() as unknown as { BRepBuilderAPI_MakeShape: { prototype: { Shape(): { isDeleted(): boolean } } } }).BRepBuilderAPI_MakeShape.prototype, "Shape");
+    try {
+      run(ops, id, params);
+      const made = shape.mock.results.map((r) => r.value as { isDeleted(): boolean });
+      expect(made.length).toBeGreaterThan(0);
+      expect(made.filter((h) => !h.isDeleted())).toHaveLength(0);
+    } finally {
+      shape.mockRestore();
+    }
+  });
+
+  it("a preview takes definitions that read one another in their order, as the call does", () => {
+    const ops = fresh();
+    const params = { length: "len = 10", width: "wide = len / 2", height: "wide - 1 mm", name: "Box" };
+    const shown = must(ops.preview((m) => ops.solid.box(params, m)));
+    expect(shown.result.created_bodies).toEqual(["Box"]);
+    expectClose(kernel.measure(shown.bodies.find((b) => b.name === "Box")!.body).volume_mm3, 200, 1e-9);
+    // One that reads a later definition is refused by both.
+    const backwards = { length: "long = broad * 2", width: "broad = 5", height: 4 };
+    expect(refused(ops.preview((m) => ops.solid.box(backwards, m)), "BadParams").what).toContain("unknown parameter `broad`");
+    refused(ops.solid.box(backwards, meta(ops, "backwards")), "BadParams");
+    expect(must(ops.solid.box(params, meta(ops, "a box"))).defined).toEqual(["len", "wide"]);
+    expectClose(measured(ops, "Box").volume_mm3, 200, 1e-9);
   });
 
   it("stand at the origin along Z when no place is given; a centred box lies about its centre", () => {

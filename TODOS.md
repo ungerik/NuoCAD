@@ -436,6 +436,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Mesh bodies reach the new surface operations through direct casts rather than `brep()`, so a mesh operand fails
     with OCCT's error, not a refusal by name.
   - OCCT handles leak in several surface kernel paths (temporaries not freed on the error path).
+  - The shape a builder's `Shape()` returns leaks wherever it goes straight into `cast` (eight places in
+    `src/kernel/replicad.ts`, a fillet, a sweep and a revolve among them), since `cast` makes a handle of its own. `prismOf`
+    and `primitive` free theirs.
   - `measure().closed` now reads a sewn shell's closure, not only a solid's; callers that read it as "is a solid"
     should be checked.
   - `surface.match`: a far side that should leave along a tangent may leave the wrong way round (not reproduced);

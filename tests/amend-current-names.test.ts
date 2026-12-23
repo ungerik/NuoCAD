@@ -58,6 +58,37 @@ describe("an amend that gives a body name another body has taken", () => {
     expectClose(bodies(ops)["A"]!.volume_mm3, CUBE - HOLE, 1e-9);
   });
 
+  it("takes the body picked when the same call defines a parameter, as its preview shows", () => {
+    const { ops, step } = swapped(CUTS["solid.box"]!);
+    const edit = { targets: ["A"], height: "h = 3" };
+    const shown = must(ops.preview((m) => ops.amend(step, edit, m, { current_names: true })));
+    expect(shown.bodies.map((b) => b.name).sort()).toEqual(["A", "C"]);
+    expect([...shown.result.changed_bodies].sort()).toEqual(["A", "C"]);
+    expect(must(ops.amend(step, edit, meta(ops, "the other cube, taller"), { current_names: true })).defined).toEqual(["h"]);
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE, 1e-9);
+    expectClose(bodies(ops)["A"]!.volume_mm3, CUBE - 60, 1e-9);
+    // Refused after the parameter landed: the parameter goes with it, and the names are the recorded ones again.
+    const before = ops.getState().steps.length;
+    expect(refused(ops.amend(step, { targets: ["None"], height: "k = 4" }, meta(ops, "no such body"), { current_names: true }), "BadParams").what).toMatch(/target/i);
+    expect(ops.getState().steps).toHaveLength(before);
+    expect(names(ops, step)).toEqual({ targets: ["A"] });
+  });
+
+  it("a requirement measures the body picked, and says when it keeps the one it recorded", () => {
+    const { ops, step } = swapped((o) => {
+      cube(o, "D", 60);
+      return must(o.requirement.clearance({ prose: "the cubes keep apart", a: "A", b: "D", min_mm: 5 }, meta(o, "a gap"))).feature;
+    });
+    const a = () => (must(ops.requirement.list({})) as { requirements: { step: string; a: { body: string | null } | null }[] }).requirements.find((r) => r.step === step)!.a!.body;
+    expect(a()).toBe("C");
+    expect(must(ops.amend(step, { a: "A" }, meta(ops, "as recorded"))).warnings).toEqual([expect.stringContaining("now called C")]);
+    expect(a()).toBe("C");
+    // Another body loosens the requirement, which wants a reason (its history keeps it).
+    expect(refused(ops.amend(step, { a: "A" }, meta(ops, "the other cube"), { current_names: true }), "BadParams").what).toMatch(/other bodies/);
+    must(ops.amend(step, { a: "A", weaken: { reason: "the other cube is the one that moves" } }, meta(ops, "the other cube"), { current_names: true }));
+    expect(a()).toBe("A");
+  });
+
   it("solid.move and solid.remove take the body picked", () => {
     const moved = swapped((ops) => run(ops, "solid.move", { bodies: ["A"], translate: [0, 100, 0] }).feature);
     must(moved.ops.amend(moved.step, { bodies: ["A"] }, meta(moved.ops, "the other cube"), { current_names: true }));

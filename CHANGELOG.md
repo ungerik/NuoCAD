@@ -28,7 +28,9 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   changes the body picked. Cut A, rename A to C and B to A, then pick the new A as the target: the cut stayed on C and
   the edit reported success. The dialogs now say that their names are the current ones (`current_names` of `amend`). An
   agent can say so too; without it a recorded name keeps its body, as before, and the reply warns when another body has
-  that name now.
+  that name now. Requirements read their bodies the same way.
+- **Fixed, a preview of definitions that read one another:** `len = 10` in one field and `wide = len / 2` in the next was
+  refused by the preview, so a dialog could not be confirmed, though the command took it.
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.
