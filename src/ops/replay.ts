@@ -6307,24 +6307,13 @@ export class Replayer {
    *  ring's lies on the disc level with it. A KernelFailure when the kernel can't tell. */
   private piecesOf(now: Body, built: Body, was: number): readonly number[] {
     if (now === built) return [was];
-    const surfaces = this.reads.faceSurfaces(now), old = this.reads.faceSurfaces(built)[was], eitherWay = this.isSurface(now);
-    return surfaces.flatMap((s, k) => (sameSurface(s, old, eitherWay) && (this.shareInside(now, k, built, was) || (this.distanceBetween(now, built, [k], [was]).distance <= 1e-6 && this.sharedArea(now, k, built, was) > 1e-9)) ? [k] : []));
-  }
-
-  /** The area two faces share, cached per pair of bodies (GeometryKernel.sharedArea). */
-  private sharedArea(a: Body, i: number, b: Body, j: number): number {
-    return this.pairRead(a, b, `shared\u0000${i}\u0000${j}`, () => this.kernel.sharedArea(a, i, b, j));
-  }
-
-  /** Whether a point inside face `i` of `a` lies on face `j` of `b`, or the other way round: a cut leaves a piece of a
-   *  face, a join makes it larger. No for a face too thin to find a point on (the kernel gives its centre, which can lie on
-   *  another face). */
-  private shareInside(a: Body, i: number, b: Body, j: number): boolean {
-    const on = (body: Body, k: number, other: Body, l: number) => {
-      const p = this.reads.faceInside(body, k);
-      return p !== null && this.reads.facesAt(body, p).includes(k) && this.reads.facesAt(other, p).includes(l);
-    };
-    return on(a, i, b, j) || on(b, j, a, i);
+    const surfaces = this.reads.faceSurfaces(now), old = this.reads.faceSurfaces(built)[was];
+    return surfaces.flatMap((s, k) => {
+      if (!sameSurface(s, old)) return [];
+      const shared = this.pairRead(now, built, `shared\u0000${k}\u0000${was}`, () => this.kernel.facesShare(now, k, built, was));
+      // A surface body can be turned over; a solid's face keeps its side.
+      return shared === "same" || (shared && this.isSurface(now)) ? [k] : [];
+    });
   }
 
   /** The faces of `body` at the point `at` (a pick: appearance.assign's face points). */
@@ -7710,15 +7699,15 @@ function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { read
   return c <= 1e-6 && n <= 1e-6 * Math.max(1, Math.hypot(f.normal[0], f.normal[1], f.normal[2]));
 }
 
-/** Whether two faces that meet can be parts of one: on one plane or one cylinder, facing the same way or, of a surface
- *  body, which can be turned over, `eitherWay` (a surface of another kind by its marks and sizes: FaceSurface). */
-function sameSurface(f: FaceSurface | undefined, g: FaceSurface | undefined, eitherWay: boolean): boolean {
+/** Whether two faces can lie on one surface: a plane, a cylinder, or a surface of another kind by its marks and sizes
+ *  (FaceSurface). GeometryKernel.facesShare then says whether they do. */
+function sameSurface(f: FaceSurface | undefined, g: FaceSurface | undefined): boolean {
   if (!f || !g) return false;
-  if (f.kind === "plane" && g.kind === "plane") return (eitherWay ? Math.abs(dot(f.normal, g.normal)) : dot(f.normal, g.normal)) > 1 - 1e-9;
+  if (f.kind === "plane" && g.kind === "plane") return Math.abs(dot(f.normal, g.normal)) > 1 - 1e-9;
   if (f.kind === "cylinder" && g.kind === "cylinder") {
     const between = sub(f.origin, g.origin);
     const offAxis = dist3(between, scale(g.axis, dot(between, g.axis)));
-    return (eitherWay || f.convex === g.convex) && Math.abs(f.radius - g.radius) <= 1e-6 && Math.abs(dot(f.axis, g.axis)) > 1 - 1e-9 && offAxis <= 1e-6;
+    return Math.abs(f.radius - g.radius) <= 1e-6 && Math.abs(dot(f.axis, g.axis)) > 1 - 1e-9 && offAxis <= 1e-6;
   }
   return f.kind === "other" && g.kind === "other" && f.type === g.type && f.marks.every((p, i) => dist3(p, g.marks[i]!) <= 1e-6) && f.sizes.every((s, i) => Math.abs(s - g.sizes[i]!) <= 1e-6);
 }

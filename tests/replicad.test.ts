@@ -5,7 +5,7 @@
 
 import { Edge, Face, getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2 } from "../src/kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type Frame, type Profile, type Vec2, type Vec3 } from "../src/kernel/types.js";
 import { kernel } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -85,17 +85,32 @@ describe("builds OCCT gets silently wrong", () => {
   });
 });
 
-describe("the area two faces share", () => {
-  const face = (b: { body: Body; topology: { faces: readonly { index: number; role: string }[] } }, role: string) => [b.body, b.topology.faces.find((f) => f.role === role)!.index] as const;
-  it("is what they have in common on a plane and on a cylinder, and none where they only meet", () => {
-    const at = (x: number, y = 0, z = 0): Frame => ({ ...XY, origin: [x, y, z] });
-    const block = (x: number, w: number) => kernel.primitive({ kind: "box", size: [w, 10, 10] }, at(x));
-    const plate = block(0, 10);
-    expect(kernel.sharedArea(...face(plate, "+z"), ...face(block(6, 30), "+z"))).toBeCloseTo(40, 6);
-    expect(kernel.sharedArea(...face(plate, "+z"), ...face(block(10, 5), "+z"))).toBe(0);
-    const pin = (z: number, height: number) => kernel.primitive({ kind: "cylinder", radius: 3, height }, at(0, 0, z));
-    expect(kernel.sharedArea(...face(pin(0, 10), "side"), ...face(pin(7, 10), "side"))).toBeCloseTo(2 * Math.PI * 3 * 3, 6);
-    expect(kernel.sharedArea(...face(pin(0, 10), "side"), ...face(pin(10, 10), "side"))).toBe(0);
+describe("two faces of which one may be a part of the other", () => {
+  const at = (x: number, y = 0, z = 0): Frame => ({ ...XY, origin: [x, y, z] });
+  const box = (frame: Frame, size: Vec3) => kernel.primitive({ kind: "box", size }, frame);
+  type Built = { body: Body; topology: { faces: readonly { index: number; role: string }[] } };
+  const share = (a: Built, role: string, b: Built, other: string) => {
+    const index = (x: Built, r: string) => x.topology.faces.find((f) => f.role === r)!.index;
+    return kernel.facesShare(a.body, index(a, role), b.body, index(b, other));
+  };
+  it("share an area on a plane and on a cylinder, and none where they only meet", () => {
+    const plate = box(XY, [10, 10, 10]);
+    expect(share(plate, "+z", box(at(6), [30, 10, 10]), "+z")).toBe("same");
+    expect(share(plate, "+z", box(at(10), [5, 10, 10]), "+z")).toBeNull();
+    // A block's top and the bottom of the one on it face each other.
+    expect(share(plate, "+z", box(at(0, 0, 10), [4, 4, 4]), "-z")).toBe("opposite");
+    const pin = (z: number) => kernel.primitive({ kind: "cylinder", radius: 3, height: 10 }, at(0, 0, z));
+    expect(share(pin(0), "side", pin(7), "side")).toBe("same");
+    expect(share(pin(0), "side", pin(10), "side")).toBeNull();
+  });
+  it("share one on a ring and a ball that a box cut, on whatever side", () => {
+    for (const shape of [{ kind: "torus", major: 6, minor: 1 }, { kind: "sphere", radius: 7 }] as const) {
+      const whole = kernel.primitive(shape, XY);
+      for (const corner of [at(5, -1.1, -0.9), at(-8, -1.1, -0.9), at(-1.1, 5, -0.9), at(-1.1, -8, -0.9)]) {
+        const cut = kernel.boolean("cut", { body: whole.body, faceRoles: whole.topology.faces.map((f) => f.role) }, [{ body: box(corner, [3, 2, 2]).body, faceRoles: [] }]);
+        expect(share({ body: cut.body!, topology: cut.topology! }, "side", whole, "side")).toBe("same");
+      }
+    }
   });
 });
 

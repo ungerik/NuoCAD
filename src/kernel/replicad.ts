@@ -983,27 +983,33 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  sharedArea(a: Body, i: number, b: Body, j: number): number {
-    refuseIfTrapped("sharedArea");
+  facesShare(a: Body, i: number, b: Body, j: number): "same" | "opposite" | null {
+    refuseIfTrapped("facesShare");
     const summary = `face ${i} of one body and face ${j} of another`;
-    const o = getOC() as unknown as OcBoolean;
     try {
-      return readAndFree(brep(a, "sharedArea").faces, (ours) => readAndFree(brep(b, "sharedArea").faces, (theirs) => {
+      return readAndFree(brep(a, "facesShare").faces, (ours) => readAndFree(brep(b, "facesShare").faces, (theirs) => {
         const f = ours[i], g = theirs[j];
-        if (!f || !g) throw new KernelFailure("sharedArea", "no such face", summary);
-        const builder = new o.BRepAlgoAPI_Common(), args = new o.NCollection_List_TopoDS_Shape(), tools = new o.NCollection_List_TopoDS_Shape();
-        return readAndFree<{ delete(): void }, number>([args, tools, builder as unknown as { delete(): void }], () => {
-          args.Append(f.wrapped), tools.Append(g.wrapped);
-          builder.SetArguments(args), builder.SetTools(tools);
-          builder.SetRunParallel(false);
-          builder.Build();
-          if (builder.HasErrors()) throw new Error("the kernel could not intersect the faces");
-          return readAndFree([cast(builder.Shape() as never) as unknown as Shape3D], ([shared]) => readAndFree(shared!.faces, (faces) => faces.reduce((sum, x) => sum + measureArea(x as never), 0)));
+        if (!f || !g) throw new KernelFailure("facesShare", "no such face", summary);
+        const facing = (at: Vec3) => (dot(tuple(f.normalAt(at as never)), tuple(g.normalAt(at as never))) < 0 ? "opposite" : "same");
+        const common = faceBoolean("common", f, g, (faces) => (faces[0] ? facing(insidePoint(faces[0])) : null));
+        if (common) return common;
+        // The kernel can miss that parts of two closed faces (a torus's, a cone's) lie on one another. It still cuts the
+        // one along the other's edges, so each part of the cut lies on the other face or off it as a point inside it does.
+        return faceBoolean("cut", f, g, (faces) => {
+          let unsure = false;
+          for (const x of faces) {
+            const at = strictInsidePoint(x) ?? thinInsidePoint(x);
+            const off = at ? pointDistance(g.wrapped as unknown as Occ, at) : Infinity;
+            if (at && off <= 1e-6) return facing(at);
+            unsure ||= off === Infinity;
+          }
+          if (unsure) throw new KernelFailure("facesShare", "the kernel finds no point inside a part of the face, or not where it lies", summary);
+          return null;
         });
       }));
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
-      throw explain("sharedArea", e, summary);
+      throw explain("facesShare", e, summary);
     }
   }
 
@@ -1882,13 +1888,7 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("faceInside");
     const shape = brep(body, "faceInside");
     try {
-      const faces = shape.faces;
-      try {
-        const face = faces[index];
-        return face ? insidePoint(face) : null;
-      } finally {
-        free(...faces);
-      }
+      return readAndFree(shape.faces, (faces) => (faces[index] ? insidePoint(faces[index]) : null));
     } catch (e) {
       throw explain("faceInside", e, `face ${index}`);
     }
@@ -1898,12 +1898,7 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("edgeCurve");
     const shape = brep(body, "edgeCurve");
     try {
-      const found = new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[];
-      try {
-        return found[0] ? curveOf(found[0]) : null;
-      } finally {
-        free(...found);
-      }
+      return readAndFree(new EdgeFinder().containsPoint([...at]).find(shape as never) as unknown as ReplicadEdge[], (found) => (found[0] ? curveOf(found[0]) : null));
     } catch (e) {
       throw explain("edgeCurve", e, `edge at ${JSON.stringify(at)}`);
     }
@@ -1969,12 +1964,7 @@ export class ReplicadKernel implements GeometryKernel {
       const diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
       const tolerance = Math.max((Number.isFinite(diagonal) && diagonal > 0 ? diagonal : 1) * 1e-4, 1e-5);
       const found = new FaceFinder().near([...at], tolerance).find(shape as never) as unknown as ReplicadFace[];
-      const faces = shape.faces;
-      try {
-        return faces.flatMap((f, k) => (found.some((g) => g.isSame(f as never)) ? [k] : []));
-      } finally {
-        free(...faces, ...found);
-      }
+      return readAndFree(found, () => readAndFree(shape.faces, (faces) => faces.flatMap((f, k) => (found.some((g) => g.isSame(f as never)) ? [k] : []))));
     } catch (e) {
       throw explain("facesAt", e, `faces at ${JSON.stringify(at)}`);
     }
@@ -4110,19 +4100,25 @@ function firstInside(f: ReplicadFace, points: (margin: () => number) => Iterable
   }
 }
 
-/** A point on a flat face too thin for strictInsidePoint (a cup's rim): its centre where that is on it, else a step in from
- *  the middle of one of its edges, halved until it lands on the face. Null for a curved face, or when none does. */
+/** A point on a face too thin for strictInsidePoint (a cup's rim, a strip along a thread): its centre where that is on it,
+ *  else a step in from the middle of one of its edges, halved until it lands on the face. Null when none does. */
 function thinInsidePoint(f: ReplicadFace): Vec3 | null {
-  if (f.geomType !== "PLANE") return null;
-  return firstInside(f, function* (margin) {
+  const flat = f.geomType === "PLANE";
+  const adaptor = new (getOC() as unknown as OcSurface).BRepAdaptor_Surface(f.wrapped, false);
+  // A step along a curved face leaves it: its foot on the surface counts.
+  const onto = (p: Vec3): Vec3 => {
+    if (flat) return p;
+    const [u, v] = f.uvCoordinates([...p] as never) as [number, number];
+    return surfacePoint(adaptor, u, v);
+  };
+  return readAndFree([adaptor], () => firstInside(f, function* (margin) {
     yield tuple(f.center);
-    const normal = unit(tuple(f.normalAt()));
     const starts = readAndFree(f.edges, (edges) => edges.map((e) => ({ at: tuple(e.pointAt(0.5)), along: tuple(e.tangentAt(0.5)), length: e.length })));
     for (const { at, along, length } of starts.sort((x, y) => y.length - x.length).slice(0, 8)) {
-      const inward = unit(cross(normal, along));
-      for (let step = length / 2; step > margin(); step /= 2) yield add(at, inward, step), yield add(at, inward, -step);
+      const inward = unit(cross(tuple(f.normalAt([...at] as never)), along));
+      for (let step = length / 2; step > margin(); step /= 2) yield onto(add(at, inward, step)), yield onto(add(at, inward, -step));
     }
-  });
+  }));
 }
 
 /** A 2D point in the revolved section plane for a face whose fixed UV samples missed (such as a narrow planar annulus
@@ -4155,7 +4151,7 @@ function revolvedFacePoint2d(f: ReplicadFace, back: (p: Vec3) => Vec2): Vec2 {
  *  (the middle of a plate with a hole lies in the hole), or one just inside an edge of a thin flat one; its centre, on it
  *  or not, when none is found. */
 function insidePoint(f: ReplicadFace): Vec3 {
-  return strictInsidePoint(f) ?? thinInsidePoint(f) ?? tuple(f.center);
+  return strictInsidePoint(f) ?? (f.geomType === "PLANE" ? thinInsidePoint(f) : null) ?? tuple(f.center);
 }
 
 /** The distinct corner points of a shape: its edges' ends. */
@@ -4368,6 +4364,23 @@ function listed(list: OcShapeList): OcShape[] {
     list.delete();
   }
   return out;
+}
+
+/** What `read` gives of the faces a boolean of face `f` with face `g` leaves; the handles made are freed. */
+function faceBoolean<R>(kind: "cut" | "common", f: ReplicadFace, g: ReplicadFace, read: (faces: ReplicadFace[]) => R): R {
+  const o = getOC() as unknown as OcBoolean;
+  const builder = kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
+  const args = new o.NCollection_List_TopoDS_Shape(), tools = new o.NCollection_List_TopoDS_Shape();
+  return readAndFree<{ delete(): void }, R>([args, tools, builder], () => {
+    args.Append(f.wrapped), tools.Append(g.wrapped);
+    builder.SetArguments(args), builder.SetTools(tools);
+    // The WASM module runs one thread.
+    builder.SetRunParallel(false);
+    builder.Build();
+    if (builder.HasErrors()) throw new Error(`the ${kind} of two faces did not build (OCCT reported errors)`);
+    // cast makes a handle of its own: the one Shape() returns is freed too.
+    return readAndFree([builder.Shape() as { delete(): void }], ([made]) => readAndFree([cast(made as never) as unknown as Shape3D], ([shape]) => readAndFree(shape!.faces, read)));
+  });
 }
 
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
