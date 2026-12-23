@@ -689,8 +689,8 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
     finest = Math.min(finest, fits(bodies.map(() => finest)));
   }
   seen = bodies.map((s) => triangles(s, finest));
-  // A stretch that short has its middle too near a wall to be asked about.
-  const last = triangles(made, finest), looks = booleanDoubts(kind, seen.slice(0, args.length), seen.slice(args.length), last, 2 * ON_WALL_MM);
+  // Shorter stretches are the triangles' own, or have their middle too near a wall to be asked about.
+  const last = triangles(made, finest), looks = booleanDoubts(kind, seen.slice(0, args.length), seen.slice(args.length), last, Math.min(2 * ON_WALL_MM, 6 * finest));
   // Nothing is known of what no line met; a tiny solid that nothing is near can be too small for the mesh's own numbers.
   if (looks.some((l) => !(l.within > 0) && (l.of === null || near[l.of]))) return true;
   const doubted = looks.map((l) => ({ ...l, share: l.doubts.reduce((sum, d) => sum + d.length, 0) / l.within })).filter((l) => l.share > LEAST_LOST);
@@ -698,27 +698,30 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
   const handles = (xs: readonly Shape3D[]) => xs.map((x) => x.wrapped as unknown as Occ), targets = handles(args), others = handles(tools);
   const result = explore(made.wrapped as unknown as Occ, "TopAbs_SOLID"), walls = explore(made.wrapped as unknown as Occ, "TopAbs_SHELL");
   const sound = Math.abs(heldVolume(last) - volumeProperties(made).volume) <= MESH_FAULT * finest * measureArea(made);
+  /** Whether a place lies further from the result's walls than sound triangles do. */
+  const apart = (p: Vec3) => sound && walls.every((x) => pointDistance(x, p) > 3 * finest);
   /** Whether the result is wrong at a doubt; null where that is too near a wall to say. */
   const wrong = ({ at: p, crossed }: Doubt): boolean | null => {
     // Where two bars' walls cross and OCCT does not split them, the result is a bow tie, one half of it inside out: its point
     // search calls that half outside, and only the triangles show it, unless they have a fault or merely lie off thin walls.
-    if (crossed && sound) return walls.every((x) => pointDistance(x, p) > Math.max(ON_WALL_MM, 3 * finest));
+    if (crossed && sound) return apart(p);
     const a = insideAny(targets, p), stays = kind === "fuse" ? a || insideAny(others, p) : a && insideAny(others, p) === (kind === "common");
     if (stays === insideAny(result, p)) return false;
-    // A point this near a wall counts as outside on either side of it.
-    return [...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; }) ? null : true;
+    // A point this near a wall counts as outside on either side of it: there the triangles' word stands, if they are finer.
+    return ![...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; }) || apart(p) || null;
   };
   try {
     return doubted.some(({ doubts, share }) => {
       // Spread evenly over the doubts' length, as many as it takes to tell the least loss from none.
       const count = Math.max(4, Math.min(Math.floor(CHECK_POINTS / doubted.length), Math.ceil((3 * share) / LEAST_LOST))), total = doubts.reduce((sum, d) => sum + d.length, 0);
-      let k = 0, passed = 0, lost = 0, unknown = 0;
+      let k = 0, passed = 0, lost = 0, unknown = 0, asked = -1, w: boolean | null = false, found = 0;
       for (let i = 0; i < count; i++) {
         while (k + 1 < doubts.length && passed + doubts[k]!.length < ((i + 0.5) / count) * total) passed += doubts[k++]!.length;
-        const w = wrong(doubts[k]!);
+        // A long one is met more than once, and asked once.
+        if (asked !== k) w = wrong(doubts[(asked = k)]!), found += Number(w === true);
         lost += Number(w === true), unknown += Number(w === null);
-        // One alone may be the kernel's own slip.
-        if (lost > 1 && (share * lost) / (count - unknown) > LEAST_LOST) return true;
+        // One alone among several may be the kernel's own slip.
+        if (found > Math.min(1, doubts.length - 1) && (share * lost) / (count - unknown) > LEAST_LOST) return true;
       }
       return false;
     });
@@ -2554,7 +2557,8 @@ export class ReplicadKernel implements GeometryKernel {
         plain = made.topology;
         free((made.body as ReplicadBody).shape);
       } catch (e) {
-        if (!(e instanceof KernelFailure)) throw e;
+        // A trap leaves the module's heap in doubt: nothing more is built on it.
+        if (!(e instanceof KernelFailure) || trapped) throw e;
       }
       for (const [base, group] of groups) {
         const faces = (plain?.faces ?? []).filter((f) => f.role === base || (f.role.startsWith(`${base}#`) && /^\d+$/.test(f.role.slice(base.length + 1))));

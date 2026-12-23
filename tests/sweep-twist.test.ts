@@ -507,6 +507,11 @@ describe("solid.sweep with a twist", () => {
     const small = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Small", path_sketch: "Short", path: [short], ...params } as never, meta(ops, "a small bar"));
     must(small({ twist: 0.2, name: "SmallBar" }));
     no(ops, () => small({ twist: -0.2, operation: "join", targets: ["SmallBar"] }), "one of the bodies a little larger");
+    // A strip 0.05 mm thick: 1.3% more than one of them, nowhere thicker than 0.0027 mm.
+    sketch(ops, "Strip", "XY", () => ops.sketch.line({ points: [[-0.5, -0.025], [0.5, -0.025], [0.5, 0.025], [-0.5, 0.025]], closed: true }, meta(ops, "a strip")));
+    const strip = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Strip", path_sketch: "Short", path: [short], ...params } as never, meta(ops, "a strip"));
+    must(strip({ name: "FlatStrip" }));
+    no(ops, () => strip({ twist: 0.3, operation: "join", targets: ["FlatStrip"] }), "one of the bodies a little larger");
     // Nothing is left of a bar inside a larger one, 0.01 mm under its walls.
     must(sweep({ twist: 90, name: "Inner" }));
     sketch(ops, "Outer", "XY", square(ops, 5.01));
@@ -795,6 +800,14 @@ describe("twistMotion's paths in the kernel", () => {
     const made = kernel.sweepPath({ frame, outer, holes: [] }, { pieces: [piece] }, "perpendicular", 90);
     for (const { point: q } of made.topology.vertices!) for (const x of [q[0], q[1]]) expect(Math.abs(Math.abs(x) - 2)).toBeLessThan(1e-6);
   });
+
+  it("moves with a small curve far from the origin, and measures it as quickly", () => {
+    const at = (z: number) => twistMotion([{ kind: "bezier", points: [[0, 0, z], [0, 0, z + 0.1], [0.2, 0, z + 0.1]], weights: [1, Math.SQRT1_2, 1], curveId: "p" }], "perpendicular", 90, 0.01);
+    const [here, there] = [at(0), at(900_000)];
+    if (typeof here === "string" || typeof there === "string") throw new Error("no motion");
+    expect(there.pieces[0]!.spans).toBe(here.pieces[0]!.spans);
+    there.pieces[0]!.states.forEach((s, i) => s.e.forEach((e, k) => e[0].forEach((x, j) => expect(Math.abs(x - here.pieces[0]!.states[i]!.e[k]![0][j]!)).toBeLessThan(1e-8))));
+  }, 5_000);
 
   it("keeps a bore about the path round and square to it where the profile follows a direction the path partly runs along", () => {
     const pieces: SpacePiece[] = [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]], curveId: "b" }];

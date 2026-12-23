@@ -108,8 +108,10 @@ function curveJets(piece: SpacePiece, w: number): { p: Vec3; d1: Vec3; d2: Vec3;
     const on = add(scale(piece.x, -piece.radius * Math.sin(a)), piece.y, piece.radius * Math.cos(a));
     return { p: add(piece.center, out), d1: scale(on, k), d2: scale(out, -k * k), d3: scale(on, -k * k * k) };
   }
-  // The homogeneous curve's derivatives from the differences of its poles, then the quotient rule.
-  let net = piece.points.map((q, i) => { const h = piece.weights?.[i] ?? 1; return [q[0] * h, q[1] * h, q[2] * h, h]; });
+  // The homogeneous curve's derivatives from the differences of its poles, then the quotient rule; seen from its first pole,
+  // since far from the origin the quotient loses a small curve's digits.
+  const from: Vec3 = piece.points[0] ?? zero;
+  let net = piece.points.map((q, i) => { const h = piece.weights?.[i] ?? 1; return [(q[0] - from[0]) * h, (q[1] - from[1]) * h, (q[2] - from[2]) * h, h]; });
   const h: number[][] = [];
   for (let k = 0, f = 1; k < 4; k++) {
     let c = net.length ? net : [[0, 0, 0, 0]];
@@ -123,7 +125,7 @@ function curveJets(piece: SpacePiece, w: number): { p: Vec3; d1: Vec3; d2: Vec3;
   const d1 = scale(add(at(1), p, -W[1]), 1 / W[0]);
   const d2 = scale(add(add(at(2), d1, -2 * W[1]), p, -W[2]), 1 / W[0]);
   const d3 = scale(add(add(add(at(3), d2, -3 * W[1]), d1, -3 * W[2]), p, -W[3]), 1 / W[0]);
-  return { p, d1, d2, d3 };
+  return { p: add(p, from), d1, d2, d3 };
 }
 
 /** `v` over its length, with two derivatives, and the length with one. */
@@ -151,7 +153,7 @@ function lengthBetween(piece: SpacePiece, a: number, b: number): number {
     const m = (from + to) / 2, left = by(from, m), right = by(m, to);
     return depth === 0 || Math.abs(left + right - whole) <= 1e-11 * whole ? left + right : halved(from, m, left, depth - 1) + halved(m, to, right, depth - 1);
   };
-  return halved(a, b, by(a, b), 20);
+  return halved(a, b, by(a, b), 14);
 }
 
 /** The axis across the path carried from `a` to `b` along a piece without turning about it (a rotation-minimising frame). */

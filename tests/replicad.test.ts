@@ -127,6 +127,14 @@ describe("a WebAssembly trap", () => {
     expect(failure(() => k.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" })).detail).toContain("signature");
     refusesEverything(k);
   });
+  it("in the plain sweep a twisted one takes its names from", async () => {
+    const k = await fresh(), sweep = k.sweepPath.bind(k);
+    // The twisted sweep asks for the same one without a twist.
+    k.sweepPath = (section, path, orientation, twist) => (twist ? sweep(section, path, orientation, twist) : (k.measure(trapping) as never));
+    const pieces = [{ kind: "line", from: [0, 0, 0], to: [0, 0, 10], curveId: "a" }, { kind: "line", from: [0, 0, 10], to: [0, 0, 20], curveId: "b" }] as const;
+    expect(failure(() => k.sweepPath({ frame: XY, outer: rect(4, 4)[0]!.outer, holes: [] }, { pieces }, "perpendicular", 30)).detail).toContain("signature");
+    refusesEverything(k);
+  });
   it("leaves the shared kernel alone", () => {
     expect(kernel.extrude(rect(10, 10), XY, { type: "distance", distance: 10, direction: "positive" }).topology.faces).toHaveLength(6);
   });
