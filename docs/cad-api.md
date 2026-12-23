@@ -295,7 +295,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
 + 6 non-catalogue), 193 params schemas (authored or registry), 372 of 565 fell
 back to a draft from the params doc (565 params were opaque and carry only a description; every draft
-validates as JSON Schema), 749,002 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
+validates as JSON Schema), 749,150 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
 schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, the basic solids, `construct.plane.offset` and
 `construct.plane.at_angle` and the face-outline options of `sketch.create` and `sketch.project`; 717,518 on
 2026-12-20 with 177 params schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params

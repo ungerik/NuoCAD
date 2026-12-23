@@ -24,7 +24,8 @@ export function PrimitiveDialog({ d }: { d: PrimitiveDialogState }) {
         filled={Boolean(d.on)}
         active={d.pickPoint === true}
         title={d.command === "solid.box" || d.command === "solid.cylinder" ? `click a flat face to stand the ${what} on it, or a corner of the model, to fill X, Y and Z (optional)` : "click a face or a corner of the model to fill X, Y and Z (optional)"}
-        onClear={() => patch({ on: null, at: ["0 mm", "0 mm", "0 mm"], axis: "Z" })}
+        // The place from before the pick shows again: an edited step's own, the origin for a new solid.
+        onClear={() => patch({ on: null })}
         onActivate={() => patch({ pickPoint: true, pickTargets: false })}
       />
       {d.command === "solid.box" && <SelectRow label="Placement" value={d.centred ? "center" : "corner"} options={[["corner", "Corner"], ["center", "Center"]]} set={(v) => patch({ centred: v === "center" })} />}

@@ -71,6 +71,7 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
   keep_removed: "absent: a cut that also keeps the material it removes as bodies is not ported yet",
   new_component: "absent: operation new_component is not ported yet; make the component first (component.create)",
   component_name: "absent: operation new_component is not ported yet; make the component first (component.create)",
+  all_bodies_touched: "absent: a join, cut or intersect applies to targets, or with none to every body before it",
   body_name: "absent: give the new body's name as name",
   body_names: "absent: give the new body's name as name",
   participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",

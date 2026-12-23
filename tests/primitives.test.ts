@@ -349,6 +349,7 @@ describe("the basic solids refuse what they cannot make", () => {
     ["solid.torus", { major: 5, minor: 1, touching: "separate" }, /one_body/],
     ["solid.torus", { major: 5, minor: 1, keep_removed: true }, /not ported yet/],
     ["solid.torus", { major: 5, minor: 1, new_component: true }, /component.create/],
+    ["solid.torus", { major: 5, minor: 1, operation: "join", all_bodies_touched: true }, /applies to targets, or with none to every body/],
     ["solid.torus", { major: 5, minor: 1, targets: ["Body1"] }, /absent for a new body/],
     ["solid.torus", { major: 5, minor: 1, operation: "slice" }, /new, join, cut, intersect/],
   ])("%s %j", (id, params, why) => {

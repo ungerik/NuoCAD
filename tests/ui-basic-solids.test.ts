@@ -246,6 +246,11 @@ describe("the basic solids' dialogs", () => {
     expect(dialog()).toMatchObject({ sizes: { radius: "r", height: "12 mm" }, at: ["r * 2", "0 mm", "1 mm"], axis: [1, 1, 0] });
     expect(Object.keys(dialog().sizes).sort()).toEqual(["height", "radius"]);
     expect((sent() as { params: object }).params).toMatchObject({ radius: "r", height: 12, axis: [1, 1, 0], base: ["r * 2", 0, 1] });
+    // A face picked and let go again leaves the step where it stood.
+    clickFace("Body1", [Math.SQRT1_2, Math.SQRT1_2, 0], [16, 8, 1]);
+    expect((sent() as { params: { base: unknown } }).params.base).not.toEqual(["r * 2", 0, 1]);
+    patch({ on: null });
+    expect((sent() as { params: object }).params).toMatchObject({ axis: [1, 1, 0], base: ["r * 2", 0, 1] });
     patch({ sizes: { ...dialog().sizes, height: "20" } });
     await apply();
     expect(body("Body1").volume_mm3! / (Math.PI * 16 * 20)).toBeCloseTo(1, 9);

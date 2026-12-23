@@ -29149,7 +29149,7 @@
       "rejectedModes": [
         "corner and center together (upstream takes center)",
         "turn (upstream records it, and no call sends it): turn the box with solid.move",
-        "keep_removed, new_component, component_name, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -30227,12 +30227,12 @@
         "radius or diameter, and height along the axis",
         "base (the middle of the end it stands on; default the origin) and axis (X, Y, Z or a direction; default Z)",
         "operation: new|join|cut|intersect, targets, touching: one_body, name: as solid.extrude",
-        "radius, diameter, height, and each coordinate of base and of an axis direction: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
+        "radius, diameter, height, and each coordinate of base and of an axis direction: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm; an axis direction's have no unit, `n / 1 mm` for a length parameter); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
         "radius and diameter together (upstream takes radius)",
         "references: a cylinder placed on a face, an edge or a corner that it follows; give base and axis",
-        "keep_removed, new_component, component_name, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -30401,7 +30401,7 @@
             ]
           },
           "axis": {
-            "description": "the direction it runs in from base: X, Y, Z or a direction [x, y, z] or {x, y, z}; default Z",
+            "description": "the direction it runs in from base: X, Y, Z or a direction [x, y, z] or {x, y, z}, whose expressions have no unit (`n / 1 mm` for a length parameter); default Z",
             "anyOf": [
               {
                 "enum": [
@@ -33389,7 +33389,7 @@
       ],
       "rejectedModes": [
         "radius and diameter together (upstream takes radius)",
-        "keep_removed, new_component, component_name, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -34160,7 +34160,7 @@
       "rejectedModes": [
         "minor not less than major (the tube would cross itself)",
         "axis (upstream has none either): turn the ring with solid.move",
-        "keep_removed, new_component, component_name, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
+        "keep_removed, new_component, component_name, all_bodies_touched, body_name, body_names, participants, and touching: separate (upstream's default for a join)"
       ],
       "dependencies": [],
       "paramsSchema": {
