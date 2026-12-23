@@ -139,11 +139,19 @@ const turned = (v: Vec3, k: Vec3, angle: number): Vec3 => add(add(scale(v, Math.
 
 const GAUSS: readonly (readonly [number, number])[] = [[0.1834346424956498, 0.362683783378362], [0.525532409916329, 0.3137066458778873], [0.7966664774136267, 0.2223810344533745], [0.9602898564975363, 0.1012285362903763]];
 
-/** The length of a piece between two of its parameters. */
+/** The length of a piece between two of its parameters, halved until two halves add up to it: a heavy weight makes a curve
+ *  run through most of its length in a small part of its parameter. */
 function lengthBetween(piece: SpacePiece, a: number, b: number): number {
   if (piece.kind !== "bezier") return len3(curveJets(piece, a).d1) * (b - a);
-  const m = (a + b) / 2, h = (b - a) / 2;
-  return h * GAUSS.reduce((sum, [x, w]) => sum + w * (len3(curveJets(piece, m - h * x).d1) + len3(curveJets(piece, m + h * x).d1)), 0);
+  const by = (from: number, to: number) => {
+    const m = (from + to) / 2, h = (to - from) / 2;
+    return h * GAUSS.reduce((sum, [x, w]) => sum + w * (len3(curveJets(piece, m - h * x).d1) + len3(curveJets(piece, m + h * x).d1)), 0);
+  };
+  const halved = (from: number, to: number, whole: number, depth: number): number => {
+    const m = (from + to) / 2, left = by(from, m), right = by(m, to);
+    return depth === 0 || Math.abs(left + right - whole) <= 1e-11 * whole ? left + right : halved(from, m, left, depth - 1) + halved(m, to, right, depth - 1);
+  };
+  return halved(a, b, by(a, b), 20);
 }
 
 /** The axis across the path carried from `a` to `b` along a piece without turning about it (a rotation-minimising frame). */
@@ -187,7 +195,7 @@ function quinticAt(a: VecJet, b: VecJet, h: number, x: number): Vec3 {
 export function twistMotion(pieces: readonly SpacePiece[], orientation: SweepOrientation, twist: number, reach: number): TwistMotion | string {
   const first = pieces[0]!;
   if (pieces.some((p) => [0, 0.5, 1].some((w) => !(len3(curveJets(p, w).d1) > 1e-9)))) return "the path stands still at a point, where it has no direction to twist about";
-  const total = pieces.reduce((sum, p) => sum + wholeLength(p), 0), angle = (twist * Math.PI) / 180;
+  const total = pieces.reduce((sum, p) => sum + lengthBetween(p, 0, 1), 0), angle = (twist * Math.PI) / 180;
   const parallel = orientation === "parallel", d = typeof orientation === "object" ? unit(orientation.direction) : null;
   const t0 = unit(curveJets(first, 0).d1);
   const seed: Vec3 = Math.abs(t0[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -201,7 +209,7 @@ export function twistMotion(pieces: readonly SpacePiece[], orientation: SweepOri
   const out: PieceMotion[] = [];
   let r = r0, run = 0, before: Vec3 | null = null;
   for (const piece of pieces) {
-    const length = wholeLength(piece), here = curveJets(piece, 0), tangent = unit(here.d1);
+    const length = lengthBetween(piece, 0, 1), here = curveJets(piece, 0), tangent = unit(here.d1);
     const bent = before && corner(before, tangent, here.p);
     if (bent) return bent;
     if (!parallel) r = unit(add(r, tangent, -dot(r, tangent)));
@@ -254,11 +262,6 @@ export function twistMotion(pieces: readonly SpacePiece[], orientation: SweepOri
   if (bent) return bent;
   return { pieces: out, start: { p: curveJets(first, 0).p, e: [t0, r0, cross(t0, r0)] }, closed };
 }
-
-const wholeLength = (p: SpacePiece): number => {
-  if (p.kind !== "bezier") return lengthBetween(p, 0, 1);
-  return Array.from({ length: 32 }, (_, i) => lengthBetween(p, i / 32, (i + 1) / 32)).reduce((a, b) => a + b, 0);
-};
 
 /** The furthest a motion's B-spline is from it at the stations between the knots, for a point `reach` off the path. */
 function motionError(m: PieceMotion, reach: number): number {
@@ -604,7 +607,7 @@ export function turnsOntoItself(pieces: readonly SpacePiece[], frame: Frame, loo
  */
 export function atPathStart(pieces: readonly SpacePiece[], orientation: SweepOrientation, frame: Frame, centre: Vec3): Frame | string {
   const n = unit(frame.normal), height = (q: Vec3) => dot(sub(q, frame.origin), n);
-  const total = pieces.reduce((s, p) => s + wholeLength(p), 0);
+  const total = pieces.reduce((s, p) => s + lengthBetween(p, 0, 1), 0);
   if (Math.abs(height(curveJets(pieces[0]!, 0).p)) <= Math.max(total * 1e-9, 1e-9)) return frame;
   let best: { piece: number; w: number; far: number } | null = null, nearest: { piece: number; w: number; far: number } = { piece: 0, w: 0, far: Infinity };
   const point = (k: number, w: number) => curveJets(pieces[k]!, w).p;

@@ -323,6 +323,20 @@ describe("solid.sweep with a twist", () => {
     near(volume(ops, "Lower"), 8000);
   }, 60_000);
 
+  it("adds up how far two such bars turn along a path of several pieces, and by outline where one has a hole", () => {
+    const { ops, up, sweep } = setup();
+    const two = sketch(ops, "Two", XZ_UP, line(ops, [[0, 0], [0, 20], [0, 40]]));
+    for (const [name, path] of [["Whole", { path_sketch: "P", path: [up] }], ["Halves", { path_sketch: "Two", path: two }]] as const) must(sweep({ ...path, twist: 224, name }));
+    // 168 degrees a piece, 336 in all.
+    for (const target of ["Whole", "Halves"]) no(ops, () => sweep({ path_sketch: "Two", path: two, twist: -112, operation: "intersect", targets: [target] }), "make one of the two about 1% larger or smaller");
+    // Eight corners, each at a reach of its own, and in one of the two a square hole that turns with it.
+    const eight = () => ops.sketch.line({ points: Array.from({ length: 8 }, (_, i) => [0.6 + 6 * Math.cos((i * Math.PI) / 4), 0.22 + 6 * Math.sin((i * Math.PI) / 4)]), closed: true } as never, meta(ops, "an octagon"));
+    sketch(ops, "Eight", "XY", eight);
+    sketch(ops, "Tube", "XY", eight, square(ops, 1));
+    must(sweep({ sketch: "Tube", twist: 1000, name: "Tube" }));
+    no(ops, () => sweep({ sketch: "Eight", twist: -500, operation: "intersect", targets: ["Tube"] }), "make one of the two about 1% larger or smaller");
+  }, 60_000);
+
   it("goes by what is left of two such bars: apart they join, bored or as a socket they are refused as well", () => {
     const { ops, sweep } = setup();
     // Two halves of opposite bars, one on the other.
@@ -369,6 +383,33 @@ describe("solid.sweep with a twist", () => {
     must(sweep({ twist: 180, operation: "cut", targets: ["Block"] }));
     near(volume(ops, "Block"), 3600 * 40 - 4000 + 0.05 ** 3, 1e-9);
   }, 20_000);
+
+  it("does not take a fault in a wall's triangles for a loss", () => {
+    // OCCT's mesh of what this cut leaves is 0.7% off the solid at each of the three tolerances tried; the solid is right.
+    const { ops, up } = setup();
+    const one: [number, number][] = [[5.057062526878352, -2.2119082246936594], [2.3721943826259255, 4.896776368946086]], other: [number, number][] = [[2.4744893100973746, -2.68288493056838], [3.4034564600241293, 1.7539177806416253]];
+    const turn = (p: [number, number][], deg: number) => p.map(([x, y]): [number, number] => { const a = (deg * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; });
+    for (const [name, half] of [["One", one], ["Other", other]] as const) sketch(ops, name, "XY", () => ops.sketch.line({ points: [...half, ...turn(half, 180)], closed: true }, meta(ops, "a rectangle")));
+    const twisted = (of: string, twist: number, params: Record<string, unknown>) => ops.solid.sweep({ sketch: of, path_sketch: "P", path: [up], twist, ...params } as never, meta(ops, `${of} twisted`));
+    for (const name of ["Cut", "Shared"]) must(twisted("One", -99.67993779558685, { name }));
+    const whole = volume(ops, "Cut");
+    must(twisted("Other", -220.7145304282729, { operation: "cut", targets: ["Cut"] }));
+    must(twisted("Other", -220.7145304282729, { operation: "intersect", targets: ["Shared"] }));
+    near(volume(ops, "Cut") + volume(ops, "Shared"), whole);
+  }, 60_000);
+
+  it("does not let a loose chip of the target loosen what it lets pass of the bars beside it", () => {
+    for (const chip of [0.05, 1]) {
+      const { ops, sweep } = setup();
+      sketch(ops, "Ring", "XY", square(ops, 50), square(ops, 40));
+      must(ops.solid.extrude({ distance: 40, name: "Frame" } as never, meta(ops, "a frame round the bar")));
+      sketch(ops, "Dot", { origin: [30, 30, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, square(ops, chip / 2));
+      must(ops.solid.extrude({ distance: chip, operation: "join", targets: ["Frame"] } as never, meta(ops, "a chip in its opening")));
+      must(sweep({ twist: 0.2, operation: "join", targets: ["Frame"] }));
+      // The corners the second bar adds are 7 mm³, and the kernel adds none.
+      no(ops, () => sweep({ twist: -0.2, operation: "join", targets: ["Frame"] }), "the kernel lost part of a body");
+    }
+  }, 60_000);
 
   it("sees two small tools vanish that cross each other beside the target", () => {
     const { ops } = setup();
@@ -710,6 +751,13 @@ describe("twistMotion's paths in the kernel", () => {
     for (const { point: q } of curve.topology.vertices!) expect(Math.min(...wanted.map((p) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])))).toBeLessThan(1e-5);
   });
 
+  it("ends at the whole angle where a heavy weight takes the curve through most of its length at once", () => {
+    // A straight line, by weights that run through it in a hundredth of its parameter.
+    const piece: SpacePiece = { kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [0, 0, 40]], weights: [1, 200, 1], curveId: "p" };
+    const made = kernel.sweepPath({ frame, outer, holes: [] }, { pieces: [piece] }, "perpendicular", 90);
+    for (const { point: q } of made.topology.vertices!) for (const x of [q[0], q[1]]) expect(Math.abs(Math.abs(x) - 2)).toBeLessThan(1e-6);
+  });
+
   it("keeps a bore about the path round and square to it where the profile follows a direction the path partly runs along", () => {
     const pieces: SpacePiece[] = [{ kind: "bezier", points: [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]], curveId: "b" }];
     const bore = { segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] };
@@ -731,17 +779,18 @@ describe("booleanMismatch", () => {
     return { points, corners: quads.flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!]) };
   };
   const none: Triangles = { points: [], corners: [] };
+  const worst = (...of: Parameters<typeof booleanMismatch>) => Math.max(...booleanMismatch(...of).map((s) => s.share));
 
   it("is nothing for the right result, and the share that is missing or too much for a wrong one", () => {
     const a = box(0, 10), b = box(6, 10);
-    expect(booleanMismatch("common", [a], [b], box(6, 4), 0.1)).toBe(0);
-    expect(booleanMismatch("cut", [a], [b], box(0, 6), 0.1)).toBe(0);
-    expect(booleanMismatch("fuse", [a], [b], box(0, 16), 0.1)).toBe(0);
+    expect(worst("common", [a], [b], box(6, 4), 0.1)).toBe(0);
+    expect(worst("cut", [a], [b], box(0, 6), 0.1)).toBe(0);
+    expect(worst("fuse", [a], [b], box(0, 16), 0.1)).toBe(0);
     // What the smaller side has in the other, here four tenths, by the lines that meet it.
-    expect(booleanMismatch("common", [a], [b], none, 0.1)).toBeCloseTo(0.4, 1);
-    expect(booleanMismatch("common", [a], [b], box(6, 2), 0.1)).toBeCloseTo(0.2, 1);
-    expect(booleanMismatch("cut", [a], [b], a, 0.1)).toBeCloseTo(0.4, 1);
-    expect(booleanMismatch("fuse", [a], [b], a, 0.1)).toBeCloseTo(0.6, 1);
+    expect(worst("common", [a], [b], none, 0.1)).toBeCloseTo(0.4, 1);
+    expect(worst("common", [a], [b], box(6, 2), 0.1)).toBeCloseTo(0.2, 1);
+    expect(worst("cut", [a], [b], a, 0.1)).toBeCloseTo(0.4, 1);
+    expect(worst("fuse", [a], [b], a, 0.1)).toBeCloseTo(0.6, 1);
   });
 
   it("sees a small tool in a large body that no line over them both meets", () => {
@@ -750,16 +799,21 @@ describe("booleanMismatch", () => {
       return { points: Array.from(points, (x, i) => (i % 3 === 2 ? (x / 10) * d : at + (x / 10) * w)), corners };
     };
     const plate = cube(0, 1000, 10), pin = cube(300, 2, 10);
-    expect(booleanMismatch("cut", [plate], [pin], plate, 0.01)).toBeCloseTo(1, 1);
-    expect(booleanMismatch("common", [plate], [pin], none, 0.01)).toBeCloseTo(1, 1);
-    expect(booleanMismatch("common", [plate], [pin], pin, 0.01)).toBe(0);
+    expect(worst("cut", [plate], [pin], plate, 0.01)).toBeCloseTo(1, 1);
+    expect(worst("common", [plate], [pin], none, 0.01)).toBeCloseTo(1, 1);
+    expect(worst("common", [plate], [pin], pin, 0.01)).toBe(0);
     // Over a long bar lying across the lines, too, and with nothing to go by a result is not taken for right.
     const bar = cube(0, 1, 2000);
-    expect(booleanMismatch("cut", [bar], [bar], bar, 0.01)).toBeCloseTo(1, 1);
-    expect(booleanMismatch("common", [none], [none], none, 0.01)).toBe(1);
+    expect(worst("cut", [bar], [bar], bar, 0.01)).toBeCloseTo(1, 1);
+    expect(worst("common", [none], [none], none, 0.01)).toBe(1);
+  });
+
+  it("says which body a share is of, by its place among the targets and the tools", () => {
+    const small: Triangles = { ...box(0, 10), points: Array.from(box(0, 10).points, (x) => 3 + x / 100) }, large = box(0, 10);
+    expect(booleanMismatch("common", [large], [small, large], large, 0.001)).toEqual([{ of: null, share: 0 }, { of: 1, share: 0 }]);
   });
 
   it("leaves out a stretch shorter than the triangles are true to", () => {
-    expect(booleanMismatch("common", [box(0, 10)], [box(6, 10)], box(6.01, 3.99), 0.1)).toBe(0);
+    expect(worst("common", [box(0, 10)], [box(6, 10)], box(6.01, 3.99), 0.1)).toBe(0);
   });
 });

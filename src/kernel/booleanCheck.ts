@@ -55,6 +55,14 @@ function crossings(m: Triangles, u: Vec3, v: Vec3, lines: readonly (readonly [nu
   return hits.map((c) => (c.length % 2 ? null : c.sort((p, q) => p - q)));
 }
 
+/** The volume a solid's triangles hold. */
+export function heldVolume({ points: q, corners }: Triangles): number {
+  const at = (t: number): Vec3 => { const i = 3 * corners[t]!; return [q[i]!, q[i + 1]!, q[i + 2]!]; };
+  let six = 0;
+  for (let t = 0; t + 2 < corners.length; t += 3) six += dot(at(t), cross(at(t + 1), at(t + 2)));
+  return Math.abs(six) / 6;
+}
+
 /** `count` points spread evenly over a solid's walls, each a little way under one, at most `deep`. */
 export function pointsUnder({ points: q, corners }: Triangles, count: number, deep: number): Vec3[] {
   const at = (i: number): Vec3 => [q[3 * i]!, q[3 * i + 1]!, q[3 * i + 2]!];
@@ -129,10 +137,11 @@ const SMALL = 0.1;
  * How much of the bodies the result has wrong: the length along the lines where it is solid and should not be, or the other
  * way round, as a share of the length that lies in the smaller of the target and the tools together. A body much smaller
  * than all of them together is looked through along lines of its own as well, no further than it reaches, and what is wrong
- * there is a share of that body; the worst share counts. A result is wholly wrong where the lines show nothing at all. A
- * stretch shorter than `blur` is left out: the triangles lie that far off the surfaces, seen along a line.
+ * there is a share of that body. Answers every share with the body it is of (its place among the targets and then the
+ * tools), or null for the smaller side. A result is wholly wrong where the lines show nothing at all. A stretch shorter
+ * than `blur` is left out: the triangles lie that far off the surfaces, seen along a line.
  */
-export function booleanMismatch(kind: "fuse" | "cut" | "common", targets: readonly Triangles[], tools: readonly Triangles[], made: Triangles, blur: number): number {
+export function booleanMismatch(kind: "fuse" | "cut" | "common", targets: readonly Triangles[], tools: readonly Triangles[], made: Triangles, blur: number): { of: number | null; share: number }[] {
   const u = unit(cross(ALONG, [1, 0, 0])), v = cross(ALONG, u);
   const all = [...targets, ...tools], whole = boxOf(all, u, v), boxes = all.map((m) => boxOf([m], u, v)), few = SMALL * across(whole);
   const side = (from: number, to: number) => boxes.slice(from, to).reduce((sum, b) => sum + across(b), 0);
@@ -169,7 +178,7 @@ export function booleanMismatch(kind: "fuse" | "cut" | "common", targets: readon
     return least > 0 ? wrong / least : 1;
   };
   // Over all of them only while enough of the lines meet the smaller side for its share to mean something.
-  const shares = Math.min(side(0, targets.length), side(targets.length, all.length)) < few ? [] : [share(whole, null)];
-  boxes.forEach((b, i) => { if (across(b) < few) shares.push(share(b, i)); });
-  return Math.max(0, ...shares);
+  const shares: { of: number | null; share: number }[] = Math.min(side(0, targets.length), side(targets.length, all.length)) < few ? [] : [{ of: null, share: share(whole, null) }];
+  boxes.forEach((b, i) => { if (across(b) < few) shares.push({ of: i, share: share(b, i) }); });
+  return shares;
 }
