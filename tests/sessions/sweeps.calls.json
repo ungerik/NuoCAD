@@ -1,5 +1,5 @@
 {
-  "description": "Sweeps (W9 of the 3D sketches plan, upstream solid.sweep at b01cd951): a 4 x 3 rectangle swept round a line, a tangent arc and a line drawn on XY, its path amended to the first line, undone and redone; refusals for a parallel sweep along a path that turns into the profile's plane and a twist; a circle swept up and across a 3D route, and along one leg of the route named as a curve of another sketch; the rail's first line broken in Edit Sketch, the bar following both pieces; the rail's sketch renamed, the bar keeping it.",
+  "description": "Sweeps (W9 of the 3D sketches plan, upstream solid.sweep at b01cd951): a 4 x 3 rectangle swept round a line, a tangent arc and a line drawn on XY, its path amended to the first line, undone and redone; refusals for a parallel sweep along a path that turns into the profile's plane and a twist past four turns; a circle swept up and across a 3D route, and along one leg of the route named as a curve of another sketch; the rail's first line broken in Edit Sketch, the bar following both pieces; the rail's sketch renamed, the bar keeping it.",
   "calls": [
     { "intent": "the rail's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Rail" } } },
     { "intent": "a first line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [30, 0]] } } },
@@ -15,7 +15,7 @@
     { "intent": "the first line only again", "call": { "op": "redo" } },
     { "intent": "round the rail after all", "call": { "op": "amend", "stepId": "$8", "params": { "path": ["$1.created.curves.0", "$2.created.curves.0", "$3.created.curves.0"] } } },
     { "intent": "kept parallel, the rail turns into the section's plane", "refused": "BadParams", "call": { "op": "execute", "id": "solid.sweep", "params": { "sketch": "Section", "path_sketch": "Rail", "path": ["$1.created.curves.0", "$2.created.curves.0", "$3.created.curves.0"], "orientation": "parallel" } } },
-    { "intent": "a twist", "refused": "BadParams", "call": { "op": "execute", "id": "solid.sweep", "params": { "sketch": "Section", "path_sketch": "Rail", "path": ["$1.created.curves.0"], "twist": 90 } } },
+    { "intent": "a twist past four turns", "refused": "BadParams", "call": { "op": "execute", "id": "solid.sweep", "params": { "sketch": "Section", "path_sketch": "Rail", "path": ["$1.created.curves.0"], "twist": 1500 } } },
     { "intent": "a 3D route", "call": { "op": "execute", "id": "sketch.create3d", "params": { "name": "Route" } } },
     { "intent": "up and across", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[60, 0, 0], [60, 0, 20], [80, 0, 20]] } } },
     { "intent": "finish the route", "call": { "op": "sketch.finish", "params": {} } },

@@ -150,7 +150,7 @@ describe("solid.sweep along planar curves", () => {
       [{ path: [up, up] }, "each curve once"],
       // The same curve named bare and by its sketch's name (the review's case: both read as one curve).
       [{ path: [up, { sketch: "P", curve: up }] }, "each curve once"],
-      [{ twist: 90 }, "twist along the path is not ported"],
+      [{ twist: 2000 }, "within four turns"],
       [{ scale: 0.5 }, "end scale is not ported"],
       [{ rails: [] }, "guide rails are not ported"],
       [{ face: [0, 0, 0] }, "face is not ported"],
