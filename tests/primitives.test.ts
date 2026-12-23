@@ -107,6 +107,15 @@ describe("the basic solids", () => {
     expectClose(measured(ops, "Box").volume_mm3, 200, 1e-9);
   });
 
+  it("a preview refuses two definitions of one parameter, as the call does", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const twice = { length: "dimA = 10", width: "dimA = 20", height: "dimA" };
+    const seen = refused(ops.preview((m) => ops.execute("solid.box", twice, m)), "BadParams");
+    const said = refused(ops.execute("solid.box", twice, meta(ops, "twice")), "BadParams");
+    expect(seen.context["pointer"]).toBe("/width");
+    expect([seen.what, seen.context]).toEqual([said.what, said.context]);
+  });
+
   it("stand at the origin along Z when no place is given; a centred box lies about its centre", () => {
     const ops = fresh();
     run(ops, "solid.box", { length: 10, width: 20, height: 30 });
@@ -542,6 +551,17 @@ describe("a basic solid's amends", () => {
     expectClose(measured(ops, "B").bbox.max, [7, 7, 7], 1e-6);
     must(ops.amend(b, { corner: null }, meta(ops, "at the origin")));
     expectClose(measured(ops, "B").bbox.max, [2, 2, 2], 1e-6);
+  });
+
+  // Turned by 4e-10 the top of a cylinder of 10 m moves by 4e-6 mm: too little to see in nine decimals of the axis, and
+  // the design opened again would show it.
+  it("rebuild for the least change of an axis", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const rod = must(ops.execute("solid.cylinder", { radius: 5, height: 10000, axis: "Z", name: "Rod" }, meta(ops, "rod"))).feature;
+    const before = ops.displayBodies()[0]!.topology!.faces.find((f) => f.role === "top")!.center[1];
+    must(ops.amend(rod, { axis: [0, 4e-10, 1] }, meta(ops, "lean")));
+    const after = ops.displayBodies()[0]!.topology!.faces.find((f) => f.role === "top")!.center[1];
+    expect(after - before).toBeCloseTo(4e-6, 9);
   });
 
   it("switch a body to a cut and back, and are refused when they would not build, leaving it as it was", () => {

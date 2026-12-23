@@ -243,6 +243,54 @@ describe("inspect.gap", () => {
     expect(gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step, role: ring }] }).lost?.error).toContain("no longer on Puck");
   });
 
+  // The rim is too thin for the kernel to find a point on: its own answer is the centre, over the opening.
+  it("keeps the thin rim of a cup after a later cut elsewhere", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    run("solid.cylinder", { radius: 20, height: 10, name: "Cup" });
+    const bore = run("solid.cylinder", { radius: 19.8, height: 10, base: [0, 0, 1], operation: "cut", targets: ["Cup"] }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [19, -0.5, 13], name: "Probe" });
+    const rim = gap(ops, { a: "Cup", b: "Probe" }).a_side!.faces[0]!;
+    expect(rim.step).toBe(bore);
+    const from = () => gap(ops, { a: "Cup", b: "Probe", a_faces: [rim] }).gap_mm!;
+    expectClose(from(), 3);
+    run("solid.box", { length: 2, width: 2, height: 1, center: [0, 0, 0], operation: "cut", targets: ["Cup"] });
+    expectClose(from(), 3);
+  });
+
+  // A ring 0.1 mm wide around the disc: no point is found on it, so after a cut that moves its centre it may be gone, but
+  // it is never the disc.
+  it("never reads the disc for a ring too thin to find a point on", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    run("solid.cylinder", { radius: 10, height: 5, name: "Puck" });
+    run("solid.torus", { major: 9, minor: 0.9, center: [0, 0, 5], operation: "cut", targets: ["Puck"] });
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [9.5, -0.5, 6], name: "Probe" });
+    const ring = gap(ops, { a: "Puck", b: "Probe" }).a_side!.faces[0]!;
+    const from = () => gap(ops, { a: "Puck", b: "Probe", a_faces: [ring] });
+    expectClose(from().gap_mm!, 1);
+    run("solid.box", { length: 2, width: 2, height: 1, center: [0, 0, 0], operation: "cut", targets: ["Puck"] });
+    expectClose(from().gap_mm!, 1);
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [-10.5, -0.5, 4.5], operation: "cut", targets: ["Puck"] });
+    const after = from();
+    if (after.lost) expect(after.lost.error).toContain("no longer on Puck");
+    else expectClose(after.gap_mm!, 1);
+  });
+
+  // The hole's wall runs through where the covered top was, and is not it.
+  it("does not take the wall of a hole for a face a join covered", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const cube = run("solid.box", { length: 10, width: 10, height: 10, corner: [0, 0, 0], name: "Cube" }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [4.5, 4.5, 25], name: "Probe" });
+    const lost = () => gap(ops, { a: "Cube", b: "Probe", a_faces: [{ step: cube, role: "+z" }] }).lost?.error;
+    expect(lost()).toBeUndefined();
+    run("solid.box", { length: 20, width: 20, height: 20, center: [5, 5, 10], operation: "join", targets: ["Cube"] });
+    expect(lost()).toContain("no longer on Cube");
+    run("solid.cylinder", { radius: 2, height: 40, base: [5, 5, -10], operation: "cut", targets: ["Cube"] });
+    expect(lost()).toContain("no longer on Cube");
+  });
+
   // A join makes the plate's top larger to both sides: its centre stays, and it is still the face named.
   it("still measures from a face a join made larger", () => {
     const ops = new PilotCadOps(kernel, solver);

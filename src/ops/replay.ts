@@ -74,7 +74,7 @@ import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, fr
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
 import { capturedProfileRel, commonAncestor, pickedPlacement, recordedFrame, sourceWorld, transformIn } from "./frames.js";
-import { add, dot, normalize, sub, unit } from "../geom/vec3.js";
+import { add, dist3, dot, normalize, scale, sub, unit } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
@@ -4802,7 +4802,8 @@ export class Replayer {
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return stepFailed(step, `unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
     const { solid, frame } = primitiveSolid(step.command, p, turnOf(step.decided));
-    const shape = [step.stepId, solid, frame];
+    // As text: `hash` rounds numbers to nine decimals, and an axis turned by less still moves the far end of a long body.
+    const shape = [step.stepId, JSON.stringify([solid, frame])];
     const tool = () => this.kernel.primitive(solid, frame);
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return scope;
@@ -6296,24 +6297,41 @@ export class Replayer {
     const part = kept && this.partAt(kept, state.motions, Infinity);
     const named = part?.topology.faces.find((f) => f.role === ref.role);
     if (!part || !named) return gone();
+    const was = named.index - part.faceOffset;
+    if (part.body === own) return { index: was };
     // The centre alone does not tell the face: a ring's lies on the disc level with it, and a cut in the ring moves its
     // centre away. So the face with this centre must lie on the one named; else it is the face now where the centre was, if
     // that was a point of the face, or the one piece later steps left of it.
-    const was = named.index - part.faceOffset;
-    let there = same.filter((k) => this.onFace(own, k, part, was));
-    if (!there.length && this.reads.facesAt(part.body, info.center).includes(was)) there = this.reads.facesAt(own, info.center);
-    const left = there.length === 1 ? there : this.facePieces(own, part, was);
-    return left.length === 1 ? { index: left[0]! } : gone();
+    let there = same.filter((k) => this.shareInside(own, k, part.body, was));
+    if (!there.length) there = same.filter((k) => this.facesTouch(own, k, part.body, was));
+    const alike = (k: number) => sameSurface(this.reads.faceSurfaces(own)[k], this.reads.faceSurfaces(part.body)[was], this.isSurface(own));
+    if (!there.length && this.reads.facesAt(part.body, info.center).includes(was)) there = this.reads.facesAt(own, info.center).filter(alike);
+    if (there.length !== 1) {
+      const pieces = this.topologyOf(own).faces.map((f) => f.index).filter((k) => alike(k) && this.facesTouch(own, k, part.body, was));
+      there = pieces.filter((k) => pieces.length === 1 && this.shareInside(own, k, part.body, was));
+    }
+    return there.length === 1 ? { index: there[0]! } : gone();
   }
 
-  /** Whether face `index` of `body` and face `was` of the body a step built (`part`) share a point inside either: a cut
-   *  leaves a piece of the face, a join makes it larger. */
-  private onFace(body: Body, index: number, part: StepPart, was: number): boolean {
-    if (part.body === body) return index === was;
-    const now = this.reads.faceInside(body, index);
-    if (now && this.reads.facesAt(part.body, now).includes(was)) return true;
-    const then = this.reads.faceInside(part.body, was);
-    return then !== null && this.reads.facesAt(body, then).includes(index);
+  /** Whether a point inside face `i` of `a` lies on face `j` of `b`, or the other way round: a cut leaves a piece of a
+   *  face, a join makes it larger. No for a face too thin to find a point on (the kernel gives its centre, which can lie on
+   *  another face). */
+  private shareInside(a: Body, i: number, b: Body, j: number): boolean {
+    const on = (body: Body, k: number, other: Body, l: number) => {
+      const p = this.reads.faceInside(body, k);
+      return p !== null && this.reads.facesAt(body, p).includes(k) && this.reads.facesAt(other, p).includes(l);
+    };
+    return on(a, i, b, j) || on(b, j, a, i);
+  }
+
+  /** Whether face `i` of `a` and face `j` of `b` meet anywhere: no when the kernel can't tell. */
+  private facesTouch(a: Body, i: number, b: Body, j: number): boolean {
+    try {
+      return this.distanceBetween(a, b, [i], [j]).distance <= 1e-6;
+    } catch (e) {
+      if (e instanceof KernelFailure) return false;
+      throw e;
+    }
   }
 
   /** The faces of `body` at the point `at` (a pick: appearance.assign's face points). */
@@ -7697,6 +7715,19 @@ function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { read
   const c = Math.hypot(f.center[0] - g.center[0], f.center[1] - g.center[1], f.center[2] - g.center[2]);
   const n = Math.hypot(f.normal[0] - g.normal[0], f.normal[1] - g.normal[1], f.normal[2] - g.normal[2]);
   return c <= 1e-6 && n <= 1e-6 * Math.max(1, Math.hypot(f.normal[0], f.normal[1], f.normal[2]));
+}
+
+/** Whether two faces that meet can be parts of one: on one plane or one cylinder, facing the same way or, of a surface
+ *  body, which can be turned over, `eitherWay` (a surface of another kind is told by its kind only). */
+function sameSurface(f: FaceSurface | undefined, g: FaceSurface | undefined, eitherWay: boolean): boolean {
+  if (!f || !g) return false;
+  if (f.kind === "plane" && g.kind === "plane") return (eitherWay ? Math.abs(dot(f.normal, g.normal)) : dot(f.normal, g.normal)) > 1 - 1e-9;
+  if (f.kind === "cylinder" && g.kind === "cylinder") {
+    const between = sub(f.origin, g.origin);
+    const offAxis = dist3(between, scale(g.axis, dot(between, g.axis)));
+    return (eitherWay || f.convex === g.convex) && Math.abs(f.radius - g.radius) <= 1e-6 && Math.abs(dot(f.axis, g.axis)) > 1 - 1e-9 && offAxis <= 1e-6;
+  }
+  return f.kind === "other" && g.kind === "other" && f.type === g.type;
 }
 
 /** Whether runStep answers `step` before it reads a value (Replayer.runStep's early returns): its component did not

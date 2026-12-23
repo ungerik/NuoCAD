@@ -3137,6 +3137,8 @@ export class PilotCadOps implements CadOps {
     const long = fields.find((f) => new TextEncoder().encode(f.text).length > MAX_EXPRESSION_BYTES);
     if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
     const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
+    const again = typed.find((d, i) => typed.findIndex((x) => x.name === d.name) < i);
+    if (again) return fail(badParams(who, at(again.pointer), `one definition of \`${again.name}\` per call`, `${again.name} = ${again.expression}`));
     const defs = this.draft ? [] : typed;
     // A preview adds no parameter: a value that reads a name the call defines looks up what the definition comes to, in the
     // unit the parameter would take. Definitions land in their order, so one reads those before it (`len = 10`,
@@ -3152,7 +3154,7 @@ export class PilotCadOps implements CadOps {
       const r = evaluate(d.expression, lookupNow()), text = `${d.name} = ${d.expression}`;
       if (!r.ok) return fail(badParams(who, at(d.pointer), `a number or an expression that evaluates (\`${text}\`: ${r.error})`, text));
       const takes = kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length") ? valueOfKind(d.kind, r.value.value) : r.value;
-      if (!previewed.has(d.name)) previewed.set(d.name, takes);
+      previewed.set(d.name, takes);
     }
     const go = (m: Meta): Result<OpResult> => {
       const named =
@@ -3186,10 +3188,7 @@ export class PilotCadOps implements CadOps {
       const ahead = this.aheadMint;
       this.aheadMint = null;
       const defined: string[] = [];
-      const seen = new Set<string>();
       for (const d of defs) {
-        if (seen.has(d.name)) return fail(badParams(who, at(d.pointer), `one definition of \`${d.name}\` per call`, `${d.name} = ${d.expression}`));
-        seen.add(d.name);
         // A parameter that already has this expression is only read (the plan's "How parameters live in the log"): the
         // same definition typed into a second box adds nothing.
         if (findParam((this.draft?.state ?? this.state).parameters, d.name)?.expression.trim() === d.expression.trim()) continue;
