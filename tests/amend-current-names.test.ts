@@ -209,6 +209,16 @@ describe("an amend that gives a body name another body has taken", () => {
     }
   });
 
+  it("cuts a long body name short for its mirror image, so that the design holds it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    run(ops, "component.create", { name: "Part" });
+    const long = "x".repeat(200);
+    cube(ops, long, 5);
+    run(ops, "component.activate", { component: "root" });
+    for (let k = 0; k < 2; k++) must(ops.component.mirror({ components: ["Part:1"], plane: "YZ", as: "opposite_hand" }, meta(ops, "the other hand")));
+    expect(Object.keys(bodies(ops)).sort()).toEqual([`${"x".repeat(189)} (mirror 2)`, `${"x".repeat(191)} (mirror)`, long].sort());
+  });
+
   it("keeps the name of a mirrored component's body that a step used up, in a copy, a new body and a second mirror", () => {
     const ops = new PilotCadOps(kernel, solver);
     const part = run(ops, "component.create", { name: "Part" }).component!;

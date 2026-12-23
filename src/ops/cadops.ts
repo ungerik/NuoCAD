@@ -56,7 +56,7 @@ import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, 
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { facePlanePath, flipAxis, flipFrame, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
-import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, roleParts, uniqueBodyName } from "./bodyMotion.js";
+import { changesInPlace, copiesBody, MOTION_COMMANDS, MOTION_LEFT_OUT, mirrorParamsError, motionRefs, moveParamsError, roleParts, suffixedName, uniqueBodyName } from "./bodyMotion.js";
 import { extentOf, isPlaneCommand, parsePlaneAxis, parsePlanePoint, PLANE_KEYS, PLANE_ROLE, planeParamsError, planeRefList, planeRefOf, planeSketchList, sketchAxis, sketchPointAt, type PlaneAtAngleParams, type PlaneCommand, type PlaneExtent, type PlaneOffsetParams, type PlaneState } from "./constructplane.js";
 import { parseRevolveAxis, REVOLVES, revolveParamsError, revolveRefList } from "./revolve.js";
 import { extraSketches, LOFTS, loftParamsError, loftSections, sweepParamsError, SWEEPS } from "./sweeploft.js";
@@ -4307,9 +4307,9 @@ export class PilotCadOps implements CadOps {
         last = made;
         for (const [name, b] of this.state.bodies) {
           if (b.component !== occ.component) continue;
-          let mirrored = `${name} (mirror)`;
+          let mirrored = suffixedName(name, " (mirror)");
           const taken = this.namesHeld();
-          for (let k = 2; taken.has(mirrored); k++) mirrored = `${name} (mirror ${k})`;
+          for (let k = 2; taken.has(mirrored); k++) mirrored = suffixedName(name, ` (mirror ${k})`);
           last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), undefined, comp);
           if (!last.ok) return last;
         }

@@ -457,8 +457,8 @@ function dialogShapeOk(d: unknown): boolean {
     case "primitive":
       return typeof d["command"] === "string" && isPrimitive(d["command"]) && obj(d["sizes"]) && Object.keys(d["sizes"]).length <= 10 && Object.values(d["sizes"]).every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES)
         && Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every((t) => str(t) && t.length <= MAX_EXPRESSION_BYTES) && typeof d["centred"] === "boolean"
-        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || (Array.isArray(d["axis"]) && d["axis"].length === 3 && d["axis"].every((x) => num(x) || str(x))))
-        && (d["on"] === undefined || d["on"] === null || (obj(d["on"]) && str(d["on"]["body"]) && str(d["on"]["label"]) && v3(d["on"]["point"]) && (d["on"]["normal"] === null || v3(d["on"]["normal"])) && (d["on"]["carry"] === undefined || (Array.isArray(d["on"]["carry"]) && d["on"]["carry"].length === 12 && d["on"]["carry"].every(num)))))
+        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || (Array.isArray(d["axis"]) && d["axis"].length === 3 && d["axis"].every((x) => num(x) || (str(x) && x.length <= MAX_EXPRESSION_BYTES))))
+        && (d["on"] === undefined || d["on"] === null || (obj(d["on"]) && str(d["on"]["body"]) && d["on"]["body"].length <= 300 && str(d["on"]["label"]) && d["on"]["label"].length <= 300 && v3(d["on"]["point"]) && (d["on"]["normal"] === null || v3(d["on"]["normal"])) && (d["on"]["carry"] === undefined || (Array.isArray(d["on"]["carry"]) && d["on"]["carry"].length === 12 && d["on"]["carry"].every(num)))))
         && (d["pickPoint"] === undefined || typeof d["pickPoint"] === "boolean")
         && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "coil":

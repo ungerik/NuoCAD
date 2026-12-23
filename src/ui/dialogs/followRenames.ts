@@ -25,8 +25,16 @@ function withNames(d: Dialog, called: (name: string) => string): Dialog {
   const names = (v: unknown): unknown => (typeof v === "string" ? called(v) : each(v, names));
   const holds = (k: string | undefined, x: unknown, top: boolean): boolean =>
     typeof x === "string" ? k === "body" || (top && k === "target") : top && k !== undefined && LISTS.includes(k) && Array.isArray(x) && x.every((n) => typeof n === "string");
-  const walk = (v: unknown, top = false): unknown => each(v, (x, k) => (holds(k, x, top) ? names(x) : walk(x)));
+  const walk = (v: unknown, top = false): unknown => relabelled(v, each(v, (x, k) => (holds(k, x, top) ? names(x) : walk(x))));
   return walk(d, true) as Dialog;
+}
+
+/** `now`, a pick (`was`) under its body's name of today, with that name in the label it is shown by too ("A · face 3"). */
+function relabelled(was: unknown, now: unknown): unknown {
+  if (now === was) return now;
+  const a = was as { readonly body?: unknown; readonly label?: unknown }, b = now as { readonly body?: unknown };
+  if (typeof a.body !== "string" || typeof a.label !== "string" || typeof b.body !== "string") return now;
+  return a.label === a.body || a.label.startsWith(`${a.body} · `) ? { ...b, label: b.body + a.label.slice(a.body.length) } : now;
 }
 
 /** A list or plain object with `f` of each value, or the same one when `f` changes none. */

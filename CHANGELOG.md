@@ -44,8 +44,8 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   without a word. The step now fails and says so.
 - **Fixed, a saved design that did not open again:** renaming a parameter to a much longer name could make an expression
   longer than a design file may hold, and Paste New could give a copy a name too long for it, or a cut that names one body
-  twice. Every change is now held to what a file can hold before it lands: the rename is refused with the reason, and the
-  copies get names that fit.
+  twice. Every change is now held to what a file can hold before it lands: the rename is refused with the reason, and
+  copies and mirror images get names that fit.
 - **Fixed, Paste New gave a copy the name of a used-up body:** a body that a combine used up or a step removed keeps its
   name, but the copy of it got the same one. Bringing the original back then left two bodies of one name. The copy is
   now called `B (2)`, as beside any other body.

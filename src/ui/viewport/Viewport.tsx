@@ -914,8 +914,9 @@ export function Viewport() {
         if (dlg.placement === "point" && p?.sel.kind === "face") {
           const sel = p.sel;
           let pos: [number, number, number] = [p.point.x, p.point.y, p.point.z];
-          // Display-mesh triangles on cylindrical walls sag inward by up to MESH_TOLERANCE (0.01 mm), which can exceed
-          // facesAt's B-rep tolerance on small cylinders; project onto the exact cylinder carried on the face ref.
+          // Display-mesh triangles on cylindrical walls sag inward by up to displayTolerance (0.01 mm, more on a
+          // body over 200 mm: src/ops/replay.ts), which can exceed facesAt's B-rep
+          // tolerance; project onto the exact cylinder carried on the face ref.
           const wall = s.snapshot?.bodies.find((b) => b.name === sel.body)?.faces[sel.index]?.wall;
           if (wall) {
             const vx = pos[0] - wall.origin[0], vy = pos[1] - wall.origin[1], vz = pos[2] - wall.origin[2];

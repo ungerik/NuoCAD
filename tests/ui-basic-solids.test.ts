@@ -273,6 +273,17 @@ describe("the basic solids' dialogs", () => {
     near([body("C").volume_mm3!, body("A").volume_mm3!], [1000 - Math.PI * 4 * 10, 1000]);
   });
 
+  it("shows the face picked under its body's name of today", async () => {
+    await connected();
+    const a = (await make("solid.box", { length: 10, width: 10, height: 10, name: "A" })).feature;
+    await start("solid.cylinder");
+    clickFace("A", [0, 0, 1], [5, 5, 10]);
+    const face = dialog().on!.label.slice("A".length);
+    expect(face).toMatch(/^ · face \d+$/);
+    await mutated({ op: "amend", stepId: a, params: { name: "Plate" } }, "A is Plate");
+    expect(dialog().on).toMatchObject({ body: "Plate", label: `Plate${face}` });
+  });
+
   it("does not take another body for a target that goes while the dialog is open", async () => {
     await connected();
     const cube = async (name: string, x: number) => (await make("solid.box", { length: 10, width: 10, height: 10, corner: [x, 0, 0], name })).feature;
@@ -500,7 +511,7 @@ describe("the basic solids' dialogs", () => {
     // As long as an expression may be: a session with one plays back.
     const long = "1 + ".repeat(1023) + "1";
     expect(ok({ sizes: { diameter: long }, at: [long, "0", "0"] })).toBe(true);
-    for (const wrong of [{ command: "solid.cone" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { sizes: { diameter: "1".repeat(4097) } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }]) expect(ok(wrong)).toBe(false);
+    for (const wrong of [{ command: "solid.cone" }, { at: ["0", "0"] }, { axis: "W" }, { sizes: { diameter: 3 } }, { sizes: { diameter: "1".repeat(4097) } }, { on: { ...whole.on, carry: Array(11).fill(0) } }, { on: { ...whole.on, point: [0, 0] } }, { axis: ["1".repeat(4097), "0", "0"] }, { on: { ...whole.on, body: "B".repeat(301) } }, { on: { ...whole.on, label: "B".repeat(301) } }]) expect(ok(wrong)).toBe(false);
   });
 
   it("shows a demo's step with its values", () => {

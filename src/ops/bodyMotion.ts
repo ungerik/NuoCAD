@@ -116,12 +116,17 @@ export function sameThread(a: ThreadInfo, b: ThreadInfo): boolean {
 export function uniqueBodyName(base: string, taken: (name: string) => boolean): string {
   if (!taken(base)) return base;
   for (let k = 2; ; k++) {
-    const number = ` (${k})`;
-    let kept = base.slice(0, MAX_ID_CHARS - number.length);
-    // Never half of a character stored as two units.
-    if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
-    if (!taken(kept + number)) return kept + number;
+    const name = suffixedName(base, ` (${k})`);
+    if (!taken(name)) return name;
   }
+}
+
+/** `base` with `suffix` after it, `base` cut short where the two are longer than MAX_ID_CHARS. */
+export function suffixedName(base: string, suffix: string): string {
+  let kept = base.slice(0, MAX_ID_CHARS - suffix.length);
+  // Never half of a character stored as two units.
+  if (/[\uD800-\uDBFF]$/.test(kept)) kept = kept.slice(0, -1);
+  return kept + suffix;
 }
 
 // solid.move's params.
