@@ -220,7 +220,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: eighteen scripted demos that together show every construction command but the plan-scan ones (SVG and
+- **Feature demos**: nineteen scripted demos that together show every construction command but the plan-scan ones (SVG and
   DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
   watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
