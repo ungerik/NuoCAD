@@ -834,9 +834,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     place, as a selection does not say which of them was clicked. A click with the dialog open does.
   - **A cylinder's axis typed as expressions** is replaced by numbers when a face is picked, also when it already points
     that way: the dialog has no parameter values to compare with.
+  - **A preview takes one parameter defined twice, or a reserved name** (`len = 10` as Length and Width, `pi = 10`): OK then
+    refuses the call and says why, and the design stays as it is. The preview loop in `expressed` (`src/ops/cadops.ts`)
+    should refuse both itself.
+  - **A file edited by hand so that a cut records another body's step** opens without a warning and cuts that body. A number
+    of bodies that does not match, or a record that is no list of steps, is refused (`targetsDamaged`,
+    `src/ops/replay.ts`).
 - **As upstream has it** (`box_corner`, `crates/ui-egui/src/dialogs.rs`; owner, 2026-12-23): a box lies along the design's
   axes, so one placed on a sloped face is centred on the spot clicked and sinks into the body by half. `solid.move` turns
-  it.
+  it. A face that leans by less than 0.0026° counts as flat, so the box stands on it.
 - **Differences to know:** a size that defines a parameter (`h = 20`) places the box by the parameter, where upstream
   places it by the value and the box leaves the face when `h` changes (owner, 2026-12-23);
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
