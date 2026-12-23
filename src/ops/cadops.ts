@@ -5803,7 +5803,7 @@ export class PilotCadOps implements CadOps {
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). `threaded`, where the
    *  wall of a solid.thread lay when it was threaded: a later step may have moved it. `shelled`, the body a solid.shell hollows, by its
    *  name now and its maker, and the step that names its faces as the shell met them, `prefixed` as StepResult.shelled says. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; shelled?: { body: string; maker: string; before: string; prefixed: boolean } }[] {
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; shelled?: { body: string; maker: string; before: string; prefixed: readonly string[] } }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
         for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
@@ -7761,12 +7761,16 @@ export class PilotCadOps implements CadOps {
       targetMaker = makerOf("target");
     }
     if (command === "surface.unstitch" || command === "surface.reverse_normal" || command === "surface.fair" || (command === "solid.shell" && merged["body"] !== undefined)) {
-      const kept = keptMakers([current["body"]], [step.decided?.["body"]]);
-      if (changed("body")) {
+      // A shell's body named again is the one with that name now, as amendDecision records it: another than the step's own
+      // where a rename freed the name.
+      const holder = command === "solid.shell" && typeof params["body"] === "string" ? this.bodyMaker(params["body"]) : undefined;
+      const taken = holder !== undefined && step.decided?.["body"] !== undefined && holder !== step.decided["body"], anew = changed("body") || taken;
+      const kept = taken ? new Map<string, string>() : keptMakers([current["body"]], [step.decided?.["body"]]);
+      if (anew) {
         const refused = this.targetsError("amend", "/body", [merged["body"]], kept, comp) ?? this.madeAfterError(stepId, "/body", merged["body"], kept);
         if (refused) return { ...refused, context: { ...refused.context, pointer: "/body" } };
       }
-      bodyMaker = changed("body") ? this.bodyMaker(String(merged["body"])) : (typeof step.decided?.["body"] === "string" ? step.decided["body"] : this.bodyMaker(String(merged["body"])));
+      bodyMaker = anew ? this.bodyMaker(String(merged["body"])) : (typeof step.decided?.["body"] === "string" ? step.decided["body"] : this.bodyMaker(String(merged["body"])));
     }
     if (command === "surface.trim") {
       for (const k of ["body", "with"]) {

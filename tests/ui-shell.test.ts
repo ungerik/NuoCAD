@@ -144,6 +144,37 @@ describe("the Shell dialog", () => {
     expect(click(body().faces.find((f) => f.ref?.role?.startsWith(`${shell}:inner(`))!.ref!.role!)).toContain("made by the shell being edited");
   });
 
+  it("names the faces of a copied body as its own step does, some with its id before the role and some not", async () => {
+    const step = await box();
+    await mutated({ op: "solid.fillet", params: { edges: [{ step, role: "side:l1|side:l2" }], radius: 5 } }, "round");
+    const copy = (await mutated({ op: "execute", id: "solid.move", params: { bodies: ["Box"], translate: [0, 100, 0], copy: true, name: "Copy" } }, "a copy")).feature;
+    const plain = (role: string) => role.replace(`${copy}:`, "");
+    const of = (role: string) => body("Copy").faces.findIndex((f) => plain(f.ref?.role ?? "") === role);
+    const top = body("Copy").faces[of("top")]!.ref!;
+    const shell = (await mutated({ op: "execute", id: "solid.shell", params: { faces: [{ step: top.step, role: top.role }], thickness: 2 } }, "shell")).feature;
+    await mutated({ op: "execute", id: "solid.hole", params: { position: [15, 100, 15], direction: [0, 1, 0], diameter: 4, depth: 10, targets: ["Copy"] } }, "a hole");
+    await editFeature(shell);
+    const picked = shellFacePick(dialog(), snap(), body("Copy"), of("side:l4"));
+    expect(typeof picked).toBe("object");
+    useStore.getState().patchDialog(picked as Partial<ShellDialogState>);
+    await mutated(shellCall(dialog()) as OpCall, "open a side too");
+    expect(snap().steps.find((s) => s.stepId === shell)!.params["faces"]).toHaveLength(2);
+  });
+
+  it("takes the rim round a pocket in the middle of a shell's rim for itself, though both have one centre", async () => {
+    const step = await box();
+    await mutated({ op: "execute", id: "solid.hole", params: { position: [30, 20, 30], diameter: 16, depth: 8, tip_angle: 180 } }, "a pocket");
+    await mutated({ op: "execute", id: "solid.shell", params: { faces: [{ step, role: "top" }], thickness: 2 } }, "shell");
+    const before = volume(), rims = body().faces.flatMap((f, k) => (/(^|:)top(#\d+)?$/.test(f.ref?.role ?? "") ? [k] : []));
+    expect(new Set(rims.map((k) => body().faces[k]!.ref!.role)).size).toBe(2);
+    // The cup round the pocket stands apart from the box: hollowed from its own rim, it loses what is 0.5 mm inside it.
+    useStore.getState().select({ kind: "face", body: "Box", index: rims.find((k) => body().faces[k]!.ref!.role!.endsWith("#2"))! });
+    await start("solid.shell");
+    useStore.getState().patchDialog({ thickness: "0.5" });
+    await mutated(shellCall(dialog()) as OpCall, "hollow the cup's wall");
+    expect(before! - volume()!).toBeCloseTo(Math.PI * ((9.5 ** 2 - 8.5 ** 2) * 8.5 + 9.5 ** 2), 3);
+  });
+
   it("shells on OK and closes, and stays open with the reason when the walls do not fit", async () => {
     await box();
     useStore.getState().select({ kind: "face", body: "Box", index: faceOf("top") });

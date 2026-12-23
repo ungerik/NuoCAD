@@ -97,7 +97,7 @@ export function shellFacePick(d: ShellDialogState, snap: Pick<Snapshot, "steps">
     const maker = snap.steps.slice(at(d.editing)).find((s) => role?.startsWith(`${s.stepId}:`))?.stepId;
     if (maker === d.editing) return "Shell: this face was made by the shell being edited";
     if (maker !== undefined || shelled?.body !== view.name || ref.role === undefined || role === undefined) return "Shell: this face was made after the shell being edited";
-    ref = { step: shelled.before, role: shelled.prefixed ? ref.role : role };
+    ref = { step: shelled.before, role: shelled.prefixed.includes(role) ? `${shelled.maker}:${role}` : role };
   }
   return { faces: [...d.faces, { body: view.name, index, ref, label: face.label }], body: null };
 }

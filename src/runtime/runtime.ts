@@ -517,7 +517,8 @@ function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly 
   // nothing a step can take (upstream: a mesh, not a solid).
   if (isMeshBody(b.body)) return mesh.faces.map(() => ({ ref: null, label: `${b.name} · mesh` }));
   return mesh.faces.map((f, k) => {
-    const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
+    // Two faces may have one centre (the rim round a pocket in the middle of a shell's rim): the one in this place first.
+    const here = b.topology?.faces[k], face = here && near(here.center, f.center, 1e-6) ? here : b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
     const s = surfaces[k];
     const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : {};

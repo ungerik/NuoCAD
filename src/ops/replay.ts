@@ -162,9 +162,9 @@ export interface StepResult {
   /** Tapped solid.hole and solid.thread: the threads this step records, cosmetic or modelled. Absent without one. */
   readonly threads?: readonly ThreadInfo[];
   /** solid.shell: the maker of the body it hollows and the step that had last changed that body, which names the body's
-   *  faces as they stood before it (also of a shell that failed); `prefixed`: with the maker's id before their roles
-   *  (`<maker>:top`), as a boolean leaves them. */
-  readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: boolean };
+   *  faces as they stood before it (also of a shell that failed); `prefixed`: the roles it names with the maker's id before
+   *  them (`<maker>:top` for `top`), as a boolean leaves them. */
+  readonly shelled?: { readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
   readonly componentResult?:
     | { readonly kind: "create"; readonly component: string; readonly name: string; readonly parent: string }
@@ -4933,7 +4933,7 @@ export class Replayer {
     }
     const { options } = read;
     const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body);
-    const prefixed = topology.faces.some((f) => f.role.startsWith(`${body.maker}:`));
+    const prefix = `${body.maker}:`, prefixed = topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
     const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
       const made = this.kernel.shell(body.body, open, options, { topology, inner: (role) => `${step.stepId}:inner(${role})`, opening: (role) => `${step.stepId}:opening(${role})` });

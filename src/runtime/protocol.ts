@@ -100,9 +100,9 @@ export interface StepParams {
    *  later moves of the body carried it. */
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
   /** The body a shell hollows, by its name now, the step that made it, and the step that names its faces as the shell met
-   *  them: the shell itself or a later step names them in the view. `prefixed`: that step names them with the maker's id
-   *  before their roles (`<maker>:top`), as a boolean or a hole leaves them. */
-  readonly shelled?: { readonly body: string; readonly maker: string; readonly before: string; readonly prefixed: boolean };
+   *  them: the shell itself or a later step names them in the view. `prefixed`: the roles that step names with the maker's
+   *  id before them (`<maker>:top` for `top`), as a boolean or a hole leaves them; on a copied body some are, some not. */
+  readonly shelled?: { readonly body: string; readonly maker: string; readonly before: string; readonly prefixed: readonly string[] };
 }
 
 export interface Snapshot {

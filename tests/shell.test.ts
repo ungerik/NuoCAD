@@ -391,7 +391,7 @@ describe("solid.shell refusals", () => {
     // The last is only half a millimetre thicker than its plate, wide and thin.
     for (const [along, across, open, thickness, height] of [[2, 2, true, 20, 20], [2, 2, false, 10, 20], [3, 3, false, 9, 20], [3, 3, false, 12, 20], [4, 3, true, 10.5, 10]] as const) {
       const ops = newOps(), base = drilled(ops, along, across, 180, height);
-      no(shell(ops, { ...(open ? { faces: [{ step: base, role: "bottom" }] } : { body: "Box" }), thickness }), /leave nothing to hollow out|cannot build walls/);
+      no(shell(ops, { ...(open ? { faces: [{ step: base, role: "bottom" }] } : { body: "Box" }), thickness }), /leave nothing to hollow out|blind holes run into each other/);
       box(ops, { p0: [200, 0], p1: [210, 10], name: "Next" });
     }
   });
@@ -405,6 +405,42 @@ describe("solid.shell refusals", () => {
     for (const x of [70, 85, 100]) for (const y of [20, 60]) must(ops.execute("solid.hole", { position: [x, y, 10], diameter: 6, depth: 4, tip_angle: 180 }, meta(ops, "a hole")));
     no(shell(ops, { faces: [{ step: base, role: "side:l2" }], thickness: 5 }), /would only just touch/);
     box(ops, { p0: [200, 0], p1: [210, 10], name: "Next" });
+  });
+
+  /** A plate with holes of one size at `at`, drilled `depth` from its top. */
+  const plate = (at: readonly (readonly [number, number])[], height: number, diameter: number, depth: number) => {
+    const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [120, 80], distance: height }).extrude.feature!;
+    for (const [x, y] of at) must(ops.execute("solid.hole", { position: [x, y, height], diameter, depth, tip_angle: 180 }, meta(ops, "a hole")));
+    return { ops, open: { faces: [{ step: base, role: "bottom" }] } };
+  };
+
+  it("refuses walls that run into each other round several blind holes, and the kernel goes on working", () => {
+    // OCCT trapped on each: a row, a square, and a hole at each corner whose wall runs into the sides'.
+    for (const [at, height, diameter, depth, thickness] of [
+      [[[30, 40], [40.4, 40], [50.8, 40], [61.2, 40]], 12, 4, 3.6, 4],
+      [[[50, 35], [50, 53.4], [68.4, 35], [68.4, 53.4]], 20, 12, 10, 4],
+      [[[4.5, 4.5], [115.5, 4.5], [4.5, 75.5], [115.5, 75.5]], 20, 6, 6, 1],
+    ] as const) {
+      const { ops, open } = plate(at, height, diameter, depth);
+      no(shell(ops, { ...open, thickness }), /round 4 blind holes run into each other or into other walls/);
+      box(ops, { p0: [200, 0], p1: [210, 10], name: "Next" });
+      expect(must(ops.inspect.measure({ body: "Next" })).bodies[0]!.measures.volume_mm3).toBeCloseTo(2000, 6);
+    }
+  });
+
+  it("lets the walls under blind holes run into the bottom's", () => {
+    const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [120, 60], distance: 12 }).extrude.feature!;
+    for (const x of [20, 45, 70, 95]) must(ops.execute("solid.hole", { position: [x, 30, 12], diameter: 6, depth: 8, tip_angle: 180 }, meta(ops, "a hole")));
+    must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 4 }));
+    expectClose(volume(ops), 120 * 60 * 12 - 4 * Math.PI * 9 * 8 - (112 * 52 - 4 * Math.PI * 49) * 8, 1e-6);
+  });
+
+  it("lets the walls round a row of through holes run into each other", () => {
+    const { ops, open } = plate([[30, 40], [38.8, 40], [47.6, 40], [56.4, 40]], 30, 4, 30);
+    must(shell(ops, { ...open, thickness: 3 }));
+    // Four grown bores of radius 5 in the cavity, each two next to each other sharing a lens.
+    const lens = 2 * 25 * Math.acos(8.8 / 10) - (8.8 / 2) * Math.sqrt(100 - 8.8 ** 2);
+    expectClose(volume(ops), 120 * 80 * 30 - 4 * Math.PI * 4 * 30 - (114 * 74 - (4 * Math.PI * 25 - 3 * lens)) * 27, 1e-6);
   });
 
   it("refuses pointed holes without trying to build their walls, which takes OCCT minutes", () => {
@@ -589,6 +625,12 @@ describe("a shell's rims as references", () => {
     expectClose(areaOf(ops, "Rim"), 400 * 300 - 399.9 * 299.9, 1e-5);
   });
 
+  it.each([[400, 0.001], [4000, 0.01]])("finds the rim of a box %s mm long with walls of %s mm", (long, t) => {
+    const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [long, 30], distance: 20 }).extrude.feature!;
+    must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: t }));
+    expect(Math.abs(volume(ops) / (long * 30 * 20 - (long - 2 * t) * (30 - 2 * t) * (20 - t)) - 1)).toBeLessThan(1e-3);
+  });
+
   it("means the rim, not what stands in the opening level with it", () => {
     const ops = newOps();
     const base = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 20 }).extrude.feature!;
@@ -675,6 +717,10 @@ describe("solid.shell in the timeline", () => {
     must(ops.amend(s, { body: "Case" }, meta(ops, "back")));
     expectClose(volume(ops, "Box"), 8000);
     expectClose(volume(ops, "Case"), 24000 - 34 * 24 * 14);
+    // Named together with a face of it, as when it is named alone.
+    must(ops.amend(s, { body: "Box", faces: [{ step: other, role: "top" }] }, meta(ops, "its top open")));
+    expectClose(volume(ops, "Box"), 8000 - 14 * 14 * 17);
+    refused(ops.amend(s, { body: "Box", faces: [{ step: base, role: "top" }] }, meta(ops, "a face of the other")), "BadParams");
   });
 
   it("asks for a face that is gone, and takes the one a rebind names", () => {
