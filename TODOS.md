@@ -843,6 +843,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **As upstream has it** (`box_corner`, `crates/ui-egui/src/dialogs.rs`; owner, 2026-12-23): a box lies along the design's
   axes, so one placed on a sloped face is centred on the spot clicked and sinks into the body by half. `solid.move` turns
   it. A face that leans by less than 0.0026° counts as flat, so the box stands on it.
+- **A join that uses up a body of a component placed more than once** takes the body out of every placement without a
+  word, as upstream: a box that joins a plate to the first of two pins removes both. Every command that joins does so
+  (an extrude, a revolve, a pipe and the rest: `applyTool`, `src/ops/replay.ts`). `solid.combine` refuses it, here and
+  upstream. **For the owner:** refuse it in all of them, or only warn; both differ from upstream.
 - **Differences to know:** a size that defines a parameter (`h = 20`) places the box by the parameter, where upstream
   places it by the value and the box leaves the face when `h` changes (owner, 2026-12-23);
   a radius and a diameter together, or a corner and a centre, are refused, where upstream takes

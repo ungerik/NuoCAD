@@ -5335,9 +5335,8 @@ export class PilotCadOps implements CadOps {
     if (typeof maker === "string") {
       for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
       const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
-      const called = made && typeof made.params["name"] === "string" ? made.params["name"] : String(fallback);
-      const by = this.state.consumedBy.get(maker);
-      const used = by !== undefined && this.folded.steps.find((x) => x.stepId === by)?.command !== "component.delete";
+      const usedUp = this.usedUpName(maker), used = usedUp !== undefined;
+      const called = usedUp ?? (made && typeof made.params["name"] === "string" ? made.params["name"] : String(fallback));
       // The body an edit finds by that name: one of the design, or one a later step used up.
       const other = (name: string) => ![undefined, maker].includes(this.bodyMaker(name));
       let shown = called;
@@ -5345,6 +5344,14 @@ export class PilotCadOps implements CadOps {
       return shown;
     }
     return String(fallback);
+  }
+
+  /** The name of the body `maker` made, when a later step used it up or removed it (not one deleted with its component,
+   *  whose name is free): it keeps the name, which may be one the design gave it and no step names. */
+  private usedUpName(maker: string): string | undefined {
+    const by = this.state.consumedBy.get(maker);
+    if (by === undefined || this.folded.steps.find((x) => x.stepId === by)?.command === "component.delete") return undefined;
+    return this.state.steps.find((r) => r.stepId === maker)?.bodyName;
   }
 
   /** The step that made the body a thicken or a mesh conversion recorded at step `at`: the maker it recorded beside it
@@ -7621,18 +7628,18 @@ export class PilotCadOps implements CadOps {
         const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
         // face a join's sketch is on).
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
       case "solid.loft": {
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const targets = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         return withSectionProfiles(targets, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
       }
       case "solid.revolve": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const targets = changed("targets") || changed("operation") || changed("sketch") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
@@ -7645,16 +7652,16 @@ export class PilotCadOps implements CadOps {
         return changed("bodies") ? this.motionDecision(step.command, merged, this.stepComponentOf(step.stepId), step) : step.decided;
       case "solid.emboss": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const targets = changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
       case "solid.engrave": {
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         return withSplitsSeen(composeDecided(undefined, changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"]), this.splitsSeen(step, merged, params, changed("sketch")));
       }
       case "solid.hole": {
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         return composeDecided(undefined, changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "surface.loft":
@@ -7670,27 +7677,27 @@ export class PilotCadOps implements CadOps {
       case "solid.chamfer":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "solid.pipe": {
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "solid.coil": {
         const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "solid.box":
       case "solid.cylinder":
       case "solid.sphere":
       case "solid.torus": {
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         const turn = step.decided?.["turn"];
         return turn === undefined ? decided : { ...decided, turn };
       }
       case "solid.sweep": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const decided = composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
         return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
@@ -7699,7 +7706,7 @@ export class PilotCadOps implements CadOps {
         return changed("body") ? (held ? { body: held.step, ...this.boundMaker(held) } : undefined) : step.decided;
       }
       case "surface.thicken": {
-        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const kept = keptMakers(step.params["targets"], recordedTargets(step));
         const source = changed("bodies") ? this.thickenDecision(merged) : step.decided;
         const bodies = source?.["bodies"], maker = source?.["maker"];
         const targets = changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
@@ -9052,7 +9059,8 @@ export class PilotCadOps implements CadOps {
   private bodyMaker(name: string): string | undefined {
     const made = this.state.bodies.get(name)?.maker;
     if (made) return made;
-    return this.folded.steps.find((s) => namesBody(s.command) && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId))?.stepId;
+    return this.folded.steps.find((s) => namesBody(s.command) && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId))?.stepId
+      ?? [...this.state.consumedBy.keys()].find((m) => this.usedUpName(m) === name);
   }
 
   /** A body a new step may name: one of the design. An amend may also name one a step on the path consumed (the amended
@@ -9549,6 +9557,10 @@ export class PilotCadOps implements CadOps {
     for (const s of this.folded.steps) {
       if (!namesBody(s.command) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
       if (typeof s.params["name"] === "string" && extrudeMayName(s.params)) held.add(s.params["name"]);
+    }
+    for (const maker of this.state.consumedBy.keys()) {
+      const name = maker === exceptStep ? undefined : this.usedUpName(maker);
+      if (name !== undefined) held.add(name);
     }
     return held;
   }

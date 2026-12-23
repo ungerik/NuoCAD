@@ -4135,7 +4135,9 @@ function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], rol
     const owners = [...faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])), ...(extra?.(point) ?? [])].sort();
     return { role: owners.join("|"), point };
   });
-  numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
+  // Corners above one another (a sphere's poles) differ in X and Y by rounding alone, which changes with the place.
+  const apart = (a: number, b: number) => (Math.abs(a - b) < EPS ? 0 : a - b);
+  numberDuplicateRoles(raw, (a, b) => apart(a.point[0], b.point[0]) || apart(a.point[1], b.point[1]) || a.point[2] - b.point[2]);
   return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
 }
 

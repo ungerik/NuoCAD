@@ -241,6 +241,22 @@ describe("a basic solid on the bodies there are", () => {
     }
   });
 
+  it("keeps each pole of a sphere under its name wherever the sphere stands", () => {
+    const poles = (center: number[], notched: boolean) => {
+      const ops = fresh();
+      run(ops, "solid.sphere", { radius: 3, center, name: "Ball" });
+      // A notch in the side away from the seam, clear of both poles.
+      if (notched) run(ops, "solid.box", { length: 1, width: 1, height: 1, center: [center[0]! - 3, center[1], center[2]], operation: "cut", targets: ["Ball"] });
+      return topologyOf(ops, "Ball").vertices!.map((v) => [v.role, Math.round((v.point[2] - center[2]!) * 1e6) / 1e6]);
+    };
+    // The poles share X and Y but for rounding, which differs from place to place.
+    for (const center of [[0, 0, 0], [20, 0, 10], [0.1, 0.7, 10], [-7.3, 1 / 3, -4], [1e3 / 7, -2e3 / 3, 5]]) {
+      expect(poles(center, false), String(center)).toEqual([["side", -3], ["side#2", 3]]);
+      const own = poles(center, true).filter(([, z]) => Math.abs(z as number) === 3);
+      expect(own.map(([role, z]) => [String(role).replace(/^.*:/, ""), z]), String(center)).toEqual([["side", -3], ["side#2", 3]]);
+    }
+  });
+
   it("cuts through a sphere's poles and a torus's seams as anywhere else", () => {
     // A box whose face lies in the plane of the sphere's poles and seam, and of the torus's seam round the tube.
     for (const x of [0, -30]) {
@@ -442,6 +458,12 @@ describe("a basic solid carried on", () => {
       // The dialog shows what the step names, not the bodies the damaged record says.
       const shown = ops.foldedSteps().find((s) => s.stepId === cut)!;
       expect(shown.bodyNames?.targets).toEqual(shown.params["targets"]);
+      // Another operation alone reads the names afresh too: it never takes a body of the damaged record.
+      if (shown.params["targets"]) {
+        must(ops.amend(cut!, { operation: "intersect" }, meta(ops, "what lies in it")));
+        expectClose(volumes(ops), [PI * 10, 1000], 1e-6);
+        must(ops.edit.undo(meta(ops, "a cut again")));
+      }
       expect(must(ops.amend(cut!, { targets: ["A"] }, meta(ops, "the target again"))).warnings).toEqual([]);
       expectClose(volumes(ops), [1000 - PI * 10, 1000], 1e-6);
     }

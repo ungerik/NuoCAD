@@ -235,6 +235,24 @@ describe("an amend that gives a body name another body has taken", () => {
     expect(part).not.toBe(hand);
   });
 
+  it("keeps the name a body was given by the design, and no step names, when a later step uses it up", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const a = cube(ops, "A", 0);
+    // The join made no body of its own while A stood, so it names none.
+    const joined = run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [5, 0, 0], operation: "join", targets: ["A"] }).feature;
+    must(ops.retract(a, meta(ops, "A goes")));
+    must(ops.amend(joined, { targets: null }, meta(ops, "with whatever there is")));
+    const [name] = Object.keys(bodies(ops)) as [string];
+    const b = cube(ops, "B", 30);
+    const cut = run(ops, "solid.box", { length: 60, width: 2, height: 2, corner: [-5, 4, 4], operation: "cut", targets: [name] }).feature;
+    const gone = run(ops, "solid.remove", { bodies: [name] }).feature;
+    expect(refused(ops.amend(b, { name }, meta(ops, "B takes its name")), "BadParams").what).toMatch(/no other body uses/);
+    must(ops.amend(cut, { targets: [name], height: 4 }, meta(ops, "the same body"), { current_names: true }));
+    must(ops.retract(gone, meta(ops, "it is back")));
+    expectClose(bodies(ops)[name]!.volume_mm3, CUBE - 2 * HOLE, 1e-9);
+    expectClose(bodies(ops)["B"]!.volume_mm3, CUBE, 1e-9);
+  });
+
   it("a requirement takes the body that has the name of one deleted with its component", () => {
     const ops = new PilotCadOps(kernel, solver);
     cube(ops, "D", 60);
