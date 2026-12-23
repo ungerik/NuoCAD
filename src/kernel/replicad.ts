@@ -41,7 +41,7 @@ import {
 import { applyPoint, determinant, IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type SectionCurve } from "./helix.js";
-import { booleanMismatch, pointsUnder, thickness, type Triangles } from "./booleanCheck.js";
+import { booleanMismatch, pointsUnder, type Triangles } from "./booleanCheck.js";
 import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
@@ -558,11 +558,15 @@ function windings(shape: Shape3D): Winding[] {
  *  further than the kernel's boolean gets through. */
 function woundAgainst(xs: readonly Winding[], ys: readonly Winding[]): boolean {
   const same = (x: Winding, y: Winding) => Math.abs(dot(x.axis, y.axis)) > 1 - 1e-9 && dist(x.on, y.on) <= 1e-3 * Math.max(...x.reaches);
-  // Round a wire or a flute beside the axis the angles come to nothing.
-  const round = (x: Winding, of: readonly Winding[]) =>
-    Math.abs(of.reduce((sum, w) => sum + (same(x, w) && Math.abs(Math.abs(w.rate / x.rate) - 1) < 1e-6 && w.rate * x.rate > 0 ? w.wide * Math.sign(dot(x.axis, w.axis)) : 0), 0)) > Math.PI;
+  const level = (p: number, q: number) => Math.abs(p - q) <= 1e-3 * p;
+  // Round a wire or a flute beside the axis the angles come to nothing. A hole's walls run the other way round than the
+  // outline's, so those with a corner at the same reach are summed on their own too.
+  const round = (x: Winding, of: readonly Winding[]) => {
+    const all = of.filter((w) => same(x, w) && Math.abs(w.rate / x.rate - 1) < 1e-6);
+    return [all, all.filter((w) => w.reaches.some((p) => x.reaches.some((q) => level(p, q))))].some((ws) => Math.abs(ws.reduce((sum, w) => sum + w.wide * Math.sign(dot(x.axis, w.axis)), 0)) > Math.PI);
+  };
   return xs.some((x) => ys.some((y) => {
-    if (!same(x, y) || !x.reaches.some((p) => y.reaches.some((q) => Math.abs(p - q) <= 1e-3 * p))) return false;
+    if (!same(x, y) || !x.reaches.some((p) => y.reaches.some((q) => level(p, q)))) return false;
     // Seen the other way along the axis a turn keeps its hand.
     const [from, to] = dot(x.axis, y.axis) > 0 ? [y.from, y.to] : [-y.to, -y.from], shared = Math.min(x.to, to) - Math.max(x.from, from);
     if (!(x.rate * y.rate < 0 && (Math.abs(x.rate) + Math.abs(y.rate)) * shared > (MOST_AGAINST_DEG * Math.PI) / 180)) return false;
@@ -627,14 +631,23 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
   };
   const bodies = [...args, ...tools], own = bodies.map((s) => CHECK_DEFLECTION * size(s));
   let seen = bodies.map((s, i) => triangles(s, own[i]!));
-  // A solid that nothing of the other side is near is only looked at to see that it is still there.
-  const near = bodies.map((s, i) => (i < args.length ? tools : args).some((t) => !boxesApart(s.wrapped, t.wrapped, 0)));
+  // A solid that no other is near is only looked at to see that it is still there.
+  const near = bodies.map((s, i) => bodies.some((t, j) => j !== i && !boxesApart(s.wrapped, t.wrapped, 0)));
   const least = (of: readonly number[]) => Math.min(...of.filter((_, i) => near[i] || !near.includes(true)));
-  const thin = least(seen.map(thickness)), coarse = least(own);
+  // How thick a solid is, whatever its length: a quarter of a square bar's width.
+  const thin = least(bodies.map((s) => volumeBy("fixed", s).volume / measureArea(s))), coarse = least(own);
   if (!(thin > 0)) return true;
-  // A curved wall takes as many more triangles as they are finer.
-  const affordable = Math.max(CHECK_FINEST_MM, seen.reduce((n, m, i) => n + (own[i]! * m.corners.length) / 3, 0) / CHECK_TRIANGLES);
-  const finest = Math.max(affordable / CHECK_MOST, Math.min(coarse, affordable, CHECK_ROUGHEST * thin));
+  // A curved wall takes as many more triangles as they are finer, and fewer where its bend sets them already: so a body that
+  // would seem to take too many is looked at once more, finer.
+  const fits = (at: readonly number[]) => {
+    const affordable = Math.max(CHECK_FINEST_MM, seen.reduce((n, m, i) => n + (at[i]! * m.corners.length) / 3, 0) / CHECK_TRIANGLES);
+    return Math.max(affordable / CHECK_MOST, Math.min(coarse, affordable, CHECK_ROUGHEST * thin));
+  };
+  let finest = fits(own);
+  if (finest > CHECK_ROUGHEST * thin) {
+    seen = bodies.map((s) => triangles(s, finest));
+    finest = Math.min(finest, fits(bodies.map(() => finest)));
+  }
   // Stretches up to ten times the tolerance are left out, so of a body thinner than that nothing would be seen.
   if (finest > CHECK_ROUGHEST * thin) return pointsAstray(kind, args, tools, made, seen, thin);
   // Now and then the mesh of a helical wall has a fault at one tolerance, and none a little to its side (2 of 48 threads,

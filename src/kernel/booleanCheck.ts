@@ -55,17 +55,6 @@ function crossings(m: Triangles, u: Vec3, v: Vec3, lines: readonly (readonly [nu
   return hits.map((c) => (c.length % 2 ? null : c.sort((p, q) => p - q)));
 }
 
-/** How thick a solid is, whatever its length: its volume by its area. */
-export function thickness({ points: q, corners }: Triangles): number {
-  let volume = 0, area = 0;
-  const at = (i: number): Vec3 => [q[3 * i]!, q[3 * i + 1]!, q[3 * i + 2]!];
-  for (let t = 0; t + 2 < corners.length; t += 3) {
-    const a = at(corners[t]!), n = cross(sub(at(corners[t + 1]!), a), sub(at(corners[t + 2]!), a));
-    volume += dot(a, n) / 6, area += Math.sqrt(dot(n, n)) / 2;
-  }
-  return area > 0 ? Math.abs(volume) / area : 0;
-}
-
 /** `count` points spread evenly over a solid's walls, each a little way under one, at most `deep`. */
 export function pointsUnder({ points: q, corners }: Triangles, count: number, deep: number): Vec3[] {
   const at = (i: number): Vec3 => [q[3 * i]!, q[3 * i + 1]!, q[3 * i + 2]!];

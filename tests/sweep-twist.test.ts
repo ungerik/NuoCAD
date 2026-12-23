@@ -370,6 +370,19 @@ describe("solid.sweep with a twist", () => {
     near(volume(ops, "Block"), 3600 * 40 - 4000 + 0.05 ** 3, 1e-9);
   }, 20_000);
 
+  it("sees two small tools vanish that cross each other beside the target", () => {
+    const { ops } = setup();
+    sketch(ops, "Base", "XY", square(ops, 250));
+    must(ops.solid.extrude({ distance: 20, name: "Plate" } as never, meta(ops, "a plate")));
+    sketch(ops, "Knob", "XY", square(ops, 10, 250));
+    must(ops.solid.extrude({ distance: 40, operation: "new", name: "Knob" } as never, meta(ops, "a knob on its edge")));
+    sketch(ops, "Small", "XY", square(ops, 0.5, 400));
+    const [far] = sketch(ops, "Far", XZ_UP, line(ops, [[400, 0], [400, 40]])) as [string];
+    for (const [name, twist] of [["Right", 90], ["Left", -90]] as const) must(ops.solid.sweep({ sketch: "Small", path_sketch: "Far", path: [far], twist, name }, meta(ops, "a small bar")));
+    must(ops.solid.combine({ target: "Plate", tools: ["Knob", "Right", "Left"], operation: "join" } as never, meta(ops, "all of them")));
+    expect(ops.getState().steps.at(-1)).toMatchObject({ status: "failed", error: expect.stringContaining("the kernel lost part of a body") });
+  }, 60_000);
+
   it("joins two shafts end to end that are threaded in opposite hands", () => {
     const ops = fresh();
     const half = (z: number, hand: string, name: string) => {
