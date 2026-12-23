@@ -272,6 +272,12 @@ describe("solid.sweep with a twist", () => {
     const bar = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Q", path_sketch: "Long", path: [long], ...params } as never, meta(ops, "a long bar"));
     must(bar({ twist: 90, name: "LongBar" }));
     no(ops, () => bar({ twist: -90, operation: "intersect", targets: ["LongBar"] }), "one of the bodies a little larger");
+    // Twenty thousand times as long: a second look with coarser triangles would leave out all of a bar this thin.
+    const [wire] = sketch(ops, "Wire", XZ_UP, line(ops, [[0, 0], [0, 4000]])) as [string];
+    sketch(ops, "Thin", "XY", square(ops, 0.1));
+    const thin = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Thin", path_sketch: "Wire", path: [wire], ...params } as never, meta(ops, "a thin bar"));
+    must(thin({ twist: 90, name: "ThinBar" }));
+    no(ops, () => thin({ twist: -90, operation: "cut", targets: ["ThinBar"] }), "one of the bodies a little larger");
   });
 
   it("refuses a boolean that loses the sliver between two nearly equal bars, and lets a tool take a whole bar", () => {
@@ -302,6 +308,45 @@ describe("solid.sweep with a twist", () => {
     expect(ends()).toEqual(plain);
     const [now] = topology(ops, "Strands").faces.filter((f) => f.role === "end");
     expectClose(now!.center[0], -left!.center[0], 1e-6);
+  });
+
+  it("keeps the one end two touching profiles share, whichever was found first", () => {
+    const ops = fresh();
+    // Split at x = -1; the profiles run from the right one to the left one.
+    sketch(ops, "Split", "XY", line(ops, [[6, -4], [-6, -4], [-6, 4], [6, 4], [6, -4]]), line(ops, [[-1, -4], [-1, 4]]));
+    const [up] = sketch(ops, "P", XZ_UP, line(ops, [[0, 0], [0, 40]])) as [string];
+    const bar = must(ops.solid.sweep({ sketch: "Split", path_sketch: "P", path: [up], name: "Bar" } as never, meta(ops, "a split bar")));
+    const plain = roles(ops, "Bar").filter((r) => !r.startsWith("side:"));
+    expect(plain).toEqual(["end", "start"]);
+    must(ops.amend(bar.feature, { twist: 30 }, meta(ops, "twisted")));
+    expect(roles(ops, "Bar").filter((r) => !r.startsWith("side:"))).toEqual(plain);
+  });
+
+  it("keeps the walls two profiles have on one curve apart, however far they turn", () => {
+    const ops = fresh();
+    // Two bars standing on one line.
+    sketch(ops, "Two", "XY", line(ops, [[-10, 0], [10, 0]]), line(ops, [[-10, 0], [-10, 4], [-5, 4], [-5, 0]]), line(ops, [[5, 0], [5, 4], [10, 4], [10, 0]]));
+    const [up] = sketch(ops, "P", XZ_UP, line(ops, [[0, 0], [0, 40]])) as [string];
+    const two = must(ops.solid.sweep({ sketch: "Two", path_sketch: "P", path: [up], name: "Bars" } as never, meta(ops, "two bars")));
+    /** The edges between two walls, or a wall and an end: who borders whom. */
+    const edges = () => topology(ops, "Bars").edges.map((e) => e.role).sort();
+    const plain = edges();
+    expect(plain.some((r) => r.includes("#2"))).toBe(true);
+    for (const twist of [90, 270, 360]) {
+      must(ops.amend(two.feature, { twist }, meta(ops, "round each other")));
+      expect(edges(), `${twist} deg`).toEqual(plain);
+    }
+  });
+
+  it("does not take a spline for the circle it only touches", () => {
+    const ops = fresh();
+    // Through 64 points, in turn 10 and 14 from the middle.
+    const points = Array.from({ length: 64 }, (_, i): [number, number] => { const a = (i * Math.PI) / 32, r = i % 2 ? 14 : 10; return [r * Math.cos(a), r * Math.sin(a)]; });
+    sketch(ops, "Wavy", "XY", () => ops.sketch.splineFitPoint({ points, periodic: true }, meta(ops, "a wavy round")));
+    must(ops.solid.extrude({ distance: 5, operation: "new", name: "Wavy" } as never, meta(ops, "a wavy disc")));
+    const rim = topology(ops, "Wavy").edges.filter((e) => /\bend\b|\btop\b/.test(e.role));
+    expect(rim.length).toBeGreaterThan(0);
+    for (const e of rim) expect(kernel.edgeCurve(built(ops, "Wavy"), e.midpoint)!.kind).toBe("other");
   });
 
   it("has straight and round edges at its ends, which a sketch can project, with a twist as without", () => {

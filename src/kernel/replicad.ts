@@ -528,8 +528,9 @@ function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[],
   const affordable = Math.max(CHECK_FINEST_MM, (coarse * seen.reduce((n, m) => n + m.corners.length / 3, 0)) / CHECK_TRIANGLES);
   const finest = Math.min(coarse, affordable, Math.max(CHECK_ROUGHEST * thin, affordable / CHECK_MOST));
   // Now and then the mesh of a helical wall has a fault at one tolerance, and none a little to its side (2 of 48 threads,
-  // 1 to 3% of the body): only what every one of them shows is wrong.
-  return [1, 1.5, 2].every((times) => {
+  // 1 to 3% of the body): only what every one of them shows is wrong. Coarser is quicker, but must still see the thinnest
+  // body: stretches up to ten times the tolerance are left out.
+  return (20 * finest <= thin ? [1, 1.5, 2] : [1, 0.7, 0.5]).every((times) => {
     const tolerance = finest * times;
     if (tolerance !== coarse) seen = bodies.map((s) => triangles(s, tolerance));
     const wrong = booleanMismatch(kind, seen.slice(0, args.length), seen.slice(args.length), triangles(made, tolerance), 10 * tolerance);
@@ -3464,8 +3465,42 @@ function curveOf(e: ReplicadEdge): EdgeCurve {
     const center = circumcenter(a, q, mid);
     return { kind: "arc", center, normal: unit(cross(sub(a, center), sub(mid, center))), a, b, mid };
   }
-  const points = Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES));
-  return (e.geomType === "BSPLINE_CURVE" && namedCurve(points)) || { kind: "other", type: e.geomType, points };
+  return (e.geomType === "BSPLINE_CURVE" && namedCurve(splinePoints(e))) || { kind: "other", type: e.geomType, points: Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES)) };
+}
+
+/** Points along a B-spline edge, the way it runs: four times its degree in every span between its knots, which is more
+ *  than a piece of that degree can have on a line or a circle without running along it. */
+function splinePoints(e: ReplicadEdge): Vec3[] {
+  const o = getOC() as unknown as OcSplineEdge;
+  const adaptor = new o.BRepAdaptor_Curve((e as unknown as { wrapped: unknown }).wrapped);
+  try {
+    const s = adaptor.BSpline(), first = adaptor.FirstParameter(), last = adaptor.LastParameter();
+    try {
+      // A periodic spline's edge can run past its last knot.
+      const knots = Array.from({ length: s.NbKnots() }, (_, i) => s.Knot(i + 1)), period = knots[knots.length - 1]! - knots[0]!;
+      const stops = [first, ...[-period, 0, period].flatMap((d) => knots.map((k) => k + d)).filter((k) => k > first && k < last).sort((a, b) => a - b), last];
+      const n = 4 * s.Degree(), points: Vec3[] = [];
+      const add1 = (u: number) => { const p = adaptor.Value(u); points.push([p.X(), p.Y(), p.Z()]); p.delete(); };
+      for (let i = 0; i + 1 < stops.length; i++) for (let k = 0; k < n; k++) if (stops[i + 1]! > stops[i]!) add1(stops[i]! + ((stops[i + 1]! - stops[i]!) * k) / n);
+      add1(last);
+      const from = tuple(e.pointAt(0)), on = tuple(e.pointAt(0.01));
+      return dot(sub(on, from), sub(points[1]!, points[0]!)) < 0 ? points.reverse() : points;
+    } finally {
+      s.delete();
+    }
+  } finally {
+    adaptor.delete();
+  }
+}
+
+/** The OCCT classes splinePoints reads. */
+interface OcSplineEdge {
+  BRepAdaptor_Curve: new (edge: unknown) => {
+    BSpline(): { NbKnots(): number; Knot(i: number): number; Degree(): number; delete(): void };
+    FirstParameter(): number; LastParameter(): number;
+    Value(u: number): { X(): number; Y(): number; Z(): number; delete(): void };
+    delete(): void;
+  };
 }
 
 /** How near the points of a spline have to lie to a line or a circle to be one: the caps of a coil and of a twisted sweep

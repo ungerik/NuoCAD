@@ -518,6 +518,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     half a degree. The check costs about a third of the boolean's time and lets a result pass that is off by less than
     0.1% of a body. One such pair in several hundred random ones (two 10 mm squares over 10 mm, twisted 224 and
     -112 deg) kept OCCT's boolean busy for more than eight minutes; nothing can stop it.
+  - A round profile about a path with sharp corners that runs into itself is swept into a solid that counts the crossing
+    twice, with a twist as without: `solid.sweep` looks for a crossing only where a twist turns the profile, or the path
+    is smooth. `twistCrosses` would do it for every sweep if it could carry a section round a mitre.
   - `measure` of a plain sweep round a single circle takes about 9 s (not the twisted one's); not looked into.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
