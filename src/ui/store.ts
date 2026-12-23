@@ -697,7 +697,18 @@ const SKETCH_ONLY_DIALOGS: ReadonlySet<string> = new Set(["sketchMove", "offset"
 export const useStore = create<AppState>()((set, get) => {
   /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759).
    *  `also` adds to the same store update (a replay's new position lands together with the prefix it shows). */
+  /** Lets go of what belongs to the document shown: the dialogs, the selection, the tool, what is hidden. */
+  const leaveDocument = (): void => {
+    get().openDialog(null);
+    get().openProperties(null);
+    get().openParameters(null);
+    set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), sketchReport: null });
+  };
+
   const adopt = (snap: Snapshot, also?: (s: AppState) => Partial<AppState>): void => {
+    // Another client opened another design: a dialog would go on with a design that is gone, on bodies of the same names.
+    const shown = get().snapshot?.document;
+    if (shown !== undefined && snap.document !== undefined && snap.document !== shown) leaveDocument();
     const sketching = snap.state.activeSketch !== null;
     const bodies = new Set(snap.bodies.map((b) => b.name));
     // A retracted step (deleted, or gone with its sketch) is no longer selectable: Enter would edit it.
@@ -875,8 +886,8 @@ export const useStore = create<AppState>()((set, get) => {
       const name = id === "amend" ? "Edit Feature" : id === "retract" ? "Delete" : label(id);
       const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
         // The revision is read when the mutation is sent, after the ones queued before it have answered.
-        const expectedRevision = get().snapshot?.state.revision ?? 0;
-        const r = await c.request({ kind: "mutate", mutation: { call: asShown(call), intent, expectedRevision } });
+        const shown = get().snapshot, expectedRevision = shown?.state.revision ?? 0;
+        const r = await c.request({ kind: "mutate", mutation: { call: asShown(call), intent, expectedRevision, ...(shown?.document !== undefined ? { document: shown.document } : {}) } });
         if (r.kind !== "mutated") {
           const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
           get().say(`${name}: ${error.what}`, true);
@@ -1099,10 +1110,8 @@ export const useStore = create<AppState>()((set, get) => {
           }
           return { ok: false, error };
         }
-        get().openDialog(null);
-        get().openProperties(null);
-        get().openParameters(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenPlanes: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
+        leaveDocument();
+        set({ meshes: new Map() });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };

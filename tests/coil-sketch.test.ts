@@ -227,6 +227,22 @@ describe("a coil of a sketch, amended and read back", () => {
     expectClose(volume(ops), 2 * PI * 3 * 10.5, 1e-6);
   });
 
+  // A join from a sketch on a face records the face's body without a name, and keeps it when an edit takes the sketch. Files
+  // of v0.4.0 hold such a coil: a stricter check for damaged files called it one, and the coil was gone.
+  it("keeps the body it joined when it becomes a round coil, also reopened", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const plate = must(ops.execute("solid.box", { length: 30, width: 30, height: 20, name: "Plate" }, meta(ops, "a plate"))).feature;
+    must(ops.execute("solid.box", { length: 30, width: 30, height: 20, corner: [31, 0, 0], name: "Other" }, meta(ops, "a plate beside it")));
+    const sketch = rect(ops, { face: { step: plate, role: "+z" } }, [5, 5], [9, 9]);
+    const step = must(coil(ops, { sketch, base: [15, 15, 20], revolutions: 0.5, pitch: 8, operation: "join" })).feature!;
+    must(ops.amend(step, { sketch: null, targets: null, diameter: 12, section_size: 3, revolutions: 2 }, meta(ops, "a round one")));
+    for (const x of [ops, reopened(ops)]) {
+      expect(x.getState().steps.at(-1)).toMatchObject({ stepId: step, status: "ok" });
+      expect(volume(x, "Plate")).toBeGreaterThan(18_100);
+      expectClose(volume(x, "Other"), 18_000, 1e-6);
+    }
+  });
+
   it("limits the walls by what the coil becomes, the same live and reopened", () => {
     // 10 lines over 50 turns: 500 walls, more than a boolean may have and fewer than a body of its own.
     const ops = new PilotCadOps(kernel, solver);

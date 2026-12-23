@@ -40,6 +40,9 @@ export interface Mutation {
   readonly intent: string;
   /** The revision the UI last saw: a stale write is a Conflict, as for any writer. */
   readonly expectedRevision: number;
+  /** The document that revision is of (Snapshot.document): another one opened by another client can stand at the same
+   *  revision, and a write meant for the one before is a Conflict too. */
+  readonly document?: number;
   /** The caller's id for this mutation, so a retry after a lost answer is answered with the committed result; the runtime
    *  mints one when absent (the UI's). */
   readonly operationId?: string;
@@ -114,6 +117,8 @@ export interface StepParams {
 }
 
 export interface Snapshot {
+  /** Which of the documents opened in this runtime it is (Mutation.document); absent from a snapshot a client built. */
+  readonly document?: number;
   readonly state: State;
   readonly steps: readonly StepParams[];
   readonly sketches: readonly SketchView[];

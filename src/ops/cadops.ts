@@ -1220,7 +1220,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), motions: new Map(), parameters: EMPTY_TABLE };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), parts: new Map(), history: new Map(), material: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), projected: new Map(), canvases: new Map(), planes: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map(), motions: new Map(), parameters: EMPTY_TABLE };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It

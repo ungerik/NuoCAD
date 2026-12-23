@@ -334,11 +334,14 @@ export class CadRuntime {
     const usedUp = shown.usedUpBodies();
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true, placements);
     const moved = [...placements.bodies].filter(([, worlds]) => !worlds.every((w) => isIdentityMat(w)));
-    return { state, steps, sketches, ...planes, bodies, ...(usedUp.length ? { usedUp } : {}), meshes, undoRedo, ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
+    return { document: this.documents, state, steps, sketches, ...planes, bodies, ...(usedUp.length ? { usedUp } : {}), meshes, undoRedo, ...(moved.length ? { placements: Object.fromEntries(moved.map(([c, at]) => [c, { at, first: placements.first.get(c) ?? at[0]!, drawn: placements.sketches.get(c) ?? at[0]! }])) } : {}) };
   }
 
   /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */
   private mutation(m: Mutation): Result<OpResult> {
+    if (m.document !== undefined && m.document !== this.documents) {
+      return { ok: false, error: { code: "Conflict", what: "another design was opened meanwhile", recovery: "look at the design that is open now, then retry", sideEffects: "none", context: { document: m.document, current: this.documents } } };
+    }
     const given = m.operationId;
     const meta: Meta = { intent: m.intent, expected_revision: m.expectedRevision, operationId: typeof given === "string" && given ? given : this.operationId() };
     return this.guard(() => this.invoke(m.call, meta));

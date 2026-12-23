@@ -55,6 +55,7 @@ import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, 
 import viteConfig, { lgplSources, sourceOffer } from "../vite.config.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { serializeLog } from "../src/log/file.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
 const OWN_ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons-nuocad");
@@ -849,12 +850,8 @@ function screenOf(id: string): { x: number; y: number } {
 }
 
 describe("another client of the runtime", () => {
-  // Value: protects=the app draws what another client of its runtime changed (an agent's server beside it, served over a
-  // port): the runtime pushes the revision, and the store fetches and adopts a snapshot; fails_when=the store ignores the
-  // push, adopts it into a client a later connect replaced, or the runtime pushes to nobody; why_new=further clients are
-  // new (docs/plans/2026-11-22-mcp-library.md); seam=a session of CadRuntime with a push; no_claim=the file name an
-  // agent's Open leaves the app with.
-  it("shows the design another client changed", async () => {
+  /** The store on a runtime that a second client, `agent`, shares. */
+  const shared = async () => {
     const rt = new CadRuntime(kernel, solver);
     const t: Transport = {
       onmessage: null,
@@ -868,13 +865,53 @@ describe("another client of the runtime", () => {
     endTool();
     useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null });
     await useStore.getState().connect(t);
+    return { rt, agent: rt.connect() };
+  };
+
+  // Value: protects=the app draws what another client of its runtime changed (an agent's server beside it, served over a
+  // port): the runtime pushes the revision, and the store fetches and adopts a snapshot; fails_when=the store ignores the
+  // push, adopts it into a client a later connect replaced, or the runtime pushes to nobody; why_new=further clients are
+  // new (docs/plans/2026-11-22-mcp-library.md); seam=a session of CadRuntime with a push; no_claim=the file name an
+  // agent's Open leaves the app with.
+  it("shows the design another client changed", async () => {
+    const { rt, agent } = await shared();
     expect(useStore.getState().snapshot?.state.revision).toBe(0);
-    const agent = rt.connect();
     const r = rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "the agent's sketch", expectedRevision: 0 } }, agent);
     expect(r.kind === "mutated" && r.ok).toBe(true);
     await vi.waitFor(() => expect(useStore.getState().snapshot?.state.revision).toBe(1));
     expect(useStore.getState().snapshot?.state.activeSketch).not.toBeNull();
     expect(useStore.getState().tab).toBe("SKETCH");
+  });
+
+  // Two designs at one revision, each with a body A: the dialog's cut was previewed on the one and landed in the other.
+  it("closes a dialog when another client opens another design, and refuses a change meant for the one before", async () => {
+    const design = (length: number) => {
+      const ops = new PilotCadOps(kernel, solver);
+      const r = ops.execute("solid.box", { length, width: 10, height: 10, name: "A" }, { intent: "a cube", expected_revision: 0, operationId: `cube ${length}` });
+      if (!r.ok) throw new Error(r.error.what);
+      return serializeLog(ops.entries(), new Date(0).toISOString());
+    };
+    const { rt, agent } = await shared();
+    const open = (length: number) => {
+      const r = rt.handle({ kind: "open", log: design(length) }, agent);
+      expect(r.kind === "opened" && r.ok).toBe(true);
+    };
+    const length = () => useStore.getState().snapshot?.state.bodies[0]?.measures.bbox.max[0];
+    open(10);
+    await vi.waitFor(() => expect(length()).toBeCloseTo(10, 6));
+    const step = useStore.getState().snapshot!.state.steps[0]!.stepId;
+    await editFeature(step);
+    useStore.getState().select({ kind: "body", body: "A" });
+    expect(useStore.getState().dialog).not.toBeNull();
+    // Sent before the app hears of the other design.
+    open(20);
+    const late = await useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the first");
+    expect(late).toMatchObject({ ok: false, error: { code: "Conflict", what: "another design was opened meanwhile" } });
+    expect(rt.ops.getState().revision).toBe(1);
+    expect(length()).toBeCloseTo(20, 6);
+    expect(useStore.getState()).toMatchObject({ dialog: null, selection: [] });
+    await useStore.getState().settled();
+    expect((await useStore.getState().mutate({ op: "execute", id: "solid.sphere", params: { radius: 2, operation: "cut", targets: ["A"] } }, "a cut in the second")).ok).toBe(true);
   });
 });
 

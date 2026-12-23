@@ -203,6 +203,39 @@ describe("inspect.gap", () => {
     }
   });
 
+  // Material put back as high as the face was made the boss at the far end count as the top that was cut away: a requirement
+  // of 3 mm passed at 31 mm where the bodies are 2 mm apart.
+  it("does not take a later step's face for one cut away before, and keeps the part that stayed", () => {
+    const started = () => {
+      const ops = new PilotCadOps(kernel, solver);
+      const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+      const step = run("solid.box", { length: 40, width: 20, height: 10, name: "Plate" }).feature;
+      run("solid.box", { length: 2, width: 2, height: 2, corner: [1, 1, 11], name: "Probe" });
+      const top = () => gap(ops, { a: "Plate", b: "Probe", a_faces: [{ step, role: "+z" }] });
+      const boss = () => run("solid.box", { length: 3, width: 3, height: 1, corner: [36, 16, 9], operation: "join", targets: ["Plate"] });
+      return { run, top, boss };
+    };
+    const gone = started();
+    gone.run("solid.box", { length: 40, width: 20, height: 1, corner: [0, 0, 9], operation: "cut", targets: ["Plate"] });
+    expect(gone.top().lost?.error).toContain("no longer on Plate");
+    gone.boss();
+    expect(gone.top().lost?.error).toContain("no longer on Plate");
+    // Half of the top stays, 18 mm beside the probe; the boss on the other half is nearer and no part of it.
+    const half = started();
+    half.run("solid.box", { length: 21, width: 20, height: 1, corner: [0, 0, 9], operation: "cut", targets: ["Plate"] });
+    half.run("solid.box", { length: 3, width: 3, height: 1, corner: [10, 0, 9], operation: "join", targets: ["Plate"] });
+    expectClose(half.top().gap_mm!, Math.hypot(18, 1));
+    half.boss();
+    half.run("solid.move", { bodies: ["Plate"], translate: [1, 0, 0] });
+    expectClose(half.top().gap_mm!, Math.hypot(19, 1));
+    // Put back beside the half that stayed, one face with it, and then cut apart from it again.
+    const merged = started();
+    merged.run("solid.box", { length: 21, width: 20, height: 1, corner: [0, 0, 9], operation: "cut", targets: ["Plate"] });
+    merged.run("solid.box", { length: 11, width: 20, height: 1, corner: [10, 0, 9], operation: "join", targets: ["Plate"] });
+    merged.run("solid.box", { length: 3, width: 20, height: 1, corner: [18, 0, 9], operation: "cut", targets: ["Plate"] });
+    expectClose(merged.top().gap_mm!, Math.hypot(18, 1));
+  });
+
   // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its
   // disc let a requirement of 2 mm pass where the gap is 1.
   /** The names of the flat faces of `body` that face up at the height `z`. */

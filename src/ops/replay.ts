@@ -215,6 +215,8 @@ export interface ReplayState {
    *  it, each move to another component, its removal (`body` null). component.paste_new reads where a body was and what
    *  changed it outside the copied tree (src/ops/pastenew.ts bodyTimelinesOf). */
   readonly history: ReadonlyMap<string, readonly BodyEvent[]>;
+  /** What each step does to a body it changes (materialChange). */
+  readonly material: ReadonlyMap<string, MaterialChange>;
   /** Ctx.motions: what carries a face, edge or corner read off a body when a step built it to where the body is now. */
   readonly motions: ReadonlyMap<string, readonly BodyMotion[]>;
   readonly conflicts: readonly Conflict[];
@@ -760,7 +762,7 @@ export class Replayer {
       if (!this.hasThreadWall(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), motions: ctx.motions, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, parts: new Map([...ctx.bodyOfStep].map(([id, b]) => [id, b.parts])), history: historyByMaker(ctx), material: new Map(folded.steps.map((s) => [s.stepId, materialChange(s)])), motions: ctx.motions, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, projected: ctx.projected, canvases: ctx.canvases, planes: ctx.planes, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     const resolved = ctx.placementsRead && ctx.mirrored.size ? new Map([...ctx.mirrored.keys()].flatMap((id) => { const o = ctx.occurrences.get(id); return o ? [[id, o.transform] as const] : []; })) : null;
     return { state, resolved };
@@ -6298,7 +6300,7 @@ export class Replayer {
     // A placed body's faces are found on the body as its steps built it: the index is the same on the placed one.
     let pieces: readonly number[];
     try {
-      pieces = this.piecesOf(b.own?.body ?? b.body, part.body, info.index - part.faceOffset);
+      pieces = this.survivingPieces(state, b.own?.body ?? b.body, part, info.index - part.faceOffset, ref.step);
     } catch (e) {
       // A body the kernel reads no surfaces of (a mesh): what is left of the face is not known.
       if (!(e instanceof KernelFailure)) throw e;
@@ -6307,6 +6309,32 @@ export class Replayer {
     if (!pieces.length) return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
     const at = pieces.length > 1 ? this.reads.facesAt(b.own?.body ?? b.body, info.center) : [];
     return { index: pieces.find((k) => at.includes(k)) ?? pieces[0]!, pieces };
+  }
+
+  /** piecesOf for the body as it stands (`now`), where the face was there all the while: material cut away and put back by
+   *  a later step (a boss as high as the face was) is a face of that step, not of the one that made the first. While steps
+   *  only take material, or only add it, a part of the face there at the end was there throughout, so the body is looked at
+   *  where the one turns into the other. */
+  private survivingPieces(state: ReplayState, now: Body, part: StepPart, was: number, since: string): readonly number[] {
+    const pieces = this.piecesOf(now, part.body, was);
+    if (!pieces.length) return pieces;
+    const between: { readonly body: Body; readonly faces: readonly number[] }[] = [];
+    let key = "", before = part.body, last: MaterialChange | null = null;
+    for (const s of state.steps.slice(state.steps.findIndex((x) => x.stepId === since) + 1)) {
+      const made = state.parts.get(s.stepId)?.find((x) => x.maker === part.maker), change = state.material.get(s.stepId) ?? "both";
+      if (!made || change === "none") continue;
+      if (last !== null && (change === "both" || change !== last)) {
+        const faces = this.piecesOf(before, part.body, was);
+        if (!faces.length) return faces;
+        between.push({ body: before, faces });
+        key += `\u0000${s.stepId}:${faces.join()}`;
+      }
+      before = this.partAt(made, state.motions, Infinity).body;
+      last = change;
+    }
+    if (!between.length) return pieces;
+    // The bodies between are those `now` was built from, so their steps name them.
+    return pieces.filter((k) => this.pairRead(now, part.body, `stays\u0000${k}\u0000${was}${key}`, () => this.kernel.faceStays(now, k, part.body, was, between)));
   }
 
   /** The faces of `now` that are what is left of face `was` of `built`, the same body as an earlier step made it: those on
@@ -7189,6 +7217,17 @@ export function featureNameOf(folded: Folded, stepId: string, deleted?: Readonly
   return featureNamesOf(folded, deleted, retracted).get(stepId) ?? stepId;
 }
 
+/** What a step does to the material of a body it changes: only takes some, only adds some, moves it as it is, or may do
+ *  both (a fillet fills one edge and rounds another). */
+export type MaterialChange = "less" | "more" | "none" | "both";
+
+function materialChange(step: Pick<FoldedStep, "command" | "params">): MaterialChange {
+  if (step.command === "solid.move") return "none";
+  if (step.command === "solid.hole" || step.command === "solid.engrave") return "less";
+  const operation = step.params["operation"];
+  return operation === "cut" || operation === "intersect" ? "less" : operation === "join" ? "more" : "both";
+}
+
 /** What happened to a body (ReplayState.history): at `order` in the log, step `by` gave the body named `name` the shape
  *  `body` (null: removed) in `component`. */
 export interface BodyEvent {
@@ -7689,15 +7728,16 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
 }
 
 /** Whether a file was damaged so that `step` records other target bodies than it names: a step for each name (one twice is
- *  a body named by its old and its new name, which an edit may do). Only a join from a sketch may name none and record
- *  some, the bodies of the sketch's face and of the face it goes to (cadops.ts targetsDecision): any other step that names
- *  none means every body. An older step may name some and record nothing; a basic solid always records what it names. */
+ *  a body named by its old and its new name, which an edit may do). Only a join may name none and record some, the bodies
+ *  of its sketch's face and of the face it goes to (cadops.ts targetsDecision; a coil keeps them when an edit takes its
+ *  sketch): any other step that names none means every body. An older step may name some and record nothing; a basic solid
+ *  has no sketch and always records what it names. */
 export function targetsDamaged(step: Pick<FoldedStep, "command" | "params" | "decided">): boolean {
   const made = step.decided?.["targets"], names = step.params["targets"];
   if (made === undefined) return isPrimitive(step.command) && Array.isArray(names) && names.length > 0;
   if (!Array.isArray(made) || made.some((m) => typeof m !== "string")) return true;
   if (Array.isArray(names) && names.length) return made.length !== names.length;
-  return step.params["operation"] !== "join" || step.params["sketch"] === undefined || step.params["all_bodies_touched"] === true;
+  return isPrimitive(step.command) || step.params["operation"] !== "join" || step.params["all_bodies_touched"] === true;
 }
 
 /** The steps that made the target bodies `step` names, as it recorded them; undefined where it recorded none, or a damaged

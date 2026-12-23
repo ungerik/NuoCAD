@@ -1292,6 +1292,32 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  faceStays(a: Body, i: number, b: Body, j: number, between: readonly { readonly body: Body; readonly faces: readonly number[] }[]): boolean {
+    refuseIfTrapped("faceStays");
+    const on = [{ body: b, faces: [j] as readonly number[] }, ...between];
+    const summary = `face ${i} of one body on faces of ${on.length} others`;
+    try {
+      return readAndFree(brep(a, "faceStays").faces, (ours) => {
+        const f = ours[i];
+        if (!f) throw new KernelFailure("faceStays", "no such face", summary);
+        if (f.geomType !== "PLANE") return on.every((x) => x.faces.some((k) => this.facesShare(a, i, x.body, k) !== null));
+        /** Whether a part of `part` lies on the faces of every body of `on` from `n` on. */
+        const stays = (part: ReplicadFace, n: number): boolean => {
+          const next = on[n];
+          return !next || readAndFree(brep(next.body, "faceStays").faces, (theirs) => next.faces.some((k) => {
+            const g = theirs[k];
+            if (!g) throw new KernelFailure("faceStays", "no such face", summary);
+            return faceBoolean("common", part, g, (parts) => parts.some((p) => stays(p, n + 1)));
+          }));
+        };
+        return stays(f, 0);
+      });
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("faceStays", e, summary);
+    }
+  }
+
   extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     refuseIfTrapped("extrudeSheet");
     const segments = chains.flat();
