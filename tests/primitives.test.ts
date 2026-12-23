@@ -6,7 +6,8 @@
 import { readFileSync } from "node:fs";
 import { getOC } from "replicad";
 import { describe, expect, it, vi } from "vitest";
-import { PilotCadOps } from "../src/ops/cadops.js";
+import { parseLog, serializeLog } from "../src/log/file.js";
+import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { movedPrimitive, primitiveSolid } from "../src/ops/primitives.js";
 import { MIN_SOLID_MM, type Vec3 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -148,7 +149,7 @@ describe("the basic solids", () => {
     run(ops, "solid.box", { length: 4, width: 4, height: 4, corner: [Array(65).fill("w").join("+"), 0, 0], name: "A" });
     const before = ops.entries().length;
     const said = refused(ops.parameters.rename({ name: "w", new_name: "w".repeat(64) }, meta(ops, "a long name")), "BadParams");
-    expect(JSON.stringify(said)).toMatch(/corner.*longer than 4096 bytes/);
+    expect(JSON.stringify(said)).toMatch(/corner.*at most 4096 bytes/);
     expect(ops.entries().length).toBe(before);
     for (const o of [ops, reopened(ops)]) expectClose(measured(o, "A").bbox.min, [65, 0, 0], 1e-6);
     // One that still fits goes through, and opens.
@@ -350,6 +351,42 @@ describe("a basic solid carried on", () => {
         expectClose(at(o, "Plate").volume_mm3, 48000 - removed, 1e-8);
       }
     }
+  });
+
+  /** The design as its saved file gives it back; a file refused fails the test with the reason. */
+  const throughFile = (ops: PilotCadOps) => {
+    const parsed = parseLog(serializeLog(ops.entries(), "2026-12-23T00:00:00.000Z"), loadableCommands(), loadedParamsError);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    return PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((r) => r.entry));
+  };
+  const volumes = (ops: PilotCadOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3!)]));
+
+  it("a copy of a part whose cut names a body by a name it had before opens again", () => {
+    const ops = fresh();
+    const part = must(ops.component.create({ name: "Part", activate: true }, meta(ops, "a part"))).component!;
+    must(ops.component.activate({ component: part }, meta(ops, "in it")));
+    // The copy's allocator gives the copy of A the name the other body had when the cut was made.
+    run(ops, "solid.box", { length: 10, width: 10, height: 10, name: "A (2)" });
+    run(ops, "solid.box", { length: 10, width: 10, height: 20, corner: [10, 0, 0], name: "A" });
+    must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+    run(ops, "solid.box", { length: 10, width: 4, height: 1, corner: [5, 3, 0], operation: "cut", targets: ["A (2)", "A"] });
+    must(ops.amend(ops.foldedSteps().find((s) => s.params["name"] === "A (2)")!.stepId, { name: "C" }, meta(ops, "another name")));
+    const want = { C: 980, A: 1980 };
+    expect(volumes(ops)).toEqual(want);
+    const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 50, 0] }, meta(ops, "a copy")));
+    const cut = ops.foldedSteps().find((s) => s.component === pasted.component && s.params["operation"] === "cut")!;
+    expect(new Set(cut.params["targets"] as string[])).toEqual(new Set(["C (2)", "A (2)"]));
+    for (const o of [ops, throughFile(ops)]) expect(volumes(o)).toEqual({ ...want, "C (2)": 980, "A (2)": 1980 });
+  });
+
+  it("a copy of a body with the longest name there is gets a name a file can hold", () => {
+    const ops = fresh();
+    const part = must(ops.component.create({ name: "Part", activate: true }, meta(ops, "a part"))).component!;
+    must(ops.component.activate({ component: part }, meta(ops, "in it")));
+    run(ops, "solid.box", { length: 10, width: 10, height: 10, name: "n".repeat(200) });
+    must(ops.component.pasteNew({ component: part, translate: [0, 50, 0] }, meta(ops, "a copy")));
+    const names = throughFile(ops).getState().bodies.map((b) => b.name);
+    expect(names).toEqual(["n".repeat(200), `${"n".repeat(196)} (2)`]);
   });
 
   it("fails with the reason when a file's recorded turn is damaged, rather than build another solid", () => {

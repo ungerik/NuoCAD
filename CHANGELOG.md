@@ -42,8 +42,10 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   bore was cut on the outside.
 - **Fixed, a damaged file** whose cut records more or fewer bodies than it names, or no list of them, opened and cut
   without a word. The step now fails and says so.
-- **Fixed, renaming a parameter** to a much longer name could make an expression longer than a design file may hold, and
-  the saved design did not open again. Such a rename is now refused and names the expression.
+- **Fixed, a saved design that did not open again:** renaming a parameter to a much longer name could make an expression
+  longer than a design file may hold, and Paste New could give a copy a name too long for it, or a cut that names one body
+  twice. Every change is now held to what a file can hold before it lands: the rename is refused with the reason, and the
+  copies get names that fit.
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.

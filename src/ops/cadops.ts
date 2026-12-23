@@ -2997,31 +2997,21 @@ export class PilotCadOps implements CadOps {
     const lookupBefore = this.paramLookup(now);
     const stepsBefore = new Map(stored.steps.map((s) => [s.stepId, s.params]));
     const warnings: string[] = [];
-    // A rename rewrites the values that read the old names (upstream rename_param: the references follow). One that would
-    // make a value longer than a file may hold is refused before anything lands: the design would not open again.
-    const rewritten: { step: FoldedStep; partial: Record<string, unknown> }[] = [];
-    if (applied.renames.length && !this.draft) {
-      const rename = renamer(new Map(applied.renames.map(([a, b]) => [a, b])));
-      for (const step of stored.steps) {
-        if (stored.retracted.has(step.stepId) || isParameterCommand(step.command)) continue;
-        const partial = renameInStep(step.command, step.params, rename, extensionSchema);
-        if (!partial) continue;
-        const long = exprFields(step.command, { ...step.params, ...partial }, extensionSchema).find((f) => new TextEncoder().encode(f.text).length > MAX_EXPRESSION_BYTES);
-        if (long) return fail(parameterRefused(id, `renaming makes ${long.pointer.slice(1)} of step ${step.stepId} (${step.command}) longer than ${MAX_EXPRESSION_BYTES} bytes`));
-        rewritten.push({ step, partial });
-      }
-    }
     return this.inUnit(meta, (next) => {
       const landed = this.appendOp(id, recorded, next(), this.mintStep(), undefined, ROOT_COMPONENT);
       if (!landed.ok) return landed;
       let last = landed.value;
-      // A renamed step keeps what it decided: only the text of its expression changed. A preview appends one entry, so it
-      // renames none.
+      // A rename rewrites the values that read the old names (upstream rename_param: the references follow). The step
+      // keeps what it decided: only the text of its expression changed. A preview appends one entry, so it renames none.
       let referencesUpdated = 0;
       if (applied.renames.length) {
         if (this.draft) warnings.push("a preview renames no value that reads the old name: the steps reading it fail there");
         else {
-          for (const { step: s, partial } of rewritten) {
+          const rename = renamer(new Map(applied.renames.map(([a, b]) => [a, b])));
+          for (const s of stored.steps) {
+            if (stored.retracted.has(s.stepId) || isParameterCommand(s.command)) continue;
+            const partial = renameInStep(s.command, s.params, rename, extensionSchema);
+            if (!partial) continue;
             const m = next(`${id}: ${applied.renames.map(([a, b]) => `${a} → ${b}`).join(", ")} in ${s.stepId}`);
             const r = this.appendEntry({ kind: "amend", stepId: s.stepId, params: json(partial), ...(s.decided ? { decided: json(s.decided) } : {}), intent: m.intent, operationId: m.operationId, at: this.stamp() }, m, s.stepId);
             if (!r.ok) return r;
@@ -3854,9 +3844,11 @@ export class PilotCadOps implements CadOps {
       const renamed = new Map<string, string>();
       const allocBodyName = (name: string) => {
         if (renamed.has(name)) return;
+        // The number fits into the longest name a file holds.
+        const numbered = (k: number) => `${name.slice(0, MAX_ID_CHARS - ` (${k})`.length)} (${k})`;
         let k = 2;
-        let n = `${name} (${k})`;
-        while (taken.has(n)) n = `${name} (${++k})`;
+        while (taken.has(numbered(k))) k++;
+        const n = numbered(k);
         taken.add(n);
         renamed.set(name, n);
       };
@@ -4088,15 +4080,17 @@ export class PilotCadOps implements CadOps {
           if (typeof p["name"] === "string" && s.command !== "component.create" && s.command !== "component.rename" && s.command !== "sketch.create" && !isPlaneCommand(s.command) && renamed.has(p["name"])) {
             p = { ...p, name: renamed.get(p["name"]) };
           }
-          if (typeof p["target"] === "string" && renamed.has(p["target"])) p = { ...p, target: renamed.get(p["target"]) };
+          const decided = recorded ? (remap(structuredClone(recorded)) as Decided) : undefined;
+          // An operand is called what the body its step recorded is called now: its recorded name may be the one another
+          // body of the copy got.
+          const nameNow = (maker: unknown, x: unknown) => (typeof x === "string" ? ((typeof maker === "string" ? copyOf(maker) : undefined) ?? renamed.get(x) ?? x) : x);
+          if (typeof p["target"] === "string") p = { ...p, target: nameNow(decided?.["target"], p["target"]) };
           for (const k of ["tools", "targets", "bodies"] as const) {
-            if (Array.isArray(p[k]) && (p[k] as unknown[]).some((x) => typeof x === "string" && renamed.has(x))) {
-              p = { ...p, [k]: (p[k] as unknown[]).map((x) => (typeof x === "string" ? (renamed.get(x) ?? x) : x)) };
-            }
+            const named = p[k], makers = decided?.[k];
+            if (Array.isArray(named)) p = { ...p, [k]: named.map((x, i) => nameNow(Array.isArray(makers) && makers.length === named.length ? makers[i] : undefined, x)) };
           }
           const into = bring.get(s.stepId);
           const comp = into ? (remap(into.target) as string) : s.stepId === root ? parent : (remap(this.stepComponentOf(s.stepId)) as string);
-          const decided = recorded ? (remap(structuredClone(recorded)) as Decided) : undefined;
           const owned = s.owner !== undefined && s.local !== undefined ? { owner: fresh.get(s.owner)!, local: s.local } : null;
           const outer = this.owning;
           const outerFrames = this.keepFrames;
@@ -9606,6 +9600,26 @@ export class PilotCadOps implements CadOps {
     );
   }
 
+  /** Why a file holding this entry would be refused when it is opened (parseLog's check of its values), or null. A call's own
+   *  values are checked before; this holds for those a command works out (a rename's expressions, a copy's names), so no
+   *  change leaves a design that does not open again. */
+  private unreadable(entry: Entry): ErrorBase | null {
+    let command: string, wrong: string | null;
+    if (entry.kind === "op") wrong = loadedParamsError((command = entry.command), entry.params);
+    else if (entry.kind === "requirement") wrong = loadedParamsError((command = commandOf(entry.check)), entry.params);
+    else if (entry.kind === "amend") {
+      const stored = this.rawFolded ?? this.folded;
+      const step = stored.steps.find((s) => s.stepId === entry.stepId);
+      const requirement = step ? undefined : (stored.requirements ?? []).find((s) => s.stepId === entry.stepId);
+      if (!step && !requirement) return null;
+      command = step ? step.command : commandOf(requirement!.check);
+      const merged = Object.fromEntries(Object.entries({ ...(step ?? requirement!).params, ...entry.params }).filter(([, v]) => v !== null));
+      wrong = loadedParamsError(command, merged, entry.params);
+    } else return null;
+    if (!wrong) return null;
+    return { code: "BadParams", what: `${wrong}: a design file cannot hold this, so it would not open again`, recovery: "change the request (a shorter name or expression); nothing was changed", sideEffects: "none", context: { command, reason: wrong } };
+  }
+
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
     const wrongPath = this.wrongPath(entry);
     if (wrongPath) return fail(wrongPath);
@@ -9618,6 +9632,8 @@ export class PilotCadOps implements CadOps {
     entry = this.withFrames(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
+    const unreadable = this.unreadable(entry);
+    if (unreadable) return fail(unreadable);
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
     const log = this.draft ? (this.draft.log ?? this.log).clone() : this.log;
     if (this.draft?.log) this.draft.log = log;
