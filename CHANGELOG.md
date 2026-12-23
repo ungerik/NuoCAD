@@ -25,8 +25,8 @@ A sweep's profile can turn about the path on the way: twisted bars, drill flutes
   or an uncut body without any error. Such a result is now refused if it is off by more than about 0.1% of a body (a few percent
   for one a thousand times as long as it is thick). For a
   knurl, make one of the two bodies about 1% larger or move it a little sideways: then the result is right. Bars of the same size twisted hard against
-  each other are refused at once: the kernel could hang on them. The check adds
-  about a third to the time of such a step, a screw thread's too.
+  each other are refused at once: the kernel could hang on them. The check takes
+  up to a few seconds, for a screw thread too.
 - **Straight and round edges at the ends of twisted sweeps and coils can be projected into a sketch.** They were splines to
   the kernel, and a linked projection refused them.
 - **Not ported yet:** a twist round the corners of a path, and `surface.sweep`'s twist. `TODOS.md` has the list.

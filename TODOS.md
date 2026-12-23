@@ -514,10 +514,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Two bodies twisted about one axis by the same angle, in the same or in opposite hands (a knurl): OCCT returns a wrong
     solid without an error, at every fuzzy value tried. It is found (`src/kernel/booleanCheck.ts`) and refused; one body
     about 1% larger, or 0.05 mm to the side, works. The same goes for a bar and the same bar twisted by less than about
-    half a degree. The check costs about a third of the boolean's time and lets a result pass that is off by less than
-    about 0.1% of a body, or only by slivers thinner than 0.002 mm (0.3% of a bar 0.4 mm wide). Of a body some thousand
-    times as long as thick, whose triangles would be too many, or where OCCT's triangles are faulty, it tries up to 120
-    points in each body instead (480 in all): that takes some seconds and finds a loss of a few hundredths of the body.
+    half a degree. The check asks the kernel's own point search wherever
+    the triangles of the result and its operands disagree, and usually takes under two seconds. A result it lets pass is
+    off by less than about 0.1% of a body, or only by slivers thinner than 0.003 mm; of a body some thousand times as long as
+    thick, few lines meet a short stretch, and a loss of a few percent can pass.
     The same profile twisted in opposite hands by more than 270 deg together is refused before the boolean, which hung
     for minutes in 5 of 33 such pairs (`woundAgainst`; along a straight path only, by what is left of the walls,
     added up over the pieces of a path).

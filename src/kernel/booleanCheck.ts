@@ -5,7 +5,8 @@
 // nothing to all of its target.
 //
 // So the bodies are looked through along lines spread evenly over them: on each line the result has to be solid just where
-// the operands say. Pure arithmetic on triangles; a stretch shorter than the triangles are true to is not counted.
+// the operands say. Pure arithmetic on triangles, which lie a little off the bodies and now and then have a fault: a stretch
+// where they disagree is a doubt, for the caller to settle on the bodies themselves.
 
 import { cross, dot, sub, unit } from "../geom/vec3.js";
 import type { Vec3 } from "../geom/types.js";
@@ -22,9 +23,15 @@ const LINES = 900;
 /** The way the lines run: along no axis and in no plane a design is likely to have a wall in. */
 const ALONG: Vec3 = unit([0.3713, 0.5897, 0.7172]);
 
-/** Where line after line enters and leaves a solid (its crossings in order), or null for a line that met an edge so
- *  closely that its crossings don't pair up. */
-function crossings(m: Triangles, u: Vec3, v: Vec3, lines: readonly (readonly [number, number])[], cell: number): (number[] | null)[] {
+/** Where a line goes through a solid's wall, and whether into it or out of it. */
+interface Crossing {
+  readonly h: number;
+  readonly into: boolean;
+}
+
+/** Where line after line goes through a solid's walls, in order, or null for a line that met an edge so closely that its
+ *  crossings don't pair up. */
+function crossings(m: Triangles, u: Vec3, v: Vec3, lines: readonly (readonly [number, number])[], cell: number): (Crossing[] | null)[] {
   const n = m.points.length / 3, a = new Float64Array(n), b = new Float64Array(n), h = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const p: Vec3 = [m.points[3 * i]!, m.points[3 * i + 1]!, m.points[3 * i + 2]!];
@@ -37,7 +44,7 @@ function crossings(m: Triangles, u: Vec3, v: Vec3, lines: readonly (readonly [nu
     gx0 = Math.min(gx0, gx), gx1 = Math.max(gx1, gx), gy0 = Math.min(gy0, gy), gy1 = Math.max(gy1, gy);
     grid.set(at, [...(grid.get(at) ?? []), k]);
   });
-  const hits = lines.map((): number[] => []);
+  const hits = lines.map((): Crossing[] => []);
   for (let t = 0; t + 2 < m.corners.length; t += 3) {
     const i = m.corners[t]!, j = m.corners[t + 1]!, k = m.corners[t + 2]!;
     const area = (a[j]! - a[i]!) * (b[k]! - b[i]!) - (b[j]! - b[i]!) * (a[k]! - a[i]!);
@@ -49,41 +56,18 @@ function crossings(m: Triangles, u: Vec3, v: Vec3, lines: readonly (readonly [nu
       const [x, y] = lines[l]!;
       const q = ((x - a[i]!) * (b[k]! - b[i]!) - (y - b[i]!) * (a[k]! - a[i]!)) / area;
       const r = ((a[j]! - a[i]!) * (y - b[i]!) - (b[j]! - b[i]!) * (x - a[i]!)) / area;
-      if (q >= 0 && r >= 0 && q + r <= 1) hits[l]!.push(h[i]! + q * (h[j]! - h[i]!) + r * (h[k]! - h[i]!));
+      if (q >= 0 && r >= 0 && q + r <= 1) hits[l]!.push({ h: h[i]! + q * (h[j]! - h[i]!) + r * (h[k]! - h[i]!), into: area < 0 });
     }
   }
-  return hits.map((c) => (c.length % 2 ? null : c.sort((p, q) => p - q)));
+  return hits.map((c) => (2 * c.filter((x) => x.into).length === c.length ? c.sort((p, q) => p.h - q.h) : null));
 }
 
-/** The volume a solid's triangles hold. */
+/** The volume a solid's triangles hold; what is inside out counts against the rest. */
 export function heldVolume({ points: q, corners }: Triangles): number {
   const at = (t: number): Vec3 => { const i = 3 * corners[t]!; return [q[i]!, q[i + 1]!, q[i + 2]!]; };
   let six = 0;
   for (let t = 0; t + 2 < corners.length; t += 3) six += dot(at(t), cross(at(t + 1), at(t + 2)));
-  return Math.abs(six) / 6;
-}
-
-/** `count` points spread evenly over a solid's walls, each a little way under one, at most `deep`. */
-export function pointsUnder({ points: q, corners }: Triangles, count: number, deep: number): Vec3[] {
-  const at = (i: number): Vec3 => [q[3 * i]!, q[3 * i + 1]!, q[3 * i + 2]!];
-  const sums = [0];
-  let volume = 0;
-  for (let t = 0; t + 2 < corners.length; t += 3) {
-    const a = at(corners[t]!), n = cross(sub(at(corners[t + 1]!), a), sub(at(corners[t + 2]!), a));
-    volume += dot(a, n), sums.push(sums[sums.length - 1]! + Math.sqrt(dot(n, n)));
-  }
-  const total = sums[sums.length - 1]!;
-  if (!(total > 0)) return [];
-  let t = 0;
-  return Array.from({ length: count }, (_, i): Vec3 => {
-    const goal = ((i + 0.5) / count) * total;
-    while (t + 2 < sums.length && sums[t + 1]! < goal) t++;
-    const a = at(corners[3 * t]!), ab = sub(at(corners[3 * t + 1]!), a), ac = sub(at(corners[3 * t + 2]!), a), n = unit(cross(ab, ac));
-    // Even sequences, folded into the triangle; the depth by a third one.
-    const [u, v, w] = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703].map((k) => (0.5 + i * k) % 1) as [number, number, number];
-    const [x, y] = u + v > 1 ? [1 - u, 1 - v] : [u, v], down = (volume < 0 ? 1 : -1) * deep * (0.05 + 0.95 * w);
-    return [0, 1, 2].map((k) => a[k]! + x * ab[k]! + y * ac[k]! + down * n[k]!) as unknown as Vec3;
-  });
+  return six / 6;
 }
 
 /** Lines spread evenly over what the bodies cover of the box, so that a long thin one that lies across it, or a ring, is
@@ -133,52 +117,66 @@ const across = ({ a, b }: Box) => Math.max(0, a[1] - a[0]) * Math.max(0, b[1] - 
  *  plate, by none), so that it needs lines of its own. */
 const SMALL = 0.1;
 
+/** A stretch of a line on which the result looks solid and should not be, or the other way round: its middle and length, and
+ *  whether the result's own walls cross there, so that it is inside out or lies there twice. */
+export interface Doubt {
+  readonly at: Vec3;
+  readonly length: number;
+  readonly crossed: boolean;
+}
+/** The doubts of some lines, and the length of the lines that lies in what they are to be seen as a share of: a body (its
+ *  place among the targets and then the tools), or without one the smaller of the target and the tools together. */
+export interface Look {
+  readonly of: number | null;
+  readonly doubts: readonly Doubt[];
+  readonly within: number;
+}
+
 /**
- * How much of the bodies the result has wrong: the length along the lines where it is solid and should not be, or the other
- * way round, as a share of the length that lies in the smaller of the target and the tools together. A body much smaller
- * than all of them together is looked through along lines of its own as well, no further than it reaches, and what is wrong
- * there is a share of that body. Answers every share with the body it is of (its place among the targets and then the
- * tools), or null for the smaller side. A result is wholly wrong where the lines show nothing at all. A stretch shorter
- * than `blur` is left out: the triangles lie that far off the surfaces, seen along a line.
+ * Where the result looks wrong, along lines over all the bodies: to be seen as a share of the smaller of the target and the
+ * tools together. A body much smaller than all of them together is looked through along lines of its own as well, no further
+ * than it reaches, and what is wrong there is a share of that body. `within` is 0 where no line met them: nothing is known.
+ * Stretches no longer than `least` are left out.
  */
-export function booleanMismatch(kind: "fuse" | "cut" | "common", targets: readonly Triangles[], tools: readonly Triangles[], made: Triangles, blur: number): { of: number | null; share: number }[] {
+export function booleanDoubts(kind: "fuse" | "cut" | "common", targets: readonly Triangles[], tools: readonly Triangles[], made: Triangles, least: number): Look[] {
   const u = unit(cross(ALONG, [1, 0, 0])), v = cross(ALONG, u);
   const all = [...targets, ...tools], whole = boxOf(all, u, v), boxes = all.map((m) => boxOf([m], u, v)), few = SMALL * across(whole);
   const side = (from: number, to: number) => boxes.slice(from, to).reduce((sum, b) => sum + across(b), 0);
-  const inside = (c: readonly number[], h: number) => { let n = 0; while (n < c.length && c[n]! < h) n++; return n % 2 === 1; };
-  /** The share that is wrong within `box`: of the body `own`, or without one of the smaller side. */
-  const share = ({ a: [a0, a1], b: [b0, b1], h: [h0, h1] }: Box, own: number | null): number => {
+  /** How often a place on a line is inside: once or not at all in a sound solid, less than that where it is inside out. */
+  const times = (c: readonly Crossing[], h: number) => { let n = 0; for (const x of c) { if (x.h >= h) break; n += x.into ? 1 : -1; } return n; };
+  /** The lines over `box`, for the body `own` or without one for the smaller side. */
+  const look = ({ a: [a0, a1], b: [b0, b1], h: [h0, h1] }: Box, own: number | null): Look => {
     const cell = Math.max(a1 - a0, b1 - b0) / 40;
-    if (!(cell > 0)) return 1;
+    if (!(cell > 0)) return { of: own, doubts: [], within: 0 };
     const lines = linesOver(own === null ? all : [all[own]!], { a: [a0, a1], b: [b0, b1], h: [h0, h1] }, u, v);
     const beside = (k: number) => { const o = boxes[k]!; return o.a[0] > a1 || o.a[1] < a0 || o.b[0] > b1 || o.b[1] < b0; };
-    const seen = all.map((m, k) => (beside(k) ? lines.map((): number[] => []) : crossings(m, u, v, lines, cell))), last = crossings(made, u, v, lines, cell);
-    let wrong = 0, target = 0, tool = 0, body = 0;
-    lines.forEach((_, l) => {
+    const seen = all.map((m, k) => (beside(k) ? lines.map((): Crossing[] => []) : crossings(m, u, v, lines, cell))), last = crossings(made, u, v, lines, cell);
+    const doubts: Doubt[] = [];
+    let target = 0, tool = 0, body = 0;
+    lines.forEach(([x, y], l) => {
       const at = seen.map((s) => s[l]!), z = last[l]!;
       if (z === null || at.includes(null as never)) return;
       const xs = at.slice(0, targets.length), ys = at.slice(targets.length);
-      const stops = [h0, h1, ...[...at, z].flat().filter((h) => h > h0 && h < h1)].sort((p, q) => p - q);
-      let run = 0;
-      const end = () => { if (run > blur) wrong += run; run = 0; };
+      const stops = [h0, h1, ...[...at, z].flat().map((x) => x.h).filter((h) => h > h0 && h < h1)].sort((p, q) => p - q);
+      let run = 0, crossed = false;
+      const end = (h: number) => { if (run > least) doubts.push({ crossed, at: [0, 1, 2].map((k) => x * u[k]! + y * v[k]! + (h - run / 2) * ALONG[k]!) as unknown as Vec3, length: run }); run = 0; };
       for (let i = 0; i + 1 < stops.length; i++) {
         const lo = stops[i]!, hi = stops[i + 1]!, mid = (lo + hi) / 2;
         if (!(hi > lo)) continue;
-        const a = xs.some((c) => inside(c, mid)), t = ys.some((c) => inside(c, mid));
+        const a = xs.some((c) => times(c, mid) > 0), t = ys.some((c) => times(c, mid) > 0), there = times(z, mid);
         if (a) target += hi - lo;
         if (t) tool += hi - lo;
-        if (own !== null && inside(at[own]!, mid)) body += hi - lo;
-        if ((kind === "fuse" ? a || t : kind === "cut" ? a && !t : a && t) !== inside(z, mid)) run += hi - lo;
-        else end();
+        if (own !== null && times(at[own]!, mid) > 0) body += hi - lo;
+        if (there === Number(kind === "fuse" ? a || t : kind === "cut" ? a && !t : a && t)) { end(lo); continue; }
+        if (run && crossed !== (there < 0 || there > 1)) end(lo);
+        crossed = there < 0 || there > 1, run += hi - lo;
       }
-      end();
+      end(h1);
     });
-    const least = own !== null ? body : Math.min(target, tool);
-    // No line met the smaller side: nothing is known, so the result is not taken for right.
-    return least > 0 ? wrong / least : 1;
+    return { of: own, doubts, within: own !== null ? body : Math.min(target, tool) };
   };
-  // Over all of them only while enough of the lines meet the smaller side for its share to mean something.
-  const shares: { of: number | null; share: number }[] = Math.min(side(0, targets.length), side(targets.length, all.length)) < few ? [] : [{ of: null, share: share(whole, null) }];
-  boxes.forEach((b, i) => { if (across(b) < few) shares.push({ of: i, share: share(b, i) }); });
-  return shares;
+  // Over all of them only while enough of the lines meet the smaller side for what they see to mean something.
+  const looks = Math.min(side(0, targets.length), side(targets.length, all.length)) < few ? [] : [look(whole, null)];
+  boxes.forEach((b, i) => { if (across(b) < few) looks.push(look(b, i)); });
+  return looks;
 }

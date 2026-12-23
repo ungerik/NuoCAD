@@ -41,7 +41,7 @@ import {
 import { applyPoint, determinant, IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { screwCheck, screwFrame, screwPoint, screwWalls, sectionCurves, sectionPolygon, toScrew, type SectionCurve } from "./helix.js";
-import { booleanMismatch, heldVolume, pointsUnder, type Triangles } from "./booleanCheck.js";
+import { booleanDoubts, heldVolume, type Doubt, type Triangles } from "./booleanCheck.js";
 import { atPathStart, MAX_TWIST_DEG, sectionReach, turnsOntoItself, twistCrosses, twistedLoop, twistMotion, type TwistMotion } from "./twist.js";
 import { pieceEnd, pieceLength, pieceNumbers, pieceStart, pieceTangent } from "./spacePath.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
@@ -616,25 +616,26 @@ function plausibleBoolean(kind: "fuse" | "cut" | "common", args: readonly Shape3
 }
 
 /** The triangles compared (lostMaterial) lie off the bodies by at most CHECK_DEFLECTION of the smallest body's size, and
- *  are as fine as CHECK_TRIANGLES of them allow, down to CHECK_FINEST_MM, where the kernel's own edges are no
- *  truer. A body thinner than that shows (CHECK_ROUGHEST by its volume by area, a quarter of a square bar's width
- *  whatever its length) gets up to CHECK_MOST times as many; one that would take still more is
- *  looked at by points instead (pointsAstray). */
-const CHECK_DEFLECTION = 1e-3, CHECK_TRIANGLES = 12_000, CHECK_FINEST_MM = 2e-4, CHECK_ROUGHEST = 0.1, CHECK_MOST = 5;
+ *  are as fine as CHECK_TRIANGLES of them allow, down to CHECK_FINEST_MM, where the kernel's own edges are no truer. A body
+ *  thinner than that shows (CHECK_ROUGHEST by its volume by area, a quarter of a square bar's width whatever its length)
+ *  gets up to CHECK_MOST times as many. Finer is quicker over all: a point asked of a screw thread's solids takes the
+ *  kernel a quarter of a second, and with 12,000 triangles a right thread had twenty times the doubts. */
+const CHECK_DEFLECTION = 1e-3, CHECK_TRIANGLES = 48_000, CHECK_FINEST_MM = 2e-4, CHECK_ROUGHEST = 0.025, CHECK_MOST = 2;
 
-/** The most of the bodies a right result can seem to have wrong, and the same by how far the triangles are off, as a share
- *  of the volume by area of the body, or of the bodies of one side, that they are of. Measured 2026-12-23 over 480 booleans of
- *  twisted and plain prisms, some beside a chip and a frame, their overlaps known from their slices: a right one shows at most
- *  two fifths of it, and a wrong one that passes is off by less than about 0.1% of a body (two bars within a quarter of a
- *  degree of each other), or by slivers thinner than ten times CHECK_FINEST_MM. */
-const MOST_MISMATCH = 0.01, MISMATCH_BY_DEFLECTION = 0.5;
-/** How far off the volume a body's triangles hold may be, by how far they are off and its area: over 480 booleans at most 0.32,
- *  and 0.50 to 0.69 with a fault. */
+/** The least share of a body that counts as lost: below it nothing is asked of the solids. Then the points asked in all, up
+ *  to 250 ms each, which nothing can stop. Measured 2026-12-23 over 666 booleans of twisted and plain prisms, some long, nearly
+ *  equal or beside a chip, their overlaps known from their slices: what passed was off by 0.05% of a body at the most, none of
+ *  181 refused was right, and no point was found lost in a right one. */
+const LEAST_LOST = 5e-4, CHECK_POINTS = 120;
+/** How near a wall OCCT takes a point for one on it (0.001 mm), and a little more. */
+const ON_WALL_MM = 1.2e-3;
+/** How far off its volume a sound body's triangles are at most, by how far they lie off its walls and its area. Now and then
+ *  OCCT's mesh of a helical wall has a fault: over 480 booleans the others came to 0.32, and those to 0.50 to 0.69. */
 const MESH_FAULT = 0.4;
 const LOST_AT_HELIX = "the kernel lost part of a body at the helical or twisted faces; make one of the bodies a little larger or smaller, or move it a little sideways";
 
-/** Whether a boolean of helical or twisted bodies has more of them wrong than the triangles of throwaway copies can be off
- *  (booleanMismatch): triangles left on the bodies themselves would show in their boxes and pictures. */
+/** Whether a boolean of helical or twisted bodies has part of them wrong: where the triangles of throwaway copies disagree
+ *  (booleanDoubts), the solids themselves are asked. Triangles left on the bodies would show in their boxes and pictures. */
 function lostMaterial(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D): boolean {
   // Solid by solid: beside a large solid of the same body a small one would not be looked at closely.
   const parts = [...args, ...tools].map((x) => explore(x.wrapped as unknown as Occ, "TopAbs_SOLID").map(ownShape));
@@ -673,10 +674,8 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
   // A solid that no other body is near stays as it is, however small: it does not set how closely the others are looked at.
   const near = bodies.map((s, i) => bodies.some((t, j) => body[j] !== body[i] && !boxesApart(s.wrapped, t.wrapped, 0)));
   const least = (of: readonly number[]) => Math.min(...of.filter((_, i) => near[i] || !near.includes(true)));
-  // How thick a solid is, whatever its length: a quarter of a square bar's width.
-  const volumes = bodies.map((s) => volumeBy("fixed", s).volume), areas = bodies.map((s) => measureArea(s));
-  const thickness = (from: number, to: number) => volumes.slice(from, to).reduce((a, b) => a + b, 0) / areas.slice(from, to).reduce((a, b) => a + b, 0);
-  const thin = least(volumes.map((v, i) => v / areas[i]!)), coarse = least(own), sides = Math.min(thickness(0, args.length), thickness(args.length, bodies.length));
+  // How thick a solid is, whatever its length.
+  const thin = least(bodies.map((s) => volumeBy("fixed", s).volume / measureArea(s))), coarse = least(own);
   if (!(thin > 0)) return true;
   // A curved wall takes as many more triangles as they are finer, and fewer where its bend sets them already: so a body that
   // would seem to take too many is looked at once more, finer.
@@ -689,57 +688,42 @@ function lostSolid(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], to
     seen = bodies.map((s) => triangles(s, finest));
     finest = Math.min(finest, fits(bodies.map(() => finest)));
   }
-  // Stretches up to ten times the tolerance are left out, so of a body thinner than that nothing would be seen.
-  if (finest > CHECK_ROUGHEST * thin) return pointsAstray(kind, args, tools, made, seen, thin);
-  // Now and then the mesh of a helical wall has a fault at a tolerance (2 of 48 threads, 1 to 3% of the body), and mostly none
-  // a little to its side. A look that shows a loss by such a mesh does not count, and a result is wrong when two do. Coarser
-  // is quicker, but must still see the thinnest body: stretches up to ten times the tolerance are left out.
-  const faulty = (m: Triangles, volume: number, area: number, tolerance: number) => Math.abs(heldVolume(m) - volume) > MESH_FAULT * tolerance * area;
-  let shown = 0, right = false;
-  for (const times of 20 * finest <= thin ? [1, 1.5, 2] : [1, 0.7, 0.5]) {
-    const tolerance = finest * times;
-    seen = bodies.map((s) => triangles(s, tolerance));
-    const last = triangles(made, tolerance), wrong = booleanMismatch(kind, seen.slice(0, args.length), seen.slice(args.length), last, 10 * tolerance);
-    // Each share by the thickness of what it is a share of: beside a chip the triangles are finer, and a large body shows less.
-    if (wrong.every((w) => w.share <= Math.min(MOST_MISMATCH, (MISMATCH_BY_DEFLECTION * tolerance) / (w.of === null ? sides : thickness(w.of, w.of + 1))))) {
-      if (!shown) return false;
-      right = true;
-    } else if (!seen.some((m, i) => faulty(m, volumes[i]!, areas[i]!, tolerance)) && !(last.corners.length && faulty(last, volumeProperties(made).volume, measureArea(made), tolerance)) && ++shown === 2) return true;
-  }
-  return !right && pointsAstray(kind, args, tools, made, seen, thin);
-}
-
-/** Points tried in each body, in all of them together, and in each of very many: a point takes about 10 ms, and nothing can
- *  stop the check. Then the most of a body's points that may be on the wrong side of the result. */
-const BODY_POINTS = 120, CHECK_POINTS = 480, LEAST_POINTS = 6, MOST_ASTRAY = 0.02;
-/** How near a wall OCCT takes a point for one on it (0.001 mm), and a little more. */
-const ON_WALL_MM = 2e-3;
-
-/** Whether a boolean of bodies too thin for their length to compare triangles (lostMaterial) has points on the wrong side:
- *  points just under the walls of every body, up to `thin` deep, each asked of the solids themselves. `seen` are the
- *  bodies' triangles, which only say where to try. */
-function pointsAstray(kind: "fuse" | "cut" | "common", args: readonly Shape3D[], tools: readonly Shape3D[], made: Shape3D, seen: readonly Triangles[], thin: number): boolean {
-  const solids = (x: Shape3D) => explore(x.wrapped as unknown as Occ, "TopAbs_SOLID");
-  const own = [...args, ...tools].map(solids), result = solids(made);
-  const targets = own.slice(0, args.length).flat(), others = own.slice(args.length).flat();
-  // A point this near a wall counts as outside on either side of it.
-  const unclear = (p: Vec3) => [...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; });
-  const count = Math.max(LEAST_POINTS, Math.min(BODY_POINTS, Math.floor(CHECK_POINTS / seen.length)));
+  seen = bodies.map((s) => triangles(s, finest));
+  // A stretch that short has its middle too near a wall to be asked about.
+  const last = triangles(made, finest), looks = booleanDoubts(kind, seen.slice(0, args.length), seen.slice(args.length), last, 2 * ON_WALL_MM);
+  // Nothing is known of what no line met; a tiny solid that nothing is near can be too small for the mesh's own numbers.
+  if (looks.some((l) => !(l.within > 0) && (l.of === null || near[l.of]))) return true;
+  const doubted = looks.map((l) => ({ ...l, share: l.doubts.reduce((sum, d) => sum + d.length, 0) / l.within })).filter((l) => l.share > LEAST_LOST);
+  if (!doubted.length) return false;
+  const handles = (xs: readonly Shape3D[]) => xs.map((x) => x.wrapped as unknown as Occ), targets = handles(args), others = handles(tools);
+  const result = explore(made.wrapped as unknown as Occ, "TopAbs_SOLID"), walls = explore(made.wrapped as unknown as Occ, "TopAbs_SHELL");
+  const sound = Math.abs(heldVolume(last) - volumeProperties(made).volume) <= MESH_FAULT * finest * measureArea(made);
+  /** Whether the result is wrong at a doubt; null where that is too near a wall to say. */
+  const wrong = ({ at: p, crossed }: Doubt): boolean | null => {
+    // Where two bars' walls cross and OCCT does not split them, the result is a bow tie, one half of it inside out: its point
+    // search calls that half outside, and only the triangles show it, unless they have a fault or merely lie off thin walls.
+    if (crossed && sound) return walls.every((x) => pointDistance(x, p) > Math.max(ON_WALL_MM, 3 * finest));
+    const a = insideAny(targets, p), stays = kind === "fuse" ? a || insideAny(others, p) : a && insideAny(others, p) === (kind === "common");
+    if (stays === insideAny(result, p)) return false;
+    // A point this near a wall counts as outside on either side of it.
+    return [...targets, ...others, ...result].some((x) => { const far = pointDistance(x, p); return far > 0 && far <= ON_WALL_MM; }) ? null : true;
+  };
   try {
-    return seen.some((m, k) => {
-      const ofTarget = k < args.length;
-      let inBody = 0, astray = 0;
-      for (const p of pointsUnder(m, count, thin)) {
-        if (!insideAny(own[k]!, p)) continue;
-        inBody++;
-        const stays = kind === "fuse" || (kind === "cut" ? ofTarget && !insideAny(others, p) : insideAny(ofTarget ? others : targets, p));
-        if (stays !== insideAny(result, p) && !unclear(p)) astray++;
+    return doubted.some(({ doubts, share }) => {
+      // Spread evenly over the doubts' length, as many as it takes to tell the least loss from none.
+      const count = Math.max(4, Math.min(Math.floor(CHECK_POINTS / doubted.length), Math.ceil((3 * share) / LEAST_LOST))), total = doubts.reduce((sum, d) => sum + d.length, 0);
+      let k = 0, passed = 0, lost = 0, unknown = 0;
+      for (let i = 0; i < count; i++) {
+        while (k + 1 < doubts.length && passed + doubts[k]!.length < ((i + 0.5) / count) * total) passed += doubts[k++]!.length;
+        const w = wrong(doubts[k]!);
+        lost += Number(w === true), unknown += Number(w === null);
+        // One alone may be the kernel's own slip.
+        if (lost > 1 && (share * lost) / (count - unknown) > LEAST_LOST) return true;
       }
-      // Hardly a point in the body: nothing is known, so the result is not taken for right.
-      return inBody < count / 4 || astray > MOST_ASTRAY * inBody;
+      return false;
     });
   } finally {
-    freeAll(own.flat()), freeAll(result);
+    freeAll(result), freeAll(walls);
   }
 }
 
@@ -2553,7 +2537,7 @@ export class ReplicadKernel implements GeometryKernel {
    *  has without the twist, so that a twist put on, changed or taken off renames no face. A curve that sweeps one wall
    *  gives it its own; several (a path of several pieces, a spline) take the names of the plain sweep's nearest. Where the
    *  plain sweep has one face over several pieces of the path (the flat sides round a bend in their plane), the twisted one
-   *  has a face for each, numbered along the path, and only the first can keep the name. */
+   *  has a face for each: the nearest keeps the name, and the others get numbers of their own along the path. */
   private twistRoles(section: SweepSection, pieces: readonly SpacePiece[], orientation: SweepOrientation, motion: TwistMotion, frame: Frame): Map<ProfileLoop, string[]> {
     const wallRole = section.wallRole ?? ((id: string) => `side:${id}`);
     const loops = [section.outer, ...section.holes].map((loop) => {
@@ -2574,11 +2558,15 @@ export class ReplicadKernel implements GeometryKernel {
       }
       for (const [base, group] of groups) {
         const faces = (plain?.faces ?? []).filter((f) => f.role === base || (f.role.startsWith(`${base}#`) && /^\d+$/.test(f.role.slice(base.length + 1))));
-        if (faces.length === group.length) {
-          // Each its own face, the nearest pairs first: the walls are the plain sweep's, but for what the sums are off by.
-          const pairs = group.flatMap((w) => faces.map((f) => ({ w, f, far: dist(f.center, w.center) }))).sort((a, b) => a.far - b.far), used = new Set<string>();
-          for (const { w, f } of pairs) if (w.role === "" && !used.has(f.role)) used.add(w.role = f.role);
-        } else group.forEach((w, i) => { w.role = i === 0 ? base : `${base}#${i + 1}`; });
+        // The nearest pairs first, along the path where two are as near: a wall the plain sweep has too is its own face's.
+        const pairs = group.flatMap((w) => faces.map((f) => ({ w, f, far: Math.round(dist(f.center, w.center) * 1e5) }))).sort((a, b) => a.far - b.far), used = new Set<string>();
+        for (const { w, f } of pairs) if (w.role === "" && !used.has(f.role)) used.add(w.role = f.role);
+        let next = 1;
+        for (const w of group) while (w.role === "") {
+          const name = next === 1 ? base : `${base}#${next}`;
+          if (!used.has(name)) used.add(w.role = name);
+          next++;
+        }
       }
     } else for (const w of all) w.role = w.base;
     return new Map(loops.map((l) => [l.loop, l.walls.map((w) => w.role)]));
@@ -4409,8 +4397,8 @@ function sewnSolid(op: "coil" | "sweep", summary: string, expected: { volume: nu
     const it = keep(new o.TopExp_Explorer(sewn, o.TopAbs_ShapeEnum.TopAbs_SHELL, o.TopAbs_ShapeEnum.TopAbs_SHAPE));
     for (; it.More(); it.Next()) shells.push(keep(it.Current() as { delete?: () => void }));
     if (shells.length !== 1 || sew.NbFreeEdges() > 0) throw new KernelFailure(op, "the walls of the sweep do not close into one solid", summary);
-    const maker = keep(new o.BRepBuilderAPI_MakeSolid(o.TopoDS.Shell(shells[0])));
-    const solid = maker.Solid();
+    const maker = keep(new o.BRepBuilderAPI_MakeSolid(keep(o.TopoDS.Shell(shells[0]) as { delete?: () => void })));
+    const solid = keep(maker.Solid() as { delete?: () => void });
     o.BRepLib.OrientClosedSolid(solid);
     shape = cast(solid as never) as unknown as Shape3D;
     if (!validShape(shape) || !(Math.abs(expected.measure(shape) - expected.volume) <= expected.within)) throw new KernelFailure(op, "the kernel's sweep is not the solid the section turns", summary);

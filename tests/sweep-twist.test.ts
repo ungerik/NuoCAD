@@ -4,12 +4,12 @@
 // smlib_sweeps.rs), or follow from them: a twist about the path leaves the volume at area × length.
 
 import { describe, expect, it } from "vitest";
-import { booleanMismatch, type Triangles } from "../src/kernel/booleanCheck.js";
+import { booleanDoubts, type Triangles } from "../src/kernel/booleanCheck.js";
 import { twistCrosses, twistMotion } from "../src/kernel/twist.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
 import type { Vec3 } from "../src/geom/types.js";
-import type { Body, SpacePiece, Topology } from "../src/kernel/types.js";
+import type { Body, RoledBody, SpacePiece, Topology } from "../src/kernel/types.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 
@@ -384,6 +384,28 @@ describe("solid.sweep with a twist", () => {
     near(volume(ops, "Block"), 3600 * 40 - 4000 + 0.05 ** 3, 1e-9);
   }, 20_000);
 
+  it("finds what is lost between two long bars twisted by nearly the same angle, thin as it is", () => {
+    const ops = fresh();
+    const [long] = sketch(ops, "Long", XZ_UP, line(ops, [[0, 0], [0, 1700]])) as [string];
+    sketch(ops, "Flat", "XY", () => ops.sketch.line({ points: [[-5.25, -1.05], [5.25, -1.05], [5.25, 1.05], [-5.25, 1.05]], closed: true }, meta(ops, "a flat bar")));
+    const bar = (twist: number, params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Flat", path_sketch: "Long", path: [long], twist, ...params } as never, meta(ops, "a bar"));
+    must(bar(10, { name: "Bar" }));
+    // 0.55% of the bar lies outside the other, in slivers up to 0.05 mm thick; the kernel cuts off a thirtieth of them.
+    for (const operation of ["cut", "join", "intersect"]) no(ops, () => bar(9.5, { operation, targets: ["Bar"] }), "the kernel lost part of a body");
+  }, 60_000);
+
+  it("joins a wire to its other half where that has a tiny loose piece", () => {
+    const frame = (z: number) => ({ origin: [0, 0, z], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }) as const;
+    const prism = (half: number, x: number, z: number, long: number, twist: number): RoledBody => {
+      const corners = [[x - half, -half], [x + half, -half], [x + half, half], [x - half, half]] as [number, number][];
+      const made = kernel.sweepPath({ frame: frame(z), outer: { segments: corners.map((from, i) => ({ kind: "line" as const, from, to: corners[(i + 1) % 4]!, curveId: `c${i}` })) }, holes: [] }, { pieces: [{ kind: "line", from: [x, 0, z], to: [x, 0, z + long], curveId: "p" }] }, "perpendicular", twist);
+      return { body: made.body, faceRoles: made.topology.faces.map((f) => f.role) };
+    };
+    const more = kernel.boolean("join", prism(0.05, 0, 400_000, 1, 0), [prism(0.001, 10, 400_000, 0.002, 0)]);
+    const whole = kernel.boolean("join", prism(0.05, 0, 0, 400_000, 90), [{ body: more.body!, faceRoles: more.topology!.faces.map((f) => f.role) }]);
+    near(kernel.measure(whole.body!).volume_mm3!, 4000.01);
+  }, 60_000);
+
   it("does not take a fault in a wall's triangles for a loss", () => {
     // OCCT's mesh of what this cut leaves is 0.7% off the solid at each of the three tolerances tried; the solid is right.
     const { ops, up } = setup();
@@ -479,7 +501,7 @@ describe("solid.sweep with a twist", () => {
     // Joined, two bars 0.2 deg apart are 0.09% more than one; the kernel answers one of them.
     must(sweep({ twist: 0.1, name: "Turned" }));
     no(ops, () => sweep({ twist: -0.1, operation: "join", targets: ["Turned"] }), "one of the bodies a little larger");
-    // A small bar: only the two finer looks of three show the 0.17% that is lost.
+    // A small bar: the 0.17% that is lost is nowhere thicker than 0.0035 mm.
     sketch(ops, "Small", "XY", square(ops, 0.5));
     const [short] = sketch(ops, "Short", XZ_UP, line(ops, [[0, 0], [0, 4]])) as [string];
     const small = (params: Record<string, unknown>) => ops.solid.sweep({ sketch: "Small", path_sketch: "Short", path: [short], ...params } as never, meta(ops, "a small bar"));
@@ -640,6 +662,22 @@ describe("twistMotion's paths in the kernel", () => {
     }
   });
 
+  it("leaves the names of a bored bar's walls where they are when only a flat side in the bends' plane is split", () => {
+    // Up, round to X, on, and round to Y: the plain sweep has one face over the first three pieces on two of the sides.
+    const pieces: SpacePiece[] = [
+      { kind: "arc", center: [20, 0, 0], radius: 20, x: [-1, 0, 0], y: [0, 0, 1], start: 0, end: 90, curveId: "a" },
+      { kind: "line", from: [20, 0, 20], to: [40, 0, 20], curveId: "b" },
+      { kind: "arc", center: [40, 20, 20], radius: 20, x: [0, -1, 0], y: [1, 0, 0], start: 0, end: 90, curveId: "c" }];
+    const bored = { frame, outer, holes: [{ segments: [{ kind: "circle" as const, center: [0, 0] as const, r: 1, curveId: "h" }] }] };
+    const [plain, twisted] = [0, 0.01].map((twist) => kernel.sweepPath(bored, { pieces }, "perpendicular", twist).topology.faces) as [Topology["faces"], Topology["faces"]];
+    expect(twisted.length).toBeGreaterThan(plain.length);
+    const far = (f: { center: Vec3 }, g: { center: Vec3 }) => Math.hypot(...f.center.map((x, i) => x - g.center[i]!));
+    for (const f of plain) {
+      const same = twisted.find((g) => far(f, g) < 0.05);
+      if (same) expect(same.role).toBe(f.role);
+    }
+  });
+
   it("a square along a Bézier curve in space, twisted a quarter turn: 16 × its length (smlib_sweeps.rs)", () => {
     const points: Vec3[] = [[0, 0, 0], [0, 0, 20], [20, 10, 30], [30, 30, 30]];
     const at = (t: number): Vec3 => [0, 1, 2].map((k) => (1 - t) ** 3 * points[0]![k]! + 3 * t * (1 - t) ** 2 * points[1]![k]! + 3 * t * t * (1 - t) * points[2]![k]! + t ** 3 * points[3]![k]!) as unknown as Vec3;
@@ -772,14 +810,15 @@ describe("twistMotion's paths in the kernel", () => {
   });
 });
 
-describe("booleanMismatch", () => {
+describe("booleanDoubts", () => {
   const box = (x: number, w: number): Triangles => {
     const points = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [x + (i & 1 ? w : 0), i & 2 ? 10 : 0, i & 4 ? 10 : 0]);
     const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
     return { points, corners: quads.flatMap(([a, b, c, d]) => [a!, b!, c!, a!, c!, d!]) };
   };
   const none: Triangles = { points: [], corners: [] };
-  const worst = (...of: Parameters<typeof booleanMismatch>) => Math.max(...booleanMismatch(...of).map((s) => s.share));
+  /** The worst share of the bodies in doubt; 1 where no line met them. */
+  const worst = (...of: Parameters<typeof booleanDoubts>) => Math.max(...booleanDoubts(...of).map((l) => (l.within > 0 ? l.doubts.reduce((sum, d) => sum + d.length, 0) / l.within : 1)));
 
   it("is nothing for the right result, and the share that is missing or too much for a wrong one", () => {
     const a = box(0, 10), b = box(6, 10);
@@ -808,12 +847,13 @@ describe("booleanMismatch", () => {
     expect(worst("common", [none], [none], none, 0.01)).toBe(1);
   });
 
-  it("says which body a share is of, by its place among the targets and the tools", () => {
-    const small: Triangles = { ...box(0, 10), points: Array.from(box(0, 10).points, (x) => 3 + x / 100) }, large = box(0, 10);
-    expect(booleanMismatch("common", [large], [small, large], large, 0.001)).toEqual([{ of: null, share: 0 }, { of: 1, share: 0 }]);
+  it("says where to ask: the middle of each stretch lies in what is wrong", () => {
+    const [look] = booleanDoubts("common", [box(0, 10)], [box(6, 10)], none, 0.1);
+    expect(look!.doubts.length).toBeGreaterThan(50);
+    for (const { at: [x, y, z] } of look!.doubts) expect([x > 6 && x < 10, y > 0 && y < 10, z > 0 && z < 10]).toEqual([true, true, true]);
   });
 
-  it("leaves out a stretch shorter than the triangles are true to", () => {
+  it("leaves out a stretch too short to ask about", () => {
     expect(worst("common", [box(0, 10)], [box(6, 10)], box(6.01, 3.99), 0.1)).toBe(0);
   });
 });
