@@ -527,6 +527,30 @@ describe("a basic solid carried on", () => {
     }
   });
 
+  it.each(["cut", "intersect"])("fails when a damaged file records a target for an extruded %s that names none, until an edit says which", (operation) => {
+    const made = fresh();
+    for (const [i, name] of ["A", "B"].entries()) run(made, "solid.box", { length: 10, width: 10, height: 10, corner: [i * 20, 0, 0], name });
+    const sketch = must(made.sketch.create({ plane: "YZ" }, meta(made, "the outline"))).feature!;
+    must(made.sketch.rectangleTwoPoint({ p0: [4, 4], p1: [6, 6] }, meta(made, "a square")));
+    must(made.sketch.finish({}, meta(made, "done")));
+    const cut = must(made.solid.extrude({ sketch, distance: 60, operation: operation as "cut", targets: ["A"] } as never, meta(made, "into the first cube"))).feature!;
+    const reopened = (): PilotCadOps => PilotCadOps.fromEntries(kernel, solver, made.entries().map((r) => {
+      if (!("command" in r.entry) || r.entry.command !== "solid.extrude") return r.entry;
+      const { targets: _, ...params } = r.entry.params as Record<string, unknown>;
+      return { ...r.entry, params };
+    }) as Parameters<typeof PilotCadOps.fromEntries>[2]);
+    const volumes = (ops: PilotCadOps) => ops.getState().bodies.map((x) => x.measures.volume_mm3!);
+    const [of, other] = operation === "cut" ? [960, 1000] : [40, 1000];
+    expectClose(volumes(made), [of, other], 1e-6);
+    const every = reopened(), named = reopened();
+    expect(JSON.stringify(every.getState().steps)).toMatch(/are not those it names \(none\): the file is damaged/);
+    expectClose(volumes(every), [1000, 1000], 1e-6);
+    must(every.amend(cut, { targets: null }, meta(every, "every body")));
+    expectClose(volumes(every), [of, of], 1e-6);
+    must(named.amend(cut, { targets: ["A"] }, meta(named, "the first cube")));
+    expectClose(volumes(named), [of, other], 1e-6);
+  });
+
   it("turns a box called null into a cut: the name it gives up is no text", () => {
     const ops = fresh();
     run(ops, "solid.box", { length: 10, width: 10, height: 10, name: "null" });

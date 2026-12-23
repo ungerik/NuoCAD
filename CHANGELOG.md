@@ -16,7 +16,8 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   an extrude does. Every size and coordinate takes an expression.
 - **Their faces have lasting names:** `+x`, `-x`, `+y`, `-y`, `+z`, `-z` on a box, `side`, `bottom` and `top` on a cylinder,
   `side` on a sphere and a torus. A fillet, a chamfer, a hole or a sketch on them stays when the size or the place
-  changes.
+  changes. The pieces of a face that a cut has split are still numbered by their position, as on every other body, so an
+  edit that moves them past each other can swap their names (`TODOS.md`).
 - **The dialogs** place a solid on a face picked in the view: a box stands on it and a cylinder rises from it, also when
   its size changes afterwards, through a parameter typed as the size (`h = 20`) as well (upstream places such a box by the
   value). On a sloped face a box is centred on the point picked, as upstream. A corner fills X, Y and Z.
@@ -49,7 +50,7 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
 - **Fixed, an update of a linked STEP file** failed when the file had a cone or a torus in it, as a chamfered or rounded rim
   has.
 - **Fixed, a damaged file** whose cut records more or fewer bodies than it names, or no list of them, opened and cut
-  without a word. The step now fails and says so.
+  without a word, also where the cut names none and so means every body. The step now fails and says so.
 - **Fixed, a saved design that did not open again:** renaming a parameter to a much longer name could make an expression
   longer than a design file may hold, and Paste New could give a copy a name too long for it, or a cut that names one body
   twice. Every change is now held to what a file can hold before it lands: the rename is refused with the reason, and

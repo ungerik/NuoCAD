@@ -2,7 +2,7 @@
 // through PilotCadOps.read as an agent calls it. The oracle values are exact for boxes: a gap is the distance between
 // parallel faces, an overlap the volume of the shared box.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
@@ -185,6 +185,22 @@ describe("inspect.gap", () => {
     expectClose(gap(ops, { a: "Chip", b: "Lid", along: { normal: { step: chip.feature, role: "side:l2" } } }).gap_mm!, 1);
     // Only the chip's top takes part: still 3 along z, and the shortest from the top's edge to the wall is 1.
     expectClose(gap(ops, { a: "Chip", b: "Lid", a_faces: [{ step: chip.feature, role: "top" }], along: "z" }).gap_mm!, 3);
+  });
+
+  // Each face compared costs a kernel boolean: on a plate of 144 pockets their floors made a requirement take 25 s.
+  it("compares a flat face named with the faces level with it alone, not with every pocket's floor", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const step = run("solid.box", { length: 60, width: 10, height: 10, name: "Plate" }).feature;
+    for (let i = 0; i < 6; i++) run("solid.box", { length: 4, width: 4, height: 1 + i, corner: [3 + 10 * i, 3, 9 - i], operation: "cut", targets: ["Plate"] });
+    run("solid.box", { length: 60, width: 10, height: 1, corner: [0, 0, 12], name: "Lid" });
+    const compared = vi.spyOn(kernel, "facesShare");
+    try {
+      expectClose(gap(ops, { a: "Plate", b: "Lid", a_faces: [{ step, role: "+z" }] }).gap_mm!, 2);
+      expect(compared).toHaveBeenCalledTimes(1);
+    } finally {
+      compared.mockRestore();
+    }
   });
 
   // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its

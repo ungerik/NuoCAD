@@ -661,8 +661,8 @@ let preselection: { readonly gen: number; readonly items: readonly Sel[]; readon
 /** Which body each name in the open dialog means (followRenames.ts), as of the snapshot shown. */
 let dialogBodies: NamedBodies = new Map();
 /** A call as it goes to the runtime: a dialog lists a step's bodies under the names they have now, so an edit's names are
- *  read as those. */
-const asShown = (call: OpCall): OpCall => (call.op === "amend" ? { ...call, current_names: true } : call);
+ *  read as those. A call that says how it means them itself (a recorded one, agent/replayInput.ts) goes as it is. */
+const asShown = (call: OpCall): OpCall => (call.op === "amend" && call.current_names === undefined ? { ...call, current_names: true } : call);
 
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
