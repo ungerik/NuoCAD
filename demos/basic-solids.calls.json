@@ -1,0 +1,15 @@
+{
+  "title": "Basic solids",
+  "group": "Solid modeling",
+  "order": 4.5,
+  "description": "A drawer knob without a sketch: Box makes the plate, Cylinder stands the stem on it, Torus runs a round bead about the stem's foot and Sphere sets the ball on top, each joined to the plate; Fillet rounds the plate's corners by the box's own edges, a second Cylinder cuts the screw's hole up from below, and Edit Feature makes the ball larger under all of that.",
+  "calls": [
+    { "intent": "the plate", "say": "Box makes a solid in one step, no sketch needed: a plate 40 by 40 mm and 5 mm thick. Its place is the corner with the lowest X, Y and Z, here so that the origin is under its middle.", "call": { "op": "execute", "id": "solid.box", "params": { "length": 40, "width": 40, "height": 5, "corner": [-20, -20, 0], "name": "Knob" } } },
+    { "intent": "the stem, joined", "say": "Cylinder stands on a point along an axis: a stem 12 mm across on the plate's top. Operation is Join, so it becomes one body with the plate.", "call": { "op": "execute", "id": "solid.cylinder", "params": { "diameter": 12, "height": 22, "base": [0, 0, 5], "axis": "Z", "operation": "join", "targets": ["Knob"] } } },
+    { "intent": "a bead round the stem's foot", "say": "Torus makes a ring: a major radius of 6 mm about its axis, a minor radius of 2.5 mm for its round section. Joined at the plate's top it is a bead round the stem's foot.", "call": { "op": "execute", "id": "solid.torus", "params": { "major": 6, "minor": 2.5, "center": [0, 0, 5], "operation": "join", "targets": ["Knob"] } } },
+    { "intent": "the ball", "say": "Sphere takes a radius or a diameter and its center: a ball 20 mm across on the stem.", "call": { "op": "execute", "id": "solid.sphere", "params": { "diameter": 20, "center": [0, 0, 32], "operation": "join", "targets": ["Knob"] } } },
+    { "intent": "round the plate's corners", "say": "Fillet on the plate's four upright edges. A box names its faces by the way they look, so these edges stay found when the box changes.", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$0", "role": "+x|+y" }, { "step": "$0", "role": "+x|-y" }, { "step": "$0", "role": "+y|-x" }, { "step": "$0", "role": "-x|-y" }], "radius": 6 } } },
+    { "intent": "the screw's hole, cut from below", "say": "The basic solids cut as well: a Cylinder of 4 mm across, 20 mm up from the plate's underside, with Operation Cut makes the hole for the screw.", "call": { "op": "execute", "id": "solid.cylinder", "params": { "diameter": 4, "height": 20, "base": [0, 0, 0], "operation": "cut", "targets": ["Knob"] } } },
+    { "intent": "a larger ball", "say": "Edit Feature on the sphere: 26 mm across is a better grip. The fillets and the hole after it stay.", "call": { "op": "amend", "stepId": "$3", "params": { "diameter": 26 } } }
+  ]
+}

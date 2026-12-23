@@ -756,10 +756,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     part across the YZ plane and union it"), since BenchCAD mirrors in the sketch (`mirrorY`, which
     `sketch.mirror` covers). In the core: `t3med_parallel_key`. The other two
     (`t3medplus_waffle_plate_mirror_pair_yz`, 224 kB, and `t3med_coil_spring`, 2.6 MB) are over the corpus's 200 kB.
-  - **P3 the primitives `solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`**: **11,431 parts (64%)** use
-    one, but each is a sketch and an extrude or revolve already, so nothing waits. They would shorten an agent's build
-    (B4 of the plan counts calls) and the hand-written calls files. Lands with: two originals rebuilt from primitives,
-    whose measures must not move.
+  - **The primitives `solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`: ported 2026-12-23** (what is left is in
+    "Basic solids: what is left"): **11,431 parts (64%)** use one; each was a sketch and an extrude or revolve already, so
+    nothing waited, but they shorten an agent's build (B4, the agent eval of the plan, counts calls). Two core parts are
+    built again from them, with their edits: `battery_holder_cylinder_radius_f130` (5 calls for 12) and `t2med_table` (8
+    for 15), whose measures did not move (`tests/basic-solids-benchcad.test.ts`). The other calls files stay as they are.
 - **To confirm, not a gap:** CadQuery's `sweep(isFrenet=True)` (986 parts, 7 families) against NuoCAD's
   `orientation: "perpendicular"` on a non-planar path other than a helix (a helix is `solid.coil` with `end_cut: square`,
   confirmed 2026-12-22). Partial revolves (`revolve(180)`, 545 parts), `both=True` (symmetric extrude), `taper=`, counterbored and
@@ -813,6 +814,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Priority:** P2 (owner, 2026-12-22: the BenchCAD plan's decision 3). **Depends on:** `solid.chamfer` and `solid.move`,
   both ported 2026-12-22; the move lines up an imported part, since the command does no aligning. Its own pull request.
 
+## P3 — Basic solids: what is left (2026-12-23)
+
+- **What:** `solid.box`, `solid.cylinder`, `solid.sphere` and `solid.torus` are ported from `b01cd951`. Left out, each
+  refused by name where a call can ask for it:
+  - **`solid.cone` and `solid.wedge`** are not started. They join `src/ops/primitives.ts` (its first comment says where) and
+    the one dialog (`src/ui/dialogs/primitiveCalls.ts`); a wedge keeps a `turn` as a box does.
+  - **A cylinder's `references`** (a cylinder that stands at typed distances from two straight edges of a face, or on a
+    circle's centre, and follows them). `solid.hole` refuses the same input, so one resolver should serve both.
+  - `keep_removed`, `new_component` with `component_name`, `participants`, and `touching: separate` (upstream's default for
+    a join), as the other solid commands refuse them. A box's `turn` is refused in a call: only Paste New writes it.
+  - **In the dialogs:** the Point input takes a flat face, a corner or a spot on a curved face. Upstream's also takes a point
+    on an edge, a sketch's point and the origin, and its placement marker can be dragged in the view.
+  - **Edit Feature on a solid moved since** (`solid.move`): a face picked for its place is read where the body is now.
+- **Differences to know:** a radius and a diameter together, or a corner and a centre, are refused, where upstream takes
+  the radius and the centre.
+- **Where to start:** upstream `crates/engine/src/cmd/features.rs`, `crates/ui-egui/src/primitive_placement.rs`.
+- **Effort:** S for cone and wedge, M for `references`. **Priority:** P3. **Depends on:** nothing.
+
 ## P3 — Coils and threads: what is left (2026-12-22)
 
 - **What:** `solid.coil`, `solid.thread` and `solid.hole` with `modeled: true` are ported from `b01cd951`. Each option
@@ -858,7 +877,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** one table of what NuoCAD does not have yet. Its first group is what BenchCAD's parts need (the section
   above, with the BenchCAD records each lands with); then every unit the port ledger
   (`docs/solidcraft-port-ledger.json`, pin `b01cd951`, 2026-12-17) marks `not_started`, grouped by feature. The
-  table lists all 401 units once each: 365 commands and 36 features (upstream's `FeatureKind`, a feature's record in
+  table lists all 393 units once each: 361 commands and 32 features (upstream's `FeatureKind`, a feature's record in
   the design file, marked "(feature)"). "BenchCAD" counts parts (families) and edit records of BenchCAD 1.0 that
   use the feature; "—" means BenchCAD uses none. Priorities come from the sections that track a row; "—" means none
   is set yet.
@@ -878,7 +897,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 | Shell | `solid.shell`, `Shell` (feature) | 2 | 330 (2); 12 edits | P2 |
 | Construction planes, axes and points | `construct.plane`, `construct.plane.along_path`, `construct.plane.axis_point`, `construct.plane.midplane`, `construct.plane.perpendicular`, `construct.plane.square_to_line`, `construct.plane.tangent`, `construct.plane.three_points`, `construct.plane.two_edges`, `construct.axis`, `construct.axis.edge`, `construct.axis.normal_to_face`, `construct.axis.through_cylinder`, `construct.axis.two_planes`, `construct.axis.two_points`, `ConstructionAxis` (feature), `construct.point`, `construct.point.along_path`, `construct.point.average`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.three_planes`, `construct.point.two_edges`, `construct.point.vertex`, `ConstructionPoint` (feature) | 25 | —. The offset and angled planes BenchCAD uses (8,283 parts, 62 families) are ported | — |
 | Twist on `solid.sweep` | — | 0 | 156 (1); 6 edits. Not a ledger unit: a parameter of the ported Sweep | P3 |
-| Primitives | `solid.box`, `Box` (feature), `solid.cylinder`, `Cylinder` (feature), `solid.sphere`, `Sphere` (feature), `solid.torus`, `Torus` (feature), `solid.cone`, `Cone` (feature), `solid.wedge` | 11 | 11,431 (74), 463 edits use one; none blocked (sketch + extrude or revolve builds each). BenchCAD uses no cone or wedge | P3 |
+| Cone and wedge | `solid.cone`, `Cone` (feature), `solid.wedge` | 3 | — (BenchCAD uses neither; the box, cylinder, sphere and torus, ported 2026-12-23, covered the 11,431 parts) | P3 |
 | Compare two designs | `inspect.compare` | 1 | none blocked; next after `solid.chamfer` and `solid.move`, both ported (owner, 2026-12-22; the section "Compare Bodies") | P2 |
 | **Solid features** | | | | |
 | Patterns of bodies or features | `solid.pattern.rectangular`, `solid.pattern.circular`, `solid.pattern.path`, `Pattern` (feature) | 4 | none blocked: BenchCAD's `rarray` (1,242 parts) and `polarArray` (519) place sketch points, which `sketch.pattern.*` covers | — |

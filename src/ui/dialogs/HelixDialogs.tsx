@@ -10,7 +10,7 @@ import { Chip, Frame, OperationRows, useSolidApply } from "./Dialogs";
 import { coilCall, threadCall, type CoilDialogState, type ThreadDialogState } from "./helixCalls";
 
 /** A row of a label and a value box over one text field of the dialog. */
-function TextRow({ label, name = label, value, set, focus, placeholder }: { label: string; name?: string; value: string; set: (v: string) => void; focus?: boolean; placeholder?: string }) {
+export function TextRow({ label, name = label, value, set, focus, placeholder }: { label: string; name?: string; value: string; set: (v: string) => void; focus?: boolean; placeholder?: string }) {
   return (
     <>
       <span className="lbl">{label}</span>
@@ -28,7 +28,7 @@ function CheckRow({ label, name = label, checked, set }: { label: string; name?:
   );
 }
 
-function SelectRow<T extends string>({ label, name = label, value, options, set }: { label: string; name?: string; value: T; options: readonly (readonly [T, string])[]; set: (v: T) => void }) {
+export function SelectRow<T extends string>({ label, name = label, value, options, set }: { label: string; name?: string; value: T; options: readonly (readonly [T, string])[]; set: (v: T) => void }) {
   return (
     <>
       <span className="lbl">{label}</span>

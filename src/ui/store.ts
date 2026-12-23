@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type { DisplayTessellation } from "../kernel/types";
 import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
+import type { PrimitiveCommand } from "../ops/primitives";
 import type { ThreadSeriesKey } from "../ops/threads";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
@@ -250,6 +251,27 @@ export type Dialog =
       /** The wall picked is on another component's body, at a place replay does not read that body at: what carries the
        *  axis and the base there, for a coil that joins, cuts or intersects that body. */
       readonly picked?: { readonly body: string; readonly carry: readonly number[] } | null;
+      readonly editing?: string;
+    }
+  | {
+      /** Box, Cylinder, Sphere and Torus (dialogs.rs Kind::Primitive), by `command`: the sizes by their param's name, the
+       *  place (a box's corner, or its centre when `centred`; a cylinder's base) and a cylinder's axis, and Operation with
+       *  Target Bodies. */
+      readonly kind: "primitive";
+      readonly command: PrimitiveCommand;
+      readonly sizes: Readonly<Record<string, string>>;
+      readonly at: readonly [string, string, string];
+      readonly centred: boolean;
+      readonly axis: "X" | "Y" | "Z" | readonly [number | string, number | string, number | string];
+      /** The face or corner picked to place it, while X, Y and Z are not typed over: the point and (a flat face) its
+       *  outward normal in the step's component. `carry`: the pick is on another component's body, at a place replay does
+       *  not read that body at; what carries the point there, for a solid that joins, cuts or intersects that body. */
+      readonly on?: { readonly body: string; readonly label: string; readonly point: readonly [number, number, number]; readonly normal: readonly [number, number, number] | null; readonly carry?: readonly number[] } | null;
+      /** Point is the active input: a click on a face or a corner places the solid. */
+      readonly pickPoint?: boolean;
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      readonly targets?: readonly string[];
+      readonly pickTargets?: boolean;
       readonly editing?: string;
     }
   | {

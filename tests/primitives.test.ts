@@ -1,0 +1,368 @@
+// solid.box, solid.cylinder, solid.sphere and solid.torus (upstream crates/engine/src/cmd/features.rs and
+// crates/doc/src/eval.rs at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through PilotCadOps as an agent would. The
+// expected values are the solids' formulas, and for the placements by expressions upstream's own
+// (crates/engine/src/tests/primitive_points.rs).
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { movedPrimitive, primitiveSolid } from "../src/ops/primitives.js";
+import type { Vec3 } from "../src/kernel/types.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+const PI = Math.PI;
+const fresh = () => new PilotCadOps(kernel, solver);
+const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
+const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const cannot = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => refused(ops.execute(id, params, meta(ops, "a wrong one")), "BadParams").what;
+const topologyOf = (ops: PilotCadOps, name: string) => ops.displayBodies().find((b) => b.name === name)!.topology!;
+const reopened = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+
+/** One of each, apart from one another, away from the origin. */
+const EACH = [
+  ["solid.box", { length: 10, width: 20, height: 30, corner: [1, 2, 3], name: "Box" }, 6000, [1, 2, 3], [11, 22, 33]],
+  ["solid.cylinder", { diameter: 10, height: 12, base: [50, 0, 5], axis: "X", name: "Cylinder" }, PI * 25 * 12, [50, -5, 0], [62, 5, 10]],
+  ["solid.sphere", { radius: 5, center: [0, 50, 0], name: "Sphere" }, (4 / 3) * PI * 125, [-5, 45, -5], [5, 55, 5]],
+  ["solid.torus", { major: 20, minor: 5, center: [0, -60, 0], name: "Torus" }, 2 * PI * PI * 20 * 25, [-25, -85, -5], [25, -35, 5]],
+] as const;
+
+describe("the basic solids", () => {
+  it.each(EACH)("%s makes a body of its size at its place, the same after a cold replay", (id, params, volume, min, max) => {
+    const ops = fresh();
+    const r = run(ops, id, params);
+    expect(r.created_bodies).toEqual([params.name]);
+    for (const o of [ops, reopened(ops)]) {
+      const m = measured(o, params.name);
+      expectClose(m.volume_mm3, volume, 1e-9);
+      expectClose(m.bbox.min, min, 1e-6);
+      expectClose(m.bbox.max, max, 1e-6);
+      expect(m.closed).toBe(true);
+    }
+  });
+
+  it("stand at the origin along Z when no place is given; a centred box lies about its centre", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { length: 10, width: 20, height: 30 });
+    run(ops, "solid.cylinder", { radius: 5, height: 12, operation: "new" });
+    run(ops, "solid.sphere", { diameter: 8 });
+    run(ops, "solid.torus", { major: 6, minor: 2 });
+    run(ops, "solid.box", { length: 10, width: 20, height: 30, center: { x: 1, y: 2, z: 3 } });
+    const boxes = ops.getState().bodies.map((b) => [b.measures.bbox.min, b.measures.bbox.max]);
+    const want = [[[0, 0, 0], [10, 20, 30]], [[-5, -5, 0], [5, 5, 12]], [[-4, -4, -4], [4, 4, 4]], [[-8, -8, -2], [8, 8, 2]], [[-4, -8, -12], [6, 12, 18]]];
+    want.forEach(([min, max], i) => {
+      expectClose(boxes[i]![0]!, min!, 1e-6);
+      expectClose(boxes[i]![1]!, max!, 1e-6);
+    });
+  });
+
+  it("place by expressions the parameters move (upstream's primitive_points)", () => {
+    const ops = fresh();
+    run(ops, "parameters.add", { name: "w", expression: "40 mm" });
+    run(ops, "solid.box", { length: 4, width: 4, height: 4, corner: ["w", 0, "0 mm"], name: "A" });
+    run(ops, "solid.box", { length: "w", width: 10, height: 10, center: { x: 0, y: "w", z: 0 }, name: "B" });
+    run(ops, "solid.sphere", { radius: 2, center: ["2 * w", 0, 0], name: "C" });
+    run(ops, "solid.torus", { major: 5, minor: 1, center: [0, 0, "w"], name: "D" });
+    run(ops, "solid.cylinder", { diameter: 2, height: "w / 4", base: [0, "w", 0], axis: ["w / 1 mm", 0, 0], name: "E" });
+    const mins = (want: Record<string, readonly number[]>) => {
+      for (const o of [ops, reopened(ops)]) for (const [n, min] of Object.entries(want)) expectClose(measured(o, n).bbox.min, min, 1e-6);
+    };
+    mins({ A: [40, 0, 0], B: [-20, 35, -5], C: [78, -2, -2], D: [-6, -6, 39], E: [0, 39, -1] });
+    run(ops, "parameters.change", { name: "w", expression: "20 mm" });
+    mins({ A: [20, 0, 0], B: [-10, 15, -5], C: [38, -2, -2], D: [-6, -6, 19], E: [0, 19, -1] });
+    expectClose(measured(ops, "E").bbox.max[0], 5, 1e-6);
+    // A rename reaches the texts in a point too.
+    run(ops, "parameters.rename", { name: "w", new_name: "wide" });
+    const step = ops.foldedSteps().find((s) => s.params["name"] === "C")!;
+    expect(step.params["center"]).toEqual(["2 * wide", 0, 0]);
+  });
+
+  it("takes a cylinder's axis by its letter in either case, or as a direction of any length", () => {
+    const ops = fresh();
+    const ends = ([["x", [3, 1, 1]], [" Y ", [1, 3, 1]], ["Z", [1, 1, 3]], [[0, 0, -7], [1, 1, 0]], [{ x: 0, y: 2, z: 0 }, [1, 3, 1]]] as const);
+    ends.forEach(([axis, max], i) => {
+      run(ops, "solid.cylinder", { radius: 1, height: 3, axis, name: `C${i}` });
+      expectClose(measured(ops, `C${i}`).bbox.max, max, 1e-6);
+    });
+  });
+});
+
+describe("the names of a basic solid's faces and edges", () => {
+  it("are upstream's: a box's by the way they look, a cylinder's side, bottom and top, one side for a sphere and a torus", () => {
+    const ops = fresh();
+    for (const [id, params] of EACH) run(ops, id, params);
+    const names = (n: string) => ({ faces: topologyOf(ops, n).faces.map((f) => f.role).sort(), edges: topologyOf(ops, n).edges.map((e) => e.role) });
+    expect(names("Box").faces).toEqual(["+x", "+y", "+z", "-x", "-y", "-z"]);
+    expect(names("Box").edges).toEqual(["+x|+y", "+x|+z", "+x|-y", "+x|-z", "+y|+z", "+y|-x", "+y|-z", "+z|-x", "+z|-y", "-x|-y", "-x|-z", "-y|-z"]);
+    expect(names("Cylinder")).toEqual({ faces: ["bottom", "side", "top"], edges: ["bottom|side", "seam:side", "side|top"] });
+    expect(names("Sphere")).toEqual({ faces: ["side"], edges: ["seam:side"] });
+    expect(names("Torus")).toEqual({ faces: ["side"], edges: ["seam:side", "seam:side#2"] });
+    // Each name is on the face that looks that way.
+    const centre = (n: string, role: string) => topologyOf(ops, n).faces.find((f) => f.role === role)!.center;
+    expectClose(centre("Box", "+x"), [11, 12, 18], 1e-6);
+    expectClose(centre("Box", "-z"), [6, 12, 3], 1e-6);
+    expectClose(centre("Cylinder", "bottom"), [50, 0, 5], 1e-6);
+    expectClose(centre("Cylinder", "top"), [62, 0, 5], 1e-6);
+  });
+
+  it("hold a fillet, a chamfer, a hole and a sketch on a face while the box changes size and place", () => {
+    const ops = fresh();
+    const b = run(ops, "solid.box", { length: 40, width: 30, height: 20, name: "Block" }).feature;
+    run(ops, "solid.fillet", { edges: [{ step: b, role: "+x|+y" }], radius: 4 });
+    run(ops, "solid.chamfer", { edges: [{ step: b, role: "-x|-z" }], distance: 2 });
+    const sketch = run(ops, "sketch.create", { plane: { face: { step: b, role: "+z" } } }).feature;
+    run(ops, "sketch.circle.center", { center: [12, 15], radius: 3 });
+    run(ops, "sketch.finish", {});
+    run(ops, "solid.extrude", { sketch, distance: 5, operation: "join" });
+    run(ops, "solid.hole", { position: [30, 15, 20], direction: [0, 0, -1], diameter: 5, depth: 8, tip_angle: 180 });
+    const volume = (l: number, w: number, h: number) => l * w * h - (16 - 4 * PI) * h - 2 * w + PI * 9 * 5 - PI * 6.25 * 8;
+    expectClose(measured(ops, "Block").volume_mm3, volume(40, 30, 20), 1e-9);
+    must(ops.amend(b, { length: 60, width: 34, corner: [-10, 0, 0] }, meta(ops, "larger and moved")));
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    expectClose(measured(ops, "Block").volume_mm3, volume(60, 34, 20), 1e-9);
+    must(ops.amend(b, { center: [20, 15, 10] }, meta(ops, "about a centre")));
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    expectClose(measured(ops, "Block").bbox.min, [-10, -2, 0], 1e-6);
+    expectClose(measured(ops, "Block").volume_mm3, volume(60, 34, 20), 1e-9);
+  });
+
+  it("hold a cylinder's rim fillet and a sketch on its top through a new size, place and axis", () => {
+    const ops = fresh();
+    const c = run(ops, "solid.cylinder", { diameter: 20, height: 10, name: "Boss" }).feature;
+    run(ops, "solid.chamfer", { edges: [{ step: c, role: "side|top" }], distance: 1 });
+    run(ops, "sketch.create", { plane: { face: { step: c, role: "bottom" } } });
+    run(ops, "sketch.circle.center", { center: [0, 0], radius: 2 });
+    run(ops, "sketch.finish", {});
+    run(ops, "solid.extrude", { distance: 3, operation: "join" });
+    // The chamfer takes a ring: a triangle of legs 1, its centroid 1/3 inside the wall (Pappus).
+    const volume = (r: number, h: number) => PI * r * r * h - 0.5 * 2 * PI * (r - 1 / 3) + PI * 4 * 3;
+    expectClose(measured(ops, "Boss").volume_mm3, volume(10, 10), 1e-9);
+    must(ops.amend(c, { radius: 12, height: 14, base: [5, 6, 7], axis: "X" }, meta(ops, "another cylinder")));
+    expect(ops.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    expectClose(measured(ops, "Boss").volume_mm3, volume(12, 14), 1e-9);
+    expectClose([measured(ops, "Boss").bbox.min[0], measured(ops, "Boss").bbox.max[0]], [2, 19], 1e-6);
+  });
+});
+
+describe("a basic solid on the bodies there are", () => {
+  const block = (ops: PilotCadOps) => run(ops, "solid.box", { length: 40, width: 40, height: 20, corner: [-20, -20, -20], name: "Block" }).feature;
+
+  it("cuts a ball's and a ring's groove, joins them and intersects, exactly", () => {
+    const half = { "solid.sphere": [{ radius: 10 }, (2 / 3) * PI * 1000], "solid.torus": [{ major: 12, minor: 3 }, PI * PI * 12 * 9] } as const;
+    for (const [id, [size, volume]] of Object.entries(half)) {
+      for (const [operation, want] of [["cut", 32000 - volume], ["join", 32000 + volume], ["intersect", volume]] as const) {
+        const ops = fresh();
+        block(ops);
+        const r = run(ops, id, { ...size, operation });
+        expect(r.created_bodies).toEqual([]);
+        expectClose(measured(ops, "Block").volume_mm3, want, 1e-8);
+        expect(ops.getState().bodies).toHaveLength(1);
+      }
+    }
+  });
+
+  it("cuts through a sphere's poles and a torus's seams as anywhere else", () => {
+    // A box whose face lies in the plane of the sphere's poles and seam, and of the torus's seam round the tube.
+    for (const x of [0, -30]) {
+      for (const [id, size, whole] of [["solid.sphere", { radius: 10 }, (4 / 3) * PI * 1000], ["solid.torus", { major: 12, minor: 3 }, 2 * PI * PI * 12 * 9]] as const) {
+        const ops = fresh();
+        run(ops, id, { ...size, name: "Round" });
+        run(ops, "solid.box", { length: 30, width: 60, height: 40, corner: [x, -30, -20], operation: "cut", targets: ["Round"] });
+        expectClose(measured(ops, "Round").volume_mm3, whole / 2, 1e-8);
+        run(ops, "solid.box", { length: 30, width: 30, height: 40, corner: [-x - 30, 0, -20], operation: "cut", targets: ["Round"] });
+        expectClose(measured(ops, "Round").volume_mm3, whole / 4, 1e-8);
+      }
+    }
+  });
+
+  it("names the cut's faces after the step, and an amend of the ball keeps a fillet on its rim", () => {
+    const ops = fresh();
+    block(ops);
+    const s = run(ops, "solid.sphere", { radius: 10, operation: "cut", targets: ["Block"] }).feature;
+    const rim = topologyOf(ops, "Block").edges.find((e) => e.role.includes("|") && e.role.includes("side") && !e.role.includes("seam"))!;
+    run(ops, "solid.fillet", { edges: [{ step: s, role: rim.role }], radius: 1 });
+    const before = measured(ops, "Block").volume_mm3!;
+    must(ops.amend(s, { diameter: 24 }, meta(ops, "a larger ball")));
+    expect(ops.getState().steps.map((x) => x.status)).toEqual(["ok", "ok", "ok"]);
+    expect(before - measured(ops, "Block").volume_mm3!).toBeGreaterThan((2 / 3) * PI * (1728 - 1000));
+  });
+
+  it("joins what it touches and makes a body when there is none to join", () => {
+    const ops = fresh();
+    expect(run(ops, "solid.cylinder", { radius: 5, height: 10, operation: "join", name: "Post" }).created_bodies).toEqual(["Post"]);
+    run(ops, "solid.sphere", { radius: 5, center: [0, 0, 10], operation: "join" });
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Post"]);
+    expectClose(measured(ops, "Post").volume_mm3, PI * 250 + (2 / 3) * PI * 125, 1e-8);
+  });
+});
+
+describe("a basic solid carried on", () => {
+  it("moves, copies and mirrors with its volume and its names", () => {
+    for (const [id, params, volume] of EACH) {
+      const ops = fresh();
+      run(ops, id, params);
+      const roles = topologyOf(ops, params.name).faces.map((f) => f.role).sort();
+      const box = measured(ops, params.name).bbox;
+      run(ops, "solid.move", { bodies: [params.name], axis: [0, 0, 1], angle: 90, origin: [0, 0, 0] });
+      expectClose(measured(ops, params.name).volume_mm3, volume, 1e-9);
+      expectClose(measured(ops, params.name).bbox.min, [-box.max[1], box.min[0], box.min[2]], 1e-6);
+      expect(topologyOf(ops, params.name).faces.map((f) => f.role).sort()).toEqual(roles);
+      const copy = run(ops, "solid.mirror", { bodies: [params.name], plane: "XY" }).created_bodies[0]!;
+      expectClose(measured(ops, copy).volume_mm3, volume, 1e-9);
+      expectClose(measured(ops, copy).bbox.min[2], -measured(ops, params.name).bbox.max[2], 1e-6);
+      expect(topologyOf(ops, copy).faces.map((f) => f.role).sort()).toEqual(roles);
+    }
+  });
+
+  it("goes out as STEP and comes back whole; its display mesh closes", () => {
+    const ops = fresh();
+    for (const [id, params] of EACH) run(ops, id, params);
+    const read = kernel.readStep(new TextEncoder().encode(must(ops.file.exportStep({ name: "Four" })).data), "z");
+    expect(read.shapes).toHaveLength(4);
+    expect(read.leftOut).toBe(0);
+    const sort = (xs: number[]) => xs.sort((a, b) => a - b);
+    expectClose(sort(read.shapes.map((s) => kernel.measure(s.body).volume_mm3!)), sort(EACH.map((e) => e[2])), 1e-9);
+    // Every edge of the display mesh lies between two triangles, across the seams and at the sphere's poles too.
+    for (const { body } of ops.displayBodies()) {
+      const { positions, indices } = kernel.tessellate(body, "print", 0.05);
+      const at = (i: number) => [0, 1, 2].map((k) => Math.round(positions[3 * i + k]! * 1e4)).join();
+      const count = new Map<string, number>();
+      for (let t = 0; t < indices.length; t += 3) {
+        const p = [0, 1, 2].map((k) => at(indices[t + k]!));
+        expect(new Set(p).size).toBe(3);
+        for (const [a, b] of [[p[0], p[1]], [p[1], p[2]], [p[2], p[0]]]) count.set(`${a}>${b}`, (count.get(`${a}>${b}`) ?? 0) + 1);
+      }
+      for (const [edge, n] of count) expect([n, count.get(edge.split(">").reverse().join(">"))]).toEqual([1, 1]);
+    }
+  });
+
+  it("stands in a component placed turned, cuts into it from the root, and is brought into its copy turned", () => {
+    // The part stands a quarter turn about X and 100 mm along X: its Z runs along the design's -Y.
+    const transform = [1, 0, 0, 100, 0, 0, -1, 0, 0, 1, 0, 0];
+    const at = (ops: PilotCadOps, name: string) => (must(ops.read("component.properties", { component: "root" })) as { bodies: { name: string; volume_mm3: number; bbox: { min: Vec3; max: Vec3 } }[] }).bodies.find((b) => b.name === name)!;
+    const tools = [
+      ["solid.box", { length: 4, width: 6, height: 50, corner: [118, -20, -10] }, 4 * 6 * 30],
+      ["solid.box", { length: 4, width: 6, height: 50, center: [120, -20, 15] }, 4 * 6 * 30],
+      ["solid.cylinder", { radius: 3, height: 50, base: [120, -20, -10] }, PI * 9 * 30],
+      ["solid.sphere", { radius: 6, center: [120, -20, 15] }, 288 * PI],
+      ["solid.torus", { major: 8, minor: 2, center: [120, -20, 15] }, 2 * PI * PI * 8 * 4],
+    ] as const;
+    for (const [id, tool, removed] of tools) {
+      const ops = fresh();
+      const part = must(ops.component.create({ name: "Part", transform, activate: true }, meta(ops, "a part"))).component!;
+      must(ops.component.activate({ component: part }, meta(ops, "in it")));
+      run(ops, "solid.box", { length: 40, width: 30, height: 40, name: "Plate" });
+      expectClose(at(ops, "Plate").bbox.min, [100, -40, 0], 1e-6);
+      expectClose(at(ops, "Plate").bbox.max, [140, 0, 30], 1e-6);
+      must(ops.component.activate({ component: "root" }, meta(ops, "the root")));
+      run(ops, id, { ...tool, operation: "cut", targets: ["Plate"] });
+      expectClose(at(ops, "Plate").volume_mm3, 48000 - removed, 1e-8);
+      const pasted = must(ops.component.pasteNew({ component: part, translate: [0, 0, 80] }, meta(ops, "a copy")));
+      expect(pasted.frozen_bodies).toEqual([]);
+      const step = ops.foldedSteps().find((s) => s.command === id && s.component === pasted.component && s.params["operation"] === "cut")!;
+      expect(step.turned).toBe(id === "solid.box" || id === "solid.torus" ? true : undefined);
+      expectClose(at(ops, "Plate (2)").volume_mm3, 48000 - removed, 1e-8);
+      expectClose(topologyOf(ops, "Plate (2)").faces.map((f) => f.center).flat().reduce((a, b) => a + b), topologyOf(ops, "Plate").faces.map((f) => f.center).flat().reduce((a, b) => a + b), 1e-6);
+      // An amend of the copy's cut keeps the way it is turned, and leaves the original alone.
+      const [key, value, less] = id === "solid.box" ? ["length", 2, removed / 2] as const : id === "solid.cylinder" ? ["radius", 1.5, removed / 4] as const : id === "solid.sphere" ? ["radius", 3, removed / 8] as const : ["minor", 1, removed / 4] as const;
+      must(ops.amend(step.stepId, { [key]: value }, meta(ops, "smaller in the copy")));
+      for (const o of [ops, reopened(ops)]) {
+        expectClose(at(o, "Plate (2)").volume_mm3, 48000 - less, 1e-8);
+        expectClose(at(o, "Plate").volume_mm3, 48000 - removed, 1e-8);
+      }
+    }
+  });
+
+  it("keeps a box in its place in a frame turned or mirrored to its own", () => {
+    const p = { length: 2, width: 3, height: 4, corner: [1, 1, 1] };
+    const corners = (q: Record<string, unknown>, turn?: ReturnType<typeof movedPrimitive>["turn"]) => {
+      const { solid, frame } = primitiveSolid("solid.box", q, turn);
+      const size = solid.kind === "box" ? solid.size : [0, 0, 0];
+      return [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [0, 1, 2].map((i) => +(frame.origin[i]! + (k & 1 ? size[0]! * frame.xDir[i]! : 0) + (k & 2 ? size[1]! * frame.yDir[i]! : 0) + (k & 4 ? size[2]! * frame.normal[i]! : 0)).toFixed(9) + 0) as unknown as Vec3);
+    };
+    const sorted = (vs: readonly Vec3[]) => vs.map((v) => v.map((x) => x + 0).join()).sort();
+    const turn = (v: Vec3): Vec3 => [-v[1], v[0], v[2]], mirror = (v: Vec3): Vec3 => [v[0], v[1], -v[2]];
+    for (const dir of [turn, mirror, (v: Vec3) => mirror(turn(v))]) {
+      for (const q of [p, { ...p, corner: undefined, center: [5, 6, 7] }]) {
+        const m = movedPrimitive("solid.box", q, undefined, dir, dir);
+        expect(sorted(corners({ ...q, ...m.params }, m.turn))).toEqual(sorted(corners(q).map(dir)));
+        // Back again, it lies along the axes as before.
+        const undo = (v: Vec3): Vec3 => [dir([1, 0, 0]), dir([0, 1, 0]), dir([0, 0, 1])].map((a) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2]) as unknown as Vec3;
+        const back = movedPrimitive("solid.box", { ...q, ...m.params }, m.turn, undo, undo);
+        expect(sorted(corners({ ...q, ...back.params }, back.turn))).toEqual(sorted(corners(q)));
+      }
+    }
+  });
+});
+
+describe("a basic solid's amends", () => {
+  it("take a radius for a diameter and a corner for a centre, and back", () => {
+    const ops = fresh();
+    const c = run(ops, "solid.cylinder", { diameter: 10, height: 10, name: "C" }).feature, b = run(ops, "solid.box", { length: 2, width: 2, height: 2, center: [0, 0, 0], name: "B" }).feature;
+    const held = (step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.params;
+    must(ops.amend(c, { radius: 2 }, meta(ops, "by its radius")));
+    expect(held(c)).toEqual({ radius: 2, height: 10, name: "C" });
+    must(ops.amend(c, { diameter: "3 mm" }, meta(ops, "by its diameter")));
+    expect(held(c)).toEqual({ diameter: "3 mm", height: 10, name: "C" });
+    expectClose(measured(ops, "C").volume_mm3, PI * 2.25 * 10, 1e-9);
+    must(ops.amend(b, { corner: [5, 5, 5] }, meta(ops, "from a corner")));
+    expect(held(b)["center"]).toBeUndefined();
+    expectClose(measured(ops, "B").bbox.max, [7, 7, 7], 1e-6);
+    must(ops.amend(b, { corner: null }, meta(ops, "at the origin")));
+    expectClose(measured(ops, "B").bbox.max, [2, 2, 2], 1e-6);
+  });
+
+  it("switch a body to a cut and back, and are refused when they would not build, leaving it as it was", () => {
+    const ops = fresh();
+    run(ops, "solid.box", { length: 20, width: 20, height: 20, name: "Block" });
+    const t = run(ops, "solid.torus", { major: 5, minor: 2, center: [10, 10, 20], name: "Ring" }).feature;
+    must(ops.amend(t, { operation: "cut", targets: ["Block"] }, meta(ops, "a groove instead")));
+    expectClose(measured(ops, "Block").volume_mm3, 8000 - PI * PI * 5 * 4, 1e-8);
+    const rev = ops.getState().revision;
+    expect(refused(ops.amend(t, { minor: 5 }, meta(ops, "too thick")), "BadParams").what).toMatch(/less than major/);
+    expect(refused(ops.amend(t, { targets: ["Nope"] }, meta(ops, "no such body")), "BadParams").what).toMatch(/a body of the design/);
+    expect(ops.getState().revision).toBe(rev);
+    must(ops.amend(t, { operation: "new", targets: null }, meta(ops, "a body again")));
+    expect(ops.getState().bodies).toHaveLength(2);
+  });
+});
+
+describe("the basic solids refuse what they cannot make", () => {
+  const box = { length: 1, width: 1, height: 1 };
+  it.each([
+    ["solid.box", { length: 1, width: 1 }, /\/height must be the height along Z/],
+    ["solid.box", { ...box, length: 0 }, /\/length/],
+    ["solid.box", { ...box, corner: [0, 0, 0], center: [0, 0, 0] }, /give one of corner and center/],
+    ["solid.box", { ...box, corner: [0, 0] }, /\/corner must be a point/],
+    ["solid.box", { ...box, corner: "origin" }, /\/corner/],
+    ["solid.box", { ...box, center: { x: 0, y: 0 } }, /\/center must be a point/],
+    ["solid.box", { ...box, turn: [0, 0, 1] }, /turn it with solid.move/],
+    ["solid.cylinder", { height: 5 }, /\/diameter must be the diameter \(or the radius\)/],
+    ["solid.cylinder", { radius: 1, diameter: 2, height: 5 }, /give one of radius and diameter/],
+    ["solid.cylinder", { radius: 1, height: 5, axis: [0, 0, 0] }, /not zero/],
+    ["solid.cylinder", { radius: 1, height: 5, axis: "up" }, /\/axis must be X, Y, Z/],
+    ["solid.cylinder", { radius: 1, height: 5, axis: ["1 mm", 0, 0] }, /\/axis\/0/],
+    ["solid.cylinder", { radius: 1, height: 5, references: [] }, /not ported yet; give base and axis/],
+    ["solid.sphere", { radius: -1 }, /\/radius/],
+    ["solid.sphere", { radius: 1, axis: "X" }, /axis/],
+    ["solid.torus", { major: 5, minor: 5 }, /less than major.*crosses itself/],
+    ["solid.torus", { major: 5, minor: 6 }, /less than major/],
+    ["solid.torus", { major: 5, minor: 1, axis: "X" }, /runs about Z; turn it with solid.move/],
+    ["solid.torus", { major: 5, minor: 1, touching: "separate" }, /one_body/],
+    ["solid.torus", { major: 5, minor: 1, keep_removed: true }, /not ported yet/],
+    ["solid.torus", { major: 5, minor: 1, new_component: true }, /component.create/],
+    ["solid.torus", { major: 5, minor: 1, targets: ["Body1"] }, /absent for a new body/],
+    ["solid.torus", { major: 5, minor: 1, operation: "slice" }, /new, join, cut, intersect/],
+  ])("%s %j", (id, params, why) => {
+    const ops = fresh();
+    expect(cannot(ops, id, params)).toMatch(why);
+    expect(ops.entries()).toHaveLength(0);
+  });
+
+  it("a cut with nothing to cut, and any while a sketch is open; a cut that leaves nothing takes the body away, as an extrude's", () => {
+    const ops = fresh();
+    expect(refused(ops.solid.sphere({ radius: 1, operation: "cut" }, meta(ops, "no body")), "Disabled").what).toMatch(/no body to cut/);
+    run(ops, "solid.box", { ...box, name: "Dot" });
+    expect(must(ops.solid.sphere({ radius: 9, operation: "cut", targets: ["Dot"] }, meta(ops, "all of it"))).removed_bodies).toEqual(["Dot"]);
+    run(ops, "sketch.create", { plane: "XY" });
+    expect(refused(ops.solid.box(box, meta(ops, "in a sketch")), "Disabled").what).toMatch(/sketch is being edited/);
+  });
+});

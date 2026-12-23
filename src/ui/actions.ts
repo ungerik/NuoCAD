@@ -18,6 +18,8 @@ import { newInterferenceDialog } from "./interference";
 import { newHoleDialog } from "./dialogs/calls";
 import { dialogComponent, pickFrames } from "./dialogs/frames";
 import { coilFromWall, newCoilDialog, newThreadDialog } from "./dialogs/helixCalls";
+import { primitiveOnSelection } from "./dialogs/primitiveCalls";
+import { PRIMITIVES, type PrimitiveCommand } from "../ops/primitives";
 import { newMirrorBodies, newMoveBodies } from "./dialogs/bodyMotion";
 import { newMoveOccurrence } from "./dialogs/occurrenceMove";
 import { planePreselection } from "./dialogs/planePicks";
@@ -34,7 +36,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.move", "solid.mirror", "solid.emboss", "solid.engrave", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "solid.hole", "construct.plane.offset", "construct.plane.at_angle", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -429,6 +431,16 @@ export async function start(id: string): Promise<void> {
       const wall = face?.kind === "face" ? body?.faces[face.index]?.wall : undefined;
       const used = consumedSketches(snap.steps), drawn = snap.sketches.some((k) => k.finished && k.profiles.length > 0 && !used.has(k.stepId));
       s.openDialog(newCoilDialog({ ...(body && wall ? coilFromWall(body.name, wall, pickFrames(snap, body, dialogComponent(snap, undefined))) : {}), ...(drawn ? { pickProfile: true } : {}) }));
+      return;
+    }
+    case "solid.box":
+    case "solid.cylinder":
+    case "solid.sphere":
+    case "solid.torus": {
+      // A new body at the origin, or on the flat face selected (upstream: a preselected face places it).
+      if (sketching) noteCommandView(), await finishSketch();
+      const face = s.selection.find((x) => x.kind === "face");
+      s.openDialog(primitiveOnSelection(id satisfies PrimitiveCommand, useStore.getState().snapshot!, s.meshes, face?.kind === "face" ? face : undefined));
       return;
     }
     case "solid.thread": {

@@ -99,6 +99,8 @@ export interface StepParams {
   /** A thread's axis where its wall lay when the step ran, in its body's own coordinates; `State.threads` has it where
    *  later moves of the body carried it. */
   readonly threaded?: { readonly axis_point: readonly [number, number, number]; readonly axis: readonly [number, number, number] };
+  /** A box or torus Paste New brought into a component placed turned: its own axes are not the component's. */
+  readonly turned?: true;
 }
 
 export interface Snapshot {

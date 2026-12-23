@@ -80,7 +80,7 @@ export const readCase = (id: string): Case => JSON.parse(fs.readFileSync(path.jo
 const referenceOf = (id: string, which: "orig" | "gt") => readReference(kernel, new Uint8Array(fs.readFileSync(path.join(FIXTURES, id, `${which}.step`))), which === "gt" ? (readCase(id).pieces ?? 1) : 1);
 
 /** A recording's design after some of its calls. */
-interface Built {
+export interface Built {
   readonly state: State;
   readonly body: Body;
   /** The names of its body's faces (faceName), each step as `$<n>`, the call that made it. */
@@ -101,7 +101,7 @@ function faceName(maker: string, role: string | undefined): string | null {
 }
 
 /** The design after the recording's calls before `upTo` (after all of them without it), which steps asked since `from`. */
-function build(file: string, { upTo, from = 0 }: { readonly upTo?: number; readonly from?: number }): Built {
+export function build(file: string, { upTo, from = 0 }: { readonly upTo?: number; readonly from?: number } = {}): Built {
   const { calls } = JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, CALLS), "utf8")) as CallsFile;
   const { entries, assets } = load(file);
   // A call that lands makes one entry; a read or a refused call makes none.
@@ -129,7 +129,7 @@ function build(file: string, { upTo, from = 0 }: { readonly upTo?: number; reado
 }
 
 /** Checks 1 to 4: one closed solid with the reference's volume, area, bounding box, place (IoU) and face and edge counts. */
-function expectReference(id: string, which: "orig" | "gt", { state, body }: Built): void {
+export function expectReference(id: string, which: "orig" | "gt", { state, body }: Built): void {
   const { loosened } = readCase(id);
   const want = referenceOf(id, which);
   const got = state.bodies[0]!.measures;

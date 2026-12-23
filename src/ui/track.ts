@@ -14,6 +14,8 @@ import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { keptAxisName } from "./dialogs/bodyMotion";
+import { axisNow, axisText, placeTexts, PRIMITIVE_FIELDS, sizeFields } from "./dialogs/primitiveCalls";
+import { isPrimitive } from "../ops/primitives";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
 import { MAX_TRACK_EVENTS, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
@@ -232,6 +234,13 @@ export function dialogFields(d: Dialog): [string, string][] {
         ...(d.clockwise ? ([["Direction", "Left Hand"]] as [string, string][]) : []),
         ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
       ];
+    case "primitive":
+      return [
+        ...sizeFields(d).map(([k, label]) => [label, d.sizes[k] ?? ""] as [string, string]),
+        [d.command === "solid.cylinder" ? "Base" : d.command === "solid.box" && !d.centred ? "Corner" : "Center", placeTexts(d).join(", ")],
+        ...(d.command === "solid.cylinder" ? ([["Axis", axisText(axisNow(d))]] as [string, string][]) : []),
+        ...(d.operation && d.operation !== "new" ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"], ...(d.targets?.length ? [["Targets", d.targets.join(", ")]] : [])] as [string, string][]) : []),
+      ];
     case "thread":
       return [
         ["Face", d.face?.label ?? "none"],
@@ -260,7 +269,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 
 /** The dialog titles a replay names. */
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
-export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
+export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : d.kind === "primitive" ? PRIMITIVE_FIELDS[d.command].title : (DIALOG_TITLES[d.kind] ?? d.kind));
 
 export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   createSketch: "Create Sketch",
@@ -273,6 +282,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   pipe: "Pipe",
   sweep: "Sweep",
   coil: "Coil",
+  primitive: "Basic Solid",
   thread: "Thread",
   hole: "Hole",
   measure: "Measure",
@@ -443,6 +453,13 @@ function dialogShapeOk(d: unknown): boolean {
       return (d["size"] === "equal" || d["size"] === "two" || d["size"] === "angle")
         && str(d["distance"]) && str(d["distance2"]) && str(d["angle"]) && typeof d["flip"] === "boolean"
         && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+    case "primitive":
+      return typeof d["command"] === "string" && isPrimitive(d["command"]) && obj(d["sizes"]) && Object.keys(d["sizes"]).length <= 10 && Object.values(d["sizes"]).every((t) => str(t) && t.length <= 200)
+        && Array.isArray(d["at"]) && d["at"].length === 3 && d["at"].every((t) => str(t) && t.length <= 400) && typeof d["centred"] === "boolean"
+        && (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || (Array.isArray(d["axis"]) && d["axis"].length === 3 && d["axis"].every((x) => num(x) || str(x))))
+        && (d["on"] === undefined || d["on"] === null || (obj(d["on"]) && str(d["on"]["body"]) && str(d["on"]["label"]) && v3(d["on"]["point"]) && (d["on"]["normal"] === null || v3(d["on"]["normal"])) && (d["on"]["carry"] === undefined || (Array.isArray(d["on"]["carry"]) && d["on"]["carry"].length === 12 && d["on"]["carry"].every(num)))))
+        && (d["pickPoint"] === undefined || typeof d["pickPoint"] === "boolean")
+        && operationOk(d) && (d["editing"] === undefined || str(d["editing"]));
     case "coil":
       return (d["axis"] === "X" || d["axis"] === "Y" || d["axis"] === "Z" || v3(d["axis"]))
         && Array.isArray(d["base"]) && d["base"].length === 3 && [...d["base"], ...["diameter", "revolutions", "height", "pitch", "sectionSize", "startAngle"].map((k) => d[k])].every((t) => str(t) && (t as string).length <= 200)

@@ -207,6 +207,10 @@ A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` w
 site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
 `csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
 sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
+A basic solid (2026-12-23) names its faces as upstream does: a box (`solid.box`) `+x`, `-x`, `+y`, `-y`, `+z` and `-z` by
+the way each looks, a cylinder (`solid.cylinder`) `side`, `bottom` (at its base) and `top`, a sphere (`solid.sphere`) and a
+torus (`solid.torus`) `side`. A round wall's seam is the edge `seam:side`, a torus's second one (round the tube)
+`seam:side#2`; a sphere's poles are no edges. As a join's or a cut's tool its faces are `<makerStep>:<step>:<role>`.
 A coil (`solid.coil`, 2026-12-22) names its faces `start`, `end` and `side:<piece of the section>` (a sketch's curve ids
 when it winds a sketch's profile), one wall a turn (`#2`, `#3`… from the second turn on; a spline or an ellipse has
 one for each of its Bézier pieces a turn, so with two or more pieces its `#2` is still in the first turn). A modelled thread (`solid.thread` with
@@ -287,12 +291,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-22 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-23 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 189 params schemas (authored or registry), 376 of 565 fell
-back to a draft from the params doc (569 params were opaque and carry only a description; every draft
-validates as JSON Schema), 738,934 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
-schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, `construct.plane.offset` and
++ 6 non-catalogue), 193 params schemas (authored or registry), 372 of 565 fell
+back to a draft from the params doc (565 params were opaque and carry only a description; every draft
+validates as JSON Schema), 749,002 bytes of serialised tool definitions (725,370 on 2026-12-21 with 182 params
+schemas, before the schemas of `solid.chamfer`, `solid.move`, `solid.mirror`, `solid.coil`, `solid.thread`, the basic solids, `construct.plane.offset` and
 `construct.plane.at_angle` and the face-outline options of `sketch.create` and `sketch.project`; 717,518 on
 2026-12-20 with 177 params schemas before linked STEP files A3a; 686,869 earlier that day, with 146 params
 schemas, before the schemas of the surfaces plan's slices T1 to T5 and of the agent views' V5 to V10; 665,393 before that, with 128 params
@@ -374,7 +378,7 @@ upstream at `b01cd951`):
 
 ## 7. Seams
 
-- `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
+- `GeometryKernel`: extrude, revolve, loft, sweep, primitive (a box, cylinder, sphere or torus on a frame; 2026-12-23), boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
   or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
@@ -568,8 +572,8 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   solve (`evaluation.sketch`); a sketch with several closed loops extrudes (all profiles, or the `profiles`
   picked) where the pilot refused it.
 
-Draft until their units are ported: every `paramsSchema: null` entry (currently 376 of 565 commands in the overlay;
-189 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
+Draft until their units are ported: every `paramsSchema: null` entry (currently 372 of 565 commands in the overlay;
+193 have authored or registry schemas, including the ported sketch vocabulary authored 2026-11-18, and
 `tests/params-schema.test.ts` holds each to the keys its command takes and to every call the recorded sessions and
 oracle cases make), the cap-role
 rule and blend-face roles (`parameters.*` and the `ExpressionEvaluator` were ported 2026-12-20, step P1). The extrude's `to`, `through_all`, `distance2`,

@@ -15,9 +15,10 @@ import { isAngle, isDimension, type SketchConstraint } from "../sketch/model.js"
  *  is a length or an angle by the dimension it sets (`auto`: the expression's own kind decides, a bare number passes). */
 export type FieldKind = "length" | "angle" | "unitless" | "count" | "auto";
 
-type HandField = FieldKind | ((params: Record<string, unknown>) => FieldKind);
+type HandField = FieldKind | ((params: Record<string, unknown>) => FieldKind | null);
 
-/** The hand-written commands' expression fields (decision 49); each number of a list field (a move's `translate`) is one.
+/** The hand-written commands' expression fields (decision 49); each number of a list field (a move's `translate`) and of a
+ *  point given as {x, y, z} is one. A field whose kind is null for a call holds no expression in it (a cylinder's axis "X").
  *  Sketch coordinates, patterns, emboss and engrave offsets and
  *  canvas values stay numbers. */
 export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandField>>>> = {
@@ -28,6 +29,10 @@ export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandFi
   "solid.move": { translate: "length", origin: "length", angle: "angle" },
   "solid.coil": { diameter: "length", section_size: "length", revolutions: "unitless", height: "length", pitch: "length", start_angle: "angle" },
   "solid.thread": { length: "length", offset: "length" },
+  "solid.box": { length: "length", width: "length", height: "length", corner: "length", center: "length" },
+  "solid.cylinder": { radius: "length", diameter: "length", height: "length", base: "length", axis: (p) => (typeof p["axis"] === "string" ? null : "unitless") },
+  "solid.sphere": { radius: "length", diameter: "length", center: "length" },
+  "solid.torus": { major: "length", minor: "length", center: "length" },
   "surface.thicken": { thickness: "length" },
   "surface.extrude": { distance: "length" },
   "construct.plane.offset": { offset: "length" },
@@ -63,8 +68,10 @@ export function exprFields(command: string, params: Readonly<Record<string, unkn
     for (const [key, k] of Object.entries(hand)) {
       const v = params[key];
       const kind = typeof k === "function" ? k(params) : k;
+      if (kind === null) continue;
       if (typeof v === "string") out.push({ pointer: `/${token(key)}`, text: v, kind });
       else if (Array.isArray(v)) v.forEach((x, i) => typeof x === "string" && out.push({ pointer: `/${token(key)}/${i}`, text: x, kind }));
+      else if (v !== null && typeof v === "object") for (const [i, x] of Object.entries(v)) if (typeof x === "string" && /^[xyz]$/.test(i)) out.push({ pointer: `/${token(key)}/${i}`, text: x, kind });
     }
     return out;
   }

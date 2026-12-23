@@ -1,0 +1,10 @@
+{
+  "description": "BenchCAD's battery_holder_cylinder_radius_f130 built from basic solids: a box and two cylinders along X cut from it, and its edit, one parameter for both radii. tests/basic-solids-benchcad.test.ts holds it to the same files as the sketched recording benchcad-battery_holder_cylinder_radius_f130 (tests/fixtures/benchcad/battery_holder_cylinder_radius_f130/); the edit is the last call.",
+  "calls": [
+    { "intent": "the slots' radius", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "slot", "value": 5.25 } } },
+    { "intent": "the block", "call": { "op": "execute", "id": "solid.box", "params": { "length": 48.5, "width": 30, "height": 8.8, "center": [0, 0, 0], "name": "Holder" } } },
+    { "intent": "one slot, 46.5 long", "call": { "op": "execute", "id": "solid.cylinder", "params": { "radius": "slot", "height": 46.5, "base": [-23.25, -7, 1.35], "axis": "X", "operation": "cut" } } },
+    { "intent": "the other", "call": { "op": "execute", "id": "solid.cylinder", "params": { "radius": "slot", "height": 46.5, "base": [-23.25, 7, 1.35], "axis": "X", "operation": "cut" } } },
+    { "intent": "a radius of 6.83", "call": { "op": "execute", "id": "parameters.change", "params": { "name": "slot", "expression": "6.83 mm" } } }
+  ]
+}

@@ -84,6 +84,7 @@ import type { TriMesh } from "../mesh/trimesh.js";
 import { meshAssetFormat } from "./assets.js";
 import { sectionCurves } from "../kernel/helix.js";
 import { coilMotion, coilParamsError, coilSweep, coilWallsError } from "./coil.js";
+import { isPrimitive, primitiveParamsError, PRIMITIVES, primitiveSolid, turnOf } from "./primitives.js";
 import { planThread, sizedWall, threadCutPlausible, threadGroove, threadOnWall, threadParamsError, threadPoint, threadRun, threadTools, threadWall, wallCutThrough, MAX_THREAD_TURNS, type ThreadGroove, type ThreadPlan, type ThreadWall } from "./threadcut.js";
 import { holePointRole, holeRecessDepth, holeRevolveFrame, holeToolSection, resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 
@@ -1014,6 +1015,12 @@ export class Replayer {
         const own = finish ? [sk, finish.stepId] : [sk];
         return withComp((p["operation"] ?? "new") === "new" ? [...own, ...movesAffecting(step, folded, [sk]), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
       }
+      case "solid.box":
+      case "solid.cylinder":
+      case "solid.sphere":
+      case "solid.torus":
+        // A new basic solid reads no more than a deleted body's name; a join, cut or intersect the bodies as they stand.
+        return withComp((p["operation"] ?? "new") === "new" ? deletesForName(step, folded) : bodyStepsBefore(step, folded));
       case "solid.coil": {
         // A new coil reads nothing but its sketch, when it has one (as solid.pipe), and a deleted body's name; a join, cut or
         // intersect the bodies as they stand.
@@ -2188,6 +2195,11 @@ export class Replayer {
       }
       case "solid.pipe":
         return this.pipe(step, folded, ctx);
+      case "solid.box":
+      case "solid.cylinder":
+      case "solid.sphere":
+      case "solid.torus":
+        return this.primitive(step, folded, ctx);
       case "solid.coil":
         return this.coil(step, folded, ctx, noSketch);
       case "solid.thread":
@@ -4774,6 +4786,33 @@ export class Replayer {
   }
 
   /**
+   * Upstream solid.box, solid.cylinder, solid.sphere and solid.torus (crates/doc/src/eval.rs at b01cd951): a basic solid of
+   * the sizes and at the place its params give (src/ops/primitives.ts), its faces named as GeometryKernel.primitive says.
+   * New body, or applied to the targets as an extrude's tool is.
+   */
+  private primitive(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    if (!isPrimitive(step.command)) return stepFailed(step, `${step.command} makes no basic solid`);
+    const wrong = primitiveParamsError(step.command, p);
+    if (wrong) return stepFailed(step, `${wrong[0]}: ${wrong[1]}`);
+    const operation = p["operation"] ?? "new";
+    if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return stepFailed(step, `unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
+    const { solid, frame } = primitiveSolid(step.command, p, turnOf(step.decided));
+    const shape = [step.stepId, solid, frame];
+    const tool = () => this.kernel.primitive(solid, frame);
+    const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
+    if (scope && "result" in scope) return scope;
+    if (!scope || (operation === "join" && !scope.targets.length)) {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return stepFailed(step, `body name ${name} is already used by step ${holder.step}`);
+      return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+    }
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""]), ...crossKeys(ctx, readerOf(ctx, step), scope.targets)]);
+    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+  }
+
+  /**
    * Upstream solid.thread (crates/doc/src/eval_thread.rs at b01cd951, FeatureKind::Thread): a screw thread on the round
    * wall `face` names, of the size asked or the one that fits it (src/ops/threadcut.ts). Cosmetic, it records the thread
    * on the body (ThreadInfo) and changes no body, so a later step's references keep naming the steps before it. Modelled,
@@ -6578,7 +6617,7 @@ function isBodyModifier(s: FoldedStep): boolean {
   // A surface fillet or chamfer cuts its surfaces back unless it makes the round alone.
   if (s.command === "surface.fillet" || s.command === "surface.chamfer") return s.params["trim"] !== "none";
   if (s.command === "solid.revolve" || s.command === "solid.loft") return s.params["operation"] !== undefined && s.params["operation"] !== "new";
-  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "surface.thicken") {
+  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
   return false;
@@ -6640,7 +6679,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
         const res = folded.resolutions.get(conflictKey(s.stepId, r));
         queue.push(res && "rebind" in res ? res.rebind.step : r.step);
       }
-    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "solid.revolve" || s.command === "solid.loft") && Array.isArray(s.decided?.["targets"])) {
+    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "solid.revolve" || s.command === "solid.loft") && Array.isArray(s.decided?.["targets"])) {
       for (const t of s.decided["targets"] as unknown[]) if (typeof t === "string") queue.push(t);
     }
     if (REVOLVES.has(s.command)) {
@@ -7036,6 +7075,10 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.hole": "Hole",
   "solid.pipe": "Pipe",
   "solid.coil": "Coil",
+  "solid.box": "Box",
+  "solid.cylinder": "Cylinder",
+  "solid.sphere": "Sphere",
+  "solid.torus": "Torus",
   "solid.thread": "Thread",
   "solid.sweep": "Sweep",
   "surface.extrude": "SurfaceExtrude",
@@ -7201,7 +7244,7 @@ function qualifiedTopology(ctx: Ctx, maker: string, t: Topology): Topology {
 
 /** The commands that make a new body and name it with their `name` param (a move or a mirror only when it copies:
  *  bodyMotion.ts copiesBody; one that changes its bodies in place has no `name`). */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "solid.move", "solid.mirror"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh", "solid.revolve", "solid.loft", "surface.revolve", "surface.sweep", "surface.loft", "surface.stitch", "surface.unstitch", "surface.offset", "surface.patch", "surface.untrim", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "solid.move", "solid.mirror"]);
 
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an

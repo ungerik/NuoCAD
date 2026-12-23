@@ -99,6 +99,7 @@ import {
   type ProfileSegment,
   type PlanarAxis,
   type PlanarPath,
+  type PrimitiveSolid,
   type RevolveSpan,
   type SweepOptions,
   type LoftSection,
@@ -2399,6 +2400,37 @@ export class ReplicadKernel implements GeometryKernel {
       }
     } finally {
       free(...temp, builder, spine, profile);
+    }
+  }
+
+  primitive(solid: PrimitiveSolid, frame: Frame): { body: Body; topology: Topology } {
+    refuseIfTrapped(solid.kind);
+    const sizes = solid.kind === "box" ? solid.size : solid.kind === "cylinder" ? [solid.radius, solid.height] : solid.kind === "sphere" ? [solid.radius] : [solid.major, solid.minor];
+    const summary = `${solid.kind} ${sizes.join(" × ")}`;
+    if (![...sizes, ...frame.origin].every((x) => Number.isFinite(x) && Math.abs(x) <= MODELLING_RANGE_MM)) throw new KernelFailure(solid.kind, `the sizes and the place must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+    if (!sizes.every((x) => x >= MIN_LENGTH_MM)) throw new KernelFailure(solid.kind, `each size must be at least ${MIN_LENGTH_MM} mm`, summary);
+    if (solid.kind === "torus" && !(solid.major - solid.minor >= MIN_LENGTH_MM)) throw new KernelFailure("torus", "major must be more than minor: a tube that reaches the axis crosses itself", summary);
+    const o = getOC() as unknown as OcPrimitives;
+    const temps: { delete(): void }[] = [];
+    const keep = <T extends { delete(): void }>(x: T): T => (temps.push(x), x);
+    let shape: Shape3D | null = null;
+    try {
+      const axes = keep(new o.gp_Ax2(keep(new o.gp_Pnt(...frame.origin)), keep(new o.gp_Dir(...frame.normal)), keep(new o.gp_Dir(...frame.xDir))));
+      const maker = keep(
+        solid.kind === "box" ? new o.BRepPrimAPI_MakeBox(axes, ...solid.size)
+        : solid.kind === "cylinder" ? new o.BRepPrimAPI_MakeCylinder(axes, solid.radius, solid.height)
+        : solid.kind === "sphere" ? new o.BRepPrimAPI_MakeSphere(axes, solid.radius)
+        : new o.BRepPrimAPI_MakeTorus(axes, solid.major, solid.minor),
+      );
+      shape = cast(maker.Shape() as never) as unknown as Shape3D;
+      if (solidCount(shape.wrapped) !== 1 || !validShape(shape)) throw new KernelFailure(solid.kind, "the kernel did not build a valid solid", summary);
+      return { body: { __brand: "Body", shape } as ReplicadBody, topology: primitiveTopology(shape, solid, frame) };
+    } catch (e) {
+      freeAfterFailure(shape);
+      if (e instanceof KernelFailure) throw e;
+      throw explain(solid.kind, e, summary);
+    } finally {
+      for (const t of temps.reverse()) t.delete();
     }
   }
 
@@ -6669,6 +6701,43 @@ function seamsNamed(shape: Shape3D, t: Topology): Topology {
   });
   const sorted = edges.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
   return { ...t, edges: sorted };
+}
+
+/** The OCCT classes the basic solids build with. */
+interface OcPrimitives {
+  gp_Pnt: new (x: number, y: number, z: number) => { delete(): void };
+  gp_Dir: new (x: number, y: number, z: number) => { delete(): void };
+  gp_Ax2: new (at: unknown, normal: unknown, x: unknown) => { delete(): void };
+  BRepPrimAPI_MakeBox: new (axes: unknown, dx: number, dy: number, dz: number) => { Shape(): unknown; delete(): void };
+  BRepPrimAPI_MakeCylinder: new (axes: unknown, r: number, h: number) => { Shape(): unknown; delete(): void };
+  BRepPrimAPI_MakeSphere: new (axes: unknown, r: number) => { Shape(): unknown; delete(): void };
+  BRepPrimAPI_MakeTorus: new (axes: unknown, r1: number, r2: number) => { Shape(): unknown; delete(): void };
+}
+
+/** Roles of a basic solid (GeometryKernel.primitive), by where its faces look on `frame` and never by position, so they
+ *  hold whatever its size and place. The points a sphere's face closes to at its poles are no edges to name. */
+function primitiveTopology(shape: Shape3D, solid: PrimitiveSolid, frame: Frame): Topology {
+  const faces = shape.faces;
+  let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
+  try {
+    raw = faces.map((f, index) => {
+      const center = tuple(f.center), normal = tuple(f.normalAt());
+      const along = [dot(normal, frame.xDir), dot(normal, frame.yDir), dot(normal, frame.normal)];
+      const k = along.findIndex((a) => Math.abs(a) > 0.5);
+      const flat = f.geomType === "PLANE";
+      const role = !flat ? "side" : solid.kind === "box" ? `${along[k]! > 0 ? "+" : "-"}${"xyz"[k]}` : along[2]! > 0 ? "top" : "bottom";
+      return { index, role, center, normal };
+    });
+  } finally {
+    free(...faces);
+  }
+  const t = seamsNamed(shape, namedTopology(shape, raw));
+  if (solid.kind !== "sphere" && solid.kind !== "torus") return t;
+  // A torus's seams: the circle about its axis, whose middle lies farthest out, then the one round the tube.
+  const out = (e: EdgeInfo) => dist(e.midpoint, frame.origin);
+  const poles = solid.kind === "sphere" ? [1, -1].map((s) => add(frame.origin, frame.normal, s * solid.radius)) : [];
+  const seams = t.edges.filter((e) => !poles.some((p) => dist(p, e.midpoint) < EPS)).sort((a, b) => out(b) - out(a));
+  return { ...t, edges: seams.map((e, index) => ({ ...e, index, role: index ? `seam:side#${index + 1}` : "seam:side" })) };
 }
 
 /** Whether a revolved chain's faces face as Surface Extrude's would (the curve's direction crossed with the sketch

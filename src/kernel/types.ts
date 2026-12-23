@@ -482,6 +482,13 @@ export type StepUp = "z" | "y";
 /** Why a fillet or chamfer refuses a body without a solid; `resolve` looks for it in the step's error. */
 export const OPEN_BODY = "the body is a surface body (open edges), not a solid: thicken it first";
 
+/** A basic solid by its sizes in mm (GeometryKernel.primitive): a box's along the frame's x, y and normal. */
+export type PrimitiveSolid =
+  | { readonly kind: "box"; readonly size: Vec3 }
+  | { readonly kind: "cylinder"; readonly radius: number; readonly height: number }
+  | { readonly kind: "sphere"; readonly radius: number }
+  | { readonly kind: "torus"; readonly major: number; readonly minor: number };
+
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
@@ -681,6 +688,11 @@ export interface GeometryKernel {
    *  `#2`, `#3`… after it: one wall a turn, but one for each Bézier piece of a spline a turn; `start` and `end` for the
    *  caps. */
   screwSweep(section: ProfileLoop, frame: Frame, axis: { readonly origin: Vec3; readonly direction: Vec3 }, pitch: number, turns: number): { body: Body; topology: Topology };
+  /** A basic solid on `frame` (OCCT BRepPrimAPI): a box from the frame's origin along its three axes, a cylinder along its
+   *  normal, a sphere and a torus about its origin. Faces (upstream lineage.rs): a box's `+x`, `-x`, `+y`, `-y`, `+z` and
+   *  `-z` by the frame's axes, a cylinder's `side`, `bottom` and `top`, a sphere's and a torus's `side`; the seams of a
+   *  round face `seam:side` (a torus's second, round the tube, `seam:side#2`). */
+  primitive(solid: PrimitiveSolid, frame: Frame): { body: Body; topology: Topology };
   /** A closed section on a frame's plane turned `angle` degrees (0 < angle ≤ 360, counter-clockwise about the axis's
    *  direction) about an axis in that plane into a solid (OCCT BRepPrimAPI_MakeRevol). The section lies on one side of the
    *  axis; a piece on the axis grows no face. Faces: `side:<curveId>` for the face each section piece turns, `start` and

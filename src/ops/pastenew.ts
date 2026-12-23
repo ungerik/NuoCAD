@@ -650,7 +650,7 @@ export interface Brought {
 
 /** Upstream classify_kind_mode (cce 39) for NuoCAD's commands: `bodies` (a removal, by its bodies, upstream BodyFrame),
  *  `single` (a fillet or chamfer, one body, BodyFrameSingle), `combine`, `component` (coordinates of its own component moved by the
- *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe, coil or sweep,
+ *  frame change: a hole at a position or from a sketch, a join, cut or intersect extrude, pipe, coil, sweep or basic solid,
  *  ComponentFrame), `identity` (only where the frame change is none: a hole up to a face, corner or point, an extrude up
  *  to a face or corner, MixedIdentityOnly). Any other command (an emboss, an engrave, a thicken, a new body, a
  *  component step) is not brought: its change is frozen (step PN4). */
@@ -667,6 +667,10 @@ function bringModeOf(s: FoldedStep): BringMode | null {
     case "solid.extrude":
     case "solid.pipe":
     case "solid.sweep":
+    case "solid.box":
+    case "solid.cylinder":
+    case "solid.sphere":
+    case "solid.torus":
     case "solid.coil": {
       const op = p["operation"];
       if (op !== "join" && op !== "cut" && op !== "intersect") return null;

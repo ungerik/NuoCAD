@@ -46,6 +46,7 @@ import { inspectSketch, solvedReport, type SketchInspected as InspectReport, typ
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { BODY_MAKERS, FEATURE_COMMANDS, featureNamesOf, IMPORT_COMMANDS, NESTED, OWNER_COMMANDS, pointPick, edgeDecision, extrudeMayName, onPathOf, parameterValues, parseVec3Param, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult, resolvedStep, surfaceToolMakers } from "./replay.js";
+import { isPrimitive, movedPrimitive, primitiveAmend, primitiveParamsError, PRIMITIVE_KEYS, PRIMITIVE_REFUSED_KEYS, PRIMITIVES, turnOf, type BoxParams, type CylinderParams, type PrimitiveCommand, type SphereParams, type TorusParams } from "./primitives.js";
 import { COIL_KEYS, COIL_REFUSED_KEYS, coilParamsError, movedCoil, type CoilParams } from "./coil.js";
 import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js";
 import { THREAD_KEYS, THREAD_REFUSED_KEYS, threadParamsError, threadPoint, type ThreadParams } from "./threadcut.js";
@@ -957,6 +958,7 @@ const KEYS = {
   "solid.pipe": ["path_sketch", "path", "diameter", "wall", "operation", "targets", "name"],
   "solid.sweep": ["sketch", "profiles", "path_sketch", "path", "orientation", "operation", "targets", "name"],
   "solid.coil": COIL_KEYS,
+  ...PRIMITIVE_KEYS,
   "solid.thread": THREAD_KEYS,
   // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
@@ -1854,6 +1856,16 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), ...(sketch !== undefined ? { sketch } : {}), ...(body.name !== undefined ? { name: body.name } : {}) };
         return this.commitSolidTool(id, p, meta, composeDecided(sketch !== undefined ? this.extrudeDecision(p)?.["profiles"] : undefined, this.targetsDecision(p)));
       })),
+    /**
+     * Upstream solid.box, solid.cylinder, solid.sphere and solid.torus: a basic solid in one step, by its sizes and its
+     * place in the active component (src/ops/primitives.ts). With operation new a body of its own (`name`); join, cut and
+     * intersect apply it to `targets` as an extrude's tool. Tried first: one that would not build is refused, and nothing
+     * lands.
+     */
+    box: (params: BoxParams, meta: Meta): Result<OpResult> => this.primitive("solid.box", params, meta),
+    cylinder: (params: CylinderParams, meta: Meta): Result<OpResult> => this.primitive("solid.cylinder", params, meta),
+    sphere: (params: SphereParams, meta: Meta): Result<OpResult> => this.primitive("solid.sphere", params, meta),
+    torus: (params: TorusParams, meta: Meta): Result<OpResult> => this.primitive("solid.torus", params, meta),
     /**
      * Upstream solid.thread: a screw thread on the round wall of a hole or a shaft (`face`), of the size named or the one
      * that fits the wall. Cosmetic, it is recorded on the body and changes no geometry (`State.threads`); `modeled: true`
@@ -4097,7 +4109,7 @@ export class PilotCadOps implements CadOps {
   private broughtStep(s: FoldedStep, b: Brought): FoldedStep {
     let p: Record<string, unknown> = structuredClone(s.params);
     let d: Record<string, unknown> | undefined = s.decided ? (structuredClone(s.decided) as Record<string, unknown>) : undefined;
-    const key = s.command === "solid.remove" ? "bodies" : s.command === "solid.hole" || s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" ? "targets" : null;
+    const key = s.command === "solid.remove" ? "bodies" : s.command === "solid.hole" || s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) ? "targets" : null;
     if (key && b.makers.length) {
       const recorded = Array.isArray(d?.[key]) ? (d[key] as unknown[]) : null;
       const listed = Array.isArray(p[key]) ? (p[key] as unknown[]) : null;
@@ -4127,6 +4139,13 @@ export class PilotCadOps implements CadOps {
       if (s.command === "solid.coil") {
         const c = movedCoil(p, (v) => applyPoint(m, v), (v) => applyDir(m, v));
         p = { ...p, ...c, base: [...tidyMat(c.base)], axis: [...tidyMat(c.axis)] };
+      }
+      if (isPrimitive(s.command)) {
+        const { params, turn } = movedPrimitive(s.command, p, turnOf(d), (v) => applyPoint(m, v), (v) => applyDir(m, v));
+        for (const [k, v] of Object.entries(params)) p[k] = [...tidyMat(v as Vec3)];
+        const { turn: _was, ...rest } = d ?? {};
+        void _was;
+        d = turn ? { ...rest, turn } : rest;
       }
       if (s.command === "solid.extrude" && p["to"] !== undefined) {
         const to = p["to"];
@@ -4494,7 +4513,7 @@ export class PilotCadOps implements CadOps {
       componentRefused("component.move_features", "/features", `moving would split ${labelOf(owner)} from the ${what} (${target}) it works on without naming it; move them together or name its targets`);
     for (const s of liveSteps) {
       if (!FEATURE_COMMANDS.has(s.command)) continue;
-      const implicit = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
+      const implicit = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
       if (!implicit || Array.isArray(s.params["targets"]) || (Array.isArray(s.decided?.["targets"]) && (s.decided["targets"] as unknown[]).length)) continue;
       // An emboss or engrave on a picked face names its body through the face: replay takes the face's body, whatever its
       // component.
@@ -5146,6 +5165,10 @@ export class PilotCadOps implements CadOps {
       case "surface.extrude": return this.surface.extrude(params as { distance: number }, meta);
       case "solid.pipe": return this.solid.pipe(params as unknown as PipeParams, meta);
       case "solid.coil": return this.solid.coil(params as unknown as CoilParams, meta);
+      case "solid.box": return this.solid.box(params as unknown as BoxParams, meta);
+      case "solid.cylinder": return this.solid.cylinder(params as unknown as CylinderParams, meta);
+      case "solid.sphere": return this.solid.sphere(params as unknown as SphereParams, meta);
+      case "solid.torus": return this.solid.torus(params as unknown as TorusParams, meta);
       case "solid.sweep": return this.solid.sweep(params as unknown as SweepParams, meta);
       case "solid.thread": return this.solid.thread(params as unknown as ThreadParams, meta);
       case "surface.thicken": return this.surface.thicken(params as { bodies: string[]; thickness: number }, meta);
@@ -5292,7 +5315,9 @@ export class PilotCadOps implements CadOps {
           const named = (params as Record<string, unknown>)["sketch"] as string;
           params = { ...params, sketch: this.sketchByKey(named) ?? named };
         }
-        if (["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", "solid.revolve", "solid.loft", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
+        // A basic solid's radius takes the place of its diameter, a box's centre that of its corner, and back.
+        if (isPrimitive(target.value.command) && params !== null && typeof params === "object" && !Array.isArray(params)) params = primitiveAmend(target.value.command, base, params);
+        if (["solid.extrude", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.revolve", "solid.loft", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
         if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
@@ -5391,7 +5416,7 @@ export class PilotCadOps implements CadOps {
             if ("error" in tried) return fail(tried.error);
           }
         }
-        if (step.command === "solid.hole" || step.command === "solid.coil" || step.command === "solid.thread") {
+        if (step.command === "solid.hole" || step.command === "solid.coil" || PRIMITIVES.has(step.command) || step.command === "solid.thread") {
           const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
           if ("error" in tried) return fail(tried.error);
         }
@@ -5737,8 +5762,9 @@ export class PilotCadOps implements CadOps {
    *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
    *  A surface extrude's or engrave's `curves` are the list as later cuts left them (StepResult.followed), as upstream's
    *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). `threaded`, where the
-   *  wall of a solid.thread lay when it was threaded: a later step may have moved it. */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 } }[] {
+   *  wall of a solid.thread lay when it was threaded: a later step may have moved it; `turned`, a box or torus Paste New
+   *  brought into a component placed turned: its own axes are not the component's. */
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
         for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
@@ -5760,7 +5786,7 @@ export class PilotCadOps implements CadOps {
       } else if ((s.command === "solid.remove" || MOTION_COMMANDS.has(s.command)) && Array.isArray(s.params["bodies"])) {
         // The bodies it removes, moves or mirrors, by the makers it recorded: a body renamed since it landed shows its name now.
         bodyNames = { bodies: s.params["bodies"].map((b, i) => nameOf(Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][i] : undefined, b)) };
-      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
+      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "solid.coil" || PRIMITIVES.has(s.command) || s.command === "solid.revolve" || s.command === "solid.loft" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
       }
@@ -5791,7 +5817,7 @@ export class PilotCadOps implements CadOps {
       const thread = s.command === "solid.thread" ? res?.threads?.[0] : undefined;
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
       const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}) };
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(s.owner !== undefined ? { owner: s.owner } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}), ...(thread ? { threaded: { axis_point: [...thread.axis_point], axis: [...thread.axis] } } : {}), ...(isPrimitive(s.command) && turnOf(s.decided) ? { turned: true as const } : {}) };
     });
   }
 
@@ -7268,8 +7294,22 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
-  /** Shared target/body/name validation for solid tool builders (`solid.pipe`, `solid.sweep`, `solid.coil`). */
-  private solidToolTarget(id: "solid.pipe" | "solid.sweep" | "solid.coil", op: "new" | "join" | "cut" | "intersect" | undefined, targets: readonly string[] | undefined, givenName: string | undefined): { readonly name: string | undefined } | { readonly error: ErrorBase } {
+  /** One basic solid's step (`solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`). */
+  private primitive(id: PrimitiveCommand, params: BoxParams | CylinderParams | SphereParams | TorusParams, meta: Meta): Result<OpResult> {
+    return this.mutate(id, params, meta, () => this.expressed(id, params, meta, (params, meta) => {
+      const bad = paramsError(id, params);
+      if (bad) return fail(bad);
+      if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
+      const body = this.solidToolTarget(id, params.operation, params.targets, params.name);
+      if ("error" in body) return fail(body.error);
+      const p: Record<string, unknown> = { ...Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined)), ...(body.name !== undefined ? { name: body.name } : {}) };
+      return this.commitSolidTool(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
+    }));
+  }
+
+  /** Shared target/body/name validation for solid tool builders (`solid.pipe`, `solid.sweep`, `solid.coil`, the basic
+   *  solids). */
+  private solidToolTarget(id: "solid.pipe" | "solid.sweep" | "solid.coil" | PrimitiveCommand, op: "new" | "join" | "cut" | "intersect" | undefined, targets: readonly string[] | undefined, givenName: string | undefined): { readonly name: string | undefined } | { readonly error: ErrorBase } {
     const operation = op ?? "new";
     const targetErr = this.targetsError(id, "/targets", targets);
     if (targetErr) return { error: targetErr };
@@ -7283,8 +7323,8 @@ export class PilotCadOps implements CadOps {
     return { name };
   }
 
-  /** Trial-then-append helper shared by `solid.pipe`, `solid.sweep` and `solid.coil`. */
-  private commitSolidTool(id: "solid.pipe" | "solid.sweep" | "solid.coil", p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
+  /** Trial-then-append helper shared by `solid.pipe`, `solid.sweep`, `solid.coil` and the basic solids. */
+  private commitSolidTool(id: "solid.pipe" | "solid.sweep" | "solid.coil" | PrimitiveCommand, p: Record<string, unknown>, meta: Meta, decided: Decided | undefined): Result<OpResult> {
     const stepId = this.mintStep();
     const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
     if ("error" in tried) return fail(tried.error);
@@ -7491,6 +7531,15 @@ export class PilotCadOps implements CadOps {
         const profiles = merged["sketch"] === undefined ? undefined : changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
         return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+      }
+      case "solid.box":
+      case "solid.cylinder":
+      case "solid.sphere":
+      case "solid.torus": {
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        const turn = step.decided?.["turn"];
+        return turn === undefined ? decided : { ...decided, turn };
       }
       case "solid.sweep": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
@@ -8412,7 +8461,7 @@ export class PilotCadOps implements CadOps {
         "sketch", "path_sketch", "sections", "plane", "base", "through", "pivot", "through_all", "through_all2", "refs", "entities",
       ];
       const touchesMovedScope =
-        scopeKeys.some((k) => k in params && canonical(params[k] ?? null) !== canonical(current[k] ?? null))
+        scopeKeys.some((k) => !(isPrimitive(command) && (k === "base" || k === "axis")) && k in params && canonical(params[k] ?? null) !== canonical(current[k] ?? null))
         || (isSketchEdit(command) && (stepRefs(command, params) !== null || (Array.isArray(modelOperands(command, params)) && (modelOperands(command, params) as unknown[]).length > 0)));
       if (touchesMovedScope) {
         return badParams("amend", "/stepId", "an unmoved step (retract the component.move_features that moved this step before changing its boolean operation or references)", stepId);
@@ -8507,7 +8556,7 @@ export class PilotCadOps implements CadOps {
     }
     // A pipe's, a sweep's or a coil's Target Bodies and name are checked as an extrude's are: a target no body holds, or one made
     // after the step, and a name another body holds would land and then fail the step on replay, its body gone.
-    if (command === "solid.pipe" || command === "solid.sweep" || command === "solid.coil") {
+    if (command === "solid.pipe" || command === "solid.sweep" || command === "solid.coil" || PRIMITIVES.has(command)) {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
@@ -9621,7 +9670,7 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
 // A surface step's faces and edges are named as an extrude's are (side:<curve>, top, bottom, a patch's `patch`, and the
 // roles a stitch, an unstitch, a reverse or an offset carries from the faces it was given), so they are referenceable
 // too: an imported shell's faces must be (docs/plans/2026-12-07-surfaces.md, slice T1).
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", "solid.thread", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.chamfer", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.move", "solid.mirror", "solid.pipe", "solid.sweep", "solid.coil", ...PRIMITIVES, "solid.thread", "file.import_body", "file.import_mesh", "mesh.convert", "solid.revolve", "surface.revolve", "surface.sweep", "solid.loft", "surface.loft", "surface.extrude", "surface.thicken", "surface.stitch", "surface.unstitch", "surface.reverse_normal", "surface.offset", "surface.patch", "surface.trim", "surface.untrim", "surface.extend", "surface.ruled", "surface.blend", "surface.boundary", "surface.fillet", "surface.chamfer", "surface.fair", "surface.match"]);
 
 /** The steps whose `path` names a design asset beside canvas.insert: the imports and the steps they generate. */
 const ASSET_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step", "file.import_body", "file.insert_mesh", "file.import_mesh"]);
@@ -9726,6 +9775,7 @@ const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>>
     participants: "absent: use targets to limit which bodies a join, cut or intersect applies to",
   },
   "solid.coil": COIL_REFUSED_KEYS,
+  ...PRIMITIVE_REFUSED_KEYS,
   "solid.thread": THREAD_REFUSED_KEYS,
   "solid.sweep": {
     face: "absent: a sweep of a body's planar face is not ported yet; draw the profile in a sketch on the face",
@@ -10286,6 +10336,17 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const wrong = coilParamsError(p);
       return boundedValues(id, p, false) ?? optionalString(id, p, "sketch") ?? profilesError(id, p) ?? (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : solidOpParamsError(id, p));
     }
+    case "solid.box":
+    case "solid.cylinder":
+    case "solid.sphere":
+    case "solid.torus": {
+      const wrong = primitiveParamsError(id, p);
+      return (
+        boundedValues(id, p, false) ??
+        (wrong ? badParams(id, wrong[0], wrong[1], brief(wrong[2])) : solidOpParamsError(id, p)) ??
+        (p["touching"] === "separate" ? badParams(id, "/touching", "one_body: NuoCAD keeps a join's pieces in one body (upstream's separate, which makes each a body of its own, is not ported)", p["touching"]) : oneOf(id, p, "touching", ["one_body"]))
+      );
+    }
     case "solid.thread": {
       if (!parseFaceRef(p["face"])) return badParams(id, "/face", "the round wall the thread runs on: {step, role} (or {step, index})", brief(p["face"]));
       const wrong = threadParamsError(p);
@@ -10512,7 +10573,7 @@ function profilesError(id: string, p: Record<string, unknown>): ErrorBase | null
   );
 }
 
-/** Shared operation/targets/name validation for solid builders (`solid.pipe`, `solid.sweep`, `solid.coil`, `surface.thicken`). */
+/** Shared operation/targets/name validation for solid builders (`solid.pipe`, `solid.sweep`, `solid.coil`, the basic solids, `surface.thicken`). */
 function solidOpParamsError(id: string, p: Record<string, unknown>): ErrorBase | null {
   return (
     oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??

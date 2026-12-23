@@ -159,7 +159,7 @@ export function coilParamsError(p: Readonly<Record<string, unknown>>): [string, 
 }
 
 /** Where a coil about the unit axis `k` starts at angle 0: the direction of X seen along the axis (upstream). */
-const startOf = (k: Vec3): Vec3 => (Math.hypot(...cross(k, [1, 0, 0])) > 1e-6 ? normalize(add([1, 0, 0], k, -k[0])) : [0, 1, 0]);
+export const startOf = (k: Vec3): Vec3 => (Math.hypot(...cross(k, [1, 0, 0])) > 1e-6 ? normalize(add([1, 0, 0], k, -k[0])) : [0, 1, 0]);
 
 /** A coil's `base`, `axis` and `start_angle` in a frame its own is moved to by `point` and `dir`: angle 0 is taken from
  *  the frame's X, so the start angle makes up for a turn. A coil of a sketch's profile starts where the profile lies, so

@@ -16,6 +16,7 @@ import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { dialogComponent, pickFrames } from "../dialogs/frames";
 import { coilFromWall, threadClick } from "../dialogs/helixCalls";
+import { flatNormal, placedOn } from "../dialogs/primitiveCalls";
 import { SketchReportWindow } from "../dialogs/SketchReport";
 import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { AskWindow } from "../dialogs/AskWindow";
@@ -190,6 +191,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
     : s.dialog?.kind === "thread" || (s.dialog?.kind === "coil" && s.dialog.pickAxis) ? ["face"]
+    : s.dialog?.kind === "primitive" && s.dialog.pickPoint ? ["vertex", "face"]
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
@@ -600,7 +602,7 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (!dialog) return pickedModel(toolPicks, bodies.map((b) => b.view)).edges; // a constraint tool's
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "interference") return pickedBodies(dialog);
+    if (dialog?.kind === "combine" || dialog?.kind === "moveBodies" || dialog?.kind === "mirrorBodies" || dialog?.kind === "extrude" || dialog?.kind === "pipe" || dialog?.kind === "sweep" || dialog?.kind === "coil" || dialog?.kind === "primitive" || dialog?.kind === "interference") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave" || dialog?.kind === "thread") {
       // The Target Face, or a thread's, found again on its body by its reference.
       const f = dialog.face?.ref;
@@ -849,7 +851,7 @@ export function Viewport() {
         if (p) s.patchDialog({ path: togglePath(dlg.path, p) });
         return;
       }
-      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep" || dlg?.kind === "coil") && dlg.pickTargets) {
+      if ((dlg?.kind === "extrude" || dlg?.kind === "pipe" || dlg?.kind === "sweep" || dlg?.kind === "coil" || dlg?.kind === "primitive") && dlg.pickTargets) {
         // Target Bodies is the active input: a click picks a body (dialogs.rs EXTRUDE_TARGETS).
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
@@ -864,6 +866,18 @@ export function Viewport() {
         const label = dlg.kind === "hole" ? "Hole" : "Extrude";
         if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(meshFaceRefusal(label, p.sel.body) ?? `${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
         if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
+        return;
+      }
+      if (dlg?.kind === "primitive") {
+        // Point is the active input: a click on a face or a corner places the solid, standing on a flat face.
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null, sel = p?.sel;
+        if (!p || (sel?.kind !== "face" && sel?.kind !== "vertex")) return;
+        // The place it was clicked at: a component's body is listed once per placement.
+        const snap = s.snapshot, view = snap?.bodies.find((b) => b.name === sel.body && b.placement === p.placement);
+        if (!snap || !view) return;
+        const mesh = s.meshes.get(view.meshId), label = (sel.kind === "face" ? view.faces : view.vertices)?.[sel.index]?.label ?? view.name;
+        s.patchDialog(placedOn(dlg, snap, view, [p.point.x, p.point.y, p.point.z], sel.kind === "face" && mesh ? flatNormal(mesh, sel.index) : null, label));
         return;
       }
       if (dlg?.kind === "coil" && dlg.pickProfile) {

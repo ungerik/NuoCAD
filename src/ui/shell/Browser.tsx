@@ -33,6 +33,8 @@ import { focusRequirement, removeRequirement, requirementTitle, statusText } fro
 import { isUnmet } from "../../ops/requirements";
 import { chamferFields, extrudeDirection, extrudeExtentFields, fieldText, holeDialogFromParams } from "../dialogs/calls";
 import { coilDialogFromParams, threadDialogFromParams } from "../dialogs/helixCalls";
+import { primitiveDialogFromParams } from "../dialogs/primitiveCalls";
+import { isPrimitive } from "../../ops/primitives";
 import { SHOW_UNPORTED, unported } from "../unported";
 import { BADGE_TEXT, BADGE_TIP, breakLink, openUpdateLinks, relinkLink, useLinks, watchLinks } from "../links";
 
@@ -809,6 +811,10 @@ export async function editFeature(step: string): Promise<void> {
   }
   if (params.command === "solid.coil") {
     s.openDialog(coilDialogFromParams(step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined, typeof params.params["sketch"] === "string" ? stepProfiles(params) : undefined));
+    return;
+  }
+  if (isPrimitive(params.command)) {
+    s.openDialog(primitiveDialogFromParams(params.command, step, params.params, Array.isArray(params.params["targets"]) ? (params.bodyNames?.targets ?? params.params["targets"].map(String)) : undefined));
     return;
   }
   if (params.command === "solid.thread") {

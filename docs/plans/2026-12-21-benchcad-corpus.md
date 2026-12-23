@@ -157,7 +157,7 @@ it is run again after each port and the table moves with it. Every command below
 | `construct.plane.offset`, `.at_angle` | `transformed(offset, rotate)` | 8,283 | 62 | (agents use explicit frames; none blocked) | P2 |
 | twist on `solid.sweep` | `twistExtrude` | 156 | 1 (1 / 0) | 6 | P3 |
 | `solid.mirror` (K2 of the extensions plan; ported 2026-12-22, with its one record under 200 kB in the core) | `mirror` of the result | 0 | – | 3 | P3 |
-| `solid.box`, `.cylinder`, `.sphere`, `.torus` | `box`, `cylinder`, `sphere`, `makeTorus` | 11,431 | 74 | (a sketch and an extrude or revolve do it; none blocked) | P3 |
+| `solid.box`, `.cylinder`, `.sphere`, `.torus` (ported 2026-12-23: two core parts are built again from them and measure the same, `tests/basic-solids-benchcad.test.ts`) | `box`, `cylinder`, `sphere`, `makeTorus` | 11,431 | 74 | (a sketch and an extrude or revolve do it; none blocked) | P3 |
 
 A method name says nothing about its arguments. Those checked: `taper=` (311 parts), `both=True` (1,003, symmetric),
 `revolve(180)` (545) and the hole types are ported; `sweep(isFrenet=True)` (986 parts, 7 families) against NuoCAD's

@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Basic solids: Box, Cylinder, Sphere and Torus (2026-12-23)
+
+A block, a pin, a ball or a ring in one step, without a sketch. Ported from solidcraft
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (`features.rs` box, cylinder, sphere and torus, `eval.rs`, `lineage.rs`,
+`dialogs.rs`).
+
+- **Four commands** (`solid.box`, `solid.cylinder`, `solid.sphere`, `solid.torus`, SOLID › CREATE): a box by its corner or
+  its centre, a cylinder from a base point along X, Y, Z or any direction, a sphere and a torus about their centre.
+  Cylinders and spheres take a radius or a diameter. Each is a body of its own, or it joins, cuts or intersects others as
+  an extrude does. Every size and coordinate takes an expression.
+- **Their faces have lasting names:** `+x`, `-x`, `+y`, `-y`, `+z`, `-z` on a box, `side`, `bottom` and `top` on a cylinder,
+  `side` on a sphere and a torus. A fillet, a chamfer, a hole or a sketch on them stays when the size or the place
+  changes.
+- **The dialogs** place a solid on a face picked in the view: a box stands on it and a cylinder rises from it, also when
+  its size changes afterwards. A corner fills X, Y and Z.
+- **Paste New** brings a box or a torus that cuts another component along, turned as the copy stands.
+- **Refused where upstream picks one:** a radius and a diameter together, a corner and a centre together.
+- **Not ported yet,** each refused by name: a cylinder that follows the edges of the face it stands on (`references`),
+  keeping what a cut removes, a new component in the same step. Cone and Wedge are still to come. `TODOS.md` has the list.
+- **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
+  BenchCAD's files, before and after their edits.
+- **A demo**, Basic solids: a drawer knob.
+
 ## CI without the Node.js 20 warnings (2026-12-22)
 
 The GitHub workflows no longer use actions that run on the deprecated Node.js 20. This is no port iteration, so it names no

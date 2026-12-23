@@ -28,6 +28,7 @@ import { InterferenceDialog } from "./InterferenceDialog";
 import { UpdateLinksDialog } from "./UpdateLinksDialog";
 import { AppearanceDialog } from "./AppearanceDialog";
 import { CoilDialog, ThreadDialog } from "./HelixDialogs";
+import { PrimitiveDialog } from "./PrimitiveDialogs";
 import { ChamferDialog } from "./ChamferDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
@@ -579,7 +580,7 @@ function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
 
 // ---- PIPE and SWEEP (upstream dialogs.rs:312 and :4806, dialogs_sweep.rs, dialogs_targets.rs) ---------------------------
 
-type SolidDialog = Extract<Dialog, { kind: "pipe" | "sweep" | "coil" }>;
+type SolidDialog = Extract<Dialog, { kind: "pipe" | "sweep" | "coil" | "primitive" }>;
 
 /** Operation and, for Join, Cut and Intersect, Target Bodies (none picked: All, dialogs_targets.rs:320-322). Upstream's
  *  New Component and Keep Removed Material are not ported. */
@@ -607,7 +608,7 @@ export function OperationRows({ d, what }: { d: SolidDialog; what: string }) {
             active={d.pickTargets === true}
             title={`The bodies the ${what} ${verb}: click bodies in the viewport or the browser. Set to All, it ${verb} every body it meets.`}
             onClear={() => s.patchDialog({ targets: [] })}
-            onActivate={() => s.patchDialog({ pickTargets: true, ...(d.kind === "coil" ? { pickAxis: false, pickProfile: false } : {}) })}
+            onActivate={() => s.patchDialog({ pickTargets: true, ...(d.kind === "coil" ? { pickAxis: false, pickProfile: false } : d.kind === "primitive" ? { pickPoint: false } : {}) })}
           />
         </>
       )}
@@ -1071,6 +1072,7 @@ export function DialogDock() {
     case "hole": return <HoleDialog key={gen} d={d} />;
     case "coil": return <CoilDialog key={gen} d={d} />;
     case "thread": return <ThreadDialog key={gen} d={d} />;
+    case "primitive": return <PrimitiveDialog key={gen} d={d} />;
     case "offsetPlane": return <OffsetPlaneDialog key={gen} d={d} />;
     case "anglePlane": return <AnglePlaneDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;

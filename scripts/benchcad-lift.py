@@ -75,7 +75,6 @@ GAPS = [
 # Used by BenchCAD and still to build, but nothing waits for them: the plan's table lists them.
 NOT_BLOCKING = [
     ("construct.plane.offset, .at_angle", ["transformed"]),
-    ("solid.box, .cylinder, .sphere, .torus", ["box", "cylinder", "sphere", "makeTorus"]),
 ]
 
 
