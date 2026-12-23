@@ -958,7 +958,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **OCCT can trap on an offset that has no answer,** and the process then builds nothing more until it is restarted: "One
   document's WebAssembly trap stops every document" below. `shellWays` leaves out the offsets seen to trap: with no room
   for a cavity, without intersections where walls meet, and the cavity between blind holes whose walls run together
-  (`crowdedHoles`; it trapped on one plate in four there and never gave a shell). About 960 random plates, half of
+  (`crowdedHoles`; it trapped on one plate in four there and never gave a shell). About 1600 random plates, a third of
   them crowded, then ran without a trap; other shapes may still have one.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.

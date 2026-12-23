@@ -7764,8 +7764,9 @@ function sweptOn(base: Shape3D | null, faces: readonly { face: Occ; along: Vec3 
     const range = new o.Message_ProgressRange();
     temps.push(v, mk, range);
     mk.Build(range);
-    const prism = cast(mk.Shape() as never) as unknown as Shape3D;
-    temps.push(prism as unknown as Occ);
+    // cast makes a handle of its own.
+    const raw = mk.Shape(), prism = cast(raw as never) as unknown as Shape3D;
+    temps.push(raw, prism as unknown as Occ);
     out = out ? plainBoolean("fuse", out, prism) : prism;
     temps.push(out as unknown as Occ);
   }
@@ -8042,8 +8043,9 @@ function checkedShell(src: ShellSource, made: Shape3D, t: number, side: 1 | -1, 
     said.forEach((s, k) => { if (s.kind === "wall" || s.kind === "rim") left[s.face]! += areas[k]!; });
     const near = (a: number, b: number) => Math.abs(a - b) <= 1e-4 * b + SHELL_TOL;
     if (!src.walls.every((k) => near(left[k]!, src.areas[k]!))) return null;
-    // An opened face that is still whole was not opened.
-    if (side === -1 && src.open.some((k) => near(left[k]!, src.areas[k]!))) return null;
+    // An opened face that is still whole was not opened. A flat one's area is exact, and a slit in it may be tiny.
+    const whole = (k: number) => (surfaceKind(src.faces[k]!) === "plane" ? src.areas[k]! - left[k]! < 1e-9 * src.areas[k]! + SHELL_TOL * SHELL_TOL : near(left[k]!, src.areas[k]!));
+    if (side === -1 && src.open.some(whole)) return null;
     const others = faces.filter((_, k) => said[k]!.kind === "offset");
     if (!others.length) return null;
     // Walls that touch along a line share an edge four faces meet at: such a body encloses no volume (measure).
@@ -8227,8 +8229,8 @@ function solidWalls(src: ShellSource, t: number, side: 1 | -1, roleOf: (face: nu
 
 /** The order the pieces of one face are numbered in, the same at every thickness. The rims an opened face leaves (`opened`,
  *  by role), one round its outline and one round each hole in it, may have one centre, which leaves nothing to order
- *  them by but the last digits: they go by the first of the face's own edges on each, as those stay where they are.
- *  Other pieces go by their centres, equal up to rounding taken as equal, then the larger first. */
+ *  them by but the last digits: they go by the first of the face's own edges on each, in the face's order of them, which
+ *  neither the thickness nor a turn of the body changes. Other pieces go by their centres, equal up to rounding taken as equal, then the larger first. */
 function shellPieceOrder<T extends { index: number; role: string; center: Vec3 }>(raw: readonly T[], faces: readonly Occ[], opened: ReadonlyMap<string, Occ>, temps: Occ[]): (a: T, b: T) => number {
   // Cut off between round numbers, where no drawn part has its centre.
   const cell = (x: number) => Math.floor(x / 1e-5 + 0.3183);
@@ -8238,7 +8240,7 @@ function shellPieceOrder<T extends { index: number; role: string; center: Vec3 }
   const edgesOf = new Map([...shared].map((role) => {
     const face = opened.get(role), edges = face ? explore(face, "TopAbs_EDGE") : [];
     temps.push(...edges);
-    return [role, edges.map(edgeMid).sort(byPlace)] as const;
+    return [role, edges.map(edgeMid)] as const;
   }));
   for (const f of raw) {
     if (!shared.has(f.role)) continue;
@@ -10187,9 +10189,13 @@ function copied(shape: Shape3D): Shape3D {
   const o = occ();
   const trsf = new o.gp_Trsf();
   const mk = new o.BRepBuilderAPI_Transform(shape.wrapped, trsf, true);
+  let raw: Occ | null = null;
   try {
-    return cast(mk.Shape() as never) as unknown as Shape3D;
+    // cast makes a handle of its own.
+    raw = mk.Shape();
+    return cast(raw as never) as unknown as Shape3D;
   } finally {
+    raw?.delete();
     mk.delete();
     trsf.delete();
   }

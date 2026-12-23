@@ -4900,7 +4900,7 @@ export class Replayer {
     const failed = (error: string) => stepFailed(base, error);
     const read = shellOptions(p);
     if (!read.ok) return failed(`${read.pointer.slice(1)} must be ${read.expected}`);
-    const located: { at: Vec3; maker: string; name: string; what: string; surface: FaceSurface | undefined }[] = [];
+    const located: { at: Vec3; maker: string; name: string; role: string; what: string; surface: FaceSurface | undefined }[] = [];
     for (const ref of read.faces) {
       const face = this.locateFace(step, ref, folded, ctx);
       if ("retracted" in face) {
@@ -4908,7 +4908,7 @@ export class Replayer {
         return stepRetracted(base);
       }
       if ("result" in face) return face;
-      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, what: `face ${face.info.role} of step ${face.ref.step}`, surface: this.reads.faceSurfaces(face.part.body)[face.info.index - face.part.faceOffset] });
+      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, what: `face ${face.info.role} of step ${face.ref.step}`, surface: this.reads.faceSurfaces(face.part.body)[face.info.index - face.part.faceOffset] });
     }
     const first = located[0];
     const other = located.find((f) => f.maker !== first!.maker);
@@ -4919,6 +4919,9 @@ export class Replayer {
     if ("error" in body) return failed(`body: ${body.error}`);
     if (first && first.maker !== body.maker) return failed(`${first.what} is on body ${first.name}, not ${body.name}: the faces must be on one body`);
     if (body.component !== (ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
+    const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body), prefix = `${body.maker}:`;
+    /** A role without the maker's id before it and without the number of a piece. */
+    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/#\d+$/, "");
     const open: number[] = [];
     for (const f of located) {
       let k = this.facesHolding(body.body, f.at);
@@ -4928,12 +4931,16 @@ export class Replayer {
         const now = this.reads.faceSurfaces(body.body);
         k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
       }
+      // What a later step put just there, as a post level with the face round it, is another face: the one of its name stays.
+      if (k.length === 1 && line(topology.faces.find((x) => x.index === k[0])?.role ?? f.role) !== line(f.role)) {
+        const named = topology.faces.flatMap((x) => (line(x.role) === line(f.role) ? [x.index] : []));
+        if (named.length) k = named;
+      }
       if (k.length !== 1) return failed(`${f.what} is not one face of ${body.name} as it stands`);
       if (!open.includes(k[0]!)) open.push(k[0]!);
     }
     const { options } = read;
-    const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body);
-    const prefix = `${body.maker}:`, prefixed = topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
+    const prefixed = topology.faces.flatMap((f) => (f.role.startsWith(prefix) ? [f.role.slice(prefix.length)] : []));
     const key = hash([step.stepId, open, options.thickness, options.direction, options.tangentChain, body.maker, ctx.stepHash.get(body.step) ?? ""]);
     const { result } = this.buildBodies(step, ctx, key, [body.name], () => {
       const made = this.kernel.shell(body.body, open, options, { topology, inner: (role) => `${step.stepId}:inner(${role})`, opening: (role) => `${step.stepId}:opening(${role})` });

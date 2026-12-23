@@ -643,6 +643,42 @@ describe("a shell's rims as references", () => {
     expectClose(areaOf(ops, "Rim"), 60 * 40 - 56 * 36);
   });
 
+  it("opens the face named, not a post's end that stands in its middle level with it", () => {
+    const ops = newOps(), base = box(ops, { p0: [-30, -20], p1: [30, 20] }).extrude.feature!;
+    must(ops.execute("solid.hole", { position: [0, 0, 20], diameter: 24, depth: 12, tip_angle: 180 }, meta(ops, "a pocket")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 8], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on its floor")));
+    must(circle(ops, [0, 0], 5)());
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const post = must(ops.solid.extrude({ distance: 12, operation: "join", targets: ["Box"] }, meta(ops, "a post"))).feature!;
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 1 })).feature!;
+    // Open at the top: the cavity is the inset box round the pocket's grown cylinder, and runs up into the post, closed.
+    expectClose(volume(ops), 48000 - Math.PI * (144 - 25) * 12 - (58 * 38 * 19 - Math.PI * 169 * 13 + Math.PI * 16 * 12), 1e-6);
+    // Named itself, the post opens, and the box stays closed; both by the names the join gave them.
+    must(ops.amend(s, { faces: [{ step: post, role: `${base}:${post}:top` }] }, meta(ops, "the post")));
+    expectClose(volume(ops), 48000 - Math.PI * (144 - 25) * 12 - (58 * 38 * 18 - Math.PI * 169 * 12 + Math.PI * 16 * 13), 1e-6);
+    must(ops.amend(s, { faces: [{ step: post, role: `${base}:top` }] }, meta(ops, "the box again")));
+    expectClose(volume(ops), 48000 - Math.PI * (144 - 25) * 12 - (58 * 38 * 19 - Math.PI * 169 * 13 + Math.PI * 16 * 12), 1e-6);
+  });
+
+  it("opens a face that is closed over but for a narrow slit", () => {
+    const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [20, 20], distance: 20 }).extrude.feature!;
+    must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 9.9 }));
+    expectClose(volume(ops), 8000 - 0.2 * 0.2 * 10.1, 1e-9);
+  });
+
+  it("numbers the rims of one opened face alike however the body is turned", () => {
+    const ops = newOps(), base = extruded(ops, circle(ops, [0, 0], 30), { name: "Box" });
+    must(ops.execute("solid.hole", { position: [0, 0, 20], diameter: 16, depth: 8, tip_angle: 180 }, meta(ops, "a pocket")));
+    const turn = must(ops.solid.move({ bodies: ["Box"], angle: 10 }, meta(ops, "a turn"))).feature!;
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 })).feature!;
+    must(ops.execute("surface.offset", { faces: [{ step: s, role: roles(ops, s).find((r) => /(^|:)top$/.test(r))! }], distance: 1, name: "Rim" }, meta(ops, "one rim")));
+    const before = areaOf(ops, "Rim");
+    for (const angle of [100, 190, 280]) {
+      must(ops.amend(turn, { angle }, meta(ops, "turned on")));
+      expectClose(areaOf(ops, "Rim"), before, 1e-6);
+    }
+  });
+
   it("holds a lid through an amend of the thickness", () => {
     const { ops, base } = boxed();
     const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 })).feature!;
