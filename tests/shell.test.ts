@@ -337,6 +337,136 @@ describe("solid.shell refusals", () => {
   });
 });
 
+describe("solid.shell where OCCT answers a wrong solid, or two", () => {
+  const outline = (ops: PilotCadOps, points: [number, number][]) => () => ops.sketch.line({ points: [...points, points[0]!] }, meta(ops, "an outline"));
+  const sideAt = (ops: PilotCadOps, step: string, x: number, y: number): EntityRef => {
+    const f = topologyOf(ops, step).faces.find((q) => Math.abs(q.center[0] - x) < 1e-6 && Math.abs(q.center[1] - y) < 1e-6 && Math.abs(q.normal[2]) < 1e-9);
+    if (!f) throw new Error(`no side at ${x}, ${y}`);
+    return { step, role: f.role };
+  };
+  /** The volume where the walls are made right, or null where they are refused: never another number. */
+  const rightOrRefused = (ops: PilotCadOps, r: ReturnType<typeof shell>, expected: number) => {
+    if (r.ok) expectClose(volume(ops), expected, 1e-5);
+    else expect(refused(r, "BadParams").what).toMatch(/the kernel cannot build walls/);
+  };
+
+  it.each([[32, 2801.4], [22, 2205.4], [17, 1907.4]])("never leaves out a room of its own, behind a slit (%d wide)", (w, v) => {
+    const ops = newOps();
+    const base = extruded(ops, outline(ops, [[0, 0], [w, 0], [w, 3.9], [w + 1.5, 3.9], [w + 1.5, 5.4], [w, 5.4], [w, 6.9], [12, 6.9], [12, 14.9], [0, 14.9], [0, 5.4], [12, 5.4], [12, 3.9], [0, 3.9]]), { distance: 12, name: "Box" });
+    rightOrRefused(ops, shell(ops, { faces: [sideAt(ops, base, 0, 10.15)], thickness: 2 }), v);
+  });
+
+  it("never leaves out the room in a rib", () => {
+    const ops = newOps();
+    box(ops, { p0: [0, 0], p1: [40, 30], distance: 10 });
+    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [16.25, 3], p1: [23.75, 27] }, meta(ops, "a rib")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 6, operation: "join", targets: ["Box"] }, meta(ops, "raise it")));
+    must(ops.execute("solid.hole", { position: [26.05, 23.7, 0], direction: [0, 0, 1], diameter: 6, depth: 11, tip_angle: 180 }, meta(ops, "a blind hole")));
+    rightOrRefused(ops, shell(ops, { body: "Box", thickness: 3 }), 9754.8);
+  });
+
+  it("refuses walls thinner than asked beside an opened face that leans and runs into a round", () => {
+    for (const run of [10, 30]) {
+      const ops = newOps();
+      const base = extruded(ops, outline(ops, [[0, 0], [70, 0], [70 - run, 30], [0, 30]]), { name: "Box" });
+      const leaning = sideAt(ops, base, 70 - run / 2, 15);
+      must(ops.solid.fillet({ edges: [edge(ops, base, "top", leaning.role!)], radius: 1 }, meta(ops, "a round")));
+      no(shell(ops, { faces: [leaning], thickness: 2 }), /runs smoothly into .*tangent_chain/);
+    }
+  });
+
+  it("refuses walls grown outward that only just touch, and fills a slot narrower than two of them", () => {
+    const slotted = (w: number) => {
+      const ops = newOps();
+      const base = extruded(ops, outline(ops, [[0, 0], [30, 0], [30, 20], [15 + w / 2, 20], [15 + w / 2, 8], [15 - w / 2, 8], [15 - w / 2, 20], [0, 20]]), { distance: 10, name: "Box" });
+      return { ops, base, body: 10 * (600 - 12 * w) };
+    };
+    for (const params of [{ thickness: 2, direction: "outside" }, { thickness: 4, direction: "both" }] as const) {
+      const { ops } = slotted(4);
+      no(shell(ops, { body: "Box", ...params }), /would only just touch/);
+    }
+    for (const w of [3, 5]) {
+      const { ops, body } = slotted(w);
+      must(shell(ops, { body: "Box", thickness: 2, direction: "outside" }));
+      expectClose(volume(ops), 14 * (34 * 24 - (w > 4 ? (w - 4) * 12 : 0)) - body);
+    }
+  });
+
+  it("refuses walls grown outward from one piece of a body into another", () => {
+    const pieces = (gap: number) => {
+      const ops = newOps();
+      box(ops, { p0: [0, 0], p1: [40, 20], distance: 20 });
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "a slot")));
+      must(ops.sketch.rectangleTwoPoint({ p0: [20 - gap / 2, -5], p1: [20 + gap / 2, 25] }, meta(ops, "across it")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.solid.extrude({ distance: 20, operation: "cut", targets: ["Box"] }, meta(ops, "cut it through")));
+      return ops;
+    };
+    for (const params of [{ thickness: 2, direction: "outside" }, { thickness: 4, direction: "both" }] as const) no(shell(pieces(3), { body: "Box", ...params }), /in 2 pieces, .*run into another/);
+    const apart = pieces(6);
+    must(shell(apart, { body: "Box", thickness: 2, direction: "outside" }));
+    expectClose(volume(apart), 2 * (21 * 24 * 24 - 17 * 20 * 20));
+    const inside = pieces(3);
+    must(shell(inside, { body: "Box", thickness: 2 }));
+    expectClose(volume(inside), 2 * (18.5 * 20 * 20 - 14.5 * 16 * 16));
+  });
+});
+
+describe("a shell's rims as references", () => {
+  const areaOf = (ops: PilotCadOps, name: string) => measured(ops, name).area_mm2;
+
+  it.each([[40, 30, 1], [60, 40, 2], [100, 80, 2], [100, 60, 3], [200, 150, 2]])("takes a sketch, a plane and an offset, %d × %d with walls of %d mm", (x, y, t) => {
+    const ops = newOps();
+    const base = box(ops, { p0: [0, 0], p1: [x, y], distance: 20 }).extrude.feature!;
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: t })).feature!;
+    must(ops.execute("surface.offset", { faces: [{ step: s, role: "top" }], distance: 1, name: "Rim" }, meta(ops, "the rim alone")));
+    expectClose(areaOf(ops, "Rim"), x * y - (x - 2 * t) * (y - 2 * t));
+    must(ops.execute("construct.plane.offset", { base: { face: { step: s, role: "top" } }, offset: 5 }, meta(ops, "over it")));
+    must(ops.sketch.create({ plane: { face: { step: s, role: "top" } } }, meta(ops, "on the rim")));
+  });
+
+  it("means the rim, not what stands in the opening level with it", () => {
+    const ops = newOps();
+    const base = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 20 }).extrude.feature!;
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 })).feature!;
+    must(ops.sketch.create({ plane: { origin: [0, 0, 2], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the floor")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a post")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 18, operation: "join", targets: ["Box"] }, meta(ops, "up to the rim")));
+    must(ops.execute("surface.offset", { faces: [{ step: s, role: "top" }], distance: 1, name: "Rim" }, meta(ops, "the rim alone")));
+    expectClose(areaOf(ops, "Rim"), 60 * 40 - 56 * 36);
+  });
+
+  it("holds a lid through an amend of the thickness", () => {
+    const { ops, base } = boxed();
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 })).feature!;
+    must(ops.sketch.create({ plane: { face: { step: s, role: "top" } } }, meta(ops, "on the rim")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a lid")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const lid = must(ops.solid.extrude({ distance: 3, operation: "new", name: "Lid" }, meta(ops, "a lid"))).feature!;
+    for (const thickness of [1.5, 1, 0.5, 3]) {
+      must(ops.amend(s, { thickness }, meta(ops, "other walls")));
+      expect(stepOf(ops, lid).status).toBe("ok");
+    }
+  });
+
+  it("keeps the rim round the outline and the one round a hole at its centre apart, at every thickness", () => {
+    const ops = newOps();
+    const base = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 20 }).extrude.feature!;
+    must(ops.execute("solid.hole", { position: [0, 0, 20], diameter: 16, depth: 8, tip_angle: 180 }, meta(ops, "a pocket")));
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 2 })).feature!;
+    const area = (role: string, name: string) => must(ops.execute("surface.offset", { faces: [{ step: s, role }], distance: 1, name }, meta(ops, "a rim alone")));
+    area(`${base}:top`, "Outline"), area(`${base}:top#2`, "Pocket");
+    for (const t of [2, 3, 0.7, 1, 4]) {
+      must(ops.amend(s, { thickness: t }, meta(ops, "other walls")));
+      expectClose(areaOf(ops, "Outline"), 2400 - (60 - 2 * t) * (40 - 2 * t));
+      expectClose(areaOf(ops, "Pocket"), PI * ((8 + t) ** 2 - 64));
+    }
+  });
+});
+
 describe("solid.shell in the timeline", () => {
   it("switches between open and closed through amends, and undo and redo restore it", () => {
     const { ops, base } = boxed();

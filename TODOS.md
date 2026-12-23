@@ -932,6 +932,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **A result in several pieces stays one body,** with a warning. Upstream makes a body of each piece.
   - **Faces of another component,** surface bodies and mesh bodies.
   - **Bodies with a modeled thread or coil:** shell the body before the thread is cut.
+  - **A body in several pieces, walls outside or on both sides, where one piece's walls reach another's.** Each piece is
+    shelled on its own; joining their walls is not done.
 - **Shapes OCCT cannot offset.** Each is refused with its cause, never landed wrong:
   - a wall on a spline through fitted points, whose curvature jumps (a control-point spline works), and on many free-form
     lofts;
@@ -939,9 +941,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - a wall exactly as thick as a round's radius, and two walls that would only just touch;
   - an opened face that runs smoothly into rounds on several sides, with walls outside or on both sides;
     `tangent_chain` opens the rounds as well;
+  - an opened face that runs smoothly into a round and leans against another wall beside it: the opening is cut straight
+    out there and would thin that wall;
   - an opened curved face, unless the walls beside it meet it at an edge and go on past it;
   - walls outside or on both sides of rounds that meet at sharp corners, as when the four top edges of a box are rounded
     and its upright ones are not (inside works, and so does rounding the upright edges too).
+- **How a wrong result is found:** `checkedShell` tries points all over the walls (`src/kernel/shellSamples.ts`, up to 3000),
+  since OCCT can leave a whole room solid and report success. On a very large body with very thin walls the points lie
+  farther apart, so a room smaller than that could be missed.
 - **Slow:** an outward wall on a control-point spline builds quickly, but measuring the result takes 17 to 24 s: the
   existing volume integration (`measure` in `src/kernel/replicad.ts`) is slow on offset splines. It was not changed.
 - **In a construction replay the walls appear at once;** they do not grow as an extrude does.
