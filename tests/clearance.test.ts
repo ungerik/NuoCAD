@@ -189,29 +189,68 @@ describe("inspect.gap", () => {
 
   // A groove in a puck's top leaves a ring and a disc level with it: one centre, one normal, two faces. A ring read as its
   // disc let a requirement of 2 mm pass where the gap is 1.
-  it("measures from the ring named, not from the disc inside it, also after a later cut and a move", () => {
+  /** The puck with its groove and the probe over the ring: `from` measures from the ring and from the disc. The disc ends
+   *  at a radius of 5, 3 mm beside the probe and 1 mm below it. */
+  const grooved = () => {
     const ops = new PilotCadOps(kernel, solver);
     const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
     run("solid.cylinder", { radius: 10, height: 5, name: "Puck" });
-    const groove = run("solid.torus", { major: 6, minor: 1, center: [0, 0, 5], operation: "cut", targets: ["Puck"] }).feature;
+    const step = run("solid.torus", { major: 6, minor: 1, center: [0, 0, 5], operation: "cut", targets: ["Puck"] }).feature;
     run("solid.box", { length: 1, width: 1, height: 1, corner: [8, -0.5, 6], name: "Probe" });
-    // The step's own names of the two, the ring first: the probe stands over it.
     const over = gap(ops, { a: "Puck", b: "Probe" }).a_side!.faces[0]!;
-    expect(over.step).toBe(groove);
+    expect(over.step).toBe(step);
     const level = ops.displayBodies().find((b) => b.name === "Puck")!.topology!.faces.filter((f) => f.normal[2] > 0.9 && Math.abs(f.center[2] - 5) < 1e-6).map((f) => f.role);
     expect(level).toHaveLength(2);
     const disc = level.find((r) => r !== over.role)!;
-    const from = (role: string) => gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step: groove, role }] }).gap_mm!;
+    const from = (role: string) => gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step, role }] }).gap_mm!;
     const both = (ring: number, inner: number) => {
       expectClose(from(over.role), ring);
       expectClose(from(disc), inner);
     };
-    // The disc ends at a radius of 5, 3 mm beside the probe and 1 mm below it.
     both(1, Math.sqrt(10));
+    return { ops, run, both, step, ring: over.role };
+  };
+
+  it("measures from the ring named, not from the disc inside it, also after a later cut and a move", () => {
+    const { run, both } = grooved();
     run("solid.box", { length: 4, width: 4, height: 1, center: [0, 0, 0], operation: "cut", targets: ["Puck"] });
     both(1, Math.sqrt(10));
     run("solid.move", { bodies: ["Puck"], translate: [1, 0, 0] });
     both(1, Math.sqrt(5));
+  });
+
+  // The cut face's centre moves away, so the other face is the only one left at the centre they shared.
+  it.each([
+    ["ring", { corner: [-9.5, -0.5, 4.5] }],
+    ["disc", { corner: [-4.5, -0.5, 4.5] }],
+  ])("tells the ring from the disc after a cut in the %s", (_, place) => {
+    const { run, both } = grooved();
+    run("solid.box", { length: 1, width: 1, height: 1, ...place, operation: "cut", targets: ["Puck"] });
+    both(1, Math.sqrt(10));
+  });
+
+  // A step that changed several bodies numbers its faces over all of them, the puck's after the probe's.
+  it("tells the ring from the disc after a move of both bodies", () => {
+    const { run, both } = grooved();
+    run("solid.move", { bodies: ["Probe", "Puck"], translate: [3, 0, 0] });
+    both(1, Math.sqrt(10));
+  });
+
+  // Two halves are no one face to measure from, and the disc between them is not the ring.
+  it("reads a ring cut in two as gone, not as the disc", () => {
+    const { ops, run, step, ring } = grooved();
+    run("solid.box", { length: 1, width: 30, height: 1, center: [0, 0, 5], operation: "cut", targets: ["Puck"] });
+    expect(gap(ops, { a: "Puck", b: "Probe", a_faces: [{ step, role: ring }] }).lost?.error).toContain("no longer on Puck");
+  });
+
+  // A join makes the plate's top larger to both sides: its centre stays, and it is still the face named.
+  it("still measures from a face a join made larger", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const run = (id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+    const plate = run("solid.box", { length: 10, width: 10, height: 2, corner: [0, 0, 0], name: "Plate" }).feature;
+    run("solid.box", { length: 1, width: 1, height: 1, corner: [4, 4, 5], name: "Probe" });
+    run("solid.box", { length: 30, width: 10, height: 2, corner: [-10, 0, 0], operation: "join", targets: ["Plate"] });
+    expectClose(gap(ops, { a: "Plate", b: "Probe", a_faces: [{ step: plate, role: "+z" }] }).gap_mm!, 3);
   });
 
   // Value: protects=a direction with nothing ahead is unknown, never a pass, and bodies that overlap have no gap;

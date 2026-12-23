@@ -6288,21 +6288,32 @@ export class Replayer {
     const info = topology.faces.find((f) => f.role === ref.role);
     const candidates = topology.faces.map((f) => f.role);
     if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
+    const gone = () => ({ error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates });
     // A placed body's faces are found on the body as its steps built it: the index is the same on the placed one.
     const own = b.own?.body ?? b.body;
-    const faces = this.topologyOf(own).faces;
-    const same = faces.filter((f) => sameFace(f, info));
-    if (same.length === 1) return { index: same[0]!.index };
-    // Two flat faces can share a centre (a ring and the disc level with it): the step that last built the body has them
-    // under their names, by index. The face at the centre would be the disc for both.
-    if (same.length > 1) {
-      const last = state.steps.find((x) => x.stepId === b.step);
-      const kept = (last?.bodies?.find((x) => x.maker === b.maker)?.topology ?? last?.topology)?.faces.find((f) => f.role === ref.role);
-      if (kept && same.some((f) => f.index === kept.index)) return { index: kept.index };
-    }
-    const at = this.reads.facesAt(own, info.center);
-    if (at.length === 1) return { index: at[0]! };
-    return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
+    const same = this.topologyOf(own).faces.filter((f) => sameFace(f, info)).map((f) => f.index);
+    const kept = state.parts.get(ref.step)?.find((x) => x.maker === b.maker);
+    const part = kept && this.partAt(kept, state.motions, Infinity);
+    const named = part?.topology.faces.find((f) => f.role === ref.role);
+    if (!part || !named) return gone();
+    // The centre alone does not tell the face: a ring's lies on the disc level with it, and a cut in the ring moves its
+    // centre away. So the face with this centre must lie on the one named; else it is the face now where the centre was, if
+    // that was a point of the face, or the one piece later steps left of it.
+    const was = named.index - part.faceOffset;
+    let there = same.filter((k) => this.onFace(own, k, part, was));
+    if (!there.length && this.reads.facesAt(part.body, info.center).includes(was)) there = this.reads.facesAt(own, info.center);
+    const left = there.length === 1 ? there : this.facePieces(own, part, was);
+    return left.length === 1 ? { index: left[0]! } : gone();
+  }
+
+  /** Whether face `index` of `body` and face `was` of the body a step built (`part`) share a point inside either: a cut
+   *  leaves a piece of the face, a join makes it larger. */
+  private onFace(body: Body, index: number, part: StepPart, was: number): boolean {
+    if (part.body === body) return index === was;
+    const now = this.reads.faceInside(body, index);
+    if (now && this.reads.facesAt(part.body, now).includes(was)) return true;
+    const then = this.reads.faceInside(part.body, was);
+    return then !== null && this.reads.facesAt(body, then).includes(index);
   }
 
   /** The faces of `body` at the point `at` (a pick: appearance.assign's face points). */
