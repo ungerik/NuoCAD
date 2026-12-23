@@ -679,8 +679,9 @@ export interface GeometryKernel {
   /** Each face of `body`, in face order, as matching faces across two reads of a file needs it (FaceDescriptor). */
   faceDescriptors(body: Body): FaceDescriptor[];
   /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index
-   *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them. */
-  facesAt(body: Body, at: Vec3): number[];
+   *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them.
+   *  `within` (mm) instead of that distance. */
+  facesAt(body: Body, at: Vec3, within?: number): number[];
   /** The flat face of `body` that holds `at`, swept along its outward normal from `from` to `to` mm off it (`from` < `to`)
    *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
    *  is a KernelFailure. */

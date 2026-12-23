@@ -396,6 +396,17 @@ describe("solid.shell refusals", () => {
     }
   });
 
+  it("refuses walls that would only touch in a plate with a boss and holes, and the kernel goes on working", () => {
+    const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [120, 80], distance: 10 }).extrude.feature!;
+    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "on the plate")));
+    must(circle(ops, [40, 40], 15)());
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 2, operation: "join", targets: ["Box"] }, meta(ops, "a boss")));
+    for (const x of [70, 85, 100]) for (const y of [20, 60]) must(ops.execute("solid.hole", { position: [x, y, 10], diameter: 6, depth: 4, tip_angle: 180 }, meta(ops, "a hole")));
+    no(shell(ops, { faces: [{ step: base, role: "side:l2" }], thickness: 5 }), /would only just touch/);
+    box(ops, { p0: [200, 0], p1: [210, 10], name: "Next" });
+  });
+
   it("refuses pointed holes without trying to build their walls, which takes OCCT minutes", () => {
     const ops = newOps(), base = drilled(ops, 2, 2, 118);
     for (const direction of ["inside", "outside", "both"] as const) no(shell(ops, { faces: [{ step: base, role: "bottom" }], thickness: 2, direction }), /the point of the cone .*:tip/);
@@ -569,6 +580,15 @@ describe("a shell's rims as references", () => {
     must(ops.sketch.create({ plane: { face: { step: s, role: "top" } } }, meta(ops, "on the rim")));
   });
 
+  it("finds a rim that is narrower than a ten thousandth of the body", () => {
+    const ops = newOps(), base = box(ops, { p0: [0, 0], p1: [400, 300], distance: 200 }).extrude.feature!;
+    const s = must(shell(ops, { faces: [{ step: base, role: "top" }], thickness: 1 })).feature!;
+    const rim = must(ops.execute("surface.offset", { faces: [{ step: s, role: "top" }], distance: 1, name: "Rim" }, meta(ops, "the rim alone"))).feature!;
+    must(ops.amend(s, { thickness: 0.05 }, meta(ops, "foil")));
+    expect(stepOf(ops, rim).status).toBe("ok");
+    expectClose(areaOf(ops, "Rim"), 400 * 300 - 399.9 * 299.9, 1e-5);
+  });
+
   it("means the rim, not what stands in the opening level with it", () => {
     const ops = newOps();
     const base = box(ops, { p0: [-30, -20], p1: [30, 20], distance: 20 }).extrude.feature!;
@@ -638,6 +658,23 @@ describe("solid.shell in the timeline", () => {
     must(ops.amend(s, { thickness: 3 }, meta(ops, "sturdier")));
     expectClose(volume(ops, "Case"), 24000 - 34 * 24 * 14);
     expectClose(volume(cold(ops), "Case"), volume(ops, "Case"));
+    // The body named "Box" now came after the shell.
+    refused(ops.amend(s, { body: "Box" }, meta(ops, "the other one")), "BadParams");
+  });
+
+  it("takes the body an edit names by the name it has now", () => {
+    const { ops, base } = boxed();
+    const other = box(ops, { p0: [60, 0], p1: [80, 20], name: "Other" }).extrude.feature!;
+    const s = must(shell(ops, { body: "Box", thickness: 2 })).feature!;
+    must(ops.amend(base, { name: "Case" }, meta(ops, "its name")));
+    must(ops.amend(other, { name: "Box" }, meta(ops, "the name again")));
+    must(ops.amend(s, { body: "Box", thickness: 3 }, meta(ops, "the other one")));
+    expectClose(volume(ops, "Case"), 24000);
+    expectClose(volume(ops, "Box"), 8000 - 14 ** 3);
+    expectClose(volume(cold(ops), "Box"), 8000 - 14 ** 3);
+    must(ops.amend(s, { body: "Case" }, meta(ops, "back")));
+    expectClose(volume(ops, "Box"), 8000);
+    expectClose(volume(ops, "Case"), 24000 - 34 * 24 * 14);
   });
 
   it("asks for a face that is gone, and takes the one a rebind names", () => {

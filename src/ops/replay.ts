@@ -3226,7 +3226,7 @@ export class Replayer {
     }
     const located = this.locateFace(step, a.ref, folded, ctx);
     if ("retracted" in located || "result" in located) return located;
-    const k = this.reads.facesAt(located.now, located.at);
+    const k = this.facesHolding(located.now, located.at);
     const surface = k.length === 1 ? this.reads.faceSurfaces(located.now)[k[0]!] : undefined;
     if (surface?.kind === "cylinder") return { origin: surface.origin, dir: surface.axis, component: located.component };
     if (surface?.kind === "other" && /cone|torus/i.test(surface.type)) return fail(`not supported yet: the axis of a cone or torus face (face ${located.info.role}); pick a cylindrical face or a straight or circular edge`);
@@ -3263,12 +3263,20 @@ export class Replayer {
     return { body: body!, at };
   }
 
+  /** The faces of a body a face's own point lies on: of several in the kernel's reach, the one that holds it, as the rim of
+   *  walls so thin beside the body that its neighbours are in reach too. */
+  private facesHolding(body: Body, at: Vec3): number[] {
+    const near = this.reads.facesAt(body, at);
+    const on = near.length > 1 ? this.reads.facesAt(body, at, 1e-5) : near;
+    return on.length === 1 ? on : near;
+  }
+
   private faceOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; index: number } | { result: StepResult } | { retracted: true } {
     const located = this.locateFace(step, ref, folded, ctx);
     if ("retracted" in located || "result" in located) return located;
     const body = bodyOf(located.part.maker, located.part.name, `face ${located.info.role}`);
     if ("result" in body) return body;
-    const k = this.reads.facesAt(body.body, located.at);
+    const k = this.facesHolding(body.body, located.at);
     if (k.length !== 1) return stepFailed(step, `face ${located.info.role} of step ${located.ref.step} is not one face of ${body.name} as it stands`);
     return { body, index: k[0]! };
   }
@@ -3303,7 +3311,7 @@ export class Replayer {
       if ("retracted" in located || "result" in located) return located;
       const what = `face ${located.info.role} of step ${located.ref.step}`;
       if (located.part.maker !== body.maker) return stepFailed(step, `${what} is on body ${located.part.name}, not ${body.name}: the faces must be on one body`);
-      const k = this.reads.facesAt(body.body, located.at);
+      const k = this.facesHolding(body.body, located.at);
       if (k.length !== 1) return stepFailed(step, `${what} is not one face of ${body.name} as it stands`);
       if (out.includes(k[0]!)) return stepFailed(step, `${what} is named twice`);
       out.push(k[0]!);
@@ -3741,7 +3749,7 @@ export class Replayer {
       if (!flat) return fail(`face ${located.info.role} of step ${located.ref.step} is curved: a plane is measured from a flat face`);
       // Upstream anchors a plane offset from a face at the face's centre, and one at an angle at the world origin laid
       // onto it (`centred`, on unless the call says).
-      const k = this.reads.facesAt(located.now, located.at);
+      const k = this.facesHolding(located.now, located.at);
       const centre = command === "construct.plane.offset" && p["centred"] !== false && k.length === 1 ? this.topologyOf(located.now).faces.find((f) => f.index === k[0])?.center : undefined;
       const at = centre ? { ...flat, frame: originAt(flat.frame, toLocal(flat.frame, centre)) } : flat;
       from = placeBase(relativeFrame(ctx, comp, located.component), at);
@@ -3798,7 +3806,7 @@ export class Replayer {
       const located = this.locateFace(step, a.ref, folded, ctx);
       if ("retracted" in located) return off();
       if ("result" in located) return located;
-      const k = this.reads.facesAt(located.now, located.at);
+      const k = this.facesHolding(located.now, located.at);
       const surface = k.length === 1 ? this.reads.faceSurfaces(located.now)[k[0]!] : undefined;
       if (surface?.kind === "other" && /cone|torus/i.test(surface.type)) return fail(`not supported yet: the axis of a cone or torus face (face ${located.info.role}); pick a cylindrical face or a straight or circular edge`);
       if (surface?.kind !== "cylinder") return fail(`face ${located.info.role} is not a cylinder: the axis is a cylindrical face or a straight or circular edge`);
@@ -4913,7 +4921,7 @@ export class Replayer {
     if (body.component !== (ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
     const open: number[] = [];
     for (const f of located) {
-      let k = this.reads.facesAt(body.body, f.at);
+      let k = this.facesHolding(body.body, f.at);
       // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
       const { surface } = f;
       if (k.length > 1 && surface?.kind === "plane") {
@@ -6353,7 +6361,7 @@ export class Replayer {
     const faces = this.topologyOf(own).faces;
     const same = faces.filter((f) => sameFace(f, info));
     if (same.length === 1) return { index: same[0]!.index };
-    const at = this.reads.facesAt(own, info.center);
+    const at = this.facesHolding(own, info.center);
     if (at.length === 1) return { index: at[0]! };
     return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
   }

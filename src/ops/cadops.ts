@@ -7564,8 +7564,12 @@ export class PilotCadOps implements CadOps {
       case "surface.unstitch":
       case "surface.reverse_normal":
       case "surface.fair":
-      case "solid.shell":
         return changed("body") ? this.surfaceBodiesDecision(step.command, merged) : step.decided;
+      case "solid.shell": {
+        // A body named now is the one that has the name now: another may have taken it since the shell's own was renamed.
+        const now = typeof params["body"] === "string" ? this.surfaceBodiesDecision(step.command, merged) : undefined;
+        return now ?? (changed("body") ? undefined : step.decided);
+      }
       case "surface.trim":
       case "surface.extend": {
         const keys = step.command === "surface.trim" ? ["body", "with", "tool"] : ["up_to"];

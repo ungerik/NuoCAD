@@ -2209,14 +2209,14 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  facesAt(body: Body, at: Vec3): number[] {
+  facesAt(body: Body, at: Vec3, within?: number): number[] {
     refuseIfTrapped("facesAt");
     const shape = brep(body, "facesAt");
     try {
       // Upstream Body::size: the bounding box's diagonal, 1 for an empty or broken box.
       const [min, max] = shape.boundingBox.bounds;
       const diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
-      const tolerance = Math.max((Number.isFinite(diagonal) && diagonal > 0 ? diagonal : 1) * 1e-4, 1e-5);
+      const tolerance = within ?? Math.max((Number.isFinite(diagonal) && diagonal > 0 ? diagonal : 1) * 1e-4, 1e-5);
       const found = new FaceFinder().near([...at], tolerance).find(shape as never) as unknown as ReplicadFace[];
       const faces = shape.faces;
       try {
@@ -7532,8 +7532,11 @@ function faceTriangles(shape: Shape3D, tolerance: number): FaceTriangles[] {
       if (k !== undefined) out[k] = Float64Array.from({ length: count * 3 }, (_, i) => vertices[3 * triangles[start + Math.floor(i / 3)]! + (i % 3)]!);
     }
     return out;
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
   } finally {
-    free(...faces, copy);
+    freeAfterFailure(...faces, copy);
   }
 }
 
@@ -7608,6 +7611,16 @@ function surfaceDistance(face: Occ, p: Vec3): number {
   }
 }
 
+/** Whether an edge is only a point in space, as at a cone's tip. */
+function isDegenerated(edge: Occ): boolean {
+  const o = occ(), asEdge = o.TopoDS.Edge(edge);
+  try {
+    return Boolean(o.BRep_Tool.Degenerated(asEdge));
+  } finally {
+    asEdge.delete();
+  }
+}
+
 /** Points of a face off its boundary, up to `most`, spread over it: from a grid of its parameters, or, on a face a grid
  *  misses (the rim of a shell), a little in from the middles of its edges, nearer to them on a rim far narrower than long. */
 function spreadPoints(face: Occ, most: number): Vec3[] {
@@ -7627,12 +7640,15 @@ function spreadPoints(face: Occ, most: number): Vec3[] {
     for (const i of SHELL_GRID) for (const j of SHELL_GRID) if (out.length < most) take(tuple(f.pointOnSurface(i, j)));
     if (out.length) return out;
     for (const e of edges) {
-      if (Boolean(occ().BRep_Tool.Degenerated(occ().TopoDS.Edge(e)))) continue;
+      if (isDegenerated(e)) continue;
       const edge = cast(e as never) as unknown as ReplicadEdge;
       const mid = tuple(edge.pointAt(0.5)), across = unit(cross(tuple(edge.tangentAt(0.5)), faceNormalNear(face, mid)));
       for (const step of [100, 10, 2, 0.2, 0.04]) for (const side of [1, -1]) if (out.length < most) take(add(mid, across, side * step * margin), Math.min(1, step / 2) * margin);
     }
     return out;
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
   } finally {
     freeAfterFailure(...temps);
   }
@@ -7757,7 +7773,8 @@ function attempt(build: (temps: Occ[]) => Shape3D | null): Shape3D | null {
   try {
     return (made = build(temps));
   } catch (e) {
-    if (e instanceof WebAssembly.RuntimeError) throw e;
+    latchTrap(e); // before the free: never on a trapped instance
+    if (trapped) throw e;
     return null;
   } finally {
     const kept = made as unknown;
@@ -7814,6 +7831,8 @@ function shellWays(src: ShellSource, t: number, side: 1 | -1, smooth: boolean, p
     const meet = wallsMeet(src, t);
     for (const past of pasts) {
       const hows = past || (meet && offsets.length > 1) ? offsets.slice(1) : offsets;
+      // An offset too deep for the body has no answer to come back from.
+      if (past && !roomBehind(src, src.walls, t * (1 + past))) continue;
       // The whole body's inset, the open faces' own insets carried straight out: where the closed body has room for one.
       if (roomBehind(src, src.faces.map((_, k) => k), t * (1 + past))) for (const how of hows) way(true, (temps) => {
         const { solid, open } = own(temps);
@@ -7866,6 +7885,9 @@ function roomBehind(src: ShellSource, from: readonly number[], t: number): boole
   const wall = from.length === src.walls.length ? src.wallShape : compoundOf(from.map((k) => src.faces[k]!), temps);
   try {
     return hasRoom(src.triangles(t), from, t, SHELL_TOL * 10, flat ? 0 : 2 * shellMeshTolerance(t, src.size), (q) => pointDistance(wall, q) > t + SHELL_TOL && insideSolids(own, q));
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
   } finally {
     freeAfterFailure(...temps.reverse());
   }
@@ -7886,6 +7908,9 @@ function wallsMeet(src: ShellSource, t: number): boolean {
       if (Math.hypot(...[0, 1, 2].map((n) => Math.max(0, a.low[n]! - b.high[n]!, b.low[n]! - a.high[n]!))) >= 2 * t) return false;
       return facesApart([src.faces[a.k]!], [src.faces[b.k]!], temps) < 2 * t;
     }));
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
   } finally {
     freeAfterFailure(...temps.reverse());
   }
@@ -8039,6 +8064,9 @@ function checkedShell(src: ShellSource, made: Shape3D, t: number, side: 1 | -1, 
     for (const q of solidBehindWalls(src.triangles(t), src.walls, meshed, side, t, t + more, t + more / 2))
       if (insideSolids(own, q) === (side === -1) && wall(q) && insideSolids(solids, q) && !sharp(q)) return null;
     return { shape: made, faces: said };
+  } catch (e) {
+    latchTrap(e); // before the free
+    throw e;
   } finally {
     freeAfterFailure(...temps);
   }
@@ -8083,7 +8111,7 @@ function hasTip(face: Occ): boolean {
   const edges = explore(face, "TopAbs_EDGE");
   const asFace = o.TopoDS.Face(face), adaptor = new o.BRepAdaptor_Surface(asFace, true);
   try {
-    return adaptor.GetType() === o.GeomAbs_SurfaceType.GeomAbs_Cone && edges.some((e) => Boolean(o.BRep_Tool.Degenerated(o.TopoDS.Edge(e))));
+    return adaptor.GetType() === o.GeomAbs_SurfaceType.GeomAbs_Cone && edges.some(isDegenerated);
   } finally {
     freeAll([adaptor, asFace, ...edges]);
   }
