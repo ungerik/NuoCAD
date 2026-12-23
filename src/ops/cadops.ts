@@ -7886,7 +7886,7 @@ export class PilotCadOps implements CadOps {
 
   /** The names of the solids of component `comp`. */
   private solidsOf(comp: string): string[] {
-    return [...this.state.bodies].flatMap(([name, b]) => (b.component === comp && this.replayer.measure(b.body).closed ? [name] : []));
+    return [...this.state.bodies].flatMap(([name, b]) => (b.component === comp && !isMeshBody(b.body) && this.replayer.measure(b.body).closed ? [name] : []));
   }
 
   /** What is wrong with the body a shell hollows: none named without faces, one not in component `comp`, or faces

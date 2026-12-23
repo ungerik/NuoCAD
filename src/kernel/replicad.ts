@@ -2133,6 +2133,22 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  faceNormal(body: Body, index: number, at: Vec3): Vec3 | null {
+    refuseIfTrapped("faceNormal");
+    const shape = brep(body, "faceNormal");
+    try {
+      const faces = shape.faces;
+      try {
+        const face = faces[index];
+        return face ? faceNormalNear(face.wrapped as unknown as Occ, at) : null;
+      } finally {
+        free(...faces);
+      }
+    } catch (e) {
+      throw explain("faceNormal", e, `face ${index}`);
+    }
+  }
+
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null {
     refuseIfTrapped("edgeCurve");
     const shape = brep(body, "edgeCurve");

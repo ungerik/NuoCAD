@@ -678,6 +678,29 @@ describe("a shell's rims as references", () => {
     expectClose(volume(ops), 24000 - 1500 - (36 * 26 * 6 + 6 * 26 * 12 + 21 * 26 * 10));
   });
 
+  it("asks again when a piece is cut in turn, whichever the step that names it", () => {
+    const { ops, base } = boxed();
+    /** A slot across the box from `x` on, `wide`, 10 mm deep: its sketch and its cut. */
+    const slot = (x: number, wide: number) => {
+      const sketch = must(ops.sketch.create({ plane: { origin: [x, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] } }, meta(ops, "across"))).feature!;
+      must(ops.sketch.rectangleTwoPoint({ p0: [0, 10], p1: [30, 20] }, meta(ops, "a slot")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return { sketch, cut: must(ops.solid.extrude({ distance: wide, operation: "cut", targets: ["Box"] }, meta(ops, "cut"))).feature! };
+    };
+    const first = slot(20, 5), second = slot(3, 3);
+    const top = (n: string) => ({ step: first.cut, role: `${base}:top${n}` });
+    // Left of the first slot the second cuts the top again; right of it the piece is whole.
+    expect(refused(shell(ops, { faces: [top("")], thickness: 1 }), "BadParams").what).toMatch(/is in 2 pieces on Box/);
+    const s = must(shell(ops, { faces: [top("#2")], thickness: 1 })).feature!;
+    const right = volume(ops);
+    // The second slot goes over to the right piece.
+    must(ops.amend(second.sketch, { plane: { origin: [27, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] } }, meta(ops, "to the right")));
+    expect(stepOf(ops, s)).toMatchObject({ status: "failed" });
+    expect(stepOf(ops, s).error).toMatch(/is in 2 pieces on Box/);
+    must(ops.amend(second.sketch, { plane: { origin: [3, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] } }, meta(ops, "and back")));
+    expectClose(volume(ops), right);
+  });
+
   it("opens what stands in the place of a boss that is gone, not its twin", () => {
     const ops = newOps();
     box(ops, { p0: [-40, -20], p1: [40, 20], distance: 10 });
@@ -708,6 +731,39 @@ describe("a shell's rims as references", () => {
     expect(conflict.reason).toBe("orphan");
     must(ops.resolve(conflict.conflictKey, { rebind: { step: s, role: "top" } }, meta(ops, "the shell's top")));
     expectClose(must(ops.inspect.measure({ body: "Lid" })).bodies[0]!.measures.bbox!.min[2], 22);
+  });
+
+  it("asks for a round face too, whose wall then grows outward, and offers no face turned over with it", () => {
+    const ops = newOps(), base = extruded(ops, circle(ops, [0, 0], 20), { name: "Box" });
+    const s = must(shell(ops, { body: "Box", thickness: 2 })).feature!;
+    const sheet = must(ops.execute("surface.offset", { faces: [{ step: base, role: "side:c1" }], distance: 1, name: "Sheet" }, meta(ops, "round it"))).feature!;
+    must(ops.amend(s, { direction: "outside" }, meta(ops, "walls outside")));
+    expect(ops.getState().conflicts.find((c) => c.ownerStep === sheet)).toMatchObject({ reason: "orphan", candidates: [] });
+    must(ops.amend(s, { direction: null }, meta(ops, "and back")));
+    expect(stepOf(ops, sheet).status).toBe("ok");
+    expectClose(areaOf(ops, "Sheet"), 2 * Math.PI * 21 * 20);
+  });
+
+  it("finds a sheet's face in the solid it is stitched into, whichever side the sheet faced", () => {
+    // Both caps face the same way as patches, so one of them is turned over in the closed solid, which goes by its name.
+    for (const at of ["bottom", "top"]) {
+      const ops = newOps();
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, "the rim")));
+      must(circle(ops, [0, 0], 10)());
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      must(ops.surface.extrude({ distance: 10, name: "Tube" }, meta(ops, "a tube")));
+      const caps = [["bottom", 0], ["top", 10]].map(([name, z]) => {
+        must(ops.sketch.create({ plane: { origin: [0, 0, z as number], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "a cap")));
+        must(circle(ops, [0, 0], 10)());
+        must(ops.sketch.finish({}, meta(ops, "done")));
+        return [name, must(ops.surface.patch({ profiles: [0], name: String(name) }, meta(ops, "a cap"))).feature!] as const;
+      });
+      must(ops.surface.stitch({ bodies: [at, "Tube", at === "top" ? "bottom" : "top"] }, meta(ops, "closed")));
+      const cap = caps.find(([name]) => name === at)![1];
+      const s = must(shell(ops, { faces: [{ step: cap, role: roles(ops, cap)[0]! }], thickness: 1 })).feature!;
+      expect(stepOf(ops, s).status).toBe("ok");
+      expectClose(ops.getState().bodies[0]!.measures.volume_mm3!, Math.PI * (1000 - 81 * 9), 1e-6);
+    }
   });
 
   it("closes a shell whose body a later step used up", () => {

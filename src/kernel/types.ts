@@ -682,6 +682,9 @@ export interface GeometryKernel {
    *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them.
    *  `within` (mm) instead of that distance. */
   facesAt(body: Body, at: Vec3, within?: number): number[];
+  /** Which way face `index` of `body` faces at the point of it nearest to `at`, out of a solid; null when the body has no
+   *  such face. */
+  faceNormal(body: Body, index: number, at: Vec3): Vec3 | null;
   /** The flat face of `body` that holds `at`, swept along its outward normal from `from` to `to` mm off it (`from` < `to`)
    *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
    *  is a KernelFailure. */

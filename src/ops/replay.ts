@@ -605,6 +605,7 @@ export class Replayer {
       faceSurfaces: cached("surfaces", kernel.faceSurfaces.bind(kernel)),
       faceDescriptors: cached("descriptors", kernel.faceDescriptors.bind(kernel)),
       facesAt: cached("at", kernel.facesAt.bind(kernel)),
+      faceNormal: cached("normal", kernel.faceNormal.bind(kernel)),
     };
     // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
     // the class instance would miss its prototype's methods).
@@ -3271,6 +3272,15 @@ export class Replayer {
     return on.length === 1 ? on : near;
   }
 
+  /** Whether what stands at the point `at` of face `index` of the solid `was` on the solid `now` faces the other way: the
+   *  face is there, but the material on its other side. A sheet has no such side. */
+  private turnedOver(was: Body, index: number, now: Body, at: Vec3): boolean {
+    if (was === now || isMeshBody(was) || isMeshBody(now)) return false;
+    const n = this.reads.faceNormal(was, index, at), there = this.facesHolding(now, at).map((k) => this.reads.faceNormal(now, k, at));
+    if (!n || !there.length || !there.every((m) => m && dot(m, n) < 0)) return false;
+    return this.kernel.openEdges(was) === 0 && this.kernel.openEdges(now) === 0;
+  }
+
   private faceOnBody(step: FoldedStep, folded: Folded, ctx: Ctx, ref: EntityRef, bodyOf: (maker: unknown, name: unknown, what: string) => ResolvedBody | { result: StepResult }): { body: ResolvedBody; index: number } | { result: StepResult } | { retracted: true } {
     const located = this.locateFace(step, ref, folded, ctx);
     if ("retracted" in located || "result" in located) return located;
@@ -3589,10 +3599,7 @@ export class Replayer {
     // Read from the body as it stands: a face a step before this one removed is gone.
     let geometry = this.reads.faceGeometry(now, at);
     // The other side of it, as the inside of walls a shell grew outward from it, is not the face.
-    if (geometry?.plane) {
-      const was = this.reads.faceGeometry(part.body, at)?.plane;
-      if (was && dot(was.normal, geometry.plane.normal) < 0 && this.kernel.openEdges(now) === 0) geometry = null;
-    }
+    if (geometry && this.turnedOver(part.body, info.index - part.faceOffset, now, at)) geometry = null;
     // A flat face a later step built on (an emboss, a boss joined over the point read inside it) is still there with that
     // point covered: the one face of the body as it stands in the same plane, facing the same way, is that face. Two or
     // more there (a groove cut the face in two) stay a conflict.
@@ -3623,7 +3630,10 @@ export class Replayer {
     // The face a step before this one removed (a fillet) is a conflict, as a face whose step is retracted: the step does
     // not build on a face the model no longer has, and a rebind to a face still there, or a retract, answers it.
     if (!geometry) {
-      const still = part.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center));
+      const still = part.topology.faces.filter((f) => {
+        const k = f.index - part.faceOffset, inside = this.reads.faceInside(part.body, k) ?? f.center;
+        return f.index !== info.index && this.reads.faceGeometry(now, inside) && !this.turnedOver(part.body, k, now, inside);
+      });
       return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
     }
     // `at` and `geometry` are in the coordinates of the face's own component (a reader in another one moves them,
@@ -4905,7 +4915,7 @@ export class Replayer {
     const failed = (error: string) => stepFailed(base, error);
     const read = shellOptions(p);
     if (!read.ok) return failed(`${read.pointer.slice(1)} must be ${read.expected}`);
-    const located: { at: Vec3; maker: string; name: string; role: string; on: Topology; what: string; surface: FaceSurface | undefined }[] = [];
+    const located: { at: Vec3; maker: string; name: string; role: string; on: Body; index: number; what: string; surface: FaceSurface | undefined }[] = [];
     for (const ref of read.faces) {
       const face = this.locateFace(step, ref, folded, ctx);
       if ("retracted" in face) {
@@ -4913,7 +4923,7 @@ export class Replayer {
         return stepRetracted(base);
       }
       if ("result" in face) return face;
-      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.topology, what: `face ${face.info.role} of step ${face.ref.step}`, surface: this.reads.faceSurfaces(face.part.body)[face.info.index - face.part.faceOffset] });
+      located.push({ at: face.at, maker: face.part.maker, name: face.part.name, role: face.info.role, on: face.part.body, index: face.info.index - face.part.faceOffset, what: `face ${face.info.role} of step ${face.ref.step}`, surface: this.reads.faceSurfaces(face.part.body)[face.info.index - face.part.faceOffset] });
     }
     const first = located[0];
     const other = located.find((f) => f.maker !== first!.maker);
@@ -4925,25 +4935,28 @@ export class Replayer {
     if (first && first.maker !== body.maker) return failed(`${first.what} is on body ${first.name}, not ${body.name}: the faces must be on one body`);
     if (body.component !== (ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT)) return failed(`body ${body.name} belongs to another component; cross-component references wait for step A2`);
     const topology = ctx.topologyOf.get(body.body) ?? this.kernel.topology(body.body), prefix = `${body.maker}:`;
-    /** A role without the maker's id before it; without the number of a piece too. */
-    const plain = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role), line = (role: string) => plain(role).replace(/#\d+$/, "");
-    const pieces = (on: Topology, role: string) => on.faces.filter((x) => line(x.role) === line(role));
+    /** A role without the maker's id before it and without the numbers of its pieces. */
+    const line = (role: string) => (role.startsWith(prefix) ? role.slice(prefix.length) : role).replace(/(#\d+)+$/, "");
     const open: number[] = [];
     for (const f of located) {
-      let k = this.facesHolding(body.body, f.at);
+      let k = f.on === body.body ? [f.index] : this.facesHolding(body.body, f.at);
       // A hole made since may have its edge just there: of the faces that meet at it, the one in the picked face's plane.
       const { surface } = f;
       if (k.length > 1 && surface?.kind === "plane") {
         const now = this.reads.faceSurfaces(body.body);
         k = k.filter((i) => { const x = now[i]; return x?.kind === "plane" && dot(x.normal, surface.normal) > 1 - 1e-9; });
       }
-      const were = pieces(f.on, f.role), are = pieces(topology, f.role);
-      // Cut apart since, the face is no longer one to open, and which piece is meant is not for its middle to say.
-      if (were.length === 1 && are.length > 1) return failed(`${f.what} is in ${are.length} pieces on ${body.name}: name those to open as step ${body.step} does (${are.map((x) => x.role).join(", ")})`);
-      // What a later step put just there, as a post level with the face round it, is another face: the one of its name stays.
-      if (k.length === 1 && were.length === are.length && line(topology.faces.find((x) => x.index === k[0])?.role ?? f.role) !== line(f.role)) {
-        const named = are.find((x) => plain(x.role) === plain(f.role));
-        if (named) k = [named.index];
+      // What is left of the face: those of its name that lie on it, or it on them where it grew. Cut apart since, it is no
+      // longer one to open, and its middle does not say which piece is meant. What a later step put just there instead, as
+      // a post level with the face round it, is another face.
+      if (f.on !== body.body) {
+        const left = topology.faces.filter((x) => {
+          if (line(x.role) !== line(f.role)) return false;
+          const inside = k.length === 1 && k[0] === x.index ? null : this.reads.faceInside(body.body, x.index);
+          return !inside || this.reads.facesAt(f.on, inside, 1e-5).includes(f.index);
+        });
+        if (left.length > 1) return failed(`${f.what} is in ${left.length} pieces on ${body.name}: name those to open as step ${body.step} does (${left.map((x) => x.role).join(", ")})`);
+        if (left.length === 1) k = [left[0]!.index];
       }
       if (k.length !== 1) return failed(`${f.what} is not one face of ${body.name} as it stands`);
       if (!open.includes(k[0]!)) open.push(k[0]!);
