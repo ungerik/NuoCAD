@@ -95,7 +95,7 @@ export class HeadlessView {
       return { lit: 0, missing: [], shownIn: SHOWN_IN };
     }
     const { kept, lit, missing } = lightRefs(refs, this.scene(snapshot));
-    this.marks = { refs: kept, note, ...(snapshot.design !== undefined ? { design: snapshot.design } : {}) };
+    this.marks = { refs: kept, note, ...(snapshot.design !== undefined ? { design: snapshot.design } : {}), ...(snapshot.built ? { built: snapshot.built } : {}) };
     return { lit, missing, shownIn: SHOWN_IN };
   }
 

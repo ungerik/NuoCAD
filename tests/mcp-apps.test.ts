@@ -24,7 +24,7 @@ import { recordCalls } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import type { Snapshot } from "../src/runtime/protocol.js";
 import { headlessViewEndpoint } from "../src/view/headless.js";
-import type { Built } from "../src/view/names.js";
+import type { Built, BuiltBody } from "../src/view/names.js";
 import { resolveRef } from "../src/view/refs.js";
 import { sceneOfSnapshot } from "../src/view/scene.js";
 import { sceneAnswer, sceneKey, scenePayload } from "../src/view/scenePayload.js";
@@ -256,6 +256,27 @@ describe("the live 3D view's tools", () => {
     expect(b.scene).not.toBeNull();
   });
 
+  it("looks up what is lit once for each state of the design, not on every poll", async () => {
+    const { ctx } = served();
+    const scene = async () => {
+      const r = await ctx.request({ kind: "snapshot" });
+      if (r.kind !== "snapshot") throw new Error(r.kind);
+      return sceneOfSnapshot(r.snapshot);
+    };
+    const s = await scene(), body = s.snapshot!.bodies[0]!.name;
+    let reads = 0;
+    const marks = { get refs() { return (reads++, [body]); }, note: "here" };
+    const first = sceneAnswer(s, marks, null, "headless"), once = reads;
+    expect(first.marks).toMatchObject({ note: "here", found: [{ kind: "body", body }] });
+    expect(sceneAnswer(await scene(), marks, first.key, "headless")).toEqual({ ...first, scene: null });
+    expect(reads).toBe(once);
+    await ctx.state(); // the revision the change is decided on
+    const r = await ctx.execute("sketch.create", { plane: "XY" }, ctx.meta("a change for the test"));
+    expect(r.ok ? null : r.error).toBeNull();
+    expect(sceneAnswer(await scene(), marks, first.key, "headless").marks).toEqual(first.marks);
+    expect(reads).toBeGreaterThan(once);
+  });
+
   it("design_scene keeps the finished sketches while another is open, as the viewport does", async () => {
     const { call, ctx } = served();
     const guide = ((await call(SCENE_TOOL, {})).structured as SceneAnswer).scene!.sketches[0]!;
@@ -369,9 +390,19 @@ describe("the live 3D view's tools", () => {
     expect(JSON.stringify(scene).length).toBeLessThan(4_000_000);
     // The newest keep theirs, so a ref of theirs is followed. One of an older step is not: a step on its way may have cut it.
     expect(scene.built["cut79"]).toEqual([{ maker, from: [{ step: "cut78", maker }], was }]);
-    expect(scene.built["cut0"]).toEqual([{ maker, from: [], unsure: true }]);
+    expect(scene.built["cut0"]).toEqual([{ maker, from: [], unsure: expect.any(String) as string }]);
     expect(resolveInScene({ step: "cut78", role: "top" }, scene)).toEqual(resolveInScene(top, scene));
     expect(resolveInScene({ step: "cut0", role: "top" }, scene)).toEqual([]);
+    // A pick on the body as it stands is kept while those steps give the names they gave. When an edit has one of them give
+    // others, the names of all after it may mean other pieces.
+    const index = whole.bodies[0]!.faces.findIndex((f) => f.ref?.role === "top"), pick = { kind: "face", body: whole.bodies[0]!.name, index, label: whole.bodies[0]!.faces[index]!.label, ref: top } as const;
+    const next = (first: BuiltBody["was"]): ScenePayload => {
+      const after = scenePayload({ ...heavy, snapshot: { ...heavy.snapshot, built: { ...heavy.snapshot.built, cut0: [{ maker, from: [], ...(first ? { was: first } : {}) }] } } }, 4_000_000);
+      // Of a new mesh: on the same one a pick stays where it is.
+      return { ...after, meshes: Object.fromEntries(Object.entries(after.meshes).map(([id, m]) => [id, { ...m, positions: `${m.positions}AAAA` }])) };
+    };
+    expect(repick(pick, scene, next(was))).toEqual([pick]);
+    expect(repick(pick, scene, next({ ...was, [`${maker}:side:l1#2`]: `${maker}:side:l2` }))).toEqual([]);
   });
 
   it("has another key when another body is hidden, whatever characters tell their names apart", async () => {

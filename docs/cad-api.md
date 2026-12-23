@@ -384,10 +384,13 @@ upstream at `b01cd951`):
   `src/mcp/view.ts`; the scene in `src/view/scenePayload.ts`, the page in `src/mcp/app/viewer/`.
 - A ref given to `view.fit`, `view.highlight` or `show_design` may be older than the last change of its body: it finds the
   same face, edge or corner as it is named now, every piece of a face since split, and nothing where the entity is gone
-  or not certain, or where the step never gave that name (`src/view/names.ts`). A body or a construction plane that `view.highlight` lit by its name stays lit
+  or not certain, or where the step never gave that name (`src/view/names.ts`). Of a step that changed several bodies it
+  may find one on each. What is lit keeps the meaning it had when it was lit, also when an earlier step is edited or
+  deleted, and goes dark where nothing says any more which piece of a face it was. A body or a construction plane that `view.highlight` lit by its name stays lit
   through a rename (`src/view/refs.ts` `heldRefs`). What is lit shows only in the design it was lit in
   (`Snapshot.design`), as another may have the same step ids. `view.highlight` answers `Busy` (call again) when the open
-  tab does not show the caller's last change within 3 s, and when it plays a replay whose current step has none of the refs.
+  tab does not show the caller's last change within 3 s, when a newer `view.highlight` came or the app opened another design
+  while it waited for that, and when the tab plays a replay whose current step has none of the refs.
   With some of them there, it lights those and answers `replaying: true`: `missing` then speaks of the replay's step, not of
   the design.
 

@@ -316,6 +316,23 @@ describe("pointing in the tab", () => {
     }
   });
 
+  it("lights nothing late: not after a newer call, nor in another design opened while it waited", async () => {
+    setUp();
+    const at = (revision: number, design: string) => useStore.setState({ snapshot: { ...snapshot, state: { ...snapshot.state, revision }, design } as never });
+    const e = tabViewEndpoint();
+    at(3, "a");
+    const late = expect(e.highlight(["Plate"], "old", 4)).rejects.toMatchObject({ code: "Busy", message: expect.stringMatching(/newer view.highlight/) as string });
+    expect(await e.highlight(null, null, 4)).toEqual({ lit: 0, missing: [] });
+    at(4, "a");
+    await late;
+    expect(useAgentMarks.getState().marks).toBeNull();
+    const elsewhere = expect(e.highlight(["Plate"], "of a", 5)).rejects.toMatchObject({ code: "Busy", message: expect.stringMatching(/another design/) as string });
+    at(5, "b");
+    await elsewhere;
+    expect(useAgentMarks.getState().marks).toBeNull();
+    expect(await e.highlight(["Plate"], "of b", 5)).toEqual({ lit: 1, missing: [] });
+  });
+
   it("lights nothing in another design, whose steps may have the same ids", async () => {
     setUp();
     const e = tabViewEndpoint();

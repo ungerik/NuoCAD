@@ -4,7 +4,7 @@
 // Shared by the server side (src/view/scenePayload.ts builds it) and the viewer (which decodes it); no DOM, no SDK.
 
 import type { Vec3 } from "../../kernel/types.js";
-import { followFrom, followRef, type Built } from "../../view/names.js";
+import { followFrom, followRef, makersAt, sure, type Built } from "../../view/names.js";
 
 /** A stable reference as the commands take it: `{step, role}` (or `{step, index}`), null where the step names none. */
 export type SceneRef = { readonly step: string; readonly role?: string; readonly index?: number } | null;
@@ -142,7 +142,8 @@ export function repickAll(picks: readonly Picked[], before: ScenePayload, after:
 
 /** The pick `p`, made on the design `before`, in the same design `after` a change, with its index, label and ref as they
  *  are there: none when nothing there is it, and every piece of a face that a change cut apart, as a highlight has it,
- *  since nothing says which of them the user meant. A change numbers a body's faces anew, so the old index may name
+ *  since nothing says which of them the user meant. None either when an earlier step was edited and nothing says which piece
+ *  of a face it was (names.ts `sure`). A change numbers a body's faces anew, so the old index may name
  *  another face now: the entity is followed by its name, on whichever body took it in and back through an undo
  *  (names.ts). A body is known by the step that made it, whatever it is called, and a sketch's curve by the step that drew
  *  it, as an undo frees its id for another. */
@@ -165,8 +166,8 @@ export function repick(p: Picked, before: ScenePayload, after: ScenePayload): Pi
   };
   if (was && now && sameMesh(was, now)) return at(now, p.index);
   // An index is a place in the old numbers: only a role names the entity on another mesh.
-  const is = was && ref?.role !== undefined ? followFrom(was, ref, before.built, after.bodies, after.built) : null;
-  return is ? after.bodies.filter((b) => b.placement === undefined).flatMap((b) => list(b).flatMap((e, index) => (e.ref !== null && is(b, e.ref) ? at(b, index) : []))) : [];
+  const f = was && ref?.role !== undefined ? followFrom(was, ref, before.built, after.bodies, after.built) : null;
+  return f ? sure(f, after.bodies.filter((b) => b.placement === undefined).flatMap((b) => list(b).flatMap((e, index) => (e.ref !== null && f.is(b, e.ref) ? at(b, index) : [])))) : [];
 }
 
 /** What `ref` (as view.fit takes it) names in the scene: refs.ts resolveRef on the scene's own data, so it finds what the
@@ -192,10 +193,12 @@ export function resolveInScene(ref: unknown, s: ScenePayload): SceneFound[] {
   if (ref["role"] === "plane") return s.planes.filter((p) => p.id === ref["step"]).map((p) => ({ kind: "cplane" as const, step: p.id }));
   const scan = (bodies: readonly SceneBody[], is: (r: NonNullable<SceneRef>, b: SceneBody) => boolean): SceneFound[] =>
     bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices]] as const).flatMap(([kind, list]) => list.flatMap((e, index) => (e.ref !== null && is(e.ref, b) ? [{ kind, body: b.name, index }] : []))));
-  const exact = scan(s.bodies, (r) => r.step === ref["step"] && (ref["role"] !== undefined ? r.role === ref["role"] : ref["index"] !== undefined && r.index === ref["index"]));
-  if (exact.length || typeof ref["role"] !== "string") return exact;
-  const is = followRef({ step: ref["step"], role: ref["role"] }, s.bodies, s.built);
-  return is ? scan(s.bodies, (r, b) => is(b, r)) : [];
+  const same = (r: NonNullable<SceneRef>) => r.step === ref["step"] && (ref["role"] !== undefined ? r.role === ref["role"] : ref["index"] !== undefined && r.index === ref["index"]);
+  const exact = scan(s.bodies, same);
+  // Of a step that changed several bodies, the reference may be of any: each is looked for.
+  if ((exact.length && makersAt(ref["step"], s.built).length <= 1) || typeof ref["role"] !== "string") return exact;
+  const f = followRef({ step: ref["step"], role: ref["role"] }, s.bodies, s.built);
+  return f ? sure(f, scan(s.bodies, (r, b) => same(r) || f.is(b, r))) : exact;
 }
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

@@ -4,7 +4,7 @@
 // neighbour, a copy's face or another body's.
 
 import { describe, expect, it } from "vitest";
-import { resolveInScene } from "../src/mcp/app/scene.js";
+import { repickAll, resolveInScene, type Picked } from "../src/mcp/app/scene.js";
 import { toolContext } from "../src/mcp/context.js";
 import type { OpCall, Snapshot } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
@@ -339,6 +339,73 @@ describe("a face cut into pieces", () => {
     expect(await xs(d, first)).toHaveLength(2);
   });
 
+  /** A highlight of `ref` and a pick of its face, both made now: the x of the centres of what each is on whenever asked. */
+  const hold = async (d: Awaited<ReturnType<typeof plate>>, ref: Ref) => {
+    const s = await d.snap(), v = sceneOfSnapshot(s), { kept } = lightRefs([ref], v);
+    let scene = scenePayload(v);
+    let picks: Picked[] = resolveInScene(ref, scene).flatMap((f) => (f.kind === "face" ? [{ kind: f.kind, body: f.body, index: f.index, label: "", ref }] : []));
+    return async () => {
+      const t = await d.snap(), now = sceneOfSnapshot(t), after = scenePayload(now);
+      picks = repickAll(picks, scene, after);
+      scene = after;
+      const lit = kept.flatMap((r) => resolveRef(r, now, s.built)).flatMap((f) => (f.kind === "face" ? [f] : []));
+      return [lit, picks.flatMap((p) => (p.kind === "face" ? [p] : []))].map((list) => list.map((f) => Math.round(t.meshes[t.bodies.find((b) => b.name === f.body)!.meshId]!.faces[f.index]!.center[0] * 10) / 10));
+    };
+  };
+
+  it("does not become another piece when an earlier cut is taken back or no longer reaches it", async () => {
+    const d = await plate();
+    const first = await slot(d, 15, 20);
+    await slot(d, 26, 30);
+    const middle = (await pieces(d))[1]!;
+    // The middle is part of the piece on the left then, whose name says no more than that the whole top was cut.
+    const taken = await hold(d, middle);
+    expect(await taken()).toEqual([[23], [23]]);
+    await d.mutate({ op: "retract", stepId: first });
+    expect(await taken()).toEqual([[], []]);
+    // The cut back again, what was lit is where it was.
+    await d.mutate({ op: "undo" });
+    expect((await taken())[0]).toEqual([23]);
+    const shallow = await hold(d, middle);
+    await d.mutate({ op: "amend", stepId: first, params: { distance: 3 } });
+    expect(await shallow()).toEqual([[], []]);
+  });
+
+  it("does not become another piece of a wall its own step made in pieces, when an earlier cut is taken back", async () => {
+    const d = await plate();
+    const first = await slot(d, 10, 14);
+    await slot(d, 26, 30);
+    // A slot along the plate, less deep than the two it crosses, so each of its walls is in three pieces from the start.
+    await d.run("sketch.create", { plane: { origin: [0, 0, 8], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
+    await d.run("sketch.rectangle.two_point", { p0: [-5, 13], p1: [45, 16] });
+    await d.run("sketch.finish", {});
+    await d.run("solid.extrude", { distance: 20, operation: "cut" });
+    const wall = async () => {
+      const s = await d.snap(), mesh = s.meshes[s.bodies[0]!.meshId]!;
+      return s.bodies[0]!.faces.map((f, i) => ({ ref: f.ref as Ref, at: mesh.faces[i]!.center })).filter((f) => Math.abs(f.at[1] - 13) < 1e-6).sort((a, b) => a.at[0] - b.at[0]);
+    };
+    const all = await wall();
+    expect(all.map((f) => Math.round(f.at[0]))).toEqual([5, 20, 35]);
+    const taken = await Promise.all(all.map((f) => hold(d, f.ref)));
+    await d.mutate({ op: "retract", stepId: first });
+    expect((await wall()).map((f) => Math.round(f.at[0]))).toEqual([13, 35]);
+    // Two pieces are left, and no name says which of them each of the three is part of.
+    for (const t of taken) expect(await t()).toEqual([[], []]);
+    await d.mutate({ op: "undo" });
+    expect((await Promise.all(taken.map((t) => t()))).map(([lit]) => lit)).toEqual([[5], [20], [35]]);
+  });
+
+  it("is the one face again when an earlier cut is taken back, and stays through an edit that cuts as before", async () => {
+    const d = await plate();
+    const cut = await slot(d, 15, 20);
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "bottom|side:l1" }], distance: 2 });
+    const right = await hold(d, (await pieces(d))[1]!);
+    await d.mutate({ op: "amend", stepId: cut, params: { distance: 25 } });
+    expect(await right()).toEqual([[30], [30]]);
+    await d.mutate({ op: "retract", stepId: cut });
+    expect(await right()).toEqual([[20], [20]]);
+  });
+
   it("has its edges found with it", async () => {
     const d = await plate();
     const edge = { step: d.step, role: "side:l1|top" };
@@ -371,6 +438,23 @@ describe("a reference that names a step or a body", () => {
     expect(await d.face(onPlate)).toEqual(["Plate", 65, 15, 30]);
     // The kept tool's own face is the tool's.
     expect(await d.face({ step: pin, role: "top" })).toEqual(["Pin", 15, 15, 30]);
+  });
+
+  it("stays on its body when the step is edited to change another too", async () => {
+    const d = await plate();
+    await d.box([60, 10], [70, 20], { distance: 12, name: "Pin" });
+    const move = await d.run("solid.move", { bodies: ["Plate"], translate: [0, 0, 5] });
+    const top = { step: move, role: "top" };
+    const { built } = await d.snap();
+    await d.mutate({ op: "amend", stepId: move, params: { bodies: ["Plate", "Pin"] } });
+    const on = async (before?: Snapshot["built"]) => resolveRef(top, sceneOfSnapshot(await d.snap()), before).map((f) => ("body" in f ? f.body : f.kind));
+    expect(await on(built)).toEqual(["Plate"]);
+    // Given now, it may be of either.
+    expect(await on()).toEqual(["Plate", "Pin"]);
+    await d.run("solid.chamfer", { edges: [{ step: d.step, role: "bottom|side:l1" }], distance: 2 });
+    expect(await on(built)).toEqual(["Plate"]);
+    expect(await on()).toEqual(["Plate", "Pin"]);
+    expect(await d.find(top)).toHaveLength(2);
   });
 
   it("names nothing when the design knows no such step, or the step gave no such role", async () => {

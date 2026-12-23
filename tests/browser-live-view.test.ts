@@ -396,6 +396,34 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(await says()).toBe("Not saved");
   });
 
+  it("picks nothing while the open app plays a replay, and has the user's pick again after it", async () => {
+    const v = await open({ view: "top" }, { readable: true });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(async () => (await picked(v.page))?.items).toMatchObject([{ kind: "face", body: "Plate" }]);
+    const mine = await picked(v.page);
+    // An earlier step of the same design, as a replay shows it: another body in the plate's place. The agent works on the
+    // design as it is, where the ref of what the replay shows may name something else.
+    const earlier = designIn(new CadRuntime(kernel, solver));
+    await run(earlier, ...box("Blank", [0, 0], [40, 30], 5));
+    const { design } = await v.snapshot();
+    const shown = { ...sceneAnswer(sceneOfSnapshot({ ...(await earlier.snapshot()), design: design! }), null, null, "tab"), replaying: true };
+    const at = v.tools.findIndex((t) => t.name === SCENE_TOOL), tool = v.tools[at]!;
+    v.tools[at] = { ...tool, handler: async (args, ctx) => ({ ...(await tool.handler(args, ctx)), structured: { ...shown, scene: args["since"] === shown.key ? null : shown.scene } }) };
+    const live = () => v.inView<string>(`document.querySelector("#live").textContent`);
+    await expect.poll(live, { timeout: 5000 }).toContain("a replay: picking is off");
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await v.drawn();
+    expect(await picked(v.page)).toEqual(mine);
+    v.tools[at] = tool;
+    await expect.poll(live, { timeout: 5000 }).not.toContain("replay");
+    expect(await picked(v.page)).toEqual(mine);
+    expect(await v.inView<string>(`document.querySelector("#sel span").textContent`)).toMatch(/^Plate · face \d+ · sent to the agent$/);
+    // A click beside the design clears it as ever.
+    await v.page.click(2, HEIGHT / 2);
+    await expect.poll(async () => picked(v.page)).toBeNull();
+  });
+
   it("frames a design opened in place of the one it showed", async () => {
     const v = await open({ view: "top" });
     await v.drawn();

@@ -81,6 +81,9 @@ class ViewerApp {
   /** The last scene that held something, which the camera was framed on; null until there is one. */
   private framed: ScenePayload | null = null;
   private picks: Picked[] = [];
+  /** The scene the picks are of: the last one that no replay showed. */
+  private pickedIn: ScenePayload | null = null;
+  private replaying = false;
   /** Whether the client may hold picks for the model, and how often it was told of them: an answer to an older one says
    *  nothing any more. */
   private held = false;
@@ -247,7 +250,6 @@ class ViewerApp {
       else if (this.lost && a.revision !== this.lost.at) this.lost = null;
     }
     if (a.scene) {
-      const before = this.scene;
       this.key = a.key;
       this.scene = a.scene;
       // Another design in this one's place may lie anywhere: it is framed anew, also when it was empty at first.
@@ -255,19 +257,20 @@ class ViewerApp {
       this.view.load(a.scene, framed === null || (a.scene.bounds !== null && framed.design !== a.scene.design));
       if (framed === null) this.frameInput();
       if (a.scene.bounds) this.framed = a.scene;
-      // The picks follow their refs into the new design; one that names nothing there goes, and the model is told.
-      const picks = before ? repickAll(this.picks, before, a.scene) : this.picks;
-      if (JSON.stringify(picks) !== JSON.stringify(this.picks)) this.select(picks);
-      else this.view.setSelection(picks);
       this.renderBodies();
       const shows = a.scene.bodies.length || a.scene.sketches.length || a.scene.planes.some((p) => !p.hidden);
       this.message(shows ? null : a.scene.omitted ? "The design is too large to show here: ask for a screenshot of it." : "The design is empty: nothing to show yet.");
+    }
+    const replaying = a.replaying === true;
+    if (a.scene || replaying !== this.replaying) {
+      this.replaying = replaying;
+      this.followPicks();
     }
     this.view.setMarks(a.marks);
     this.note.textContent = a.marks?.note ?? "";
     const omitted = this.scene?.omitted ?? [];
     const left = omitted.length ? ` · too large to show here: ${omitted.slice(0, 3).join(", ")}${omitted.length > 3 ? ", …" : ""}` : "";
-    this.live.textContent = `Live · revision ${a.revision}${a.where === "tab" ? " · the open NuoCAD app" : ""}${left}`;
+    this.live.textContent = `Live · revision ${a.revision}${a.where === "tab" ? " · the open NuoCAD app" : ""}${replaying ? " · a replay: picking is off" : ""}${left}`;
     this.unsaved.classList.toggle("on", this.lost !== null || a.unsaved === true);
     this.unsaved.textContent = this.lost ? `Changes lost: revision ${this.lost.from} was not saved` : "Not saved";
     this.unsaved.title = this.lost
@@ -275,6 +278,18 @@ class ViewerApp {
       : a.where === "tab"
         ? "The design has changes its file does not hold: save it in NuoCAD."
         : "The design has changes no file holds: they are gone when the agent's session ends, unless it saves them first.";
+  }
+
+  /** The picks follow their refs into the design as it is now; one that names nothing there goes, and the model is told.
+   *  A replay shows earlier steps or another file, and a ref of those may name something else in the design the agent works
+   *  on: until it ends the picks stay as they are, unlit, and no new one is made. */
+  private followPicks(): void {
+    if (this.replaying) return this.view?.setSelection([]);
+    const before = this.pickedIn, now = this.scene;
+    this.pickedIn = now;
+    const picks = before && now ? repickAll(this.picks, before, now) : this.picks;
+    if (JSON.stringify(picks) !== JSON.stringify(this.picks)) this.select(picks);
+    else this.view?.setSelection(picks);
   }
 
   /** The view and refs show_design was called with. */
@@ -324,6 +339,7 @@ class ViewerApp {
     this.canvas.addEventListener("pointerup", (e) => {
       if (e.button !== 0 || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || !this.view) return;
       down = null;
+      if (this.replaying) return;
       const r = this.canvas.getBoundingClientRect();
       const p = this.view.pick(e.clientX - r.left, e.clientY - r.top, e.altKey);
       const add = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -393,7 +409,7 @@ const refText = (r: { step: string; role?: string; index?: number } | null) => (
 /** The text the host passes to the model with the user's next message (as view.ts selectionBlock writes the app's). */
 function contextText(picks: readonly Picked[]): string {
   const heads: Record<string, string> = { body: "Bodies", face: "Faces", edge: "Edges", vertex: "Corners", sketch_curve: "Sketch curves" };
-  const lines = [`[Picked by the user in NuoCAD's 3D view in the chat: ${picks.length} item(s). A ref goes on naming its face, edge or corner when the model is edited, though the edited model may give it a newer one; the app's own selection is not changed.]`];
+  const lines = [`[Picked by the user in NuoCAD's 3D view in the chat: ${picks.length} item(s). A ref goes on naming its face, edge or corner through the steps added after it, though the view gives it a newer one then; the app's own selection is not changed.]`];
   for (const kind of Object.keys(heads)) {
     const of = picks.filter((p) => p.kind === kind);
     if (!of.length) continue;

@@ -34,6 +34,8 @@ async function caughtUp(revision: number | undefined): Promise<boolean> {
 
 export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
   const cameras = o.cameras ?? new AgentCameras(() => camera.get());
+  /** The view.highlight calls so far: one that waited for the app gives way to a newer. */
+  let highlights = 0;
   return {
     async move(r: MoveRequest): Promise<MoveAnswer> {
       await caughtUp(r.revision);
@@ -96,17 +98,22 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
     },
 
     async highlight(refs: readonly unknown[] | null, note: string | null, revision?: number): Promise<HighlightAnswer> {
+      const call = ++highlights;
       if (refs === null) {
         setAgentMarks(null);
         return { lit: 0, missing: [] };
       }
       // A replay shows earlier revisions (or another file's) until it ends: the refs are looked up in the step it shows. A
       // tab that is only behind would call what the last change made missing.
-      if (!(await caughtUp(revision)) && !useStore.getState().replay) throw new ViewRefused("Busy", `the app did not show revision ${revision}, your last change, within ${WAIT_MS / 1000} s`, "call again in a moment");
+      const design = useStore.getState().snapshot?.design;
+      const there = await caughtUp(revision);
+      if (call !== highlights) throw new ViewRefused("Busy", "a newer view.highlight call came while this one waited for the app to show your last change", "call again if its refs are still to be lit");
+      if (design !== undefined && useStore.getState().snapshot?.design !== design) throw new ViewRefused("Busy", "the app opened another design while the call waited for it to show your last change", "read the design again, then call again");
+      if (!there && !useStore.getState().replay) throw new ViewRefused("Busy", `the app did not show revision ${revision}, your last change, within ${WAIT_MS / 1000} s`, "call again in a moment");
       const s = useStore.getState();
       if (s.replay && !refs.some((r) => resolveRef(r, s).length)) throw new ViewRefused("Busy", "the app plays a replay, and none of the refs names anything in the step it shows", "call again when the replay has ended");
       const { kept, lit, missing } = lightRefs(refs, s);
-      setAgentMarks({ refs: kept, note, ...(s.snapshot?.design !== undefined ? { design: s.snapshot.design } : {}) });
+      setAgentMarks({ refs: kept, note, ...(s.snapshot?.design !== undefined ? { design: s.snapshot.design } : {}), ...(s.snapshot?.built ? { built: s.snapshot.built } : {}) });
       return { lit, missing, ...(s.replay ? { replaying: true as const } : {}) };
     },
 

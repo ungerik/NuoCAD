@@ -766,8 +766,8 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   revision, meshes and looks, the bodies' measures, the sketches' planes, points and curves, what is hidden, the open sketch); and the marks, resolved with `resolveRef` as the app
   resolves them. A `ViewEndpoint.scene(since, revision)` answers it: the tab's from its store and `useAgentMarks`
   (`src/ui/agent/view.ts`), a headless runtime's from its snapshot (`src/view/headless.ts`).
-- **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again at each answer, so
-  they follow the design, next) and the reply says they show in the live view only. This departs from V4's "no one is
+- **Highlights without a tab**: `HeadlessView` keeps the refs `view.highlight` lit (resolved again whenever the scene's
+  key changes, so they follow the design, next) and the reply says they show in the live view only. This departs from V4's "no one is
   looking: nothing to light": with V11 someone may be.
 - **An older ref finds its entity** (`src/view/names.ts`; the app's marks and `view.fit` too). A face's ref names its
   body's latest step, so a chamfer made `{extrude, top}` `{chamfer, top}`, and a face lit before it went dark (found in the
@@ -783,6 +783,17 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   131 designs in `tests/sessions/`, on 2026-12-23: 18,722 faces both found, each the same one. Compared with the geometry
   through random slots, pockets, bosses, chamfers, moves and undos the same day: about 50,000 lookups of faces in 66 designs,
   every one the pieces of its face.
+- **Edits of earlier steps.** Deleting or editing a step makes the steps after it number the pieces of a cut face anew, so
+  `top#2` may be another piece than before. A highlight and a pick therefore keep what the steps had built when they were
+  made (`Snapshot.built` of then), and each step's record of then is compared with the one of now (`names.ts` `stands`).
+  Where they differ, the name is followed back to the last step that is as it was, and forward from there. A piece followed
+  back to its whole face is found when that is in one piece now, and nothing is when it is in several, as no name says which
+  of them it is. For this the record names the whole of what a step itself makes in pieces too, as a slot's wall across an
+  earlier slot. A highlight or pick also stays on the bodies its step had changed when that step is edited to change others.
+  A ref an agent sends later has no record of then, and means what its step names now. With earlier steps edited and deleted
+  at random as well (311 designs, 184,000 lookups of faces), none was found as another face.
+- **A `view.highlight` that waited gives way** (`src/ui/agent/view.ts`): it waits up to 3 s for the app to show the caller's
+  last change, and when a newer call came meanwhile, or the app opened another design, it lights nothing and answers `Busy`.
 - **A body or a plane lit by its name is held by its step** (`src/view/refs.ts` `heldRefs`). An agent names a body by its
   name, which a rename changes and another body may take, so `view.highlight` keeps the step that made the body
   (`BodyView.maker`, the engine's own identity of a body) and a construction plane's step. The body stays lit through a
@@ -803,12 +814,15 @@ it in the selection colour (⇧ adds) and sends it to the model, with its ref, f
   10,485,760): the largest are left out and named (`ScenePayload.omitted`), in the view and in `show_design`'s reply; the
   used-up sketches go first. Without that the answer never arrived, and the open app encoded the whole scene again every few
   seconds. Each body and sketch is measured as it is sent, its refs and labels too. `built` takes at most a quarter (the
-  last of 40 slots across a plate adds 2,600 characters): past that the names that the older steps' pieces had are left out
-  (`BuiltBody.unsure`), and the view follows no ref through those.
+  last of 40 slots across a plate adds 2,600 characters): past that the names that the older steps' pieces had are left out,
+  with a digest in their place (`BuiltBody.unsure`) that tells when an edit changed them, and the view follows no ref
+  through those.
 - **A pick follows its entity** (`src/mcp/app/scene.ts` `repick`). A change numbers a body's faces anew, so after each
   change the view finds a pick by its ref, as a highlight is found (on the body that took it in, and back again after an
   undo), and a body by the step that made it, and tells the model its new ref. A face that a cut splits is every piece of it,
-  as a highlight is: nothing says which one the user meant. When the cut is undone, the pieces are the one face again: a ref
+  as a highlight is: nothing says which one the user meant. While the open app plays a replay, picking is off: a ref of an
+  earlier step or another file may name something else in the design the agent works on. The user's picks are back, followed,
+  when the replay ends. When the cut is undone, the pieces are the one face again: a ref
   of an undone step is followed back to what the entity was before it. A sketch's curve is held with the step that drew it
   (`SceneSketch.curves[].by`), as an undo gives its id to the next curve. A pick that names nothing any more goes. The model gets a ref
   as a command takes it (`commandRef`): the role, or the number where there is no role, never both. When the client does

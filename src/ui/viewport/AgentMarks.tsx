@@ -25,7 +25,7 @@ function useMarked(): { found: Found[]; note: string | null } {
   return useMemo(() => {
     const s = useStore.getState();
     if (!marks || !litHere(marks, s)) return { found: [], note: null };
-    return { found: marks.refs.flatMap((r) => resolveRef(r, s)), note: marks.note };
+    return { found: marks.refs.flatMap((r) => resolveRef(r, s, marks.built)), note: marks.note };
     // The snapshot and meshes decide what the refs name.
   }, [marks, snapshot, meshes]);
 }

@@ -5,7 +5,9 @@
 // through those that were undone. It compares names in full: the role with the step that made its body in front of each
 // part, which is how a boolean writes it (replay.ts qualified). A step keeps the full name of what it keeps, except where
 // it cuts something into pieces, which the kernel numbers (`top`, `top#2`): the runtime notes what those were before it
-// (`was`, from FaceInfo.of), so a piece is told from the others whatever moves or is cut after.
+// (`was`, from FaceInfo.of), so a piece is told from the others whatever moves or is cut after. When an earlier step is
+// edited or deleted, the steps after it may number the pieces another way: a view that kept what the steps built before
+// (`before`) follows what it meant from the last step that is as it was.
 // Shared by the app's marks, view.fit and view.highlight (refs.ts) and the live 3D view in the chat
 // (src/mcp/app/scene.ts).
 
@@ -24,11 +26,13 @@ export interface BuiltBody {
   /** What it was built from: the body before the step, and each body the step took in (a tool that a join or a cut used
    *  up; one it kept goes on by itself). Empty for a new body. */
   readonly from: readonly BodyStep[];
-  /** The full names the step gave to what had another before it, each with that one: the pieces of what it cut apart.
-   *  Null where nothing says what it was. Every other name is as it was, or new. */
+  /** The full names the step gave to what had another before it, each with that one: the pieces of what it cut apart. Those
+   *  of a face that is new at the step, as of a slot's wall across an earlier slot, with the name of the whole. Null where
+   *  nothing says what it was. Every other name is as it was, or new. */
   readonly was?: Readonly<Record<string, string | null>>;
-  /** `was` was left out (scenePayload.ts builtWithin), so nothing is followed through the step. */
-  readonly unsure?: true;
+  /** `was` was left out (scenePayload.ts builtWithin), so nothing is followed through the step. Its digest (namesDigest)
+   *  still says whether the step gives the same names after an earlier one was edited. */
+  readonly unsure?: string;
 }
 
 /** By step id, for every step that built a body, each body it changed. */
@@ -76,8 +80,8 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
     // One the step left as it was, `of` and all.
     let name = f.of === undefined || (at && samePlace(at, f.center)) ? own : fullPart(f.of, maker, isStep);
     while (!faces.has(name) && /#\d+$/.test(name)) name = name.replace(/#\d+$/, "");
-    // New at this step, as its number is.
-    if (!faces.has(name)) name = own;
+    // New at this step: a piece of what it made, or numbered from the start.
+    if (!faces.has(name) && f.of === undefined) name = own;
     faceWas.set(f.role, name);
     note(f.role, name);
   }
@@ -105,8 +109,9 @@ export function namesBefore(now: Topology, maker: string, before: readonly { rea
       const key = keyOf(x), group = key === null ? undefined : groups.get(key);
       if (key === null) continue;
       if (!group) {
-        // New at this step, and not what had its number before.
-        if (key !== fullName(x.role, maker, isStep)) note(x.role, null);
+        // New at this step, and not what had its number before: on a new face, a piece of what lies there (as a new face's
+        // pieces are), else nothing says.
+        if (key !== fullName(x.role, maker, isStep)) note(x.role, roleParts(key).some((p) => !faces.has(p)) ? key : null);
       } else if (group.length === 1) note(x.role, group[0]!.name);
       else {
         const same = group.filter((g) => samePlace(g.at, place(x)));
@@ -187,9 +192,23 @@ function nameNow(now: Ref, body: LiveBody, built: Built): string | null {
   return null;
 }
 
-/** What finds an entity on the bodies as they stand: whether `now`, the reference the view gives an entity of `body`, is
- *  one it was followed to. */
-export type Followed = (body: LiveBody, now: Ref) => boolean;
+/** What finds an entity on the bodies as they stand. */
+export interface Followed {
+  /** Whether `now`, the reference the view gives an entity of `body`, is one it was followed to. */
+  readonly is: (body: LiveBody, now: Ref) => boolean;
+  /** It was one piece of a face whose cut is gone, and was followed as that whole face: when that is in several pieces now,
+   *  nothing says which of them it is (`sure`). */
+  readonly piece: boolean;
+}
+
+/** `found`, the entities that `f` finds, or none when they are several and nothing says which it is. */
+export const sure = <T>(f: Followed | null, found: readonly T[]): T[] => (f?.piece && found.length > 1 ? [] : [...found]);
+
+/** What `name` was before `step`: null when nothing says. And whether it is one of several pieces the step made of that. */
+function beforeStep(step: BuiltBody, name: string): { readonly then: string | null; readonly piece: boolean } {
+  const was = step.was ?? {};
+  return Object.hasOwn(was, name) ? { then: was[name]!, piece: true } : { then: name, piece: Object.values(was).includes(name) };
+}
 
 /** Follows the entity `name` (a full name) that `at` had to the `bodies` there are now: every piece a later step left of
  *  it, on whichever body took it in. Where the step is no longer in the design (undone), back to what the entity was before
@@ -197,6 +216,7 @@ export type Followed = (body: LiveBody, now: Ref) => boolean;
 function followName(at: BodyStep, name: string, bodies: readonly LiveBody[], built: Built): Followed {
   const found = new Map<string, ReadonlySet<string>>();
   const seen = new Set<string>();
+  let piece = false;
   const go = (b: BodyStep, n: string): void => {
     const part = partOf(built, b), k = `${keyOf(b)} ${n}`;
     if (!part || seen.has(k)) return;
@@ -207,32 +227,99 @@ function followName(at: BodyStep, name: string, bodies: readonly LiveBody[], bui
     });
     for (const [x, names] of on) if (names) found.set(x.maker, new Set([...(found.get(x.maker) ?? []), ...names]));
     if (on.length || part.unsure) return;
-    const then = part.was && Object.hasOwn(part.was, n) ? part.was[n]! : n;
-    if (then !== null) for (const f of part.from) go(f, then);
+    const back = beforeStep(part, n);
+    piece ||= back.piece;
+    if (back.then !== null) for (const f of part.from) go(f, back.then);
   };
   go(at, name);
-  return (body, now) => {
+  const is = (body: LiveBody, now: Ref): boolean => {
     const names = found.get(body.maker);
     if (!names?.size) return false;
     const n = nameNow(now, body, built);
     return n !== null && names.has(n);
   };
+  return { is, piece };
 }
 
-/** Follows the entity the reference `ref` names to the `bodies` there are now (followName). A step that changed several
- *  bodies may have named one on each. Null when no name says: a place in a list, or a step the design does not know. */
-export function followRef(ref: Ref, bodies: readonly LiveBody[], built: Built): Followed | null {
+const either = (all: readonly Followed[]): Followed => ({ is: (body, now) => all.some((f) => f.is(body, now)), piece: all.some((f) => f.piece) });
+
+/** A short digest of `text` (32-bit FNV-1a). */
+export function digest(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(36);
+}
+/** What stands for the names a step gave (BuiltBody.was) where they are left out. */
+export const namesDigest = (was: BuiltBody["was"]): string => digest(JSON.stringify(was ?? {}));
+
+/** Whether a step made the same of a body in both records: from the same bodies, with the same names. */
+function sameStep(a: BuiltBody | undefined, b: BuiltBody | undefined): boolean {
+  if (!a || !b || a.from.length !== b.from.length || !a.from.every((f, i) => keyOf(f) === keyOf(b.from[i]!))) return false;
+  if (a.unsure !== undefined || b.unsure !== undefined) return (a.unsure ?? namesDigest(a.was)) === (b.unsure ?? namesDigest(b.was));
+  const x = Object.entries(a.was ?? {}), y = b.was ?? {};
+  return x.length === Object.keys(y).length && x.every(([name, then]) => Object.hasOwn(y, name) && y[name] === then);
+}
+
+/** `stands` by the body, for each two records compared. */
+const compared = new WeakMap<Built, WeakMap<Built, Map<string, boolean>>>();
+
+/** Whether the body `b`, and every one it was built from, has in `built` the names it had in `before`. It has not when an
+ *  earlier step was edited or deleted so that it cuts something else: the steps after it then number the pieces anew. */
+function stands(b: BodyStep, before: Built, built: Built): boolean {
+  if (before === built) return true;
+  let of = compared.get(before);
+  if (!of) compared.set(before, (of = new WeakMap()));
+  let known = of.get(built);
+  if (!known) of.set(built, (known = new Map()));
+  const key = keyOf(b);
+  let is = known.get(key);
+  if (is === undefined) {
+    const part = partOf(before, b);
+    known.set(key, (is = sameStep(part, partOf(built, b)) && part!.from.every((f) => stands(f, before, built))));
+  }
+  return is;
+}
+
+/** Follows the entity `name` that `at` had by the record `before` (followName). Where a step has other names since, what
+ *  the entity was before that step is followed, through the steps as they are now. */
+function followSince(at: BodyStep, name: string, before: Built, bodies: readonly LiveBody[], built: Built): Followed {
+  const all: Followed[] = [];
+  const go = (b: BodyStep, n: string, piece: boolean): void => {
+    if (stands(b, before, built)) {
+      const f = followName(b, n, bodies, built);
+      all.push({ is: f.is, piece: piece || f.piece });
+      return;
+    }
+    const part = partOf(before, b);
+    if (!part || part.unsure) return;
+    const back = beforeStep(part, n);
+    if (back.then !== null) for (const f of part.from) go(f, back.then, piece || back.piece);
+  };
+  go(at, name, false);
+  return either(all);
+}
+
+/** Whether what the step `step` named has the same names still (`stands`), so a reference of that time means what it did. */
+export const refStands = (step: string, before: Built, built: Built): boolean => partsOf(before, step).every((p) => stands({ step, maker: p.maker }, before, built));
+
+/** The bodies the step `step` changed, each by the step that made it. */
+export const makersAt = (step: string, built: Built): readonly string[] => partsOf(built, step).map((p) => p.maker);
+
+/** Follows the entity the reference `ref` named in the record `before` to the `bodies` there are now (followSince). A step
+ *  that changed several bodies may have named one on each. Null when no name says: a place in a list, or a step the design
+ *  does not know. */
+export function followRef(ref: Ref, bodies: readonly LiveBody[], built: Built, before: Built = built): Followed | null {
   if (ref.role === undefined) return null;
-  const all = partsOf(built, ref.step).flatMap((p) => {
-    const name = fullName(ref.role!, p.maker, (id) => Object.hasOwn(built, id));
-    return name === null ? [] : [followName({ step: ref.step, maker: p.maker }, name, bodies, built)];
+  const all = partsOf(before, ref.step).flatMap((p) => {
+    const name = fullName(ref.role!, p.maker, (id) => Object.hasOwn(before, id));
+    return name === null ? [] : [followSince({ step: ref.step, maker: p.maker }, name, before, bodies, built)];
   });
-  return all.length ? (body, now) => all.some((is) => is(body, now)) : null;
+  return all.length ? either(all) : null;
 }
 
-/** Follows an entity of `body`, which a view named `ref` when it stood so, to the `bodies` there are now (followName).
+/** Follows an entity of `body`, which a view named `ref` when it stood so, to the `bodies` there are now (followSince).
  *  `before`: what the steps built as that view had it. Null when no name says. */
 export function followFrom(body: LiveBody, ref: Ref, before: Built, bodies: readonly LiveBody[], built: Built): Followed | null {
   const name = nameNow(ref, body, before);
-  return name === null ? null : followName(body, name, bodies, built);
+  return name === null ? null : followSince(body, name, before, bodies, built);
 }

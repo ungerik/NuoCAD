@@ -10,7 +10,7 @@ import type { PickRef, Snapshot } from "../runtime/protocol.js";
 import { consumedSketches } from "../ops/views.js";
 import { curvePolyline } from "../sketch/geom.js";
 import { turned } from "./cameras.js";
-import type { Built, BuiltBody } from "./names.js";
+import { digest, namesDigest, type Built, type BuiltBody } from "./names.js";
 import { DEFAULT_CAMERA, originSize } from "./orbit.js";
 import { PALETTE } from "./palette.js";
 import { planeQuad, planesInScene } from "./planes.js";
@@ -23,6 +23,9 @@ export interface MarksState {
   readonly note: string | null;
   /** The design they were lit in (Snapshot.design), where alone they show (refs.ts litHere). */
   readonly design?: string;
+  /** What the steps had built then (Snapshot.built), so the refs keep their meaning when an earlier step is edited
+   *  (refs.ts resolveRef). */
+  readonly built?: Built;
 }
 
 const refOf = (p: PickRef | undefined): SceneRef => (p?.ref ? { step: p.ref.step, ...(p.ref.role !== undefined ? { role: p.ref.role } : {}), ...(p.ref.index !== undefined ? { index: p.ref.index } : {}) } : null);
@@ -47,10 +50,8 @@ export function sceneKey(s: ViewScene, where: SceneAnswer["where"]): string {
     snap.sketches.map((k) => [k.stepId, k.finished, k.frame, k.points.map((p) => [p.id, p.pos]), k.curves, k.wires]),
     snap.planes,
   ]);
-  // FNV-1a over the parts: a short key, since the view sends it back on every poll.
-  let h = 0x811c9dc5;
-  for (let i = 0; i < parts.length; i++) h = Math.imul(h ^ parts.charCodeAt(i), 0x01000193) >>> 0;
-  return `r${snap.state.revision}-${h.toString(36)}`;
+  // A short key, since the view sends it back on every poll.
+  return `r${snap.state.revision}-${digest(parts)}`;
 }
 
 /** About how many characters the scene of one answer may take. Claude Code 2.1.354 gives a view no answer past
@@ -79,7 +80,7 @@ function builtWithin(built: Built, max: number): Built {
         return b;
       }
       const { was: _, ...rest } = b;
-      return { ...rest, unsure: true };
+      return { ...rest, unsure: namesDigest(b.was) };
     });
   }
   return out;
@@ -206,12 +207,18 @@ export function scenePayload(s: ViewScene, max = MAX_SCENE_CHARS): ScenePayload 
  *  nothing, as in the app). Null when nothing is lit, or it was lit in another design. */
 export function sceneMarks(m: MarksState | null, s: ViewScene): SceneMarks | null {
   if (!m || !litHere(m, s)) return null;
-  const found: SceneFound[] = m.refs.flatMap((r) => resolveRef(r, s));
+  const found: SceneFound[] = m.refs.flatMap((r) => resolveRef(r, s, m.built));
   return { refs: m.refs, note: m.note, found };
 }
+
+/** The marks last answered, by the scene's key: a poll that finds nothing changed looks no ref up again, which takes a
+ *  millisecond or two for each on a body of some hundred faces, on the main thread of the user's open app. */
+const answered = new WeakMap<MarksState, { readonly key: string; readonly marks: SceneMarks | null }>();
 
 /** design_scene's answer for `s`: the scene unless `since` is its key, the marks, and whether changes are `unsaved`. */
 export function sceneAnswer(s: ViewScene, marks: MarksState | null, since: string | null, where: SceneAnswer["where"], unsaved?: boolean): SceneAnswer {
   const key = sceneKey(s, where);
-  return { key, revision: s.snapshot?.state.revision ?? 0, scene: since === key ? null : scenePayload(s), marks: sceneMarks(marks, s), where, ...(unsaved !== undefined ? { unsaved } : {}) };
+  let lit = marks && answered.get(marks);
+  if (marks && lit?.key !== key) answered.set(marks, (lit = { key, marks: sceneMarks(marks, s) }));
+  return { key, revision: s.snapshot?.state.revision ?? 0, scene: since === key ? null : scenePayload(s), marks: lit?.marks ?? null, where, ...(unsaved !== undefined ? { unsaved } : {}) };
 }
