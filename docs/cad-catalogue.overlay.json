@@ -36557,7 +36557,7 @@
         "name (a feature has no name of its own in NuoCAD)",
         "faces of several bodies, or a body of another component",
         "surface bodies and mesh bodies (thicken a surface, convert a mesh first)",
-        "walls that do not fit (thicker than a round's radius or a narrow part), a cone's point, a face whose curvature jumps, a free-form face the kernel cannot offset, modeled threads and coils: refused with the reason, and nothing lands"
+        "walls that do not fit (thicker than a round's radius or a narrow part), a drilled hole's pointed bottom, a face whose curvature jumps, a free-form face the kernel cannot offset, modeled threads and coils: refused with the reason, and nothing lands"
       ],
       "dependencies": [
         "solid.extrude"
@@ -36608,7 +36608,7 @@
               {
                 "type": "number",
                 "maximum": 1000000,
-                "minimum": 0.000001
+                "minimum": 0.001
               },
               {
                 "type": "string",
