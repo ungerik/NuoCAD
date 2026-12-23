@@ -97,7 +97,7 @@ import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, ty
 import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import { decidedDimensionIsAngle, definitionsIn, dimensionKindProblem, evaluateField, evaluateStep, exprFields, HAND_FIELDS, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply } from "./paramops.js";
-import { references, type Lookup } from "./expr.js";
+import { definition, evaluate, kindOf, references, renameReferences, type Lookup } from "./expr.js";
 import { componentMetadataCall, isVirtual } from "./partprops.js";
 import type { ComponentMetadataResult } from "./commands/component.metadata.js";
 import { CONTACT_PARAMS, isContactCommand, isRequirementCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
@@ -917,7 +917,9 @@ export interface CadOps {
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
   read(id: string, params?: unknown): Result<unknown>;
-  amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  /** `current_names`: the body names in `params` are the ones the bodies have now. Without it a name the step recorded
+   *  keeps the body it recorded, also after another body took the name (the result warns of it). */
+  amend(stepId: string, params: Record<string, unknown>, meta: Meta, options?: AmendOptions): Result<OpResult>;
   /** `weaken`: why a requirement that is not met is retracted (requirements.ts); refused without it. */
   retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult>;
   resolve(conflictKey: string, choice: ResolutionChoice, meta: Meta): Result<OpResult>;
@@ -927,6 +929,13 @@ export interface CadOps {
   getOperation(operationId: string): OperationStatus;
   listCommands(): readonly { id: string; method: string; toolName: string }[];
 }
+
+export interface AmendOptions {
+  readonly current_names?: boolean;
+}
+
+/** The keys a step names bodies under, whose makers `decided` records under the same key. */
+const BODY_KEYS = ["targets", "tools", "bodies", "target", "body", "with", "tool", "up_to", "a", "b"] as const;
 
 /** The commands this pilot implements, with the keys each accepts (anything else is BadParams: a dropped key
  *  would change the design silently). */
@@ -3116,9 +3125,21 @@ export class PilotCadOps implements CadOps {
     const at = (pointer: string) => (stepId === undefined ? pointer : `/params${pointer}`);
     const long = fields.find((f) => new TextEncoder().encode(f.text).length > MAX_EXPRESSION_BYTES);
     if (long) return fail(badParams(who, at(long.pointer), `an expression of at most ${MAX_EXPRESSION_BYTES} bytes`, long.text));
-    const defs = this.draft ? [] : definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
+    const typed = definitionsIn(id, base ? { ...base, ...p } : p).filter((d) => Object.hasOwn(p, d.pointer.split("/")[1]!));
+    const defs = this.draft ? [] : typed;
+    // A preview's other values that read a name the call defines read its expression, in the unit the parameter would take.
+    const inline = (text: string): string =>
+      renameReferences(text, (name) => {
+        const d = typed.find((x) => x.name === name);
+        if (!d) return null;
+        const r = evaluate(d.expression, this.paramLookup()), unit = d.kind === "angle" ? "deg" : "mm";
+        return r.ok && kindOf(r.value) === "unitless" && (d.kind === "angle" || d.kind === "length") ? `((${d.expression}) * 1 ${unit})` : `(${d.expression})`;
+      });
     const go = (m: Meta): Result<OpResult> => {
-      const named = defs.length ? replaceAt(p, defs.map((d) => ({ pointer: d.pointer, value: d.name }))) : p;
+      const named =
+        defs.length ? replaceAt(p, defs.map((d) => ({ pointer: d.pointer, value: d.name })))
+        : typed.length ? replaceAt(p, fields.filter((f) => definition(f.text) === null).map((f) => ({ pointer: f.pointer, value: inline(f.text) })))
+        : p;
       const lookup = this.paramLookup();
       const texts: { pointer: string; text: string; value: number }[] = [];
       for (const f of fieldsOf(named)) {
@@ -5250,8 +5271,70 @@ export class PilotCadOps implements CadOps {
     }
   }
 
-  amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
-    return this.mutate("amend", { stepId, params }, meta, () => {
+  /** Runs an amend whose params name bodies: with `current`, against the step as its bodies are called now, so a name it
+   *  shows is one it holds and any other is read afresh; else against the names it recorded, and the result says which
+   *  of them another body has now. */
+  private withBodyNames(stepId: string, params: Record<string, unknown>, current: boolean, run: () => Result<OpResult>): Result<OpResult> {
+    const was = this.folded, step = was.steps.find((s) => s.stepId === stepId);
+    if (!step || params === null || typeof params !== "object" || !BODY_KEYS.some((k) => k in params)) return run();
+    const now = this.withNamesNow(step);
+    if (!current) {
+      const kept = this.keptNames(step, now, params);
+      const r = run();
+      return r.ok && kept.length ? ok({ ...r.value, warnings: [...r.value.warnings, ...kept] }) : r;
+    }
+    const view: Folded = { ...was, steps: was.steps.map((s) => (s === step ? now : s)) };
+    this.folded = view;
+    try {
+      return run();
+    } finally {
+      if (this.folded === view) this.folded = was;
+    }
+  }
+
+  /** The name the body `maker` made has now, or had when a later step took it; `fallback` for a body no step records. */
+  private bodyNameNow(maker: unknown, fallback: unknown): string {
+    if (typeof maker === "string") {
+      for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
+      const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
+      if (made && typeof made.params["name"] === "string") return made.params["name"];
+    }
+    return String(fallback);
+  }
+
+  /** `step` with the bodies it recorded under the names they have now. */
+  private withNamesNow(step: FoldedStep): FoldedStep {
+    // A thicken and a mesh conversion record the step they read the body at, which may have changed and not made it.
+    const readAt = step.command === "surface.thicken" ? "bodies" : step.command === "mesh.convert" ? "body" : null;
+    const params: Record<string, unknown> = { ...step.params };
+    for (const k of BODY_KEYS) {
+      const v = params[k], makers: unknown = step.decided?.[k];
+      const now = (m: unknown, name: string) => this.bodyNameNow(k === readAt && typeof m === "string" ? (this.state.makerOf.get(m) ?? m) : m, name);
+      if (typeof v === "string") params[k] = now(makers, v);
+      else if (Array.isArray(v)) params[k] = v.map((n: unknown, i) => (typeof n === "string" ? now(Array.isArray(makers) ? makers[i] : undefined, n) : n));
+      else if (v !== null && typeof v === "object" && typeof (v as { body?: unknown }).body === "string") params[k] = { ...v, body: now(makers, (v as { body: string }).body) };
+    }
+    return { ...step, params };
+  }
+
+  /** What an amend that gives a recorded name says when another body has that name now: it keeps the body it recorded
+   *  (`now`: the step as its bodies are called now), which the caller may not have meant. */
+  private keptNames(step: FoldedStep, now: FoldedStep, params: Record<string, unknown>): string[] {
+    const namesOf = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).map((x: unknown) => String(x !== null && typeof x === "object" ? (x as { body?: unknown }).body : x));
+    return BODY_KEYS.flatMap((k) => {
+      if (!(k in params) || step.params[k] === undefined) return [];
+      const sent = new Set(namesOf(params[k])), called = namesOf(now.params[k]);
+      return namesOf(step.params[k]).flatMap((n, i) =>
+        sent.has(n) && called[i] !== n && this.state.bodies.has(n)
+          ? [`/params/${k}: ${n} is the body step ${step.stepId} recorded, now called ${called[i]!}; another body has the name ${n} now, and this amend did not take it (current_names: true reads the names as they are now)`]
+          : [],
+      );
+    });
+  }
+
+  amend(stepId: string, params: Record<string, unknown>, meta: Meta, options: AmendOptions = {}): Result<OpResult> {
+    const current = options.current_names === true;
+    return this.mutate("amend", { stepId, params, ...(current ? { current_names: true } : {}) }, meta, () => this.withBodyNames(stepId, params, current, () => {
       const requirement = this.liveRequirement(stepId);
       if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
       const target = this.liveStep("amend", stepId);
@@ -5433,7 +5516,7 @@ export class PilotCadOps implements CadOps {
         }
         return this.appendEntry(entry(kept), meta, stepId);
       }, stepId, base);
-    });
+    }));
   }
 
   retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult> {
@@ -5765,14 +5848,7 @@ export class PilotCadOps implements CadOps {
    *  wall of a solid.thread lay when it was threaded: a later step may have moved it; `turned`, a box or torus Paste New
    *  brought into a component placed turned: its own axes are not the component's. */
   foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; component?: string; owner?: string; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] }; threaded?: { axis_point: Vec3; axis: Vec3 }; turned?: true }[] {
-    const nameOf = (maker: unknown, fallback: unknown): string => {
-      if (typeof maker === "string") {
-        for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
-        const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
-        if (made && typeof made.params["name"] === "string") return made.params["name"];
-      }
-      return String(fallback);
-    };
+    const nameOf = (maker: unknown, fallback: unknown): string => this.bodyNameNow(maker, fallback);
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.revolve" || s.command === "solid.sweep" || s.command === "solid.coil") && s.decided?.["profiles"] === NESTED;

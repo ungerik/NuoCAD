@@ -18,6 +18,7 @@ import { featureList } from "../src/ui/shell/features.js";
 import { useStore } from "../src/ui/store.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { dialogFields, dialogTitle, eventShapeOk } from "../src/ui/track.js";
+import type { OpCall } from "../src/runtime/protocol.js";
 import { connected, mutated } from "./ui-support.js";
 
 const dialog = () => {
@@ -110,12 +111,12 @@ describe("the basic solids' dialogs", () => {
     await apply();
     near(body("Body1").bbox!.min, [-4, -3, -4]);
     // Standing on +Z about its centre, the box lies half its height further up; a size that defines a parameter places it
-    // by the value, as the parameter is not there yet.
+    // by the parameter's name.
     clickFace("Base", [0, 0, 1], [0, 0, 10]);
     patch({ centred: true, sizes: { length: "l = 20", width: "6", height: "h" } });
     expect(placeTexts(dialog())).toEqual(["0 mm", "0 mm", "10 mm + (h) / 2"]);
     patch({ centred: false });
-    expect(placeTexts(dialog())).toEqual(["0 mm - (20) / 2", "-3 mm", "10 mm"]);
+    expect(placeTexts(dialog())).toEqual(["0 mm - (l) / 2", "-3 mm", "10 mm"]);
     // A box Paste New brought in turned does not lie along the axes: the point fills its corner.
     const view = snapshot().bodies[0]!, step = snapshot().steps[0]!;
     expect(placedOn({ editing: step.stepId }, { ...snapshot(), steps: [{ ...step, turned: true }] }, view, [0, 0, 10], { origin: [0, 0, 10], normal: [0, 0, 1] }, "top").on).toMatchObject({ point: [0, 0, 10], normal: null });
@@ -233,6 +234,42 @@ describe("the basic solids' dialogs", () => {
     patch({ operation: "cut", targets: ["Block"] });
     near((sent() as { params: { base: Vec3 } }).params.base, [10, 10, 90]);
     expect((sent() as { params: { axis: unknown } }).params.axis).toBe("X");
+  });
+
+  it("keeps a box on the face when its height defines a parameter that changes later", async () => {
+    await connected();
+    await make("solid.box", { length: 40, width: 40, height: 10, center: [0, 0, 5], name: "Base" });
+    await start("solid.box");
+    clickFace("Base", [0, 0, -1], [0, 0, 0]);
+    patch({ operation: "join", targets: ["Base"], sizes: { length: "10", width: "10", height: "h = 20" } });
+    expect((sent() as { params: { corner: unknown } }).params.corner).toEqual([-5, -5, "0 mm - (h)"]);
+    // The preview shows what OK makes, though it defines no parameter.
+    const shown = await useStore.getState().dryRun(primitiveCall(dialog()) as OpCall);
+    if (shown?.kind !== "preview" || !shown.ok) throw new Error(JSON.stringify(shown));
+    expect(shown.preview.result.evaluation.status).toBe("ok");
+    const mesh = Object.values(shown.preview.meshes)[0]!;
+    expect(Math.min(...mesh.positions.filter((_, i) => i % 3 === 2))).toBeCloseTo(-20, 5);
+    expect((await apply()).defined).toEqual(["h"]);
+    near(body("Base").bbox!.min, [-20, -20, -20]);
+    await make("parameters.change", { name: "h", expression: "10 mm" });
+    expect(snapshot().state.bodies).toHaveLength(1);
+    near(body("Base").bbox!.min, [-20, -20, -10]);
+    expect(body("Base").volume_mm3!).toBeCloseTo(16000 + 1000, 6);
+  });
+
+  it("cuts the body picked in an edit, though the one it cut had that name", async () => {
+    await connected();
+    const a = (await make("solid.box", { length: 10, width: 10, height: 10, name: "A" })).feature;
+    const b = (await make("solid.box", { length: 10, width: 10, height: 10, corner: [30, 0, 0], name: "B" })).feature;
+    const cut = (await make("solid.cylinder", { diameter: 2, height: 60, base: [-5, 5, 5], axis: "X", operation: "cut", targets: ["A"] })).feature;
+    await mutated({ op: "amend", stepId: a, params: { name: "C" } }, "A is C");
+    await mutated({ op: "amend", stepId: b, params: { name: "A" } }, "B is A");
+    await editFeature(cut);
+    expect(dialog().targets).toEqual(["C"]);
+    patch({ targets: ["A"] });
+    await apply();
+    expect(body("C").volume_mm3!).toBeCloseTo(1000, 6);
+    expect(body("A").volume_mm3!).toBeCloseTo(1000 - 10 * Math.PI, 6);
   });
 
   it("cuts with the bodies clicked while Target Bodies is active, and an edit back to New Body lets them go", async () => {

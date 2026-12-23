@@ -492,7 +492,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       description: "Change the params of a step already in the design (an Edit Feature): the steps after it rebuild.",
       inputSchema: {
         type: "object",
-        properties: { step_id: { type: "string", description: "The step's id (get_state)" }, params: { type: "object", description: "The params to change" }, ...META_PROPERTIES },
+        properties: { step_id: { type: "string", description: "The step's id (get_state)" }, params: { type: "object", description: "The params to change" }, current_names: { type: "boolean", description: "Read body names in params as the bodies are called now. Default: a name the step recorded keeps its body, even if another body took the name" }, ...META_PROPERTIES },
         required: ["step_id", "params", "intent", "expected_revision"],
         additionalProperties: false,
       },
@@ -519,7 +519,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         }
         const withAsset = await withImageAsset(ctx, command, params.value, "/params/path", false, linked);
         if (!withAsset.ok) return refusal(withAsset.error);
-        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params }, meta, withAsset.value.added ? [withAsset.value.added] : []);
+        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params, ...(args["current_names"] === true ? { current_names: true } : {}) }, meta, withAsset.value.added ? [withAsset.value.added] : []);
       },
     },
     retract: {

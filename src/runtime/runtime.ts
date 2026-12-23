@@ -358,7 +358,7 @@ export class CadRuntime {
       case "solid.combine": return ops.solid.combine(call.params, meta);
       case "execute": return ops.execute(call.id, call.params, meta);
       case "batch": return ops.batch(call.steps, meta);
-      case "amend": return ops.amend(call.stepId, call.params, meta);
+      case "amend": return ops.amend(call.stepId, call.params, meta, call.current_names === true ? { current_names: true } : {});
       case "retract": return ops.retract(call.stepId, meta, call.weaken);
       case "resolve": return ops.resolve(call.conflictKey, call.choice, meta);
       case "undo": return ops.undo(meta);

@@ -32,8 +32,8 @@ export const sizeFields = (d: Pick<PrimitiveDialogState, "command" | "sizes">): 
 /** A length in mm as a field holds it. The kernel joins what lies within 1e-7 mm, so a place keeps more than that. */
 const text = (v: number) => `${+v.toFixed(9) + 0} mm`;
 
-/** A size as part of a longer expression: without the `=` of a formula or the name of a definition. */
-const sizeExpression = (typed: string) => (definition(typed)?.expression ?? withoutFormulaMarker(typed)).trim();
+/** A size as part of a longer expression: without the `=` of a formula. */
+const sizeExpression = (typed: string) => withoutFormulaMarker(typed).trim();
 
 /** What stands between `(` and `close`, when those two parentheses are a pair (upstream length_input.rs inside). */
 function inside(s: string, close: string): string | null {
@@ -102,8 +102,9 @@ export function placeTexts(d: PrimitiveDialogState): Texts {
     const typed = d.sizes[k] ?? "", size = parseLength(typed);
     if (behind === 0 || !typed.trim()) return text(p[i]!);
     if (size !== null) return text(p[i]! - behind * size);
-    // A size typed as `l = 20` is placed by its value: the parameter exists only once the box does.
-    const expression = sizeExpression(typed);
+    // A size typed as `h = 20` is read by its name, so the box stays on the face when the parameter changes (upstream
+    // places it by the value it has now).
+    const expression = definition(typed)?.name ?? sizeExpression(typed);
     return behind === 1 ? `${text(p[i]!)} - (${expression})` : `${text(p[i]!)} ${behind > 0 ? "-" : "+"} (${expression}) / 2`;
   }) as unknown as Texts;
 }

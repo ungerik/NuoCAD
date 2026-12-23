@@ -225,6 +225,10 @@ amend adds bodies to the move or takes some away. A copy (`solid.move` with `cop
 a body of its own step and named by it, `{step: <the copy>, role: "top"}`; a name that already holds a step gets the
 copy's in front (`<copyStep>:<makerStep>:<role>`), and so do the faces of an image joined to its own body
 (`solid.mirror` with `combine`: `<mirrorStep>:<makerStep>:<role>`).
+A step records the bodies it names by the steps that made them, so a rename leaves it alone, and an `amend` that gives a
+recorded name again keeps that body, also after another body took the name; its `warnings` say so then. With
+`current_names: true` an amend reads the body names in its params as the bodies are called now (2026-12-23): the app's
+dialogs, which list a step's bodies under their present names, always send it.
 An imported body (`file.import_body`, the step `file.insert_step` makes per body of a STEP file, 2026-12-20) names its
 faces `f1`, `f2`… in the file's order and its edges and corners by their faces (`f1|f3`); the file is a design asset
 fixed by its hash, so the numbering moves only when the import is amended to another file.

@@ -63,6 +63,16 @@ describe("nuocadTools over a runtime in process", () => {
     const amended = await callTool(tools, "amend", { step_id: extrudeStep, params: { distance: 10 }, intent: "thinner", expected_revision: 4 }, ctx);
     expect(amended.isError, amended.text).toBeUndefined();
     expect(volumeOf(await callTool(tools, "read", { id: "inspect.measure" }, ctx))).toBeCloseTo(40 * 30 * 10, 6);
+    // An agent is told when a name it gives keeps the body the step recorded, and can take the one that has it now.
+    const block = async (name: string, x: number) => ((await callTool(tools, "execute", { id: "solid.box", params: { length: 10, width: 10, height: 10, corner: [x, 100, 0], name }, intent: name, expected_revision: ctx.revision }, ctx)).structured as { feature: string }).feature;
+    const a = await block("A", 0), b = await block("B", 30);
+    const cut = ((await callTool(tools, "execute", { id: "solid.box", params: { length: 60, width: 2, height: 2, corner: [-5, 104, 4], operation: "cut", targets: ["A"] }, intent: "a slot", expected_revision: ctx.revision }, ctx)).structured as { feature: string }).feature;
+    const amend = async (step_id: string, params: object, more: object = {}) => (await callTool(tools, "amend", { step_id, params, ...more, intent: "an edit", expected_revision: ctx.revision }, ctx)).structured as { warnings: string[]; changed_bodies: string[] };
+    await amend(a, { name: "C" });
+    await amend(b, { name: "A" });
+    expect((await amend(cut, { targets: ["A"] })).warnings).toEqual([expect.stringContaining("current_names: true")]);
+    expect(await amend(cut, { targets: ["A"] }, { current_names: true })).toMatchObject({ warnings: [], changed_bodies: expect.arrayContaining(["A", "C"]) });
+    for (const step_id of [cut, a, b]) expect((await callTool(tools, "retract", { step_id, intent: "gone", expected_revision: ctx.revision }, ctx)).isError).toBeUndefined();
     const retracted = await callTool(tools, "retract", { step_id: extrudeStep, intent: "no body after all", expected_revision: ctx.revision }, ctx);
     expect(retracted.isError, retracted.text).toBeUndefined();
     expect((await callTool(tools, "read", { id: "inspect.measure" }, ctx)).structured).toMatchObject({ value: { bodies: [] } });

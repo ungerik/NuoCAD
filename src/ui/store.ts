@@ -649,6 +649,10 @@ let queued = 0;
  *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
  *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
 let preselection: { readonly gen: number; readonly items: readonly Sel[]; readonly revision: number | undefined; readonly sketch: string | null } | null = null;
+/** A call as it goes to the runtime: a dialog lists a step's bodies under the names they have now, so an edit's names are
+ *  read as those. */
+const asShown = (call: OpCall): OpCall => (call.op === "amend" ? { ...call, current_names: true } : call);
+
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
@@ -748,7 +752,7 @@ export const useStore = create<AppState>()((set, get) => {
     // (a 1 mm extrusion still drawn at 0 mm). It stays up only while a newer request is out (preview.rs #3254).
     const failed = (what: string) => set({ previewError: what, previewFor: answers, ...(previewPending === undefined ? { preview: null } : {}) });
     previewInFlight = true;
-    void client.request({ kind: "preview", call }).then((r: Response) => {
+    void client.request({ kind: "preview", call: asShown(call) }).then((r: Response) => {
       previewInFlight = false;
       if (r.kind === "preview" && current()) {
         const ev = r.ok ? r.preview.result.evaluation : null;
@@ -858,7 +862,7 @@ export const useStore = create<AppState>()((set, get) => {
       const run = async (): Promise<{ ok: true; result: OpResult } | { ok: false; error: ErrorBase }> => {
         // The revision is read when the mutation is sent, after the ones queued before it have answered.
         const expectedRevision = get().snapshot?.state.revision ?? 0;
-        const r = await c.request({ kind: "mutate", mutation: { call, intent, expectedRevision } });
+        const r = await c.request({ kind: "mutate", mutation: { call: asShown(call), intent, expectedRevision } });
         if (r.kind !== "mutated") {
           const error: ErrorBase = r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`);
           get().say(`${name}: ${error.what}`, true);
@@ -886,7 +890,7 @@ export const useStore = create<AppState>()((set, get) => {
 
     async dryRun(call) {
       if (!client || get().replay) return null;
-      return client.request({ kind: "preview", call });
+      return client.request({ kind: "preview", call: asShown(call) });
     },
 
     requestPreview(call) {

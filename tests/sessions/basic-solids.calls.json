@@ -1,5 +1,5 @@
 {
-  "description": "solid.box, solid.cylinder, solid.sphere and solid.torus (upstream at b01cd951): a block sized by two parameters; a boss joined to it; a corner of the block rounded; a ball's socket cut into its side; a hole down through the boss; a pin from a sketch on the block's top; an O-ring's groove cut round the boss by a torus; then changes under all of that, everything on the block following: the boss by its diameter in place of its radius, a wider block, the block placed by its centre (undone, redone), a longer one by its parameter; a ring, a ball and a slanted rod as bodies of their own, the ball cut in half through its poles by a box and intersected with a cylinder; refused: a radius and a diameter together, a ring that crosses itself, a height of 0, a cylinder's references, a torus's axis; the socket retracted",
+  "description": "solid.box, solid.cylinder, solid.sphere and solid.torus (upstream at b01cd951): a block sized by two parameters; a boss joined to it; a corner of the block rounded; a ball's socket cut into its side; a hole down through the boss; a pin from a sketch on the block's top; an O-ring's groove cut round the boss by a torus; then changes under all of that, everything on the block following: the boss by its diameter in place of its radius, a wider block, the block placed by its centre (undone, redone), a longer one by its parameter; a ring, a ball and a slanted rod as bodies of their own, the ball cut in half through its poles by a box and intersected with a cylinder; refused: a radius and a diameter together, a ring that crosses itself, a height of 0, a cylinder's references, a torus's axis; the socket retracted; a peg joined under a shelf, placed by the parameter its height defines, and shortened",
   "calls": [
     { "intent": "the block's height", "call": { "op": "execute", "id": "parameters.add", "params": { "name": "h", "value": 12 } } },
     { "intent": "the block", "call": { "op": "execute", "id": "solid.box", "params": { "length": "w = 60", "width": 40, "height": "h", "name": "Block" } } },
@@ -28,6 +28,10 @@
     { "intent": "refuse a box of no height", "refused": "BadParams", "call": { "op": "execute", "id": "solid.box", "params": { "length": 5, "width": 5, "height": 0 } } },
     { "intent": "refuse a cylinder placed on references", "refused": "BadParams", "call": { "op": "execute", "id": "solid.cylinder", "params": { "radius": 4, "height": 5, "references": [{ "step": "$1", "role": "+z" }] } } },
     { "intent": "refuse a ring about another axis", "refused": "BadParams", "call": { "op": "execute", "id": "solid.torus", "params": { "major": 5, "minor": 1, "axis": "X" } } },
-    { "intent": "no socket after all", "call": { "op": "retract", "stepId": "$4" } }
+    { "intent": "no socket after all", "call": { "op": "retract", "stepId": "$4" } },
+    { "intent": "a shelf", "call": { "op": "execute", "id": "solid.box", "params": { "length": 40, "width": 40, "height": 10, "corner": [0, -140, 0], "name": "Shelf" } } },
+    { "intent": "a peg under it, placed by the parameter its height defines", "call": { "op": "execute", "id": "solid.box", "params": { "length": 10, "width": 10, "height": "peg = 20", "corner": [15, -125, "0 mm - (peg)"], "operation": "join", "targets": ["Shelf"] } } },
+    { "intent": "a shorter peg, still on the shelf", "call": { "op": "execute", "id": "parameters.change", "params": { "name": "peg", "expression": "10 mm" } } },
+    { "intent": "one body, the peg 10 mm long", "read": "inspect.measure", "params": { "body": "Shelf" }, "expect": { "bodies": [{ "name": "Shelf", "measures": { "faces": 11, "closed": true } }] } }
   ]
 }

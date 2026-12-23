@@ -1,0 +1,97 @@
+// amend's `current_names`: a step records the bodies it names by the steps that made them, so a name given again keeps its
+// body after a rename (owner, 2026-12-10). When another body has taken the name, only the caller knows which is meant: the
+// dialogs, which list the names as they are now, say so with `current_names`, and any other caller is warned.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+const CUBE = 1000, HOLE = 40; // a 2 × 2 mm hole through 10 mm
+const run = (ops: PilotCadOps, id: string, params: Record<string, unknown>) => must(ops.execute(id, params, meta(ops, id)));
+const cube = (ops: PilotCadOps, name: string, x: number) => run(ops, "solid.box", { length: 10, width: 10, height: 10, corner: [x, 0, 0], name }).feature;
+const bodies = (ops: PilotCadOps) => Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures]));
+const names = (ops: PilotCadOps, step: string) => ops.foldedSteps().find((s) => s.stepId === step)!.bodyNames;
+const reopened = (ops: PilotCadOps) => PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+
+/** Cubes A and B with `make`'s step after them; then A is renamed C and B is renamed A. */
+function swapped(make: (ops: PilotCadOps) => string) {
+  const ops = new PilotCadOps(kernel, solver);
+  const a = cube(ops, "A", 0), b = cube(ops, "B", 30);
+  const step = make(ops);
+  must(ops.amend(a, { name: "C" }, meta(ops, "A is C")));
+  must(ops.amend(b, { name: "A" }, meta(ops, "B is A")));
+  return { ops, step };
+}
+
+/** A cut through both cubes along X, given one of them. */
+const CUTS: Record<string, (ops: PilotCadOps) => string> = {
+  "solid.box": (ops) => run(ops, "solid.box", { length: 60, width: 2, height: 2, corner: [-5, 4, 4], operation: "cut", targets: ["A"] }).feature,
+  "solid.extrude": (ops) => {
+    must(ops.sketch.create({ plane: "YZ" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [4, 4], p1: [6, 6] }, meta(ops, "the hole")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    return must(ops.solid.extrude({ distance: 60, operation: "cut", targets: ["A"] } as never, meta(ops, "the cut"))).feature;
+  },
+};
+
+describe("an amend that gives a body name another body has taken", () => {
+  it.each(Object.keys(CUTS))("%s: keeps the body it recorded and says so, and takes the other with current_names", (id) => {
+    const { ops, step } = swapped(CUTS[id]!);
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - HOLE, 1e-9);
+    const kept = must(ops.amend(step, { targets: ["A"] }, meta(ops, "the same target")));
+    expect(kept.warnings).toEqual([expect.stringMatching(/^\/params\/targets: A is the body step .* recorded, now called C; another body has the name A now/)]);
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - HOLE, 1e-9);
+    expect(names(ops, step)).toEqual({ targets: ["C"] });
+    // As the dialog sends it unchanged: C is the body it cuts, so nothing moves.
+    const same = must(ops.amend(step, { targets: ["C"] }, meta(ops, "unchanged"), { current_names: true }));
+    expect(same.warnings).toEqual([]);
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - HOLE, 1e-9);
+    const taken = must(ops.amend(step, { targets: ["A"] }, meta(ops, "the other cube"), { current_names: true }));
+    expect(taken.warnings).toEqual([]);
+    for (const o of [ops, reopened(ops)]) {
+      expectClose(bodies(o)["C"]!.volume_mm3, CUBE, 1e-9);
+      expectClose(bodies(o)["A"]!.volume_mm3, CUBE - HOLE, 1e-9);
+      expect(names(o, step)).toEqual({ targets: ["A"] });
+    }
+    must(ops.amend(step, { targets: ["C", "A"] }, meta(ops, "both"), { current_names: true }));
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - HOLE, 1e-9);
+    expectClose(bodies(ops)["A"]!.volume_mm3, CUBE - HOLE, 1e-9);
+  });
+
+  it("solid.move and solid.remove take the body picked", () => {
+    const moved = swapped((ops) => run(ops, "solid.move", { bodies: ["A"], translate: [0, 100, 0] }).feature);
+    must(moved.ops.amend(moved.step, { bodies: ["A"] }, meta(moved.ops, "the other cube"), { current_names: true }));
+    expectClose(bodies(moved.ops)["C"]!.bbox.min, [0, 0, 0], 1e-6);
+    expectClose(bodies(moved.ops)["A"]!.bbox.min, [30, 100, 0], 1e-6);
+    const removed = swapped((ops) => run(ops, "solid.remove", { bodies: ["A"] }).feature);
+    expect(Object.keys(bodies(removed.ops))).toEqual(["A"]);
+    must(removed.ops.amend(removed.step, { bodies: ["A"] }, meta(removed.ops, "the other cube"), { current_names: true }));
+    expect(Object.keys(bodies(removed.ops))).toEqual(["C"]);
+  });
+
+  it("solid.combine takes the target and the tools picked", () => {
+    const { ops, step } = swapped((o) => {
+      run(o, "solid.box", { length: 60, width: 2, height: 2, corner: [-5, 4, 4], name: "Bar" });
+      return must(o.solid.combine({ target: "A", tools: ["Bar"], operation: "cut", keep_tools: true }, meta(o, "the slot"))).feature;
+    });
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - 40, 1e-9);
+    must(ops.amend(step, { target: "A" }, meta(ops, "the other cube"), { current_names: true }));
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE, 1e-9);
+    expectClose(bodies(ops)["A"]!.volume_mm3, CUBE - 40, 1e-9);
+    // The bar cut by the cube called C, then by the one called A.
+    must(ops.amend(step, { target: "Bar", tools: ["C"] }, meta(ops, "the bar"), { current_names: true }));
+    expectClose(bodies(ops)["Bar"]!.volume_mm3, 200, 1e-9);
+    expect(refused(ops.amend(step, { target: "A", tools: ["A"] }, meta(ops, "itself"), { current_names: true }), "BadParams").what).toMatch(/own tool/);
+  });
+
+  it("refuses a body made after the step, and leaves the design as it was", () => {
+    const { ops, step } = swapped(CUTS["solid.box"]!);
+    cube(ops, "Late", 60);
+    const before = bodies(ops);
+    expect(refused(ops.amend(step, { targets: ["Late"] }, meta(ops, "too late"), { current_names: true }), "BadParams").what).toMatch(/before/);
+    expect(bodies(ops)).toEqual(before);
+    // The refused call left the step's recorded names in place: without the flag, A still means the first cube.
+    must(ops.amend(step, { targets: ["A"] }, meta(ops, "as recorded")));
+    expectClose(bodies(ops)["C"]!.volume_mm3, CUBE - HOLE, 1e-9);
+  });
+});

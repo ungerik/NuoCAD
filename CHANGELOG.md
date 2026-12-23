@@ -18,11 +18,17 @@ A block, a pin, a ball or a ring in one step, without a sketch. Ported from soli
   `side` on a sphere and a torus. A fillet, a chamfer, a hole or a sketch on them stays when the size or the place
   changes.
 - **The dialogs** place a solid on a face picked in the view: a box stands on it and a cylinder rises from it, also when
-  its size changes afterwards. A corner fills X, Y and Z.
+  its size changes afterwards, through a parameter typed as the size (`h = 20`) as well (upstream places such a box by the
+  value). A corner fills X, Y and Z.
 - **Paste New** brings a box or a torus that cuts another component along, turned as the copy stands.
 - **Refused where upstream picks one:** a radius and a diameter together, a corner and a centre together.
 - **Not ported yet,** each refused by name: a cylinder that follows the edges of the face it stands on (`references`),
   keeping what a cut removes, a new component in the same step. Cone and Wedge are still to come. `TODOS.md` has the list.
+- **Fixed, for every command that names bodies:** an edit that picks a body whose name the step's old body had before
+  changes the body picked. Cut A, rename A to C and B to A, then pick the new A as the target: the cut stayed on C and
+  the edit reported success. The dialogs now say that their names are the current ones (`current_names` of `amend`). An
+  agent can say so too; without it a recorded name keeps its body, as before, and the reply warns when another body has
+  that name now.
 - **BenchCAD:** the battery holder and the table are built a second time from basic solids and measure the same against
   BenchCAD's files, before and after their edits.
 - **A demo**, Basic solids: a drawer knob.
