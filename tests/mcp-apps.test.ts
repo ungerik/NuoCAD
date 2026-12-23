@@ -12,6 +12,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { APP_MIME, appOnly, modelTools, uiMeta } from "../src/mcp/apps.js";
 import { float32Of, repick, repickAll, resolveInScene, uint32Of, type Picked, type SceneAnswer, type ScenePayload } from "../src/mcp/app/scene.js";
 import { viewerResource } from "../src/mcp/app/resource.js";
+import { contextOf, MAX_LISTED } from "../src/mcp/app/viewer/context.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { answerMcp } from "../src/mcp/dispatch.js";
 import { defineResource } from "../src/mcp/resources.js";
@@ -727,6 +728,25 @@ describe("what the user picked, after a change", () => {
     const other = { ...c.after, bodies: c.after.bodies.map((b) => ({ ...b, meshId: `${b.meshId}x` })) };
     expect(repick({ ...c.pick, ref: null }, c.before, other)).toEqual([]);
     expect(repick({ kind: "body", body: "Lid", label: "Lid" }, c.before, c.after)).toEqual([]);
+  });
+});
+
+describe("what the model is told the user picked", () => {
+  const face = (index: number): Picked => ({ kind: "face", body: "Plate", index, label: `Plate:F${index + 1}`, ref: { step: "s4", role: index ? `top#${index + 1}` : "top" } });
+
+  it("lists the first picks with how many there are, when a cut leaves very many", () => {
+    const { text, selection } = contextOf(Array.from({ length: MAX_LISTED + 25 }, (_, i) => face(i)));
+    expect(text).toContain(`${MAX_LISTED + 25} item(s)`);
+    expect(text.match(/^- /gm)).toHaveLength(MAX_LISTED);
+    expect(text).toContain("(and 25 more the user picked, not listed)");
+    expect(selection.count).toBe(MAX_LISTED + 25);
+    expect(selection.items).toHaveLength(MAX_LISTED);
+  });
+
+  it("lists every pick when there are no more than that", () => {
+    const { text, selection } = contextOf(Array.from({ length: MAX_LISTED }, (_, i) => face(i)));
+    expect(text).not.toContain("not listed");
+    expect(selection.items).toHaveLength(selection.count);
   });
 });
 

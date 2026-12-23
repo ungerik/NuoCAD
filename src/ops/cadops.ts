@@ -1198,8 +1198,8 @@ export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
 let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
 
 /** A body as a step left it (bodySteps): the step that made it, its shape and names, what it was built from (the body
- *  before the step and each body the step used up, as the steps before left them), and whether the step only moved it,
- *  which keeps every name. */
+ *  before the step and each body the step used up, as the steps before left them; for the faces an Unstitch took out, the
+ *  body it took them out of), and whether the step only moved it, which keeps every name. */
 export interface BodyMade {
   readonly maker: string;
   readonly body: Body;
@@ -1211,7 +1211,8 @@ export interface BodyMade {
 /** For the runtime, which tells a view what became of the entities of an older reference (src/view/names.ts): per step on
  *  the path that built bodies, each body it changed. As `replaySteps`, the replay state's own objects. */
 export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMade[]> {
-  const { parts, history, motions } = replayStateOf(ops);
+  const { parts, history, motions, steps } = replayStateOf(ops);
+  const unstitched = new Set(steps.filter((s) => s.command === "surface.unstitch").map((s) => s.stepId));
   // Per step, each body it changed or used up as the step before it left that.
   const before = new Map<string, { step: string; maker: string }[]>();
   const usedUp = new Map<string, Set<string>>();
@@ -1233,7 +1234,7 @@ export function bodySteps(ops: PilotCadOps): ReadonlyMap<string, readonly BodyMa
         maker,
         body,
         topology,
-        from: (before.get(step) ?? []).filter((b) => b.maker === maker || usedUp.get(step)?.has(b.maker)),
+        from: (before.get(step) ?? []).filter((b) => b.maker === maker || usedUp.get(step)?.has(b.maker) || (maker === step && unstitched.has(step))),
         moved: motions.get(maker)?.some((m) => m.step === step) ?? false,
       })),
     ]),

@@ -706,7 +706,7 @@ function appTools(endpoint: ViewEndpoint | null): Tool[] {
         // what this one lacks.
         const behind = replaying === true || shows < st.value.revision;
         const omitted = behind ? [] : (scene?.omitted ?? []);
-        const missing = scene && !behind ? (r.refs ?? []).filter((ref) => !resolveInScene(ref, scene).length) : [];
+        const missing = scene && !behind ? (r.refs ?? []).filter((ref) => !resolveInScene(ref, scene, st.value.steps).length) : [];
         const unsaved = endpoint.unsaved?.() === true;
         const structured = { viewer: VIEWER_URI, revision: st.value.revision, bodies, view: r.view ?? "iso", ...(r.refs ? { refs: r.refs } : {}), ...(behind ? { shows_revision: shows } : {}), ...(omitted.length ? { omitted } : {}), ...(missing.length ? { missing } : {}), ...(unsaved ? { unsaved } : {}) };
         const text = [

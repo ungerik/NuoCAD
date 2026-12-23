@@ -396,6 +396,23 @@ describe.skipIf(!CHROME)("the live 3D view in a client", () => {
     expect(await says()).toBe("Not saved");
   });
 
+  it("keeps every piece of a picked face, however many a cut leaves, and tells the agent how many", async () => {
+    const v = await open({ view: "top" }, { readable: true });
+    await v.drawn();
+    await v.page.click(WIDTH / 2, HEIGHT / 2);
+    await expect.poll(async () => (await picked(v.page))?.count).toBe(1);
+    // 8 slots one way and 8 the other: 9 × 9 pieces of the top.
+    const slots = Array.from({ length: 8 }, (_, i) => 3 + 3 * i);
+    for (const rectangle of [(at: number) => ({ p0: [at, -5], p1: [at + 1, 35] }), (at: number) => ({ p0: [-5, at], p1: [45, at + 1] })]) {
+      await run(v.design, ["sketch.create", { plane: { origin: [0, 0, 11], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }], ...slots.map((at) => ["sketch.rectangle.two_point", rectangle(at)] as const), ["sketch.finish", {}], ["solid.extrude", { distance: 5, operation: "cut", profiles: slots.map((_, i) => i) }]);
+    }
+    await expect.poll(async () => (await picked(v.page))?.count, { timeout: 20_000 }).toBe(81);
+    const context = await v.page.evaluate<{ content: { text: string }[]; structuredContent: { nuocad_selection: { items: unknown[] } } }>("window.context");
+    expect(context.content[0]!.text).toContain("81 item(s)");
+    expect(context.structuredContent.nuocad_selection.items).toHaveLength(81);
+    expect(await v.inView<string>(`document.querySelector("#sel span").textContent`)).toBe("81 picked · sent to the agent");
+  }, 60_000);
+
   it("picks nothing while the open app plays a replay, and has the user's pick again after it", async () => {
     const v = await open({ view: "top" }, { readable: true });
     await v.drawn();

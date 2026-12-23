@@ -6,7 +6,7 @@
 import type { Vec3 } from "../kernel/types.js";
 import type { BodyView, PickRef } from "../runtime/protocol.js";
 import { PLANE_ROLE } from "../ops/constructplane.js";
-import { followRef, makersAt, refStands, sure, type Built } from "./names.js";
+import { followRef, makersAt, refStands, roleGiven, type Built, type EntityKind } from "./names.js";
 import { originSize, type OrbitCamera } from "./orbit.js";
 import { planeQuad, planesInScene } from "./planes.js";
 import type { ViewScene } from "./scene.js";
@@ -57,8 +57,8 @@ export function resolveRef(ref: unknown, s: ViewScene, before?: Built): Found[] 
   if (ref["role"] === PLANE_ROLE) return planesNamed(ref["step"], s).filter((f) => f.kind === "cplane" && f.step === ref["step"]);
   // A component placed more than once lists its bodies once per place (step A1), each copy naming the same faces and
   // edges: a reference names them once, from the first place.
-  const scan = (bodies: readonly BodyView[], is: (p: PickRef, b: BodyView) => boolean): Found[] =>
-    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => (is(p, b) ? [{ kind, body: b.name, index }] : []))));
+  const scan = (bodies: readonly BodyView[], is: (p: PickRef, b: BodyView, kind: EntityKind) => boolean): Found[] =>
+    bodies.filter((b) => b.placement === undefined).flatMap((b) => ([["face", b.faces], ["edge", b.edges], ["vertex", b.vertices ?? []]] as const).flatMap(([kind, list]) => list.flatMap((p, index) => (is(p, b, kind) ? [{ kind, body: b.name, index }] : []))));
   const { step, role } = ref as { readonly step: string; readonly role?: unknown };
   const then = before ?? snap.built;
   const makers = then ? makersAt(step, then) : [];
@@ -70,10 +70,9 @@ export function resolveRef(ref: unknown, s: ViewScene, before?: Built): Found[] 
   // Of a step that changed several bodies, the reference may be of any: each is looked for.
   if ((exact.length && makers.length <= 1) || !snap.built || typeof role !== "string") return exact;
   // A role its step never gave names nothing. (What an undone step gave is not known any more.)
-  const made = same ? snap.state.steps.find((x) => x.stepId === step)?.topology : undefined;
-  if (made && ![made.faces, made.edges, made.vertices ?? []].some((list) => list.some((x) => x.role === role))) return [];
-  const f = followRef({ step, role }, snap.bodies, snap.built, then);
-  return f ? sure(f, scan(snap.bodies, (p, b) => (same && as(p, b)) || (p.ref !== null && f.is(b, p.ref)))) : exact;
+  if (same && !roleGiven(step, role, snap.state.steps)) return [];
+  const is = followRef({ step, role }, snap.bodies, snap.built, then);
+  return is ? scan(snap.bodies, (p, b, kind) => (same && as(p, b)) || (p.ref !== null && is(b, p.ref, kind))) : exact;
 }
 
 /** Whether what was lit in `design` (Snapshot.design; absent: in any) is for the design `s` shows. In another one its step

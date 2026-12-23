@@ -61,10 +61,11 @@ export function movedTopology(t: Topology, m: Mat34): Topology {
   };
 }
 
-/** A topology with each role through `f`, that of a numbered one before its number too (FaceInfo.of). */
+/** A topology with each role through `f`, that of a numbered one before its number (FaceInfo.of) and those merged into a
+ *  face (FaceInfo.also) too. */
 export function rolesThrough(t: Topology, f: (role: string) => string): Topology {
   const through = <T extends { readonly role: string; readonly of?: string }>(x: T): T => ({ ...x, role: f(x.role), ...(x.of !== undefined ? { of: f(x.of) } : {}) });
-  return { faces: t.faces.map(through), edges: t.edges.map(through), ...(t.vertices ? { vertices: t.vertices.map(through) } : {}) };
+  return { faces: t.faces.map((x) => ({ ...through(x), ...(x.also ? { also: x.also.map(f) } : {}) })), edges: t.edges.map(through), ...(t.vertices ? { vertices: t.vertices.map(through) } : {}) };
 }
 
 /** A topology with each face's name, alone and in the names of its edges and corners, through `name`. */

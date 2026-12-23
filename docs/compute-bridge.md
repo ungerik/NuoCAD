@@ -240,19 +240,21 @@ session of its own; the bridge only forwards while a tab is linked (without one 
   prints the commands that add the endpoint to Claude Code (`claude mcp add --transport http … --header
   "Authorization: Bearer …"`) and Codex (`codex mcp add … --bearer-token-env-var NUOCAD_MCP_TOKEN`). A request with
   an `Origin` is refused: `/mcp` is for local programs, not web pages.
-- **No tab: the bridge's own design, and always the tools.** Without a linked tab, `tools/list` answers the list the
-  last tab sent (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked. Codex does not follow
-  `tools/list_changed`, and an error from `tools/list` loses the server for a client's session, so the list never
-  fails. A call (and a resource read) works on a headless runtime of the bridge's own, one design that every session
-  without a tab shares, loaded on the first such call:
-  the view tools draw in software, `ui` and `file` answer `Unavailable` (no window, no design folder), and the first
-  reply says the session works on the bridge's own design (2026-12-20, V10 of the agent-views plan). When a tab links,
-  a session that changed nothing there moves to it; one that did stays on the bridge's design for the rest of the
-  session, and says so once. A session that has reached the tab (a call or a resource read the tab answered) never
-  goes back to the bridge's design: when the tab goes (a reload), its calls answer `Unavailable` until the tab is
-  back. A client that sends `X-NuoCAD-Headless: no` with its `initialize` is the tab's from the start, so it never
-  works on the bridge's design (`nuocad-mcp`'s auto mode sends it: it has a headless design of its own). A mutation is never queued for a tab that comes back. `GET /mcp/status` (the client
-  credential, no `Origin`) answers `{name: "nuocad-bridge", linked, sessions}`, which `nuocad-mcp`'s auto mode asks.
+- **No tab: the bridge's own design, and always the tools.** Without a linked tab, `tools/list` answers the list
+  the last tab sent (kept as `bridge-mcp-tools.json`) with the tools of the package that it lacks, as an older
+  tab's lacks those that came since, or the package's own before any tab linked. Codex does not follow
+  `tools/list_changed`, and an error from `tools/list` loses the server for a client's session, so the list
+  never fails. A call (and a resource read) works on a headless runtime of the bridge's own, one design that
+  every session without a tab shares, loaded on the first such call: the view tools draw in software, `ui` and
+  `file` answer `Unavailable` (no window, no design folder), and the first reply says the session works on the
+  bridge's own design (2026-12-20, V10 of the agent-views plan). When a tab links, a session that changed
+  nothing there moves to it; one that did stays on the bridge's design for the rest of the session, and says so
+  once. A session that has reached the tab (a call or a resource read the tab answered) never goes back to the
+  bridge's design: when the tab goes (a reload), its calls answer `Unavailable` until the tab is back. A client
+  that sends `X-NuoCAD-Headless: no` with its `initialize` is the tab's from the start, so it never works on the
+  bridge's design (`nuocad-mcp`'s auto mode sends it: it has a headless design of its own). A mutation is never
+  queued for a tab that comes back. `GET /mcp/status` (the client credential, no `Origin`) answers `{name:
+  "nuocad-bridge", linked, sessions}`, which `nuocad-mcp`'s auto mode asks.
 - **The live 3D view** (2026-12-23, V11 of the agent-views plan). The bridge answers `ui://nuocad/viewer.html` itself, tab
   or none, so the app does not carry the page. Its `hello` to the tab names the pages it serves
   (`{tabId, pages: ["ui://nuocad/viewer.html"]}`); through a bridge that names none (v0.3.0 and before) the tab lists no

@@ -498,7 +498,10 @@ export function createRelay(options: RelayOptions): Relay {
         if (!(e instanceof TabUnavailable)) log(`agent access: the tab could not list its tools (${errorText(e)}); answering the list it sent last`);
       }
     }
-    return lastTools ? { from: "kept", list: lastTools } : { from: "package", list: await packageTools() };
+    if (!lastTools) return { from: "package", list: await packageTools() };
+    // With no tab the headless runtime answers, and a list kept from an older tab lacks the tools that came since.
+    const names = new Set(lastTools.map((t) => (isRecord(t) ? t["name"] : undefined)));
+    return { from: "kept", list: tab ? lastTools : [...lastTools, ...(await packageTools()).filter((t) => isRecord(t) && !names.has(t["name"]))] };
   };
   /** The tool list an agent gets: the tab's (or the kept one), and the relay's own long-call tools. */
   const agentTools = async (): Promise<{ from: ToolsFrom; list: unknown[] }> => {

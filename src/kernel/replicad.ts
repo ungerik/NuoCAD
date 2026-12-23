@@ -1090,13 +1090,17 @@ export class ReplicadKernel implements GeometryKernel {
       const open = operands.findIndex((x) => solidCount(x.shape.wrapped) === 0);
       if (open >= 0) throw new KernelFailure("boolean", `${open === 0 ? "the target" : `tool ${open}`} is not a closed solid`, summary);
       const [t, ...rest] = operands as [(typeof operands)[number], ...typeof operands];
-      let made: { shape: Shape3D; roles: (string | null)[] };
+      let made: ReturnType<typeof runBoolean>;
       if (operation === "intersect" && rest.length > 1) {
         // upstream intersection_tool_union: the tools act as one body.
         const [first, ...others] = rest as [(typeof rest)[number], ...typeof rest];
         const union = runBoolean("fuse", [first], others);
         try {
           made = runBoolean("common", [t], [{ shape: union.shape, roles: union.roles.map((r, k) => r ?? `face:${k}`) }]);
+          // What the union merged, the result holds under the one name.
+          made.also.forEach((more, k) => {
+            for (const r of [made.roles[k], ...more]) union.roles.forEach((x, i) => { if (x !== null && x === r) more.push(...union.also[i]!); });
+          });
         } finally {
           free(union.shape);
         }
@@ -1119,9 +1123,9 @@ export class ReplicadKernel implements GeometryKernel {
         throw new KernelFailure("boolean", "the result is not a valid solid (the kernel could not resolve where the bodies meet)", summary);
       }
       const faces = made.shape.faces;
-      let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
+      let raw: { index: number; role: string; also?: string[]; center: Vec3; normal: Vec3 }[];
       try {
-        raw = faces.map((f, index) => ({ index, role: made.roles[index] ?? `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+        raw = faces.map((f, index) => ({ index, role: made.roles[index] ?? `face:${index}`, ...(made.also[index]!.length ? { also: made.also[index]! } : {}), center: tuple(f.center), normal: tuple(f.normalAt()) }));
       } finally {
         free(...faces);
       }
@@ -4756,8 +4760,8 @@ function listed(list: OcShapeList): OcShape[] {
 }
 
 /** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
- *  (arguments before tools, in order) it came from. */
-function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[]): { shape: Shape3D; roles: (string | null)[] } {
+ *  (arguments before tools, in order) it came from, and those of the others merged into it (FaceInfo.also). */
+function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[]): { shape: Shape3D; roles: (string | null)[]; also: string[][] } {
   const o = getOC() as unknown as OcBoolean;
   const builder = kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
   const a = new o.NCollection_List_TopoDS_Shape(), t = new o.NCollection_List_TopoDS_Shape();
@@ -4793,7 +4797,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
       }
     }
     const resultFaces = shape.faces;
-    const roles: (string | null)[] = resultFaces.map(() => null);
+    const roles: (string | null)[] = resultFaces.map(() => null), also: string[][] = resultFaces.map(() => []);
     try {
       for (const operand of [...args, ...tools]) {
         const faces = operand.shape.faces;
@@ -4806,7 +4810,9 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
             const images = made.length ? made : [f.wrapped as unknown as OcShape];
             for (const image of images) {
               const at = resultFaces.findIndex((r) => image.IsSame(r.wrapped));
-              if (at >= 0 && roles[at] === null) roles[at] = role;
+              if (at < 0) continue;
+              if (roles[at] === null) roles[at] = role;
+              else if (roles[at] !== role && !also[at]!.includes(role)) also[at]!.push(role);
             }
             for (const m of made) m.delete?.();
           });
@@ -4817,7 +4823,7 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     } finally {
       free(...resultFaces);
     }
-    return { shape, roles };
+    return { shape, roles, also };
   } finally {
     a.delete();
     t.delete();

@@ -6,10 +6,11 @@
 // selection, which stays the user's. Built into one HTML file with three.js inlined (scripts/lib/mcpAppViewer.ts), so it
 // needs no network under the host's sandbox.
 
+import { contextOf } from "./context.js";
 import { Host, HostRefused, type CallToolResult, type DisplayMode, type HostContext } from "./host.js";
 import { Pace } from "./pace.js";
 import { View3D, VIEWS } from "./view3d.js";
-import { commandRef, pickedKey, repickAll, resolveInScene, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
+import { pickedKey, repickAll, resolveInScene, type Picked, type SceneAnswer, type ScenePayload } from "../scene.js";
 
 declare const __NUOCAD_VERSION__: string;
 const VERSION = typeof __NUOCAD_VERSION__ === "string" ? __NUOCAD_VERSION__ : "dev";
@@ -93,6 +94,8 @@ class ViewerApp {
   private readonly pace = new Pace();
   private stopped = false;
   private input: { view?: string; refs?: unknown[] } = {};
+  /** Those of its refs that name nothing (show_design's `missing`), as JSON. */
+  private missing: ReadonlySet<string> = new Set();
   private scene: ScenePayload | null = null;
   private last: SceneAnswer | null = null;
   /** The revision whose unsaved changes went (the server started anew, another design was opened) until the next change. */
@@ -162,6 +165,11 @@ class ViewerApp {
         if (this.scene) this.frameInput();
       },
       onToolResult: (r: CallToolResult) => {
+        const missing = (r.structuredContent as { missing?: unknown } | undefined)?.missing;
+        if (Array.isArray(missing) && missing.length) {
+          this.missing = new Set(missing.map((m) => JSON.stringify(m)));
+          if (this.scene) this.frameInput();
+        }
         if (r.isError && !this.scene) this.message(r.content?.find((c) => c.type === "text")?.text ?? "show_design was refused");
       },
       onContext: (ctx) => this.applyContext(ctx),
@@ -298,7 +306,7 @@ class ViewerApp {
     // "home" and "fit" open as Iso does (view3d.ts STANDARD).
     if (this.input.view) this.view.standard(this.input.view);
     if (this.input.refs?.length && this.scene) {
-      const pts = this.input.refs.flatMap((r) => resolveInScene(r, this.scene!)).flatMap((f) => this.view!.pointsOf(f));
+      const pts = this.input.refs.filter((r) => !this.missing.has(JSON.stringify(r))).flatMap((r) => resolveInScene(r, this.scene!)).flatMap((f) => this.view!.pointsOf(f));
       if (pts.length) this.view.fit(pts);
     }
   }
@@ -360,7 +368,7 @@ class ViewerApp {
   private select(picks: Picked[]): void {
     // A click beside the design, with nothing picked: there is nothing to tell, unless the client did not take the last clear.
     if (!picks.length && !this.picks.length && !this.held) return;
-    this.picks = picks.slice(0, 64);
+    this.picks = picks;
     this.view?.setSelection(this.picks);
     const some = this.picks.length > 0;
     const name = this.picks.length === 1 ? this.picks[0]!.label : `${this.picks.length} picked`;
@@ -371,7 +379,8 @@ class ViewerApp {
     // Until it answers, the client may have taken the picks.
     this.held ||= some;
     // Nothing picked sends neither text nor a value: a host adds whatever it is sent to the user's message.
-    const sent = some ? this.host.updateModelContext(contextText(this.picks), { nuocad_selection: { count: this.picks.length, items: this.picks.map(item) } }) : this.host.updateModelContext(null);
+    const { text, selection } = contextOf(this.picks);
+    const sent = some ? this.host.updateModelContext(text, { nuocad_selection: selection }) : this.host.updateModelContext(null);
     sent.then(
       () => {
         if (n !== this.told) return;
@@ -395,28 +404,6 @@ class ViewerApp {
     clear.addEventListener("click", () => this.select([]));
     this.selChip.replaceChildren(...(text !== null ? [el("span", {}, text), clear] : []));
   }
-}
-
-/** A pick as the model reads it: the kind, the label, and the ref a command takes. */
-function item(p: Picked): Record<string, unknown> {
-  if (p.kind === "body") return { kind: "body", body: p.body, label: p.label };
-  if (p.kind === "sketch_curve") return { kind: "sketch_curve", label: p.label, ref: { sketch: p.sketch, id: p.id } };
-  return { kind: p.kind, body: p.body, index: p.index, label: p.label, ref: commandRef(p.ref) };
-}
-
-const refText = (r: { step: string; role?: string; index?: number } | null) => (r ? ` {step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}` : "");
-
-/** The text the host passes to the model with the user's next message (as view.ts selectionBlock writes the app's). */
-function contextText(picks: readonly Picked[]): string {
-  const heads: Record<string, string> = { body: "Bodies", face: "Faces", edge: "Edges", vertex: "Corners", sketch_curve: "Sketch curves" };
-  const lines = [`[Picked by the user in NuoCAD's 3D view in the chat: ${picks.length} item(s). A ref goes on naming its face, edge or corner through the steps added after it, though the view gives it a newer one then; the app's own selection is not changed.]`];
-  for (const kind of Object.keys(heads)) {
-    const of = picks.filter((p) => p.kind === kind);
-    if (!of.length) continue;
-    lines.push(`${heads[kind]}:`);
-    for (const p of of) lines.push(`- ${p.label}${p.kind === "sketch_curve" ? ` {sketch: ${p.sketch}, id: ${p.id}}` : p.kind === "body" ? "" : refText(commandRef(p.ref))}`);
-  }
-  return lines.join("\n");
 }
 
 new ViewerApp().start();

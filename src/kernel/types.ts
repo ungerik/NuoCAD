@@ -58,6 +58,9 @@ export interface FaceInfo {
   /** Of several that came to share a name, for each but the first: the name before it got its number (`top` of `top#2`). A
    *  face a step cut apart had that name on the body before, so its pieces are found (src/view/names.ts). */
   readonly of?: string;
+  /** The other faces a boolean merged into this one, as they were named before it: side by side on one surface, they are
+   *  one face from then on, under the name of the first. */
+  readonly also?: readonly string[];
   readonly center: Vec3;
   readonly normal: Vec3;
 }
